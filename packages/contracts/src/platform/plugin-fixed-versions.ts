@@ -7,7 +7,7 @@
 import type { AssetRef, AssetUuid, BlobHandle } from "./asset-ref.js";
 
 /** One fixed version as its owner keeps it. `ordinal` is for display; identity is `version_uuid`. */
-export interface FixedVersionRecord {
+export interface PluginFixedVersion {
   readonly version_uuid: AssetUuid;
   /** The kind and id of the plugin's own object this version was fixed from. */
   readonly object_kind: string;
@@ -40,7 +40,7 @@ export interface PluginFixVersionInput {
 
 /** The version a pin answers: the new one, or the newest version left unwithdrawn when the content had not changed (`created: false`). */
 export interface PluginFixVersionResult {
-  readonly version: FixedVersionRecord;
+  readonly version: PluginFixedVersion;
   readonly ref: AssetRef;
   readonly created: boolean;
 }
@@ -52,11 +52,11 @@ export interface PluginFixVersionResult {
  */
 export interface PluginFixedVersionsClient {
   fix(input: PluginFixVersionInput): Promise<PluginFixVersionResult>;
-  get(versionUuid: AssetUuid): FixedVersionRecord | null;
+  get(versionUuid: AssetUuid): PluginFixedVersion | null;
   /** The versions of one object, newest ordinal first. */
-  list(objectKind: string, objectId: string): FixedVersionRecord[];
+  list(objectKind: string, objectId: string): PluginFixedVersion[];
   /** The newest version of each listed object that has one: what a list page shows as "fixed as version N". */
-  latest(objectKind: string, objectIds: readonly string[]): ReadonlyMap<string, FixedVersionRecord>;
+  latest(objectKind: string, objectIds: readonly string[]): ReadonlyMap<string, PluginFixedVersion>;
   open(versionUuid: AssetUuid): BlobHandle;
   /** `open` read whole and parsed, for a version fixed from `{ json }`. */
   readJson(versionUuid: AssetUuid): Promise<unknown>;

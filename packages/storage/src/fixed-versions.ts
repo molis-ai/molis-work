@@ -1,4 +1,4 @@
-import type { FixedVersionRecord } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 /**
  * The platform's record of an owner's fixed versions, kept inside the owner's own partition library (batch 111, publish-and-reference §2):
@@ -38,7 +38,7 @@ export interface FixedVersionsDatabase {
 
 const COLUMNS = "version_uuid, object_kind, object_id, ordinal, source_revision, artifact_type_id, schema_version, title, media_type, sha256, size, fixed_at, withdrawn_at";
 
-export function fixedVersionOf(row: Record<string, unknown>): FixedVersionRecord {
+export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion {
   return {
     version_uuid: String(row.version_uuid), object_kind: String(row.object_kind), object_id: String(row.object_id), ordinal: Number(row.ordinal),
     source_revision: row.source_revision === null || row.source_revision === undefined ? null : String(row.source_revision),
@@ -50,16 +50,16 @@ export function fixedVersionOf(row: Record<string, unknown>): FixedVersionRecord
 
 export function fixedVersionRows(db: FixedVersionsDatabase) {
   return {
-    get(versionUuid: string): FixedVersionRecord | null {
+    get(versionUuid: string): PluginFixedVersion | null {
       const row = db.prepare(`SELECT ${COLUMNS} FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`).get(versionUuid);
       return row ? fixedVersionOf(row) : null;
     },
-    list(objectKind: string, objectId: string): FixedVersionRecord[] {
+    list(objectKind: string, objectId: string): PluginFixedVersion[] {
       return db.prepare(`SELECT ${COLUMNS} FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ? ORDER BY ordinal DESC, version_uuid`)
         .all(objectKind, objectId).map(fixedVersionOf);
     },
     /** The newest version left unwithdrawn: a pin with the same digest answers it instead of keeping the same bytes twice. */
-    newestOpen(objectKind: string, objectId: string): FixedVersionRecord | null {
+    newestOpen(objectKind: string, objectId: string): PluginFixedVersion | null {
       const row = db.prepare(`SELECT ${COLUMNS} FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ? AND withdrawn_at IS NULL
         ORDER BY ordinal DESC, fixed_at DESC, version_uuid DESC LIMIT 1`).get(objectKind, objectId);
       return row ? fixedVersionOf(row) : null;
@@ -68,13 +68,13 @@ export function fixedVersionRows(db: FixedVersionsDatabase) {
       const row = db.prepare(`SELECT COALESCE(MAX(ordinal), 0) AS ordinal FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ?`).get(objectKind, objectId);
       return Number(row?.ordinal ?? 0) + 1;
     },
-    insert(version: FixedVersionRecord): void {
+    insert(version: PluginFixedVersion): void {
       db.prepare(`INSERT INTO ${FIXED_VERSIONS_TABLE} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         version.version_uuid, version.object_kind, version.object_id, version.ordinal, version.source_revision, version.artifact_type_id,
         version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.withdrawn_at);
     },
     /** All versions in a stable order, a page at a time: what the 成果库 rebuilds its index from. */
-    page(after: string | null, limit: number): FixedVersionRecord[] {
+    page(after: string | null, limit: number): PluginFixedVersion[] {
       return db.prepare(`SELECT ${COLUMNS} FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid > ? ORDER BY version_uuid LIMIT ?`)
         .all(after ?? "", limit).map(fixedVersionOf);
     },

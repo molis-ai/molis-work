@@ -111,6 +111,11 @@ export interface ArtifactIdentityRecord {
 
 /** The fields every immutable version has, in the 成果库 and in process items alike. */
 export interface FixedVersionRecord extends ArtifactReference {
+  /**
+   * The version's own identity (batch 111): what anything outside the 成果库 keeps, as an `AssetRef`, and reads it back by. A version its
+   * owner keeps in its own library (`content_kind: "reference"`) has the owner's UUID; any other version gets one when it is registered.
+   */
+  version_uuid: string;
   project_id: string;
   artifact_type_id: string;
   schema_version: number;
@@ -158,6 +163,8 @@ export type ProcessItemRecord = FixedVersionRecord;
 
 /** The fields every version is written with, in either store. */
 export interface RecordFixedVersionInput extends ArtifactReference {
+  /** The UUID the version already has: required for a version its owner keeps (the owner's), carried by a replica; minted otherwise. */
+  version_uuid?: string;
   project_id: string;
   /** Who produced this version (a person, a workflow, an Agent, an MCP client): provenance, kept as `created_by`. */
   actor_id: string;

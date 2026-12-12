@@ -104,6 +104,7 @@ export function restoreVersionStores(options: ArtifactsModuleOptions): ProjectVe
 }
 
 export { createPluginArtifactClient } from "./plugin-client.js";
+export { isOwnerKeptVersion, ownerLineId, ownerVersionRegistration, type OwnerVersionIndexInput } from "./owner-versions.js";
 export { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "./plugin-operations.js";
 export { pluginArtifactErrors } from "./plugin-errors.js";
 

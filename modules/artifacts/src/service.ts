@@ -20,6 +20,8 @@ import { artifactErrors } from "./errors.js";
 import { ArtifactsRepository } from "./repository.js";
 import { normalizeRegistration } from "./registration.js";
 import { requiredText } from "./validation.js";
+import { isOwnerKeptVersion, ownerLineId, ownerVersionRegistration } from "./owner-versions.js";
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 export interface ArtifactEventInput {
   eventId: string;
@@ -84,6 +86,54 @@ export class ArtifactsService<
 
   getArtifactVersion(projectId: string, reference: ArtifactReference): R | null {
     return this.#repository.getVersion(projectId, reference.artifact_id, reference.version);
+  }
+
+  /** One version of the project by its UUID (batch 111): what every reference outside the 成果库 reads back by. */
+  getVersionByUuid(projectId: string, versionUuid: string): R | null {
+    return typeof versionUuid === "string" && versionUuid ? this.#repository.getVersionByUuid(projectId, versionUuid) : null;
+  }
+
+  /**
+   * Brings the project's index of one owner's kept versions in line with what the owner answers (batch 111). An answer adds what is
+   * missing, moves a version whose ordinal changed (two devices fixed the same object offline) and drops only what the owner said it no
+   * longer has; what the person did here (archiving) stays on a row that is kept. An owner that cannot answer (turned off, uninstalled
+   * with its data kept, not readable now) removes nothing: its versions stay listed as they were, marked unavailable.
+   */
+  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer:
+    { readonly unavailable: true; readonly reason: string } | { readonly versions: readonly PluginFixedVersion[]; readonly actor_id: string }): { added: number; removed: number } {
+    return this.#repository.immediate(() => {
+      const indexed = new Map(this.#repository.listOwnerKept(projectId, owner.plugin_id).map(row => [row.version_uuid, row] as const));
+      if ("unavailable" in answer) {
+        for (const row of indexed.values()) this.#repository.setAvailability(row.artifact_id, row.version, false, answer.reason);
+        return { added: 0, removed: 0 };
+      }
+      const wanted = new Map(answer.versions.map(version => [version.version_uuid, version] as const));
+      let added = 0, removed = 0;
+      for (const row of indexed.values()) {
+        const version = wanted.get(row.version_uuid);
+        const line = version ? ownerLineId(owner.plugin_id, version.object_kind, version.object_id) : null;
+        if (!version || line !== row.artifact_id || version.ordinal !== row.version) { this.#repository.removeIndexed(row.artifact_id, row.version); removed += 1; continue; }
+        if (row.availability !== "available") this.#repository.setAvailability(row.artifact_id, row.version, true, null);
+      }
+      const kept = new Set(this.#repository.listOwnerKept(projectId, owner.plugin_id).map(row => row.version_uuid));
+      for (const version of [...wanted.values()].sort((a, b) => a.ordinal - b.ordinal)) {
+        if (kept.has(version.version_uuid)) continue;
+        const registration = ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature,
+          actor_id: answer.actor_id, version });
+        const normalized = declaredOnly(normalizeRegistration<R>(registration as unknown as Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0],
+          { library: this.#repository.tables.library, readOwner: (stored, scope) => this.#repository.readOwner(stored, scope) }), this.options.declared, this.kind);
+        // Another version already holds this ordinal on the line (it moved there, or the owner renumbered): it goes, the owner's answer stands.
+        const taken = this.#repository.getVersion(projectId, normalized.artifact_id, normalized.version);
+        if (taken) { this.#repository.removeIndexed(taken.artifact_id, taken.version); removed += 1; }
+        if (!this.#repository.getIdentity(projectId, normalized.artifact_id)) {
+          this.#repository.insertIdentity({ project_id: projectId, artifact_id: normalized.artifact_id, owner_actor_id: normalized.owner_actor_id,
+            producer_plugin_id: normalized.producer_plugin_id, producer_binding_signature: normalized.producer_binding_signature, created_at: version.fixed_at }, true);
+        }
+        this.#repository.insertVersion({ ...normalized, created_at: version.fixed_at } as R);
+        added += 1;
+      }
+      return { added, removed };
+    });
   }
 
   listArtifactVersions(projectId: string, artifactId: string): R[] {
@@ -182,7 +232,7 @@ export class ArtifactsService<
           producer_binding_signature: normalized.producer_binding_signature,
           created_at: at,
         };
-        this.#repository.insertIdentity(identity);
+        this.#repository.insertIdentity(identity, isOwnerKeptVersion(normalized));
       }
       const record = { ...normalized, created_at: at } as R;
       this.#repository.insertVersion(record);

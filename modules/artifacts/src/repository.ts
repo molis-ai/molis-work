@@ -54,6 +54,8 @@ export const ARTIFACTS_SCHEMA_SQL = `
     producer_plugin_id TEXT NOT NULL,
     producer_binding_signature TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    -- 1 for a line that only indexes versions its owner keeps (batch 111): rebuilt from the owner on each device, never replicated.
+    kept_by_owner INTEGER NOT NULL DEFAULT 0 CHECK (kept_by_owner IN (0, 1)),
     PRIMARY KEY (artifact_id, visibility),
     UNIQUE (artifact_id, visibility, project_id)
   );
@@ -61,6 +63,7 @@ export const ARTIFACTS_SCHEMA_SQL = `
     ON artifacts(project_id, visibility, created_at DESC, artifact_id);
 
   CREATE TABLE IF NOT EXISTS artifact_versions (
+    version_uuid TEXT NOT NULL,
     artifact_id TEXT NOT NULL,
     visibility TEXT NOT NULL CHECK (visibility IN ('library', 'internal')),
     version INTEGER NOT NULL CHECK (version > 0),
@@ -101,6 +104,7 @@ export const ARTIFACTS_SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS artifact_versions_type_idx
     ON artifact_versions(visibility, artifact_type_id, schema_version, scope, lifecycle_state);
+  CREATE UNIQUE INDEX IF NOT EXISTS artifact_versions_uuid_idx ON artifact_versions(version_uuid);
 `;
 
 export function createArtifactsSchema(db: ArtifactsSqliteDatabase): void {
@@ -147,12 +151,12 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     return row ? mapArtifactIdentity(row) : null;
   }
 
-  insertIdentity(record: ArtifactIdentityRecord): void {
+  insertIdentity(record: ArtifactIdentityRecord, keptByOwner = false): void {
     this.db.prepare(`
       INSERT INTO ${this.tables.identities} (
         artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id,
-        producer_binding_signature, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        producer_binding_signature, created_at, kept_by_owner
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       record.artifact_id,
       this.tables.visibility,
@@ -161,6 +165,7 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
       record.producer_plugin_id,
       record.producer_binding_signature,
       record.created_at,
+      keptByOwner ? 1 : 0,
     );
   }
 
@@ -173,6 +178,19 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
         ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
       WHERE identity.project_id = ? AND version.artifact_id = ? AND version.visibility = ? AND version.version = ?
     `).get(projectId, artifactId, this.tables.visibility, version) as Row | undefined;
+    return row ? this.map(row) : null;
+  }
+
+  /** One version of this project by its UUID, whichever line it is on. */
+  getVersionByUuid(projectId: string, versionUuid: string): R | null {
+    const row = this.db.prepare(`
+      SELECT version.*, identity.project_id, identity.owner_actor_id,
+             identity.producer_plugin_id, identity.producer_binding_signature
+      FROM ${this.tables.versions} version
+      JOIN ${this.tables.identities} identity
+        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
+      WHERE identity.project_id = ? AND version.version_uuid = ? AND version.visibility = ?
+    `).get(projectId, versionUuid, this.tables.visibility) as Row | undefined;
     return row ? this.map(row) : null;
   }
 
@@ -227,13 +245,14 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     const library = this.tables.library ? record as unknown as ArtifactVersionRecord : null;
     this.db.prepare(`
       INSERT INTO ${this.tables.versions} (
-        artifact_id, visibility, version, artifact_type_id, schema_version,
+        version_uuid, artifact_id, visibility, version, artifact_type_id, schema_version,
         content_kind, payload_json, content_ref, content_digest, size_bytes,
         metadata_json, scope, availability, unavailable_reason, lifecycle_state,
         supersedes_version, created_by, created_at, archived_at, archived_by,
         origin_json, title, media_type, trace_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
+      record.version_uuid,
       record.artifact_id,
       this.tables.visibility,
       record.version,
@@ -259,6 +278,35 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
       library ? library.media_type : null,
       library ? JSON.stringify(library.trace) : "[]",
     );
+  }
+
+  /** The owner-kept versions this project indexes for one owner (batch 111): rows that only point at the owner's own UUID. */
+  listOwnerKept(projectId: string, ownerPluginId: string): R[] {
+    return (this.db.prepare(`
+      SELECT version.*, identity.project_id, identity.owner_actor_id,
+             identity.producer_plugin_id, identity.producer_binding_signature
+      FROM ${this.tables.versions} version
+      JOIN ${this.tables.identities} identity
+        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
+      WHERE identity.project_id = ? AND version.visibility = ? AND identity.producer_plugin_id = ?
+        AND version.content_kind = 'reference' AND version.content_ref = version.version_uuid
+      ORDER BY version.artifact_id, version.version
+    `).all(projectId, this.tables.visibility, ownerPluginId) as Row[]).map(row => this.map(row));
+  }
+
+  /** Drops an index row the owner no longer has, and its line once nothing is left on it. */
+  removeIndexed(artifactId: string, version: number): void {
+    this.db.prepare(`UPDATE ${this.tables.versions} SET supersedes_version = NULL WHERE artifact_id = ? AND visibility = ? AND supersedes_version = ?`)
+      .run(artifactId, this.tables.visibility, version);
+    this.db.prepare(`DELETE FROM ${this.tables.versions} WHERE artifact_id = ? AND visibility = ? AND version = ?`).run(artifactId, this.tables.visibility, version);
+    this.db.prepare(`DELETE FROM ${this.tables.identities} WHERE artifact_id = ? AND visibility = ?
+      AND NOT EXISTS (SELECT 1 FROM ${this.tables.versions} WHERE artifact_id = ? AND visibility = ?)`)
+      .run(artifactId, this.tables.visibility, artifactId, this.tables.visibility);
+  }
+
+  setAvailability(artifactId: string, version: number, available: boolean, reason: string | null): void {
+    this.db.prepare(`UPDATE ${this.tables.versions} SET availability = ?, unavailable_reason = ? WHERE artifact_id = ? AND visibility = ? AND version = ?`)
+      .run(available ? "available" : "unavailable", available ? null : reason, artifactId, this.tables.visibility, version);
   }
 
   markUnavailable(artifactId: string, version: number, reason: string): void {
@@ -302,6 +350,7 @@ export function mapArtifactVersion(row: Row): ArtifactVersionRecord {
 export function mapFixedVersion(row: Row): FixedVersionRecord {
   const contentKind = String(row.content_kind) as FixedVersionRecord["content_kind"];
   return {
+    version_uuid: String(row.version_uuid),
     project_id: String(row.project_id),
     artifact_id: String(row.artifact_id),
     version: Number(row.version),

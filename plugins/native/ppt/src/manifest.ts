@@ -24,7 +24,7 @@ export const pptManifest: PluginManifest = {
   plugin_uuid: PPT_PLUGIN_ID,
   sync: pptSync,
   name: "PPT", name_text: { key: "ppt.directory.name" },
-  summary: "写大纲，放映或导出 PowerPoint。", summary_text: { key: "ppt.directory.summary" },
+  summary: "Write an outline, present slides, or export to PowerPoint.", summary_text: { key: "ppt.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(pptActions), ...Object.values(pptContentActions)], ACTION_TEXT),

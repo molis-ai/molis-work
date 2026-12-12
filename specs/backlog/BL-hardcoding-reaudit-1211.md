@@ -100,7 +100,7 @@
 | L41 | `apps/local-host/src/model-provider-list.ts` | 文本协议清单另写一份。本分支改用 `TEXT_MODEL_API_FORMATS`，拒绝数组冒充表单字符串。 |
 | L42 | `character-import-discovery.ts:25` 等 3 处 | 三份可执行文件搜索目录各不相同 |
 | L43 | `apps/local-host/cloudflare/worker.ts:18` | OAuth 回调路径另写一份，没有对账测试 |
-| L44 | `plugins/native/coding/src/history-digest.ts:106-107` | 续轮摘要只列前 8 条失败/未知命令，不说剩几条 |
+| L44 | `plugins/native/coding/src/history-digest.ts` | 续轮只列前八条，容易误当成全部。本分支在续轮摘要和摘要材料中分别注明剩余失败和结果未知的命令数。 |
 | L45 | `apps/local-host/src/assistant/assistant-agent.ts:35` | 压缩门槛写死 48K，缺 `window_ratio` |
 | L46 | `apps/mcp/src/stdio.ts:95` | 32 个待处理请求就断开整个 MCP 会话 |
 | L47 | `packages/plugin-runtime/src/source-pull-connector.ts:21,104,172` | 服务数、事件大小、设置值上限未登记，报错原因不对 |

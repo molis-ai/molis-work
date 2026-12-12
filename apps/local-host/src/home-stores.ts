@@ -2,7 +2,6 @@ import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
-import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
@@ -104,7 +103,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
-    ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),
   ]);
   if (homeDirectory === undefined) return registered;

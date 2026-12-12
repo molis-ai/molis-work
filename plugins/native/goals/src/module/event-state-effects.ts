@@ -23,8 +23,6 @@ import {
   compactChange,
   isEmptyChange,
   normalizeAgreementChange,
-  requiredDecisionPurpose,
-  requiredVersion,
   toWireChange,
 } from "./event-agreement-change.js";
 import { requiredText } from "./event-facts-validation.js";
@@ -67,7 +65,7 @@ export class GoalEventStateEffects {
     return this.core.mutate(input, "request_goal_decision", hash, (goal, actorKind) => {
       const question = requiredText(input.question, "goals.event_decision.question_required", "决定请求需要具体问题");
       const options = normalizeOptions(input.options);
-      const purpose = requiredDecisionPurpose(input.purpose);
+      const purpose = input.purpose;
       const currentOutcome = this.records.owner.latestAgreement(goal.goal_id)?.outcome || goal.outcome.trim();
       let proposedChange = input.proposed_change ? toWireChange(compactChange(normalizeAgreementChange(input.proposed_change), currentOutcome)) : null;
       let commitment: GoalEventDecisionCommitment | null = null;
@@ -309,19 +307,9 @@ export class GoalEventStateEffects {
       const goal = this.core.requireOwnedWritable(input.project_id, input.goal_id);
       // D6: version fields are optional observation baselines only; local closures apply against current versions and return previous_work_status for undo.
       const configVersion = this.host.configVersion(goal.goal_id);
-      const expectedConfig = input.expected_config_version == null ? configVersion : requiredVersion(
-        input.expected_config_version,
-        "goals.event_closure.expected_config_version_required",
-        "收尾的 expected_config_version 必须是非负整数",
-      );
+      const expectedConfig = input.expected_config_version ?? configVersion;
       const agreementVersion = this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0;
-      const expectedAgreement = input.expected_agreement_version == null
-        ? agreementVersion
-        : requiredVersion(
-          input.expected_agreement_version,
-          "goals.event_closure.expected_agreement_version_required",
-          "收尾的 expected_agreement_version 必须是非负整数",
-        );
+      const expectedAgreement = input.expected_agreement_version ?? agreementVersion;
       const status = this.records.owner.workStatus(goal.goal_id);
       if (status === "cancelled") {
         throw goalErrors["goals.event_closure.cancelled"]("已取消的 Goal 需要显式继续后才能再收尾");
@@ -515,11 +503,8 @@ export class GoalEventStateEffects {
 const PERSON_COMPLETION_BLOCKERS: ReadonlySet<string> = new Set(["goals.event_closure.denied_action", "goals.event_closure.human_approval_required"]);
 
 function normalizeOptions(
-  options: GoalEventDecisionOption[] | undefined,
+  options: RequestGoalDecisionInput["options"],
 ): GoalEventDecisionOption[] {
-  if (!Array.isArray(options) || options.length < 2) {
-    throw goalErrors["goals.event_decision.invalid_options"]("决定请求至少需要两个可区分选项和影响");
-  }
   const seen = new Set<string>();
   return options.map((option, index) => {
     const optionId = option.option_id?.trim();

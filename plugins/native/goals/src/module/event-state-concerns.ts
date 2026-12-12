@@ -17,7 +17,6 @@ import type { GoalEventFactsRepository } from "./event-facts-repository.js";
 import {
   decisionCoversConcern,
   decisionHasEffect,
-  requiredConcernAction,
 } from "./event-state-authorization.js";
 import type { GoalEventStateCore } from "./event-state-host.js";
 import type { GoalEventStateRepository } from "./event-state-repository.js";
@@ -32,7 +31,7 @@ export class GoalEventConcerns {
   ) {}
 
   applyConcern(input: ApplyGoalConcernInput): GoalEventConcernResult {
-    const action = requiredConcernAction(input.action);
+    const action = input.action;
     const hash = requestHash({
       project_id: input.project_id,
       goal_id: input.goal_id,

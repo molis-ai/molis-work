@@ -8,5 +8,6 @@ export const TOKEN_LABELS = {
 } as const;
 
 export type WorkflowPayloadField = keyof typeof TOKEN_LABELS;
+export const tokenLabel = (field: WorkflowPayloadField, readText: (key: string) => string) => readText(TOKEN_LABELS[field]);
 export const WORKFLOW_PAYLOAD_FIELDS = Object.keys(TOKEN_LABELS) as WorkflowPayloadField[];
 export const DEFAULT_BODY_TOKEN = "{body}";

@@ -8,11 +8,27 @@ import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
 /** Reference values for design review (2026-12-04). Counts do not gate delivery. */
 export const COMPOSITION_BUDGET = { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 } as const;
+const BUDGET_LABELS = {
+  boxes: "workbench.catalog-board.cp.b-boxes",
+  shadows: "workbench.catalog-board.cp.b-shadows",
+  buttons: "workbench.catalog-board.cp.b-buttons",
+  chars: "workbench.catalog-board.cp.b-chars",
+  colors: "workbench.catalog-board.cp.b-colors",
+  sizes: "workbench.catalog-board.cp.b-sizes",
+} as const;
+const BUDGET_REASONS = {
+  boxes: "workbench.catalog-board.cp.b-boxes-why",
+  shadows: "workbench.catalog-board.cp.b-shadows-why",
+  buttons: "workbench.catalog-board.cp.b-buttons-why",
+  chars: "workbench.catalog-board.cp.b-chars-why",
+  colors: "workbench.catalog-board.cp.b-colors-why",
+  sizes: "workbench.catalog-board.cp.b-sizes-why",
+} as const;
 const BUDGET_KEYS = Object.keys(COMPOSITION_BUDGET) as Array<keyof typeof COMPOSITION_BUDGET>;
 
 /** A stage the board measures, with its reading above it: the counts are filled in by the board's client. */
 function measured(say: CatalogSay, body: string, className = ""): string {
-  const labels = Object.fromEntries(BUDGET_KEYS.map(key => [key, say(`workbench.catalog-board.cp.b-${key}`)]));
+  const labels = Object.fromEntries(BUDGET_KEYS.map(key => [key, say(BUDGET_LABELS[key])]));
   return `<div class="mw-comp-measured">
       <p class="mw-comp-reading" data-budget-readout data-budget-limits="${escapeHtml(JSON.stringify(COMPOSITION_BUDGET))}" data-budget-labels="${escapeHtml(JSON.stringify(labels))}" aria-label="${escapeHtml(say("workbench.catalog-board.cp.budget-readout-label"))}"></p>
       <div class="mw-comp-stage ${className}" data-budget-stage>${body}</div>
@@ -58,7 +74,16 @@ export function compositionSection(say: CatalogSay): string {
         <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.cp.dont-help"), icon: "question", variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.tool-filter"), icon: "filter", variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-sort"), icon: "rows", variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-new"), icon: "plus", variant: "primary", size: "sm" })}</div></header>
       ${renderAlert({ tone: "info", title: say("workbench.catalog-board.cp.dont-banner"), actions: [{ label: say("workbench.catalog-board.cp.dont-open"), variant: "secondary", size: "sm" }] })}
       ${cards}`, "mw-comp-was");
-  const rules = `<ol class="mw-comp-rules">${["sheet", "lead", "rails", "words", "colour", "actions", "flow", "flat"].map(id => `<li><strong>${escapeHtml(say(`workbench.catalog-board.cp.rule-${id}`))}</strong><span>${escapeHtml(say(`workbench.catalog-board.cp.rule-${id}-body`))}</span></li>`).join("")}</ol>`;
+  const rules = `<ol class="mw-comp-rules">${([
+    [say("workbench.catalog-board.cp.rule-sheet"), say("workbench.catalog-board.cp.rule-sheet-body")],
+    [say("workbench.catalog-board.cp.rule-lead"), say("workbench.catalog-board.cp.rule-lead-body")],
+    [say("workbench.catalog-board.cp.rule-rails"), say("workbench.catalog-board.cp.rule-rails-body")],
+    [say("workbench.catalog-board.cp.rule-words"), say("workbench.catalog-board.cp.rule-words-body")],
+    [say("workbench.catalog-board.cp.rule-colour"), say("workbench.catalog-board.cp.rule-colour-body")],
+    [say("workbench.catalog-board.cp.rule-actions"), say("workbench.catalog-board.cp.rule-actions-body")],
+    [say("workbench.catalog-board.cp.rule-flow"), say("workbench.catalog-board.cp.rule-flow-body")],
+    [say("workbench.catalog-board.cp.rule-flat"), say("workbench.catalog-board.cp.rule-flat-body")],
+  ] as const).map(([title, body]) => `<li><strong>${escapeHtml(title)}</strong><span>${escapeHtml(body)}</span></li>`).join("")}</ol>`;
   return section("composition", escapeHtml(say("workbench.catalog-board.cp.title")), `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.cp.do-spec")), good)}
       ${specimen(escapeHtml(say("workbench.catalog-board.cp.dont-spec")), bad)}
@@ -70,12 +95,12 @@ export function compositionSection(say: CatalogSay): string {
 export function compositionLevelsSection(say: CatalogSay): string {
   const row = renderRails({ label: say("workbench.catalog-board.cp.lv-paper"), groups: [{ label: say("workbench.catalog-board.cp.g-next"), rows: [{ state: "idle", name: say("workbench.catalog-board.cp.r-review"), end: say("workbench.catalog-board.cp.d-11") }, { state: "idle", name: say("workbench.catalog-board.cp.r-faq"), end: say("workbench.catalog-board.cp.d-12") }] }] });
   const current = renderRails({ label: say("workbench.catalog-board.cp.lv-current"), groups: [{ label: say("workbench.catalog-board.cp.g-doing"), rows: [{ state: "running", name: say("workbench.catalog-board.cp.r-copy"), end: say("workbench.catalog-board.cp.d-9"), current: true }, { state: "waiting", name: say("workbench.catalog-board.cp.r-quote"), end: say("workbench.catalog-board.cp.d-10") }] }] });
-  const level = (id: string, body: string) => `<div class="mw-comp-level"><p><strong>${escapeHtml(say(`workbench.catalog-board.cp.lv-${id}`))}</strong><span>${escapeHtml(say(`workbench.catalog-board.cp.lv-${id}-body`))}</span></p><div class="mw-comp-level__body">${body}</div></div>`;
+  const level = (title: string, description: string, body: string) => `<div class="mw-comp-level"><p><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span></p><div class="mw-comp-level__body">${body}</div></div>`;
   return section("composition-levels", escapeHtml(say("workbench.catalog-board.cp.levels-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.levels-spec")), `<div class="mw-comp-levels">
-      ${level("well", renderWell({ label: say("workbench.catalog-board.cp.set-text"), rows: [{ name: say("workbench.catalog-board.cp.set-font"), value: say("workbench.catalog-board.cp.v-skin") }, { name: say("workbench.catalog-board.cp.set-density"), value: say("workbench.catalog-board.cp.v-standard") }] }))}
-      ${level("paper", row)}
-      ${level("current", current)}
-      ${level("float", `<div class="mw-comp-float">${renderMenu({ items: renderMenuItem({ label: say("workbench.catalog-board.cp.dont-open"), iconName: "arrow" }) + renderMenuItem({ label: say("workbench.catalog-board.cp.dont-hand"), iconName: "sparkles" }) })}</div>`)}
+      ${level(say("workbench.catalog-board.cp.lv-well"), say("workbench.catalog-board.cp.lv-well-body"), renderWell({ label: say("workbench.catalog-board.cp.set-text"), rows: [{ name: say("workbench.catalog-board.cp.set-font"), value: say("workbench.catalog-board.cp.v-skin") }, { name: say("workbench.catalog-board.cp.set-density"), value: say("workbench.catalog-board.cp.v-standard") }] }))}
+      ${level(say("workbench.catalog-board.cp.lv-paper"), say("workbench.catalog-board.cp.lv-paper-body"), row)}
+      ${level(say("workbench.catalog-board.cp.lv-current"), say("workbench.catalog-board.cp.lv-current-body"), current)}
+      ${level(say("workbench.catalog-board.cp.lv-float"), say("workbench.catalog-board.cp.lv-float-body"), `<div class="mw-comp-float">${renderMenu({ items: renderMenuItem({ label: say("workbench.catalog-board.cp.dont-open"), iconName: "arrow" }) + renderMenuItem({ label: say("workbench.catalog-board.cp.dont-hand"), iconName: "sparkles" }) })}</div>`)}
     </div>`)}</div>`);
 }
 
@@ -90,7 +115,7 @@ export function compositionSettingsSection(say: CatalogSay): string {
 
 /** How to interpret the sample measurements. */
 export function compositionBudgetSection(say: CatalogSay): string {
-  const rows = BUDGET_KEYS.map(key => `<tr><th scope="row">${escapeHtml(say(`workbench.catalog-board.cp.b-${key}`))}</th><td>≤ ${COMPOSITION_BUDGET[key]}</td><td>${escapeHtml(say(`workbench.catalog-board.cp.b-${key}-why`))}</td></tr>`).join("");
+  const rows = BUDGET_KEYS.map(key => `<tr><th scope="row">${escapeHtml(say(BUDGET_LABELS[key]))}</th><td>≤ ${COMPOSITION_BUDGET[key]}</td><td>${escapeHtml(say(BUDGET_REASONS[key]))}</td></tr>`).join("");
   return section("composition-budget", escapeHtml(say("workbench.catalog-board.cp.budget-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.budget-spec")), `<table class="mw-comp-budget"><tbody>${rows}</tbody></table><p class="mw-comp-note">${escapeHtml(say("workbench.catalog-board.cp.budget-note"))}</p>`)}</div>`);
 }
 

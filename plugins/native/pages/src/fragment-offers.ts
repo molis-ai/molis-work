@@ -66,14 +66,14 @@ const COMMAND: Readonly<Record<string, { command: string; style?: string }>> = {
 };
 
 /**
- * Prepare every applicable choice's complete input. For the whole document (`object`), `readText` gives its current
+ * Prepare every applicable choice's complete input. For the whole document (`object`), `readDocumentText` gives its current
  * text from the provider's own store; nothing else is read, and nothing is written.
  */
-export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: string, providerId?: string, readText?: (id: string) => string | null): FragmentActionOffer[] {
+export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: string, providerId?: string, readDocumentText?: (id: string) => string | null): FragmentActionOffer[] {
   const { fragment } = input;
   if (fragment.object.kind !== kind) return [];
   const roles = fragment.targets.map(target => target.role);
-  const joined = fragment.granularity === "object" ? readText?.(fragment.object.id) ?? fragment.targets[0]?.text ?? ""
+  const joined = fragment.granularity === "object" ? readDocumentText?.(fragment.object.id) ?? fragment.targets[0]?.text ?? ""
     : fragment.targets.length > 1
       ? fragment.targets.map((target, index) => `【第 ${index + 1} 段】\n${target.text}`).join("\n\n")
       : fragment.targets[0]?.text ?? "";

@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPages } from "./request.js";
 import type { WorkflowActionStep } from "../model.js";
-import { WORKFLOW_PAYLOAD_FIELDS, TOKEN_LABELS } from "../template-fields.js";
+import { WORKFLOW_PAYLOAD_FIELDS, tokenLabel } from "../template-fields.js";
 import { ruleKey } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -50,7 +50,7 @@ function formHtml(draft: StepDraft, choice: ActionChoice | undefined) {
     const named = field.title || field.name;
     const mappable = field.type === "string" && !field.enum;
     const options = (field.required ? (current === "" ? `<option value="" selected disabled>${esc(uiText.text("workflows.step.pick-source"))}</option>` : "") : `<option value=""${current === "" ? " selected" : ""}>${esc(uiText.text("workflows.step.leave-empty"))}</option>`)
-      + (mappable ? WORKFLOW_PAYLOAD_FIELDS.map((key) => `<option value="from:${key}"${current === "from:" + key ? " selected" : ""}>${esc(uiText.text("workflows.step.from-handed", { field: uiText.text(TOKEN_LABELS[key]) }))}</option>`).join("") : "")
+      + (mappable ? WORKFLOW_PAYLOAD_FIELDS.map((key) => `<option value="from:${key}"${current === "from:" + key ? " selected" : ""}>${esc(uiText.text("workflows.step.from-handed", { field: tokenLabel(key, uiText.text) }))}</option>`).join("") : "")
       + `<option value="value"${current === "value" ? " selected" : ""}>${esc(uiText.text("workflows.step.fixed-value"))}</option>`;
     let valueEl = "";
     if (source && "value" in source) {

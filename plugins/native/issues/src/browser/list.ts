@@ -6,7 +6,9 @@ import type { IssuesPage, IssueSummary, Pending } from "./types.js";
 
 const t = globalThis.t;
 
-export const KIND_KEYS: Record<string, string> = { bug: "issues.kind.bug", experience: "issues.kind.experience", feature: "issues.kind.feature" };
+const KIND_KEYS: Record<string, string> = { bug: "issues.kind.bug", experience: "issues.kind.experience", feature: "issues.kind.feature" };
+
+export const kindLabel = (type: string) => KIND_KEYS[type] ? t.text(KIND_KEYS[type]!) : type;
 
 const MINUTE_MS = 60_000;
 
@@ -27,7 +29,7 @@ export function installList(page: IssuesPage): void {
     '<li><button type="button" class="issues-row"' + (id === state.fresh ? " data-craft-new" : "") + ' data-issue-id="' + esc(id) + '"'
     + (kind ? ' data-state="' + kind + '"' : "") + ">" + (kind ? '<span data-mw-state="' + (kind === "organizing" ? "running" : "answer") + '" aria-hidden="true"></span>' : "")
     + "<span><b>" + esc(title) + "</b><small>" + esc(meta) + "</small></span></button></li>";
-  const savedRow = (issue: IssueSummary) => row(issue.id, issue.title, [KIND_KEYS[issue.type] ? t.text(KIND_KEYS[issue.type]!) : issue.type, when(issue.created_at), issue.context?.page?.title?.split(" · ")[0],
+  const savedRow = (issue: IssueSummary) => row(issue.id, issue.title, [kindLabel(issue.type), when(issue.created_at), issue.context?.page?.title?.split(" · ")[0],
     issue.image_count ? t.text("issues.list.shot-count", { count: issue.image_count }) : ""].filter(Boolean).join(" · "));
 
   page.render = () => {

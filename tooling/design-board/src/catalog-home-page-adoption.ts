@@ -35,58 +35,55 @@ export const HOME_PAGE_ADOPTION_BOARD_STYLES = HOME_PAGE_ADOPTION_STYLES + `
 `;
 
 function sampleChecks(say: Say, kind: "passed" | "failed" | "conflict" | "dep-off"): CheckSummaryItem[] {
-  const c = (key: string) => say(`workbench.catalog-home-adoption.${key}`);
   const items: CheckSummaryItem[] = [
-    { state: kind === "failed" ? "failed" : "done", text: c(kind === "failed" ? "check-public-failed" : "check-public-ok") },
-    { state: "done", text: c("check-sandbox-ok") },
-    { state: "done", text: c("check-scope-ok") },
-    { state: "done", text: c("check-layout-ok") },
+    { state: kind === "failed" ? "failed" : "done", text: say(kind === "failed" ? "workbench.catalog-home-adoption.check-public-failed" : "workbench.catalog-home-adoption.check-public-ok") },
+    { state: "done", text: say("workbench.catalog-home-adoption.check-sandbox-ok") },
+    { state: "done", text: say("workbench.catalog-home-adoption.check-scope-ok") },
+    { state: "done", text: say("workbench.catalog-home-adoption.check-layout-ok") },
   ];
   if (kind === "dep-off") {
-    items.push({ state: "waiting", text: c("check-dep-off-note") });
+    items.push({ state: "waiting", text: say("workbench.catalog-home-adoption.check-dep-off-note") });
   }
   return items;
 }
 
 function compareAdoptBarSection(say: Say): string {
-  const c = (key: string) => say(`workbench.catalog-home-adoption.${key}`);
-  const discard = renderButton({ label: c("discard-draft"), variant: "ghost", size: "sm" });
-  const frame = (bar: string) => `<div data-compare-frame><p>${c("compare-frame-placeholder")}</p>${bar}</div>`;
+  const discard = renderButton({ label: say("workbench.catalog-home-adoption.discard-draft"), variant: "ghost", size: "sm" });
+  const frame = (bar: string) => `<div data-compare-frame><p>${say("workbench.catalog-home-adoption.compare-frame-placeholder")}</p>${bar}</div>`;
 
   const ready = frame(renderCompareAdoptBar({
-    summary: renderCheckSummary({ id: "board-cmp-ready", label: c("status-passed"), tone: "done", state: "done", items: sampleChecks(say, "passed") }),
+    summary: renderCheckSummary({ id: "board-cmp-ready", label: say("workbench.catalog-home-adoption.status-passed"), tone: "done", state: "done", items: sampleChecks(say, "passed") }),
     actions: discard,
-    primary: renderButton({ label: c("adopt-ellipsis"), variant: "primary", size: "sm", key: "↵" }),
+    primary: renderButton({ label: say("workbench.catalog-home-adoption.adopt-ellipsis"), variant: "primary", size: "sm", key: "↵" }),
   }));
   const failed = frame(renderCompareAdoptBar({
-    summary: renderCheckSummary({ id: "board-cmp-failed", label: c("status-failed"), tone: "blocked", state: "failed", items: sampleChecks(say, "failed") }),
+    summary: renderCheckSummary({ id: "board-cmp-failed", label: say("workbench.catalog-home-adoption.status-failed"), tone: "blocked", state: "failed", items: sampleChecks(say, "failed") }),
     actions: discard,
-    primary: renderButton({ label: c("adopt-ellipsis"), variant: "primary", size: "sm", key: "↵", disabled: true, attrs: { title: c("adopt-disabled-check") } }),
+    primary: renderButton({ label: say("workbench.catalog-home-adoption.adopt-ellipsis"), variant: "primary", size: "sm", key: "↵", disabled: true, attrs: { title: say("workbench.catalog-home-adoption.adopt-disabled-check") } }),
   }));
   const conflict = frame(renderCompareAdoptBar({
-    summary: renderCheckSummary({ id: "board-cmp-conflict", label: c("status-conflict"), tone: "attention", state: "conflict", items: sampleChecks(say, "conflict") }),
+    summary: renderCheckSummary({ id: "board-cmp-conflict", label: say("workbench.catalog-home-adoption.status-conflict"), tone: "attention", state: "conflict", items: sampleChecks(say, "conflict") }),
     actions: discard,
-    primary: renderButton({ label: c("adopt-ellipsis"), variant: "primary", size: "sm", key: "↵", disabled: true, attrs: { title: c("adopt-disabled-conflict") } }),
+    primary: renderButton({ label: say("workbench.catalog-home-adoption.adopt-ellipsis"), variant: "primary", size: "sm", key: "↵", disabled: true, attrs: { title: say("workbench.catalog-home-adoption.adopt-disabled-conflict") } }),
   }));
 
-  return section("compare-adopt-bar", c("section-compare-adopt-bar"), `<div class="mw-catalog__specimens">
-    ${specimen(c("specimen-compare-ready"), ready)}
-    ${specimen(c("specimen-compare-failed"), failed)}
-    ${specimen(c("specimen-compare-conflict"), conflict)}
+  return section("compare-adopt-bar", say("workbench.catalog-home-adoption.section-compare-adopt-bar"), `<div class="mw-catalog__specimens">
+    ${specimen(say("workbench.catalog-home-adoption.specimen-compare-ready"), ready)}
+    ${specimen(say("workbench.catalog-home-adoption.specimen-compare-failed"), failed)}
+    ${specimen(say("workbench.catalog-home-adoption.specimen-compare-conflict"), conflict)}
   </div>`);
 }
 
 function checkSummarySection(say: Say): string {
-  const c = (key: string) => say(`workbench.catalog-home-adoption.${key}`);
   const statesRow = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${[
-    renderCheckSummary({ id: "board-chk-passed", label: c("status-passed"), tone: "done", state: "done", placement: "down", items: sampleChecks(say, "passed") }),
-    renderCheckSummary({ id: "board-chk-failed", label: c("status-failed"), tone: "blocked", state: "failed", placement: "down", items: sampleChecks(say, "failed") }),
-    renderCheckSummary({ id: "board-chk-conflict", label: c("status-conflict"), tone: "attention", state: "conflict", placement: "down", items: sampleChecks(say, "conflict") }),
-    renderCheckSummary({ id: "board-chk-dep", label: c("status-dep-off"), tone: "hold", state: "waiting", placement: "down", items: sampleChecks(say, "dep-off") }),
+    renderCheckSummary({ id: "board-chk-passed", label: say("workbench.catalog-home-adoption.status-passed"), tone: "done", state: "done", placement: "down", items: sampleChecks(say, "passed") }),
+    renderCheckSummary({ id: "board-chk-failed", label: say("workbench.catalog-home-adoption.status-failed"), tone: "blocked", state: "failed", placement: "down", items: sampleChecks(say, "failed") }),
+    renderCheckSummary({ id: "board-chk-conflict", label: say("workbench.catalog-home-adoption.status-conflict"), tone: "attention", state: "conflict", placement: "down", items: sampleChecks(say, "conflict") }),
+    renderCheckSummary({ id: "board-chk-dep", label: say("workbench.catalog-home-adoption.status-dep-off"), tone: "hold", state: "waiting", placement: "down", items: sampleChecks(say, "dep-off") }),
   ].join("")}</div>`;
   const openSample = `<div data-check-open-stage>${renderCheckSummary({
     id: "board-chk-open",
-    label: c("status-passed"),
+    label: say("workbench.catalog-home-adoption.status-passed"),
     tone: "done",
     state: "done",
     placement: "down",
@@ -94,41 +91,40 @@ function checkSummarySection(say: Say): string {
     items: sampleChecks(say, "passed"),
   })}</div>`;
 
-  return section("check-summary", c("section-check-summary"), `<div class="mw-catalog__specimens">
-    ${specimen(c("specimen-check-states"), statesRow)}
-    ${specimen(c("specimen-check-open"), openSample)}
+  return section("check-summary", say("workbench.catalog-home-adoption.section-check-summary"), `<div class="mw-catalog__specimens">
+    ${specimen(say("workbench.catalog-home-adoption.specimen-check-states"), statesRow)}
+    ${specimen(say("workbench.catalog-home-adoption.specimen-check-open"), openSample)}
   </div>`);
 }
 
 function editConflictSection(say: Say): string {
-  const c = (key: string) => say(`workbench.catalog-home-adoption.${key}`);
   const pending = renderEditConflict({
-    title: c("conflict-title"),
-    body: c("conflict-body"),
-    mineLabel: c("conflict-mine-label"),
-    mineValue: c("conflict-mine-value"),
-    nextLabel: c("conflict-next-label"),
-    nextValue: c("conflict-next-value"),
+    title: say("workbench.catalog-home-adoption.conflict-title"),
+    body: say("workbench.catalog-home-adoption.conflict-body"),
+    mineLabel: say("workbench.catalog-home-adoption.conflict-mine-label"),
+    mineValue: say("workbench.catalog-home-adoption.conflict-mine-value"),
+    nextLabel: say("workbench.catalog-home-adoption.conflict-next-label"),
+    nextValue: say("workbench.catalog-home-adoption.conflict-next-value"),
     choices: [
-      { label: c("conflict-keep-mine"), variant: "secondary" },
-      { label: c("conflict-use-new"), variant: "secondary" },
-      { label: c("conflict-merge-edit"), variant: "ghost" },
+      { label: say("workbench.catalog-home-adoption.conflict-keep-mine"), variant: "secondary" },
+      { label: say("workbench.catalog-home-adoption.conflict-use-new"), variant: "secondary" },
+      { label: say("workbench.catalog-home-adoption.conflict-merge-edit"), variant: "ghost" },
     ],
   });
   const narrow = `<div style="width:min(320px,100%)">${pending}</div>`;
   const resolved = renderEditConflict({
-    title: c("conflict-title"),
-    mineLabel: c("conflict-mine-label"),
-    mineValue: c("conflict-mine-value"),
-    nextLabel: c("conflict-next-label"),
-    nextValue: c("conflict-next-value"),
-    resolved: { text: c("conflict-resolved-text"), changeLabel: c("conflict-change-choice") },
+    title: say("workbench.catalog-home-adoption.conflict-title"),
+    mineLabel: say("workbench.catalog-home-adoption.conflict-mine-label"),
+    mineValue: say("workbench.catalog-home-adoption.conflict-mine-value"),
+    nextLabel: say("workbench.catalog-home-adoption.conflict-next-label"),
+    nextValue: say("workbench.catalog-home-adoption.conflict-next-value"),
+    resolved: { text: say("workbench.catalog-home-adoption.conflict-resolved-text"), changeLabel: say("workbench.catalog-home-adoption.conflict-change-choice") },
   });
 
-  return section("edit-conflict", c("section-edit-conflict"), `<div class="mw-catalog__specimens">
-    ${specimen(c("specimen-conflict-pending"), pending)}
-    ${specimen(c("specimen-conflict-narrow"), narrow)}
-    ${specimen(c("specimen-conflict-resolved"), resolved)}
+  return section("edit-conflict", say("workbench.catalog-home-adoption.section-edit-conflict"), `<div class="mw-catalog__specimens">
+    ${specimen(say("workbench.catalog-home-adoption.specimen-conflict-pending"), pending)}
+    ${specimen(say("workbench.catalog-home-adoption.specimen-conflict-narrow"), narrow)}
+    ${specimen(say("workbench.catalog-home-adoption.specimen-conflict-resolved"), resolved)}
   </div>`);
 }
 

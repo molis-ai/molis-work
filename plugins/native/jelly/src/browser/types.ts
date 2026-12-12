@@ -45,5 +45,5 @@ export interface JellyState {
   categoriesOpen: boolean;
   /** Words the page says where the asked-for item would have been (a gone entry or note), until the next click. */
   /** Words that stay at the top until the next click: a text key of Jelly's, or what the platform said about a refused read. */
-  notice: { key: string } | { text: string } | null;
+  notice: { gone: true } | { text: string } | null;
 }

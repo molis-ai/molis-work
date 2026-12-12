@@ -15,6 +15,8 @@ All model calls and Agent turns flow through Local Host → `horizontal/agent-ho
 | Model choice, credentials, identity, authority, call records | Local Host |
 | Inference, Agent runs, role freezing, review queues, budgets, MCP, task board | `horizontal/agent-host` |
 
+When changing execution or feedback, [reuse platform work records](../../docs/horizontal/observation.md#integration). The Host records inference usage and the Agent adapter records run events. Keep the actual prompt, Skill and material evidence tied to the run when available. A tool attempt, a committed business change and a later correction answer different questions. Use the owner's receipt for the change. Leave attribution unknown when concurrent attempts cannot be distinguished. Keep trials and replays out of real outcomes.
+
 ## Context over Control & Prompt Hygiene
 
 - **Context over Control**: When AI behavior falls short, improve goal clarity, truthful tool receipts, and structured state rather than adding keyword routers, broad regex blocks, or stacking "NEVER do X" prohibitions in the system prompt.

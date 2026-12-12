@@ -24,6 +24,8 @@ For a view, start with [ui.md](ui.md). Identify what the person is doing before 
 
 ## Non-Mechanical Plugin Craft Rules
 
+**Work records.** For changes that affect evaluation, learning from corrections or proactive assistance, check the existing actions and receipts first. If they already answer the question, skip extra reporting. Use [optional reporting](elements.md#work-records) for outcomes only the plugin can confirm, such as the saved revision or a later reversal.
+
 For a draft outside an action handler, call the platform action `agent.draft-text` with `services.actions.invoke(agentHostCapabilities.draftText, { purpose, prompt, material, output: { schema } })`. Supply the plugin's registered prompt id. Read `value` on success and keep `text` when `json_invalid` is true. Omit `output` for a plain text draft.
 
 1. **Identity, no versions & no eager startup grant loops**: Identify by lowercase `plugin_uuid`; write only the top-level fields of `PluginManifest`. Packing and installing refuse an unknown field by name. Same-UUID replacement does not lock `databases.partition` schema (D11); plugins add incremental tables/columns on open, and breaking upgrades may optionally ship as a new UUID with `supersedes`. Do **not** eagerly call `context.requireGrant(...)` in a loop for every Manifest permission during `start()` (`P1-34`) — check grants per action call so partially granted plugins stay usable.

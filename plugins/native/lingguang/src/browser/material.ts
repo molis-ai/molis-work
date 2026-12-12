@@ -1,4 +1,4 @@
-import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, required } from "./dom.js";

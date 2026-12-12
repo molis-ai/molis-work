@@ -180,6 +180,37 @@ test("UPP-31 a Todo deletion replicates without touching another item, and the o
   assert.deepEqual(overview(b), [second.id]);
 });
 
+test("Todo rejects broken nested records before replacing the item, history or overview", async t => {
+  const f = fixture(t), [a, b] = f.stores, remote = f.replicas[1]!;
+  const overview = () => b!.database().all("SELECT * FROM molis_overview_rows ORDER BY row_id");
+  const cases = [
+    ["sources_json", [null]], ["sources_json", [{ title: "Incomplete source" }]],
+    ["links_json", [null]], ["links_json", [{ kind: "goal", title: "Missing subject" }]],
+    ["waiting_json", { who: "A" }], ["edited_fields_json", ["unknown"]],
+    ["before_json", { link_added: { kind: "goal", subject: null } }],
+  ] as const;
+  for (const [field, value] of cases) {
+    const first = a!.create({ title: "Original " + field }, access).item;
+    remote.receive(f.take());
+    const item = b!.get(first.id, access), history = b!.history(first.id, access), rows = overview();
+    a!.update(first.id, { title: "Should not arrive" }, access);
+    const edit = f.take();
+    const bad = structuredClone(edit.value) as { item: Record<string, string>; changes: { before_json: string | null }[] };
+    if (field === "before_json") bad.changes.at(-1)!.before_json = JSON.stringify(value);
+    else bad.item[field] = JSON.stringify(value);
+    remote.receive({ ...edit, value: bad });
+    assert.equal(remote.conflicts().find(conflict => conflict.key === edit.key)?.reason, "todo.error.sync_record_invalid", field);
+    assert.deepEqual(b!.get(first.id, access), item);
+    assert.deepEqual(b!.history(first.id, access), history);
+    assert.deepEqual(overview(), rows);
+  }
+  const valid = a!.create({ title: "Valid item", waiting: { who: "Ada", what: "Review", follow_up_on: "2026-12-15" } }, access).item;
+  a!.link(valid.id, { add: { kind: "goal", title: "Plan", subject: { kind: "goal", id: "g" }, open: null, relation: null, outcome: null } }, access);
+  remote.receive(f.take());
+  const found = await actionsFor(b!).invoke(todoActions.list, { view: "search", query: "Ada" });
+  assert.deepEqual(found.items.map(item => [item.id, item.links[0]?.title]), [[valid.id, "Plan"]]);
+});
+
 test("Todo concurrent edits conflict and malformed payload cannot replace valid data", t => {
   const f = fixture(t), [a, b] = f.stores;
   const item = a!.create({ title: "初稿" }, access).item;

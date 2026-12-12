@@ -5842,6 +5842,7 @@
     "workbench.settings-plugins.replace-content": "プラグインを置き換え",
     "workbench.settings-plugins.installed-plugins": "インストール済みプラグイン",
     "workbench.settings-plugins.loading": "読み込み中…",
+    "workbench.settings-plugins.personal-space-unknown": "個人スペースにもインストールされているプラグインは、まだ確認できていません。",
     "workbench.settings-plugins.local-folders": "ローカルフォルダ",
     "workbench.settings-plugins.needs-no-extra-permission": "追加の権限は不要です",
     "workbench.settings-plugins.no-agreements": "同意記録はありません",

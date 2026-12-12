@@ -1,4 +1,4 @@
-import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";
+import { isSkippedFolder, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
@@ -267,14 +267,6 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
 
 /** [L5] Recursion safety cap against extreme nested directory trees; any skipped branch is surfaced via `omitted`. */
 const LIST_L5_MAX_DEPTH = 64;
-const MEDIA: Record<string, string> = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", json: "application/json", ts: "text/typescript", tsx: "text/typescript",
-  js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html", yml: "application/yaml", yaml: "application/yaml", py: "text/x-python",
-  csv: "text/csv", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", pdf: "application/pdf" };
-const mediaOf = (name: string) => {
-  const dot = name.lastIndexOf(".");
-  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-  return Object.hasOwn(MEDIA, ext) ? MEDIA[ext]! : "text/plain";
-};
 
 /**
  * The project's folders as a side panel file source (materials-ui-contract §6): every folder listed under its own name, and a file
@@ -298,7 +290,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
           if (entry.kind !== "file") continue;
           const id = workspaceFileSubjectId(folder.workspace_id, entry.path);
           files.push({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id }, revision: id, title: entry.name, folder: [folder.display_name, ...entry.path.slice(0, -1)],
-            media_type: mediaOf(entry.name), size: null, updated_at: null, open: { surface: MATERIALS_SURFACE, id } });
+            media_type: materialFormatOf(entry.name)?.mime ?? "text/plain", size: null, updated_at: null, open: { surface: MATERIALS_SURFACE, id } });
         }
       };
       for (const folder of (await folders(call)).directories) await walk(folder, [], 0);
@@ -310,9 +302,9 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       // A file named by another device's folder reads from the folder the person named for it here (SSC-26).
       const named = resolveWorkspaceFileSubject({ id: String(input.subject?.id ?? "") }, await folders(call));
       if (!named) throw unavailable("这个文件不在当前项目的文件夹里");
-      const title = named.path.at(-1) ?? "文件", media = mediaOf(title);
-      // Pictures and PDFs are shown as they are; everything else, SVG included, as text.
-      const whole = (media.startsWith("image/") && media !== "image/svg+xml") || media === "application/pdf";
+      const title = named.path.at(-1) ?? "文件", format = materialFormatOf(title), media = format?.mime ?? "text/plain";
+      // Only inline images and PDFs need the original bytes. SVG stays on the text path.
+      const whole = (format?.linked_media && media.startsWith("image/") && media !== "image/svg+xml") || media === "application/pdf";
       let result: WorkspaceFileResult;
       if (whole) {
         if (!ports.bytes) throw new ActionError("actions.service_unavailable", "这里不能预览整份文件");
@@ -330,7 +322,8 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
             ? readWorkbenchText("common.presentation.forbidden")
             : readWorkbenchText("workbench.side-panel-files.cannot-preview-here");
       // A text file too long for one read is named by its size, the revision a windowed read answers to; the reader reads it on.
-      return fileContentOf({ subject: input.subject, revision: result.outcome === "too-large" ? `size:${result.bytes}` : "unreadable", title, media_type: "text/plain", text: why });
+      return fileContentOf({ subject: input.subject, revision: result.outcome === "too-large" ? `size:${result.bytes}` : "unreadable",
+        title, media_type: result.outcome === "binary" ? media : "text/plain", text: why });
     }),
     // A project-folder file's context by the shared subject protocol (Placement follows it into a Goal): its text page by page under
     // the caller's folder authority, and the revision a live reference compares with (the content's SHA, or its size when too long).

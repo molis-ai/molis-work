@@ -2,7 +2,8 @@ import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { TODO_STATUSES } from "./contract.js";
 import { removeTodoOverview, writeTodoOverview } from "./overview.js";
-import { fromRow, isTodoMarks, itemRows } from "./store-support.js";
+import type { ItemRow } from "./store-support.js";
+import { incomingTodo, validTodoPatch } from "./incoming-todo.js";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 
@@ -90,14 +91,14 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
       for (const change of wire.changes) insert(db, "todo_changes", changeColumns, { ...change, revision_after: Number(change.revision_after) + offset });
       const insertRequest = db.prepare("INSERT OR IGNORE INTO todo_requests (" + requestColumns.join(",") + ") VALUES (" + requestColumns.map(() => "?").join(",") + ")");
       for (const request of wire.requests) insertRequest.run(...requestColumns.map(column => request[column] as string | number | null));
-      for (const row of itemRows([db.prepare("SELECT * FROM todo_items WHERE id=?").get(id)])) writeTodoOverview(overview, fromRow(row));
+      writeTodoOverview(overview, { ...wire.decoded, revision });
     },
   };
  }
  };
 }
 
-function validate(value: unknown, id: string, spaceId: string): { item: Row; changes: Row[]; requests: Row[] } {
+function validate(value: unknown, id: string, spaceId: string) {
   const wire = object(value);
   exact(wire, ["format", "spaceId", "item", "changes", "requests"]);
   if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("todo.error.sync_space_mismatch", "scope");
@@ -113,12 +114,7 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
     !optionalInstant(item.completed_at) ||
     (item.other_title !== null && typeof item.other_title !== "string")) invalid();
   if (item.due_time && !item.due_date) invalid();
-  const waiting = item.waiting_json === null ? null : parse(item.waiting_json);
-  if (waiting !== null && (!waiting || typeof waiting !== "object" || Array.isArray(waiting))) invalid();
-  for (const field of ["sources_json", "links_json", "edited_fields_json"] as const) {
-    if (!Array.isArray(parse(item[field]))) invalid();
-  }
-  if (!isTodoMarks(parse(item.notes_marks_json))) invalid();
+  const decoded = incomingTodo(item as ItemRow, invalid);
   if (!Array.isArray(wire.changes) || !Array.isArray(wire.requests)) invalid();
   const changes = wire.changes.map(row => object(row) as Row);
   const requests = wire.requests.map(row => object(row) as Row);
@@ -133,8 +129,8 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
       Number(change.revision_after) > Number(item.revision) ||
       (change.batch_id !== null && typeof change.batch_id !== "string") ||
       (change.reverted_by !== null && typeof change.reverted_by !== "string") ||
-      (change.before_json !== null && !plain(parse(change.before_json))) ||
-      !plain(parse(change.after_json))) invalid();
+      (change.before_json !== null && !validTodoPatch(parse(change.before_json))) ||
+      !validTodoPatch(parse(change.after_json))) invalid();
     seenChanges.add(change.change_id);
   }
   for (const request of requests) {
@@ -144,7 +140,7 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
       request.item_id !== id || !stamp(request.created_at)) invalid();
     seenRequests.add(request.request_id);
   }
-  return { item, changes, requests };
+  return { item, decoded, changes, requests };
 }
 
 function insert(db: PluginSyncBusinessDatabase, table: string, columns: readonly string[], row: Row): void {

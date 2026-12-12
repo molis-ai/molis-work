@@ -562,6 +562,30 @@ test("113-B2 mainline includes every due reminder and the planned item after the
   assert.deepEqual(events.filter(event => !event.needs_attention).map(event => event.subject.id), [planned.id]);
 });
 
+test("placement rejects damaged nested values without claiming the target or the retry", async t => {
+  const f = fixture(t);
+  const { item } = await f.inA.invoke(actions.create, { title: "Verify transfer" });
+  const { record } = await f.inA.invoke(actions.placementExport, { subject: { kind: "todo_item", id: item.id } });
+  const move = { kind: "todo_item", request_id: "carry-verified", target_id: item.id };
+  const source = JSON.parse(String(record.sources_json))[0];
+  const changes = JSON.parse(String(record.changes_json));
+  for (const invalid of [
+    { sources_json: "[null]" }, { sources_json: JSON.stringify([{ ...source, label_ref: null }]) },
+    { links_json: "[null]" }, { links_json: JSON.stringify([{ kind: "todo", title: "No subject" }]) },
+    { edited_fields_json: "[null]" }, { waiting_json: "[]" },
+    { changes_json: JSON.stringify([{ ...changes[0], before: { sources: [null] } }]) },
+  ]) {
+    await assert.rejects(f.me.invoke(actions.placementPut, { ...move, record: { ...record, ...invalid } }), { code: "todo.invalid" });
+  }
+  assert.deepEqual(f.store.database().all("SELECT row_id FROM molis_overview_rows"), []);
+  assert.deepEqual(f.store.database().all("SELECT item_id FROM todo_changes"), []);
+  assert.deepEqual(titles(await f.me.invoke(actions.list, { view: "all" })), []);
+  await f.me.invoke(actions.placementPut, { ...move, record });
+  assert.deepEqual(titles(await f.me.invoke(actions.list, { view: "search", query: source.title })), [item.title]);
+  const details = await f.agent.invoke(todoSearchActions.subject, { subject_id: item.id });
+  assert.ok(details.content.includes(source.title));
+});
+
 test("placement carries a todo between partitions: a move keeps its id, dates and history; a copy is a new todo; links to todos here stay behind", async t => {
   const f = fixture(t);
   const other = (await f.inA.invoke(actions.create, { title: "留在 A 的事" })).item;

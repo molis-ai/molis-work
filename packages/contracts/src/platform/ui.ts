@@ -330,6 +330,9 @@ export const UI_PAGE_ROUTE_PARAM_LIMIT = 256;
 /** R8, C-10: only content rendered by the declared route owner can be returned to its frame. */
 export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";
 
+/** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
+export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
+
 /**
  * A page the plugin answers at a GET path of the project (T-116, PG-060), declared as data so that the Host matches it with one matcher
  * and knows no plugin by name for it. `path` is "/" or segments joined by "/", each a lowercase literal or `:name` (one non-empty,

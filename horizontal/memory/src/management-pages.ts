@@ -29,15 +29,20 @@ export class MemoryManagementPages {
   async changes(caller: MemoryCaller, filter: { scope?: MemoryScope | "all"; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> {
     const scopes = this.ports.scopes.scopesFor(caller, filter.scope && filter.scope !== "all" ? [filter.scope] : undefined, true);
     const owners = new Set(scopes.map(where => `${where.scope}:${where.owner}`));
-    const changes = this.ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)) * (filter.work_id ? 4 : 1))
-      .filter(change => owners.has(`${change.scope}:${change.owner}`) && (!filter.work_id || change.work?.work_id === filter.work_id));
-    if (!caller.memory_session) return changes.slice(0, filter.limit ?? 50).map(changeView);
-    const unchanged = await this.ports.backend.withCaller(caller).observeWrites(), identities = new Set<string>();
-    for (const where of scopes) for (const located of await this.ports.scopes.located(caller, where.scope, where.owner))
-      identities.add(JSON.stringify([where.scope, where.owner, located.entry.memory_id]));
-    caller.signal?.throwIfAborted(); unchanged();
-    return changes.filter(change => change.memory_id && identities.has(JSON.stringify([change.scope, change.owner, change.memory_id])))
-      .slice(0, filter.limit ?? 50).map(changeView);
+    if (!owners.size) return [];
+    const identities = caller.memory_session ? new Set<string>() : undefined;
+    if (identities) {
+      const unchanged = await this.ports.backend.withCaller(caller).observeWrites();
+      for (const where of scopes) for (const located of await this.ports.scopes.located(caller, where.scope, where.owner))
+        identities.add(JSON.stringify([where.scope, where.owner, located.entry.memory_id]));
+      unchanged();
+    }
+    caller.signal?.throwIfAborted();
+    return this.ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
+      ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}),
+      include: ({ scope, owner, memory_id }) => owners.has(`${scope}:${owner}`)
+        && (!identities || (!!memory_id && identities.has(JSON.stringify([scope, owner, memory_id])))),
+    }).map(changeView);
   }
 
   async history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> {

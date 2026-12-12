@@ -1,11 +1,11 @@
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { sessionsActions, sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { ContextOnboardingPorts } from "./context-onboarding-service.js";
 import type { ContextJourney, ContextSource, ImportFile } from "./context-onboarding-store.js";
 import { prepareContextDocument } from "./context-onboarding-documents.js";
 import { readOnboardingSessions, sessionKeyOf, sessionReadRefusal } from "./context-onboarding-sessions.js";
 import { readContextSource } from "./context-onboarding-sources.js";
-import { diskFull, hasStagedText, stagedFileSize } from "./context-onboarding-staging.js";
+import { diskFull, hasStagedText, stageContextUpload, stagedFileSize } from "./context-onboarding-staging.js";
 
 export type SessionReadGuard = { revision: string; check: () => Promise<void> };
 
@@ -21,7 +21,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
   const readSessionsSource = async () => {
     const client = await sessionClient();
     readScope = (await client.invoke(sessionsActions.historyAuthorize, { session_keys: [] })).scope_revision;
-    const read = await readOnboardingSessions(client, signal);
+    const read = await readOnboardingSessions(client, signal, async bytes => (await stageContextUpload(home, journey.id, bytes)).sha256);
     if ("refused" in read) throw new Error(read.refused);
     return read;
   };
@@ -48,12 +48,14 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       const titles: Record<string, string> = sessions?.titles ?? {};
       const input = sessions ?? await (ports.readSource ?? readContextSource)(home, source, signal);
       signal.throwIfAborted();
+      // Session order can change between runs, even with the same count. Resume those by key and staged digest below.
       const reusedByPath = new Map((source.reused_references ?? []).map(r => [r.path, r]));
-      const reading = source.reading?.total === input.files.length
+      if (sessions) for (const ref of source.reading?.references ?? []) reusedByPath.set(ref.path, ref);
+      const reading = !sessions && source.reading?.total === input.files.length
         ? source.reading
         : { done: 0, total: input.files.length, references: [], issues: [], held_secrets: [] };
       const counted = Boolean(source.files?.length);
-      const sizeOf = async (file: ImportFile) => { if (counted) return stagedSize(file); const size = file.bytes?.length ?? 0; bytes.total += size; return size; };
+      const sizeOf = async (file: ImportFile) => { if (counted) return stagedSize(file); const size = file.bytes?.length ?? await stagedSize(file); bytes.total += size; return size; };
       for (const file of input.files.slice(0, reading.done)) bytes.done += await sizeOf(file);
       source.reading = reading; save();
       // The checkpoint is written every 100 files or every second, whichever comes first: the row holds every reference so far, so a
@@ -100,16 +102,29 @@ export async function readContextMaterials(home: string, journey: ContextJourney
   if (sessionSource?.references?.length && (!readScope || !sessionSource.error)) {
     try {
       const client = await sessionClient();
-      const input = { session_keys: [...new Set(sessionSource.references.flatMap(ref => ref.session_key ? [ref.session_key] : []))] };
-      if (!input.session_keys.length) throw sessionsErrors.scope_changed("已读材料缺少会话来源");
-      const authorization = await client.invoke(sessionsActions.historyAuthorize, input);
-      if (readScope && authorization.scope_revision !== readScope) throw sessionsErrors.scope_changed("外部会话读取许可已变化");
-      sessionGuard = { revision: authorization.revision, check: async () => {
-        assertCurrent();
-        const current = await client.invoke(sessionsActions.historyAuthorize, input);
-        signal.throwIfAborted();
-        assertCurrent();
-        if (current.revision !== authorization.revision) throw sessionsErrors.scope_changed("外部会话读取许可已变化");
+      const keys = [...new Set(sessionSource.references.map(ref => {
+        if (!ref.session_key) throw sessionsErrors.scope_changed("已读材料缺少会话来源");
+        return ref.session_key;
+      }))];
+      // Each authorization covers at most one list page. Check every batch against the same scope, including on resume.
+      const authorize = async () => {
+        const revisions: string[] = [];
+        for (let start = 0; start < keys.length; start += EXTERNAL_SESSION_LIST_MAX) {
+          signal.throwIfAborted();
+          assertCurrent();
+          const input = { session_keys: keys.slice(start, start + EXTERNAL_SESSION_LIST_MAX) };
+          const current = await client.invoke(sessionsActions.historyAuthorize, input);
+          signal.throwIfAborted();
+          assertCurrent();
+          readScope ??= current.scope_revision;
+          if (current.scope_revision !== readScope) throw sessionsErrors.scope_changed("外部会话读取许可已变化");
+          revisions.push(current.revision);
+        }
+        return JSON.stringify(revisions);
+      };
+      const revision = await authorize();
+      sessionGuard = { revision, check: async () => {
+        if (await authorize() !== revision) throw sessionsErrors.scope_changed("外部会话读取许可已变化");
       } };
       sessionSource.error = undefined;
     } catch (error) {

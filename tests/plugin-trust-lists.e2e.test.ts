@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+
+test("BL-1026 plugin lists load and retry independently, keeping focus and ignoring stale answers", sandboxTimeout, async t => {
+  const browser = await openGoalBrowser(t, "user");
+  if (!browser) return;
+  const url = browser.origin + "/projects/" + browser.projectId + "/settings/plugins";
+  await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
+  await browser.waitFor("Boolean(document.querySelector('[data-plugin-trust-settings]'))");
+  // Bind the shipping page in the document so a redraw of the other list really does lose keyboard focus.
+  // Only its requests are controlled. Replies arrive in the order chosen here, without timers.
+  const observed = await browser.evaluate(`(async () => {
+    const original = document.querySelector("[data-plugin-trust-settings]");
+    const root = original.cloneNode(true);
+    delete root.dataset.pluginTrustBound;
+    const find = name => root.querySelector("[data-plugin-trust-" + name + "]");
+    const project = find("list"), home = find("home");
+    project.replaceChildren(); home.replaceChildren(); original.replaceWith(root);
+    const row = { plugin_id: ${JSON.stringify(PACKAGE_PLUGIN_ID)}, install_id: "project-copy", name: "Project", state: "running",
+      uninstall_target: {}, manifest_available: true, permissions: [], jobs: [], consents: [] };
+    const personal = { ...row, install_id: "home-copy", name: "Home", pending_defaults: [
+      { port: "files", source_plugin_id: "system.materials", source_port: "items" }
+    ] };
+    const projects = [], homes = [], preview = Promise.withResolvers();
+    let confirms = 0, grants = 0;
+    const defer = queue => { const call = Promise.withResolvers(); queue.push(call); return call.promise; };
+    const previous = globalThis.molisWorkRequest;
+    globalThis.molisWorkRequest = Object.assign((path, options) => {
+      if (path.endsWith("/bundled/list")) return Promise.resolve({ plugins: [], refused: [] });
+      if (path.endsWith("/overview")) return defer(projects);
+      if (path === "/api/settings/plugin-permissions/list") return defer(homes);
+      if (path.endsWith("/install/preview")) return preview.promise;
+      if (path.endsWith("/install/confirm")) { confirms++; return Promise.resolve({}); }
+      if (path.endsWith("/grant-default-source")) { grants++; return Promise.resolve({}); }
+      return previous(path, options);
+    }, previous);
+    globalThis.molisWorkBindPluginTrustSettings(root);
+    const counts = () => [projects.length, homes.length];
+    const error = list => list.querySelector("[role=alert]")?.textContent;
+    const both = (list = project) => list.textContent.includes(globalThis.t.text("workbench.settings-plugins.also-personal-space-project-s-content-here"));
+    const state = { initial: counts() };
+    projects[0].resolve({ plugins: [row] }); await Promise.resolve();
+    const details = project.querySelector("details"), action = details.querySelector(".plugin-trust-actions button");
+    details.open = true; action.focus();
+    state.pending = [details.querySelector("strong").textContent, !action.disabled, !find("unknown").hidden, both()];
+    homes[0].reject(new Error("Home unavailable")); await Promise.resolve();
+    state.homeFailure = [error(home), home.hasAttribute("aria-busy"), !find("unknown").hidden, find("error").hidden];
+    home.querySelector("[data-plugin-trust-retry]").click(); action.focus();
+    state.homeRetry = counts();
+    homes[1].resolve({ plugins: [personal] }); await Promise.resolve();
+    state.homeRecovered = [details.open, document.activeElement === action, find("unknown").hidden, both()];
+
+    home.querySelector("[data-pending-default]").click(); await Promise.resolve();
+    projects[1].reject(new Error("Project unavailable")); await Promise.resolve();
+    homes[2].resolve({ plugins: [{ ...personal, pending_defaults: [] }] }); await Promise.resolve();
+    const summary = home.querySelector("summary"); summary.click();
+    state.projectFailure = [grants, error(project), project.hasAttribute("aria-busy"), summary.querySelector("strong").textContent, find("error").hidden];
+    project.querySelector("[data-plugin-trust-retry]").click(); summary.focus();
+    state.projectRetry = counts();
+    projects[2].resolve({ plugins: [row] }); await Promise.resolve();
+    state.projectRecovered = [summary.parentElement.open, document.activeElement === summary, both()];
+    // Simulate another embedded page receiving a package while neither list is known. Its preview
+    // already establishes that this copy is installed. The refresh overtakes both original reads.
+    const next = root.cloneNode(true);
+    delete next.dataset.pluginTrustBound;
+    root.replaceWith(next);
+    const later = next.querySelector("[data-plugin-trust-list]"), other = next.querySelector("[data-plugin-trust-home]");
+    later.replaceChildren(); other.replaceChildren();
+    sessionStorage.setItem("molis-work:kit-package", "{}");
+    globalThis.molisWorkBindPluginTrustSettings(next);
+    preview.resolve({ already_installed: true, already_installed_here: true, preview: { plugin_id: row.plugin_id } });
+    await Promise.resolve();
+    homes[4].resolve({ plugins: [] }); projects[4].resolve({ plugins: [{ ...row, name: "Latest" }] });
+    await Promise.resolve();
+    projects[3].reject(new Error("Too late")); homes[3].resolve({ plugins: [personal] }); await Promise.resolve();
+    state.latest = [confirms, later.querySelector("strong")?.textContent, Boolean(other.querySelector("details")),
+      both(later), next.querySelector("[data-plugin-trust-error]").hidden];
+    globalThis.molisWorkRequest = previous;
+    return state;
+  })()`);
+  assert.deepEqual(observed, {
+    initial: [1, 1], pending: ["Project", true, true, false], homeFailure: ["Home unavailable", false, true, true],
+    homeRetry: [1, 2], homeRecovered: [true, true, true, true],
+    projectFailure: [1, "Project unavailable", false, "Home", true], projectRetry: [3, 3],
+    projectRecovered: [true, true, true], latest: [0, "Latest", false, false, true],
+  });
+});

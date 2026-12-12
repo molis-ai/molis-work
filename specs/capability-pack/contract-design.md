@@ -758,7 +758,6 @@ export interface KitPackFile {
 **技能：`plugins.package.export@1`**。插件安装服务的动作，与 `plugins.install.preview`／`confirm` 同一个提供方，`audiences: ["user"]`。
 
 ```ts
-export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string; version: string;
   /** Key identifier in the retained package export. */

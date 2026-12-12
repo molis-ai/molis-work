@@ -1,4 +1,4 @@
-import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { AUTOMATION_PROVIDER_ID, automationRecommendationActions, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -8,7 +8,6 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { bindLocalWebAction } from "./local-web-actions.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { createHash } from "node:crypto";
-import type { OnboardingDocumentsInput, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { OnboardingTaker } from "./onboarding-takers.js";
 import { offersQuiet, setOffersQuiet } from "./automation-recommender/index.js";
 import { lookedRecently, offerProjectAutomation, type AutomationOfferHooks } from "./automation-proactive.js";
@@ -22,7 +21,7 @@ export interface RecommendationEntry {
   readonly host: MolisWorkLocalHost;
   readonly project: LocalHostProjectReference;
   /** The project's plugins that declare they keep a handed-over text as a document, read when the person saves. */
-  readonly documentTakers: () => Promise<readonly OnboardingTaker[]>;
+  readonly documentTakers: () => Promise<readonly OnboardingTaker<"documents">[]>;
   readonly home: string;
   /** Where the Assistant's card goes, when the request came through a project page that has the Assistant. */
   readonly assistant?: AutomationOfferHooks;
@@ -94,7 +93,7 @@ async function createReport(entry: RecommendationEntry, original: ActionExecutio
   const taker = pluginUuid === undefined ? takers[0]! : takers.find(candidate => candidate.plugin_id === pluginUuid);
   if (!taker) throw new ActionError("actions.input_invalid", "The selected document plugin is unavailable in this project",
     { text_key: "common.error.document-plugin-unavailable" });
-  const definition = taker.take as ActionDefinition<OnboardingDocumentsInput, OnboardingDocumentsResult>;
+  const definition = taker.take;
   const keeper = bindLocalWebAction(entry.host, entry.project, definition, { signal: original.signal, assertCurrent: control.assertCurrent });
   // The same report always has the same request: its id from the frozen draft, its hash from the text, so a repeat finds the first.
   const request_hash = createHash("sha256").update(JSON.stringify({ title: input.title, markdown: input.markdown })).digest("hex");

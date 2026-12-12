@@ -67,7 +67,6 @@ export interface KitCatalog {
 }
 
 /** The answer of the plugin install service's `plugins.package.export@1` (a Host action, the person's own): a content package as kept. */
-export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string;
   filename: string;

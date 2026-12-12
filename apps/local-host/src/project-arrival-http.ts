@@ -7,7 +7,7 @@ import { projectOrNull } from "./catalog-lookup.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lookingForArea } from "./web-view.js";
 import { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeActions } from "./home-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -123,8 +123,8 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
         .slice().sort((left, right) => left.provider.provider_id.localeCompare(right.provider.provider_id));
       if (!views.length) return null;
       const sources = await Promise.all(views.map(view => {
-        const action = { ...view, provider_id: view.provider.provider_id } as ActionDefinition<ResumeSummaryInput, ResumeSummary>;
-        const read = (page: ResumeSummaryInput) => lookingForArea(() => actions.invoke(action, page));
+        const action = { ...view, provider_id: view.provider.provider_id };
+        const read = (page: ResumeSummaryInput) => lookingForArea(() => actions.invoke<ResumeSummaryInput, ResumeSummary>(action, page));
         return settle(read({}).then(summary => ({ summary, read })));
       }));
       const source = sources.flatMap(entry => entry.ok ? [entry.value] : []).find(entry => entry.summary.progress);

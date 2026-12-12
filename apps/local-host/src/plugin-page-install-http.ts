@@ -7,6 +7,7 @@ import {
   defineErrorCodes,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedStageSurface } from "./installed-stage-section.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
@@ -104,9 +105,7 @@ export async function pagePackageInstall(
   if (
     body?.operation === "preview" &&
     keys.length === 2 &&
-    body.bundle &&
-    typeof body.bundle === "object" &&
-    !Array.isArray(body.bundle)
+    isRecord(body.bundle)
   ) {
     const client = await sheetClient(context, project, page);
     const shown = await client.invoke(pluginInstallActions.preview, { bundle: body.bundle });

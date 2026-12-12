@@ -1,5 +1,5 @@
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers, type McpToolCallContext, type McpResumeSection, type McpRuntimeContextPorts } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, isResumeSummaryAction, type ActionDefinition, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { requirePersonalConfirmation } from "./mcp-action-client.js";
 import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
@@ -43,7 +43,7 @@ async function readResumeSections(actions: BoundActionClient): Promise<McpResume
   return Promise.all(views.map(async (view): Promise<McpResumeSection> => {
     const plugin = { plugin_id: view.provider.plugin_id ?? view.provider.provider_id, plugin: view.provider.title };
     try {
-      const summary = await actions.invoke({ ...view, provider_id: view.provider.provider_id } as ActionDefinition<ResumeSummaryInput, ResumeSummary>, {});
+      const summary = await actions.invoke<ResumeSummaryInput, ResumeSummary>({ ...view, provider_id: view.provider.provider_id }, {});
       return { ...plugin, summary };
     } catch (error) {
       if (!(error instanceof ActionError) || ["actions.cancelled", "actions.scope_mismatch", "actions.transport_invalid"].includes(error.code)) throw error;

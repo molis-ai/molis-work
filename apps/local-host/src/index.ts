@@ -314,7 +314,7 @@ export { draftText } from "./model-draft.js";
 
 export { ensureSystemAgentService } from "./system-agent-service.js";
 export { ACTION_GATEWAY_PATH, LocalActionGatewayClient } from "./action-gateway.js";
-export { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath } from "./mcp-client-credentials.js";
+export { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef } from "./mcp-client-credentials.js";
 
 export { createAnySearchTransport } from "./anysearch-transport.js";
 // Home stores' one current schema each (repository-anti-corruption §4.1); compared with the stores' fixtures by tests/home-store-baselines.test.ts.

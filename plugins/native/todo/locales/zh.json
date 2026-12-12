@@ -3,6 +3,7 @@
   "owner": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
   "locale": "zh",
   "messages": {
+    "todo.intake.todo.verb": "记成待办",
     "todo.error.sync-key-scope": "待办同步标识不属于这个位置",
     "todo.error.sync-record-invalid": "待办同步数据不合法",
     "todo.error.sync-revision-limit": "待办编辑版本超出安全范围",

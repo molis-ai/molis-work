@@ -3,6 +3,10 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "en",
   "messages": {
+    "pages.attach.insert.verb": "Insert at the cursor",
+    "pages.attach.replace.verb": "Replace the selection",
+    "pages.attach.quote.verb": "Insert as a quote",
+    "pages.intake.document.verb": "Save as a document",
     "pages.folder.untitled": "Untitled folder",
     "pages.error.sync-artifact-pending": "Waiting for the linked artifact version to sync.",
     "pages.error.sync-body-depth-limit": "The document content is nested too deeply.",

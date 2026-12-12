@@ -266,8 +266,20 @@ export interface FixedVersionCommandApi<R extends FixedVersionRecord, I extends 
   archiveVersion(input: ArchiveArtifactVersionInput): FixedVersionResult<R>;
 }
 
+/** What an owner answers about the versions it keeps itself (batch 111): all of them, or that it cannot be read now. */
+export type KeptVersionsAnswer =
+  | { readonly unavailable: true; readonly reason: string }
+  | { readonly versions: readonly import("../platform/plugin-fixed-versions.js").PluginFixedVersion[]; readonly actor_id: string };
+
+/** The 成果库's index of versions their owners keep (batch 111): rebuilt from each owner, never replicated. */
+export interface KeptVersionIndexApi {
+  /** The owners whose kept versions this project indexes now. */
+  keptVersionOwners(projectId: string): string[];
+  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): { added: number; removed: number };
+}
+
 export type ArtifactsQueryApi = FixedVersionQueryApi<ArtifactVersionRecord>;
-export type ArtifactsCommandApi = FixedVersionCommandApi<ArtifactVersionRecord, RegisterArtifactVersionInput>;
+export type ArtifactsCommandApi = FixedVersionCommandApi<ArtifactVersionRecord, RegisterArtifactVersionInput> & KeptVersionIndexApi;
 
 export interface ArtifactsApplicationApi {
   query: ArtifactsQueryApi;

@@ -120,6 +120,11 @@ export interface ArtifactActionPorts {
   ledger: ContextLedgerApi["query"];
   /** The kinds of link Plugins declare from their objects to a version (Manifest `artifacts.links`); absent or empty reads as no links. */
   linkKinds?: ArtifactLinkKinds;
+  /**
+   * Re-reads the versions owners keep themselves into the index (batch 111): before the 成果库 is listed, and when a version asked for by
+   * UUID is not indexed yet (it came from another device, or the index missed a pin).
+   */
+  refreshKeptVersions?(): void;
   importDocument(input: ArtifactFileImport | ArtifactExternalImport, caller: ActionExecutionContext): Promise<ArtifactImportResult>;
   /** May read a registry that is built asynchronously (the Home's integrations), so the answer may be a promise. */
   importSources(): Record<string, boolean> | Promise<Record<string, boolean>>;
@@ -249,8 +254,14 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         revision: `${record.version}:${record.content_digest}`, title: record.title, folder: [ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id],
         media_type: record.media_type, size: record.size_bytes ?? null, updated_at: record.created_at, open: { surface: "artifacts", id: artifactVersionPath(record) } }));
     }),
-    bind(artifactsActions.browser, input => readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types)),
-    bind(artifactsActions.read, input => readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types)),
+    bind(artifactsActions.browser, input => {
+      ports.refreshKeptVersions?.();
+      return readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);
+    }),
+    bind(artifactsActions.read, input => {
+      if (input.reference && !ports.artifacts.query.getArtifactVersion(ports.projectId, input.reference)) ports.refreshKeptVersions?.();
+      return readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types);
+    }),
     bind(artifactsActions.export, input => ({ filename: `artifact-v${exportedVersionNumber(ports.artifacts.query, ports.projectId, input.reference)}.json`, mime: "application/json", content: exportArtifactVersion(ports.artifacts.query, ports.projectId, input.reference) })),
     bind(artifactsActions.importFile, (input, caller) => ports.importDocument(input, caller)),
     bind(artifactsActions.importExternal, (input, caller) => ports.importDocument(input, caller)),

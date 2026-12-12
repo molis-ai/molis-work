@@ -22,6 +22,7 @@ import { normalizeRegistration } from "./registration.js";
 import { requiredText } from "./validation.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isOwnerKeptVersion, ownerLineId, ownerVersionRegistration } from "./owner-versions.js";
+import type { KeptVersionsAnswer } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 export interface ArtifactEventInput {
@@ -105,27 +106,40 @@ export class ArtifactsService<
    * longer has; what the person did here (archiving) stays on a row that is kept. An owner that cannot answer (turned off, uninstalled
    * with its data kept, not readable now) removes nothing: its versions stay listed as they were, marked unavailable.
    */
-  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer:
-    { readonly unavailable: true; readonly reason: string } | { readonly versions: readonly PluginFixedVersion[]; readonly actor_id: string }): { added: number; removed: number } {
+  keptVersionOwners(projectId: string): string[] {
+    return this.#repository.keptVersionOwners(projectId);
+  }
+
+  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): { added: number; removed: number } {
     return this.#repository.immediate(() => {
       const indexed = new Map(this.#repository.listOwnerKept(projectId, owner.plugin_id).map(row => [row.version_uuid, row] as const));
       if ("unavailable" in answer) {
         for (const row of indexed.values()) this.#repository.setAvailability(row.artifact_id, row.version, false, answer.reason);
         return { added: 0, removed: 0 };
       }
-      const wanted = new Map(answer.versions.map(version => [version.version_uuid, version] as const));
+      // Each line is numbered in the owner's order (number, then when, then UUID): two devices that fixed the same object offline gave two
+      // versions one number, and the index still shows each once, the same way on every device, until the owner numbers them apart.
+      const wanted = new Map<string, { version: PluginFixedVersion; line: string; rank: number }>();
+      const lines = new Map<string, PluginFixedVersion[]>();
+      for (const version of answer.versions) {
+        const line = ownerLineId(owner.plugin_id, version.object_kind, version.object_id);
+        lines.set(line, [...(lines.get(line) ?? []), version]);
+      }
+      for (const [line, versions] of lines) {
+        versions.sort((a, b) => a.ordinal - b.ordinal || a.fixed_at.localeCompare(b.fixed_at) || a.version_uuid.localeCompare(b.version_uuid))
+          .forEach((version, index) => wanted.set(version.version_uuid, { version, line, rank: index + 1 }));
+      }
       let added = 0, removed = 0;
       for (const row of indexed.values()) {
-        const version = wanted.get(row.version_uuid);
-        const line = version ? ownerLineId(owner.plugin_id, version.object_kind, version.object_id) : null;
-        if (!version || line !== row.artifact_id || version.ordinal !== row.version) { this.#repository.removeIndexed(row.artifact_id, row.version); removed += 1; continue; }
+        const entry = wanted.get(row.version_uuid);
+        if (!entry || entry.line !== row.artifact_id || entry.rank !== row.version) { this.#repository.removeIndexed(row.artifact_id, row.version); removed += 1; continue; }
         if (row.availability !== "available") this.#repository.setAvailability(row.artifact_id, row.version, true, null);
       }
       const kept = new Set(this.#repository.listOwnerKept(projectId, owner.plugin_id).map(row => row.version_uuid));
-      for (const version of [...wanted.values()].sort((a, b) => a.ordinal - b.ordinal)) {
+      for (const { version, rank } of [...wanted.values()].sort((a, b) => a.rank - b.rank)) {
         if (kept.has(version.version_uuid)) continue;
-        const registration = ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature,
-          actor_id: answer.actor_id, version });
+        const registration = { ...ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature,
+          actor_id: answer.actor_id, version }), version: rank };
         const normalized = declaredOnly(normalizeRegistration<R>(registration as unknown as Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0],
           { library: this.#repository.tables.library, readOwner: (stored, scope) => this.#repository.readOwner(stored, scope) }), this.options.declared, this.kind);
         // Another version already holds this ordinal on the line (it moved there, or the owner renumbered): it goes, the owner's answer stands.

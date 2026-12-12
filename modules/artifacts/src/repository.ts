@@ -294,6 +294,12 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     `).all(projectId, this.tables.visibility, ownerPluginId) as Row[]).map(row => this.map(row));
   }
 
+  keptVersionOwners(projectId: string): string[] {
+    return (this.db.prepare(`SELECT DISTINCT producer_plugin_id FROM ${this.tables.identities}
+      WHERE project_id = ? AND visibility = ? AND kept_by_owner = 1 ORDER BY producer_plugin_id`).all(projectId, this.tables.visibility) as Row[])
+      .map(row => String(row.producer_plugin_id));
+  }
+
   /** Drops an index row the owner no longer has, and its line once nothing is left on it. */
   removeIndexed(artifactId: string, version: number): void {
     this.db.prepare(`UPDATE ${this.tables.versions} SET supersedes_version = NULL WHERE artifact_id = ? AND visibility = ? AND supersedes_version = ?`)

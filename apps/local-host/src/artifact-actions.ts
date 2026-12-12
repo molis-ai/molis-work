@@ -14,6 +14,8 @@ import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument } from "./artifact-document-import.js";
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { refreshKeptVersionIndex } from "./kept-version-index.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
 
@@ -101,6 +103,8 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       ledger: mergedArtifactLedgerQuery(runtime, home),
       linkKinds: dynamicArtifactLinkKinds(runtime.project_id, options.homeDirectory),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
+      refreshKeptVersions: () => refreshKeptVersionIndex({ home, projectId: runtime.project_id, manifests: effectivePluginManifests(runtime.project_id, home),
+        artifacts: runtime.artifacts.commands, actorId: LOCAL_PERSON_ACTOR_ID }),
       typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
       searchableFields: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.searchable_fields,
       // The owner's preview, with the caller's own authority; a version the caller may not read through it has no text here.

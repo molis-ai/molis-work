@@ -8,6 +8,7 @@ import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, readDatabas
 import { createSqliteReplica, queueReplicaChange, syncError, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type { PartitionPluginScope } from './partition-plugin-assembly.js';
 import { FIXED_VERSION_WRITE_PERMISSION } from './plugin-fixed-versions.js';
+import { keptVersionHeld } from './kept-version-index.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { fixedVersionsCollection, fixedVersionsNamespace, pluginSyncDatabase } from './plugin-sync-database.js';
 import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
@@ -38,17 +39,6 @@ function versionOf(manifest: PluginManifest, key: string, value: unknown): Plugi
   if (key !== version.version_uuid || !manifest.artifacts?.produces?.some(type => type.artifact_type_id === version.artifact_type_id)) throw foreign();
   try { assertOwnerVersionListable(version, manifest.plugin_uuid); } catch { throw invalid(); }
   return version;
-}
-
-function renumber(db: ReplicaDatabase, version: PluginFixedVersion): void {
-  // The replica suppresses tracking during apply. Queue just the corrections, in that same transaction, never an echo of the insert.
-  const changed = db.prepare(`WITH ranked AS (
-    SELECT version_uuid, row_number() OVER (ORDER BY fixed_at, version_uuid) AS position
-    FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ?
-  ) UPDATE ${FIXED_VERSIONS_TABLE} AS v SET ordinal = ranked.position FROM ranked
-    WHERE v.version_uuid = ranked.version_uuid AND v.ordinal <> ranked.position RETURNING version_uuid`)
-    .all(version.object_kind, version.object_id);
-  for (const row of changed) queueReplicaChange(db, String(row.version_uuid));
 }
 
 /** Runs only on the Host's verified writer. No plugin projection or business SQL handles this collection. */
@@ -95,15 +85,23 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
     if (typeof at === 'object') throw foreign();
     return at === 'here';
   };
+  /** This device moved the version out of here and has not said so yet: its departure stands over anything older that still arrives. */
+  const leaving = (key: string) => !rows.get(key)
+    && db.prepare('SELECT 1 FROM replica_changes WHERE key = ? UNION ALL SELECT 1 FROM replica_outbox WHERE key = ?').get(key, key) !== undefined;
   /**
-   * The object moved here on another device and its version came along: a version is fixed once, so the same one recorded here is the same
-   * object somewhere else now. The bytes are taken over at once, whether the project it left has heard of the move yet or never will (the
-   * plugin is off there, or the project is gone by then); what is still recorded there goes when that project's own change arrives.
+   * The object moved here on another device and its version came along. Its bytes are taken over once the project it left no longer records
+   * the version, or will not hear of the move (the plugin is off there, or the project is gone). One that still records it keeps them, and
+   * this arrival waits: the two may have been moved apart on two devices, and neither project loses a version it lists.
    */
+  const heldBy = (version: PluginFixedVersion) => {
+    const at = bytesAt(version);
+    return typeof at === 'object' && keptVersionHeld(home, at.partition, manifest, version.version_uuid);
+  };
   const arrive = (version: PluginFixedVersion) => {
     const at = bytesAt(version);
     if (at === 'here') return;
     if (at === 'none') throw syncError('unavailable', 'sync.asset_unavailable');
+    if (heldBy(version)) throw syncError('dependencies', 'sync.dependency_pending');
     blobs.relocate(owner, [version.version_uuid], partition);
   };
   const replica = createSqliteReplica(db, {
@@ -127,6 +125,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
         db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`).run(key);
         return;
       }
+      if (leaving(key)) return;
       const { version, existing } = checked(key, value);
       arrive(version);
       if (!existing) rows.insert(version);
@@ -134,7 +133,8 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
       else if (version.withdrawn_at && (!existing.withdrawn_at || version.withdrawn_at > existing.withdrawn_at)) {
         db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ?`).run(version.withdrawn_at, key);
       }
-      if (!existing || existing.ordinal !== version.ordinal) renumber(db, version);
+      // The replica suppresses tracking during apply. Queue just the corrections, in that same transaction, never an echo of the insert.
+      if (!existing || existing.ordinal !== version.ordinal) for (const uuid of rows.renumber(version.object_kind, version.object_id)) queueReplicaChange(db, uuid);
       write();
     },
   });
@@ -172,7 +172,10 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
         write();
         if (value === null) return value;
         const { version, attachment } = checked(key, value);
-        // Bytes this Home already has, here or where the object was before, are not asked for again; `apply` decides whether they may come over.
+        if (leaving(key)) return value;
+        // Waits here rather than as a held conflict: each retry looks again, and downloads them should that project be deleted meanwhile.
+        if (heldBy(version)) throw syncError('dependencies', 'sync.dependency_pending');
+        // Bytes this Home already has, here or where the object was before, are not asked for again.
         if (bytesAt(version) !== 'none') return value;
         const content = await read(attachment);
         write();

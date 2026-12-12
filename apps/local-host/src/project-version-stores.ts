@@ -68,6 +68,6 @@ export function openProjectVersionStores(store: LocalProjectDatabase, clock: () 
   };
   const journal = { now: () => clock().toISOString(), appendEvent, eventCursor: store.eventCursor.bind(store), declared: projectTypeDeclared(store.db) };
   const { artifacts, processItems } = projectVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal,
-    ...(home ? { versionMissed: (projectId: string): boolean => refreshMissedKeptVersion(home, projectId, artifacts.commands) } : {}) });
+    ...(home ? { versionMissed: (projectId: string, miss: { listed: boolean; inTransaction: boolean }): boolean => refreshMissedKeptVersion(home, projectId, artifacts.commands, miss) } : {}) });
   return { artifacts: { query: artifacts.query, commands: artifacts.commands }, processItems: { query: processItems.query, commands: processItems.commands } };
 }

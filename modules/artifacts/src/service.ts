@@ -16,6 +16,7 @@ import type {
   RegisterArtifactVersionInput,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
+import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactErrors } from "./errors.js";
@@ -60,8 +61,11 @@ export interface ArtifactsServiceOptions {
    * with, or null. The host answers from the Manifests it knows; without it every declared-or-not type is written.
    */
   declared?: (producer: { plugin_id: string }, type: { artifact_type_id: string; schema_version: number }, kind: VersionStoreKind) => string | null;
-  /** Asked when a version is not found by its UUID: brings the index of owner-kept versions up to date, and says whether that may have added one. */
-  versionMissed?: (projectId: string) => boolean;
+  /**
+   * Asked when a version is not found by its UUID, or is one its owner keeps and is listed as unavailable: brings the index of owner-kept
+   * versions up to date, and says whether it did, so the version is looked up once more.
+   */
+  versionMissed?: (projectId: string, miss: { listed: boolean; inTransaction: boolean }) => boolean;
 }
 
 /** A write the host's Manifest check refuses never reaches the store (specs/artifact-positioning A7). */
@@ -103,8 +107,9 @@ export class ArtifactsService<
   getVersionByUuid(projectId: string, versionUuid: string): R | null {
     if (typeof versionUuid !== "string" || !versionUuid) return null;
     const found = this.#repository.getVersionByUuid(projectId, versionUuid);
-    // One its owner keeps may have come since the index was last brought up to date (another device, a move into this project).
-    return found ?? (isUuid(versionUuid) && this.options.versionMissed?.(projectId) ? this.#repository.getVersionByUuid(projectId, versionUuid) : null);
+    if (found ? found.availability === "available" || !isOwnerKeptVersion(found) : !isUuid(versionUuid)) return found;
+    // One its owner keeps may have come, or be readable again, since the index was last brought up to date.
+    return this.options.versionMissed?.(projectId, { listed: found !== null, inTransaction: this.#repository.inTransaction }) ? this.#repository.getVersionByUuid(projectId, versionUuid) : found;
   }
 
   /**
@@ -316,7 +321,7 @@ export class ArtifactsService<
       this.#repository.markUnavailable(artifact.artifact_id, artifact.version, reason);
       const at = this.now();
       const observedEventCursor = this.options.appendEvent({
-        eventId: `event:${this.kind}:${artifact.version_uuid}:unavailable`,
+        eventId: `event:${this.kind}:${artifact.version_uuid}:unavailable:${randomUUID()}`,
         projectId: input.project_id,
         actorId: input.actor_id,
         type: `${this.kind}.unavailable`,
@@ -347,7 +352,8 @@ export class ArtifactsService<
       const at = this.now();
       this.#repository.archiveVersion(artifact.artifact_id, artifact.version, input.actor_id, at);
       const observedEventCursor = this.options.appendEvent({
-        eventId: `event:${this.kind}:${artifact.version_uuid}:archived`,
+        // The same version can be archived again: here after it moved away and back, or once it is no longer archived.
+        eventId: `event:${this.kind}:${artifact.version_uuid}:archived:${randomUUID()}`,
         projectId: input.project_id,
         actorId: input.actor_id,
         type: `${this.kind}.archived`,

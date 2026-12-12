@@ -85,7 +85,7 @@ export function projectVersionStores(options: ArtifactsModuleOptions): ProjectVe
     appendEvent: event => ports.appendEvent(event),
     eventCursor: projectId => ports.eventCursor(projectId),
     declared: (producer, type, kind) => ports.declared?.(producer, type, kind) ?? null,
-    versionMissed: projectId => ports.versionMissed?.(projectId) ?? false,
+    versionMissed: (projectId, miss) => ports.versionMissed?.(projectId, miss) ?? false,
   };
   const stores = {
     artifacts: new ArtifactsModule({ db: options.db, ...(options.homeOwner === undefined ? {} : { homeOwner: options.homeOwner }), ...late }),

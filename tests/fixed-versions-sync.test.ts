@@ -74,8 +74,8 @@ async function pin(device: Device, title: string, text = '') {
   });
 }
 
-async function devices(t: TestContext) {
-  const pair = await syncOwnerPair(t, [PAGES_PLUGIN_ID], 2);
+async function devices(t: TestContext, projects = 2) {
+  const pair = await syncOwnerPair(t, [PAGES_PLUGIN_ID], projects);
   const { source, target } = pair;
   await source.sync.save({ ...source.sync.policy(), selections: [artifactSyncSelection] });
   const run = async (device: Device) => {
@@ -361,31 +361,94 @@ test('a version that moved with its object leaves the old project and arrives in
   assert.equal(sent().filter(row => row.url.endsWith('/v1/changes') && row.body).length, count, 'a settled move is not sent again');
 });
 
-test('S-fixed-versions FXV-06 an arrival brings the bytes along whether the old project heard of the move or not, and its late departure or deletion loses nothing', async t => {
-  const { source, target, from, to, version, at } = await moved(t);
-  const upload = await source.bind(PAGES_PLUGIN_ID, selection.collection_id), download = await target.bind(PAGES_PLUGIN_ID, selection.collection_id);
+/** What one device has ready to send for a moved version: its arrival where it is now and its departure from where it was. */
+function outgoing(registration: Awaited<ReturnType<Device['bind']>>, version: PluginFixedVersion, from: string, to: string) {
   const [arrival, departure] = [to, from].map(partition => JSON.stringify([partition, version.version_uuid])) as [string, string];
-  const changes = upload.withReplica(replica => { const first = replica.next()!; return [first, replica.next({ excludeKeys: [first.key] })!]; });
+  const changes = registration.withReplica(replica => { const first = replica.next()!; return [first, replica.next({ excludeKeys: [first.key] })!]; });
   assert.deepEqual(changes.map(row => row.key).sort(), [arrival, departure].sort());
   assert.equal(changes.find(row => row.key === departure)!.value, null);
-  const encoded = await upload.content!.encodeAsync!(arrival, changes.find(row => row.key === arrival)!.value);
-  const value = await download.content!.decode(arrival, encoded.value, async () => assert.fail('the bytes are already on this device'));
+  return { arrival, departure, value: changes.find(row => row.key === arrival)!.value };
+}
+
+test('S-fixed-versions FXV-06 an arrival takes no bytes from a project that still holds the version, and loses none when that project leaves it, is gone or no longer runs the plugin', async t => {
+  const { source, target, from, to, version, at } = await moved(t);
+  const upload = await source.bind(PAGES_PLUGIN_ID, selection.collection_id), download = await target.bind(PAGES_PLUGIN_ID, selection.collection_id);
+  const { arrival, departure, value: sent } = outgoing(upload, version, from, to);
+  const encoded = await upload.content!.encodeAsync!(arrival, sent);
+  const decode = (read: () => Promise<Uint8Array>) => download.content!.decode(arrival, encoded.value, read);
+  const kept = () => Promise.reject(new Error('the bytes are already on this device'));
+  // Before the old project hears of the move it still holds the version: the arrival waits and its bytes stay where they are.
+  await assert.rejects(decode(kept), syncRefusal('sync.dependency_pending'));
+  assert.deepEqual(at(), { from: [version], to: [], bytes: from });
   const revision = download.withReplica(replica => replica.cursor());
+  await target.withCatalog({ homeDirectory: target.home }, catalog => catalog.removeProjectPlugin({ project_id: from, plugin_id: PAGES_PLUGIN_ID, actor_id: 'alice' }));
+  // The plugin is off there now, so that project will not hear of it: nothing waits for it.
+  const value = await decode(kept);
   download.withReplica(replica => {
     replica.receive({ key: arrival, value, operationId: 'arrives', base: 0, revision: revision + 1 });
     assert.deepEqual(replica.conflicts(), []);
   });
   assert.deepEqual(at(), { from: [version], to: [version], bytes: to });
-  const access = { homeDirectory: target.home, permissions: () => target.host.permissions?.service };
-  // The project it left can no longer open it, though its record is still there.
-  const left = { ...person([], from), principal: { kind: 'assistant' as const } };
-  assert.throws(() => openAssetBlob(access, left, version.version_uuid), { code: 'actions.forbidden' });
-  download.withReplica(replica => {
-    replica.receive({ key: departure, value: null, operationId: 'departs', base: revision, revision: revision + 2 });
+  // The project it left is deleted: it takes what is counted as its own, which this no longer is.
+  withHomeTransaction(target.home, ASSET_BLOBS_HOME_TABLES, db => ASSET_BLOBS_HOME_TABLES.forgetProject!.forget(db, from, target.home));
+  assert.deepEqual(at().bytes, to);
+  assert.ok(departure);
+});
+
+test('a project deleted while an arrival waits for it costs a download, not the version', async t => {
+  const { source, target, from, to, version, at } = await moved(t);
+  const upload = await source.bind(PAGES_PLUGIN_ID, selection.collection_id), download = await target.bind(PAGES_PLUGIN_ID, selection.collection_id);
+  const { arrival, value: sent } = outgoing(upload, version, from, to);
+  const encoded = await upload.content!.encodeAsync!(arrival, sent);
+  await assert.rejects(download.content!.decode(arrival, encoded.value, async () => assert.fail('not yet')), syncRefusal('sync.dependency_pending'));
+  withHomeTransaction(target.home, ASSET_BLOBS_HOME_TABLES, db => ASSET_BLOBS_HOME_TABLES.forgetProject!.forget(db, from, target.home));
+  let reads = 0;
+  const value = await download.content!.decode(arrival, encoded.value, async () => { reads++; return encoded.blobs[0]!.bytes; });
+  download.withReplica(replica => replica.receive({ key: arrival, value, operationId: 'arrives', base: 0, revision: replica.cursor() + 1 }));
+  assert.equal(reads, 1);
+  assert.deepEqual([at().to, at().bytes], [[version], to]);
+});
+
+test('an older change that arrives after the version moved away does not bring it back, and the departure is still sent', async t => {
+  const { source, from, to, version } = await moved(t);
+  const registration = await source.bind(PAGES_PLUGIN_ID, selection.collection_id);
+  const departure = JSON.stringify([from, version.version_uuid]);
+  const stale = { sync_runtime: 1, spaceId: source.sync.policy().spaceId, projectId: from, value: { owner: PAGES_PLUGIN_ID, record: { ...version, ordinal: 2 } } };
+  const value = await registration.content!.decode(departure, stale, async () => assert.fail('the bytes are here'));
+  registration.withReplica(replica => {
+    replica.receive({ key: departure, value, operationId: 'other-device', base: 1, revision: replica.cursor() + 1 });
     assert.deepEqual(replica.conflicts(), []);
   });
-  assert.deepEqual(at(), { from: [], to: [version], bytes: to });
-  // The old project's deletion takes what is counted as its own, which this no longer is.
-  withHomeTransaction(target.home, ASSET_BLOBS_HOME_TABLES, db => ASSET_BLOBS_HOME_TABLES.forgetProject!.forget(db, from, target.home));
-  assert.deepEqual(at(), { from: [], to: [version], bytes: to });
+  assert.deepEqual([versions(source), versions(source, 1)], [[], [version]]);
+  assert.equal(openAssetBlobStore(source.home).record(version.version_uuid)?.partition_id, to);
+  assert.equal(outgoing(registration, version, from, to).departure, departure);
+});
+
+test('one document moved to two projects on two devices: neither project loses a version it lists', async t => {
+  const { source, target, run } = await devices(t, 3);
+  const [from, left, right] = [0, 1, 2].map(index => source.project(index).project_id) as [string, string, string];
+  const version = await pin(source, 'Moved twice');
+  await run(source);
+  await run(target);
+  const object = { kind: PAGES_SUBJECT_KIND, id: 'page-1' };
+  carryKeptVersions(source.home, object, PAGES_PLUGIN_ID, from, left);
+  carryKeptVersions(target.home, object, PAGES_PLUGIN_ID, from, right);
+  for (const device of [source, target, source, target]) await device.sync.run();
+  for (const [device, project, partition] of [[source, 1, left], [target, 2, right]] as const) {
+    assert.deepEqual(versions(device, project), [version]);
+    assert.deepEqual(versions(device), []);
+    const record = openAssetBlobStore(device.home).record(version.version_uuid);
+    assert.deepEqual([record?.partition_id, record?.local], [partition, true]);
+  }
+});
+
+test('versions pinned apart from the ones that follow later are numbered once both are there', async t => {
+  const { source } = await devices(t);
+  const [from, to] = [0, 1].map(index => source.project(index).project_id) as [string, string];
+  const early = await pin(source, 'Early');
+  const db = openPartitionLibraryDatabase(source.home, to, PAGES_PLUGIN_ID);
+  const late = { ...early, version_uuid: randomUUID(), title: 'Late', fixed_at: new Date(Date.parse(early.fixed_at) + 1000).toISOString() };
+  try { fixedVersionRows(db).insert(late); } finally { db.close(); }
+  carryKeptVersions(source.home, { kind: PAGES_SUBJECT_KIND, id: 'page-1' }, PAGES_PLUGIN_ID, from, to);
+  assert.deepEqual(versions(source, 1), [{ ...late, ordinal: 2 }, early]);
 });

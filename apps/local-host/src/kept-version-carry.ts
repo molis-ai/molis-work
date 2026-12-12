@@ -30,6 +30,8 @@ export function carryKeptVersions(home: string, object: { readonly kind: string;
       targetDb.exec("BEGIN IMMEDIATE");
       try {
         for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert(version);
+        // One pinned there before these arrived took a number they already had.
+        rows.renumber(object.kind, object.id);
         targetDb.exec("COMMIT");
       } catch (error) { targetDb.exec("ROLLBACK"); throw error; }
     } finally { targetDb.close(); }

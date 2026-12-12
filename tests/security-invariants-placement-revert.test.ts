@@ -273,6 +273,27 @@ test("S-35 a carried note whose fixed versions cannot follow yet stays where it 
   assert.equal(service.pendingCarries(), 0);
 });
 
+test("S-35 versions still to follow are brought without the object's owner, and bringing them never touches the object", async () => {
+  const w = carryWorld(), carried: string[] = [];
+  let busy = true;
+  const service = new PlacementService({ ...w.ports, carryKeptVersions: async (_object, owner, from, to) => {
+    if (busy) throw new Error("database is locked");
+    carried.push(`${owner}:${from}>${to}`);
+  } });
+  const moved = await service.move(old, "q4");
+  await assert.rejects(service.move(moved.object, "interview"), { code: "placement.carry_in_progress" }, "moving on now would leave them behind");
+  assert.deepEqual([...w.notes.keys()], ["q4"]);
+  // The note shows up where it was again (another device's copy) and is deleted where it went: neither is this record's business.
+  w.notes.set("personal", { version: 1, body: "检查清单" });
+  w.notes.delete("q4");
+  const exported = [...w.exports.values()].reduce((sum, count) => sum + count, 0);
+  busy = false;
+  assert.equal(await service.settleCarries(), 0);
+  assert.deepEqual(carried, ["notes:personal>q4"]);
+  assert.deepEqual([...w.notes.keys()], ["personal"]);
+  assert.equal([...w.exports.values()].reduce((sum, count) => sum + count, 0), exported, "neither partition was asked for the note");
+});
+
 test("S-35 a carry cut between its put and its remove is finished once the Host is back, even after the target was edited", async () => {
   const w = carryWorld({ remove: from => from === "personal" ? "cut" : undefined });
   await assert.rejects(w.service().move(old, "q4"), /宿主停了/u);

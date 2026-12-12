@@ -27,8 +27,9 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
     const projectId = caller.project_id;
     return () => {
       const open = projectId ? stores(projectId) : undefined;
-      const artifact = projectId && open?.artifacts.query.getArtifactVersion(projectId, ref);
-      const record = artifact || projectId && open?.processItems.query.getArtifactVersion(projectId, ref);
+      const item = projectId && open?.processItems.query.getArtifactVersion(projectId, ref);
+      const artifact = !item && projectId && open?.artifacts.query.getArtifactVersion(projectId, ref);
+      const record = item || artifact;
       if (!record || record.project_id !== projectId || record.producer_plugin_id !== provider.plugin_id
         || record.lifecycle_state !== "active" || record.availability !== "available") {
         throw pluginArtifactErrors.plugin_denied("原成果在当前项目不可读取，或提供方不属于这份成果");

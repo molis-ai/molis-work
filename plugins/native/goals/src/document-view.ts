@@ -32,5 +32,5 @@ export interface GoalsDocumentView {
   event_document?: import("./event-document-model.js").GoalEventDocumentView | null;
   artifact_embed_html?: string;
   artifact_outputs?: number;
-  artifact_inputs?: ReadonlyArray<{ version_uuid: string; version: number | null; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
+  artifact_inputs?: ReadonlyArray<{ version_uuid: string; version: number | null; title: string | null; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
 }

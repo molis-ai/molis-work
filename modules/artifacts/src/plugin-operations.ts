@@ -99,10 +99,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     read(value) {
       requirePermission("artifact:read");
       const reference = checked("read", referenceInput(value));
-      const pinned = api.query.getArtifactVersion(project_id, reference);
-      const artifact = pinned ?? process.query.getArtifactVersion(project_id, reference);
+      // A UUID names a version in one store only. The process items are asked first: the 成果库 asks its owners about one it does not know.
+      const item = process.query.getArtifactVersion(project_id, reference);
+      const artifact = item ?? api.query.getArtifactVersion(project_id, reference);
       if (!artifact) return null;
-      const problem = issue(artifact, pinned ? "artifact" : "process_item");
+      const problem = issue(artifact, item ? "process_item" : "artifact");
       if (problem?.kind === "denied") throw pluginArtifactErrors.plugin_denied(problem.message);
       if (problem) throw pluginArtifactErrors.plugin_incompatible(problem.message, { reason: problem.reason });
       return artifact;

@@ -3,9 +3,13 @@ import type { PluginManifest, PluginUpstreamUnavailableReason, PluginWiringRepos
 import type { SystemOutputSource } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { PluginArtifactReaderPort } from "./wiring.js";
 
-/** A version a port can hand on: still readable and not archived. */
+/**
+ * A version a port can hand on: still readable, not archived, and with its content in the record. One its owner keeps itself has none there
+ * (`content_ref` is its own UUID); handing the record on would look like an empty version.
+ */
 export function usableVersion(record: FixedVersionRecord | null): boolean {
-  return Boolean(record && record.availability === "available" && record.lifecycle_state === "active");
+  return Boolean(record && record.availability === "available" && record.lifecycle_state === "active"
+    && !(record.content_kind === "reference" && record.content_ref === record.version_uuid));
 }
 
 export function acceptsLibraryVersion(manifest: PluginManifest, record: ArtifactVersionRecord): boolean {

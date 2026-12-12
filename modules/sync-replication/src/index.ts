@@ -57,6 +57,7 @@ export interface SyncAuthority {
 export { parseSpaceSyncPolicy } from "./policy.js";
 import { buildSpaceSyncPolicyWire, parseSpaceSyncPolicy, preserveSpaceSyncPolicy } from "./policy.js";
 import { syncDevicePreference } from './device.js';
+import { syncFailureCode } from '@molis-ai/molis-work-sync-journal';
 import { syncError, syncProblem, type SyncProblem } from './sync-errors.js';
 import { validateSyncEndpoint } from './endpoint.js';
 import { parseSyncQuota, isSyncQuotaError } from './quota.js';
@@ -379,7 +380,7 @@ export class PersonalSync {
       };
       await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,received);
       const preparation=summary.readOnly?[]:await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
-      let drained=false;
+      let drained=false,awaited=false;
       let prefetched:WriteReceipt['followup'];
       let pulls=40,pushes=summary.readOnly?0:40,first=true,more=false;
       let singleWrites=false;
@@ -412,9 +413,12 @@ export class PersonalSync {
           if(!Number.isSafeInteger(wire.revision)||wire.revision<=previous||typeof wire.key!=='string'||!wire.key||wire.key.length>500)throw new ActionError('sync.invalid_cursor', 'SYNC_INVALID_CURSOR', {kind: 'internal'});
           try{
             await incoming(wire);
-          }catch(error){check();if(isTransportBackoff(error))throw error;failures.save(namespace,wire.key,'download',error,wire,!isPermanentItemFailure(error)||isSyncQuotaError(error));}
+          }catch(error){check();if(isTransportBackoff(error))throw error;failures.save(namespace,wire.key,'download',error,wire,!isPermanentItemFailure(error)||isSyncQuotaError(error));
+            awaited||=syncFailureCode(error,'')==='sync.dependency_pending';}
           previous=wire.revision;
         }
+        // What an item waited for may have come after it: look once more now instead of at its next retry.
+        if(awaited&&!more){awaited=false;await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,true);}
         if(pull&&more&&!result.events.length)throw new ActionError('sync.empty_page', 'SYNC_EMPTY_PAGE', {kind: 'internal'});
         if(pushes===0){
           if(!more||pulls===0){drained=summary.readOnly===true&&!more;break;}

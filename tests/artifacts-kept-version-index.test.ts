@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { ArtifactsModule, createArtifactsSchema, ownerLineId, type ArtifactEventInput, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, createArtifactsSchema, ownerLineId, type ArtifactEventInput, type ArtifactsModuleOptions, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 const PROJECT = "project-kept";
 const OWNER = "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10";
 const TYPE = "a9c2b4f1-7d3e-4d0a-8b1c-2e5f6a7b8c9d";
 
-function harness() {
+function harness(versionMissed?: ArtifactsModuleOptions["versionMissed"]) {
   const db = openTestSqlite(":memory:");
   db.pragma("foreign_keys = ON");
   db.exec(`CREATE TABLE project_root (project_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
@@ -24,6 +24,7 @@ function harness() {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(event.eventId, event.projectId, event.actorId, event.type, event.objectType, event.objectId, event.reason,
       JSON.stringify(event.payload), event.at).lastInsertRowid),
     eventCursor: () => 0,
+    ...(versionMissed ? { versionMissed } : {}),
   });
   return { db, module };
 }
@@ -128,4 +129,34 @@ test("a version the library stores itself keeps its number on an owner's line", 
   module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
   assert.deepEqual(module.query.getArtifactVersion(PROJECT, { version_uuid: stored.version_uuid })?.payload, { text: "restored" });
   assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.version, 2);
+});
+
+test("a version that was archived, moved away and came back can be archived again", () => {
+  const { module } = harness();
+  const version = kept("doc-1", 1);
+  const archive = () => module.commands.archiveVersion({ project_id: PROJECT, actor_id: "person", version_uuid: version.version_uuid }).artifact.lifecycle_state;
+  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+  assert.equal(archive(), "archived");
+  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [] });
+  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+  assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.lifecycle_state, "active");
+  assert.equal(archive(), "archived");
+});
+
+test("a lookup asks the owners about a version it does not know or lists as unreadable, and about no other", () => {
+  const asked: { listed: boolean }[] = [];
+  let answer: PluginFixedVersion[] | null = null;
+  const { module } = harness((_project, miss) => {
+    asked.push({ listed: miss.listed });
+    if (answer) module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: answer });
+    return answer !== null;
+  });
+  const version = kept("doc-1", 1), read = () => module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.availability;
+  assert.equal(read(), undefined);
+  answer = [version];
+  assert.equal(read(), "available");
+  assert.equal(read(), "available");
+  module.commands.reconcileOwnerVersions(PROJECT, owner, { unavailable: true, reason: "owner_unreadable" });
+  assert.equal(read(), "available", "its owner answers again");
+  assert.deepEqual(asked, [{ listed: false }, { listed: false }, { listed: true }]);
 });

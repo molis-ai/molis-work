@@ -131,6 +131,8 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     return { ...record, owner_actor_id: this.readOwner(record.owner_actor_id, record.scope) };
   }
 
+  get inTransaction(): boolean { return this.db.inTransaction === true; }
+
   immediate<T>(operation: () => T): T {
     const result = this.db.transaction(operation).immediate();
     announceVersionStoreWrite(this.db);

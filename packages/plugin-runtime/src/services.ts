@@ -15,6 +15,7 @@ import {
 
 import { assertPluginActionCurrent } from "./action-scope.js";
 import type { PluginInputGraph } from "./wiring.js";
+import { usableVersion } from "./wiring-input.js";
 
 /**
  * Builds the v2 author-facing services a Plugin receives at activation.
@@ -125,7 +126,7 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       if (!declared) throw new PluginWiringError("plugin.port_unknown", `${pluginId} 没有输出端口 ${request.port}`);
       input.requireGrant("artifact:write");
       const artifact = artifacts.read(request.reference);
-      if (!artifact || artifact.version_uuid !== request.reference.version_uuid || artifact.availability !== "available" || artifact.lifecycle_state !== "active"
+      if (!artifact || artifact.version_uuid !== request.reference.version_uuid || !usableVersion(artifact)
         || artifact.producer_plugin_id !== pluginId || artifact.producer_binding_signature !== manifest.plugin_uuid) {
         throw new PluginWiringError("plugin.port_binding_invalid", "只能选择当前插件自己的可用固定版本");
       }

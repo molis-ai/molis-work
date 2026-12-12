@@ -74,6 +74,16 @@ export function fixedVersionRows(db: FixedVersionsDatabase) {
         version.version_uuid, version.object_kind, version.object_id, version.ordinal, version.source_revision, version.artifact_type_id,
         version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.fixed_by, version.withdrawn_at);
     },
+    /**
+     * Numbers an object's versions by when they were fixed, then by UUID, after versions fixed apart came together (another device's, or ones
+     * that followed the object later than a new pin). Every device reaches the same numbers. Answers the versions whose number changed.
+     */
+    renumber(objectKind: string, objectId: string): string[] {
+      return db.prepare(`WITH ranked AS (
+        SELECT version_uuid, row_number() OVER (ORDER BY fixed_at, version_uuid) AS position FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ?
+      ) UPDATE ${FIXED_VERSIONS_TABLE} AS v SET ordinal = ranked.position FROM ranked
+        WHERE v.version_uuid = ranked.version_uuid AND v.ordinal <> ranked.position RETURNING version_uuid`).all(objectKind, objectId).map(row => String(row.version_uuid));
+    },
     /** All versions in a stable order, a page at a time: what the 成果库 rebuilds its index from. */
     page(after: string | null, limit: number): PluginFixedVersion[] {
       return db.prepare(`SELECT ${COLUMNS} FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid > ? ORDER BY version_uuid LIMIT ?`)

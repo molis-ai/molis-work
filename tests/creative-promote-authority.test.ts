@@ -10,7 +10,7 @@ test("W5-01-DATASET-06 BSH-03 cancellation or a stale caller guard during the re
   checkCreativePinAuthority(t, { slug: "dataset", table: "datasets", kept: { kind: "dataset", update: datasetActions.update }, field: "dataset", manifest: datasetManifest, actions: datasetActions }));
 
 test("W5-01-FORM-01 BSH-03 cancellation or a stale caller guard during the real pin rolls back both owners", t =>
-  checkCreativePinAuthority(t, { slug: "form", table: "forms", field: "form", manifest: formManifest, actions: formActions }));
+  checkCreativePinAuthority(t, { slug: "form", table: "forms", field: "form", manifest: formManifest, actions: formActions, kept: { kind: "form", update: formActions.update } }));
 
 test("W5-01-PAGES-06 BSH-03 cancellation or a stale caller guard during the real pin rolls back both owners", t =>
   checkCreativePinAuthority(t, { slug: "pages", table: "pages", kept: { kind: PAGES_SUBJECT_KIND, update: pagesActions.update }, field: "document", manifest: pagesManifest, actions: pagesActions }));

@@ -46,27 +46,16 @@ test("RAC-2341 resolved registrations cannot take the platform key or replace it
   assert.deepEqual(host.list(), before);
 });
 
-test("a published form or dataset requires a valid version UUID", () => {
-  const display = { artifact_id: "example", version: 1 };
-  for (const { promote } of [formActions, datasetActions]) {
+test("form, presentation and dataset promotion return a version UUID independent of display numbering", () => {
+  for (const { promote } of [formActions, pptActions, datasetActions]) {
     const { artifact } = promote.action.output_schema!.properties as Record<string, Record<string, unknown>>;
     const valid = compileActionSchema(artifact!);
-    const fields = promote === datasetActions.promote ? {} : display;
-    assert.equal(valid({ ...fields, version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
-    assert.equal(valid(display), false, promote.capability_id);
-    assert.equal(valid({ ...fields, version_uuid: "example" }), false, promote.capability_id);
+    assert.equal(valid({ version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
+    assert.equal(valid({ artifact_id: "example", version: 1 }), false, promote.capability_id);
+    assert.equal(valid({ version_uuid: "example" }), false, promote.capability_id);
   }
 });
 
-test("PPT publishes its version reference independently of the displayed ordinal", () => {
-  const fields = pptActions.promote.action.output_schema!.properties as Record<string, Record<string, unknown>>;
-  const valid = compileActionSchema(fields.artifact!);
-  assert.equal(valid({ version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true);
-  assert.equal(valid({ version_uuid: "example" }), false);
-  assert.equal(valid({ artifact_id: "deck", version: 1 }), false);
-});
-
-// A registered store is in every whole-Home snapshot unless the backup keeps it on the device (tests/security-invariants-home-backup.test.ts).
 test("RAC-2344 Artifact originals remain registered for Home snapshot and purge under their Module owner", () => {
   const stores = homeStores().stores.filter(store => store.path === "artifacts");
   assert.equal(stores.length, 1);

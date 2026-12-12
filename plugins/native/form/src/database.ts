@@ -3,7 +3,7 @@ import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-co
 /**
  * The Form baseline. Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`),
  * read with `form:read` and written with `form:write` via `services.database`; no row names its project, and deleting a project takes its
- * whole library with every answer in it. A pinned version is recorded on the form it came from.
+ * whole library with every answer in it. The platform keeps fixed versions separately.
  */
 export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "form.project-deletion.data" }, order: 20 }, version: 1, read_permission: "form:read", write_permission: "form:write", schema: `
   CREATE TABLE forms (
@@ -16,10 +16,7 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
     questions_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    version INTEGER NOT NULL,
-    artifact_id TEXT NOT NULL DEFAULT '',
-    artifact_version INTEGER NOT NULL DEFAULT 0,
-    publication_pending_json TEXT
+    version INTEGER NOT NULL
   );
   CREATE INDEX forms_page ON forms (updated_at DESC, id DESC);
   CREATE TABLE submissions (
@@ -34,5 +31,5 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
   );
   CREATE INDEX submissions_page ON submissions (form_id, submitted_at DESC, id DESC);
   CREATE UNIQUE INDEX submissions_request ON submissions (form_id, request_id) WHERE request_id IS NOT NULL;
-  CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 ` };

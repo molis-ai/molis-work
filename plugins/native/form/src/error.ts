@@ -9,14 +9,11 @@ export const formErrors = defineErrorCodes("form", {
   not_found: "not_found",
   /** The record changed since the caller read it. */
   conflict: "conflict",
-  /** Saving a 成果 was interrupted or conflicts with what the 成果库 holds; the form and the earlier record are kept. */
-  publication_pending: "conflict",
-  publication_conflict: "conflict",
   unavailable: "conflict",
   /** The form is not collecting answers; the refusal says why and how to open it again. */
   closed: "conflict",
   /** An answer to the questions 「AI 生成题目」 asked first does not fit them; `details.problems` names each field and why. */
   answer_invalid: "invalid",
-  /** A submission's request id was already used for different answers. */
+  /** A request id was already used for different answers or another version. */
   request_conflict: "conflict",
 });

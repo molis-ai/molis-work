@@ -47,12 +47,14 @@ test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑�
     ({ artifacts }) => artifacts.query.getArtifactVersion(project.project_id, reference));
 
   const { form } = await actions.invoke(formActions.create, { title: "报名" });
-  assert.equal((await actions.invoke(formActions.promote, { id: form.id })).artifact.version, 1);
+  const firstForm = await actions.invoke(formActions.promote, { id: form.id });
+  assert.deepEqual([firstForm.ordinal, firstForm.form], [1, form]);
   const fixedForm = await actions.invoke(formActions.artifactPin, { subject_id: form.id });
+  assert.deepEqual(fixedForm, { artifact: firstForm.artifact, recovered: true });
   const questionnaire = await read(fixedForm.artifact);
-  assert.equal(questionnaire?.version, 2);
-  assert.equal((await actions.invoke(formActions.get, { id: form.id })).form.title, "报名");
-  assert.equal(questionnaire?.title, "报名");
+  assert.deepEqual([questionnaire?.version, questionnaire?.title, questionnaire?.content_ref], [1, "报名", firstForm.artifact.version_uuid]);
+  assert.ok((await actions.invoke(formActions.artifactPreview, { artifact: questionnaire! })).data.includes("报名"));
+  assert.equal((await actions.invoke(formActions.artifactCompare, { artifact: questionnaire! })).state, "same");
 
   const { dataset } = await actions.invoke(datasetActions.create, { title: "分数" });
   await actions.invoke(datasetActions.update, { id: dataset.id, columns: [{ id: "c1", name: "姓名", type: "text", order: 1 }], rows: [] });

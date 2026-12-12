@@ -200,7 +200,6 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
   node("div", [["data-form-result-stats"]], workspace);
   node("button", [["data-form-generate-ai"]], workspace);
   node("p", [["data-form-ai-reason"]], workspace);
-  node("p", [["data-form-publication-note"]], workspace);
   node("div", [["data-form-draft-ask"]], workspace);
 
   const requests: Array<{ method: string; path: string }> = [];

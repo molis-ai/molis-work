@@ -30,8 +30,7 @@ export const formManifest: PluginManifest = {
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机问卷库" },
     { permission: "artifact:write", reason: "把问卷存为成果" },
-    { permission: "artifact:read", reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的问卷" },
-    ...FORM_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write" && permission !== "artifact:read").map(permission => ({ permission, reason: "问卷动作读取、编辑、填写或显式模型调用" })),
+    ...FORM_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write").map(permission => ({ permission, reason: "问卷动作读取、编辑、填写或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(formActions), ...Object.values(formContentActions)], ACTION_TEXT),
   capabilities: { provides: [] },
@@ -61,6 +60,8 @@ export const formManifest: PluginManifest = {
       compare: { capability_id: "form.artifacts.compare" } }],
     consumes: [],
   },
+  push: { kinds: [{ kind: "form", pin_action: formActions.artifactPin.capability_id,
+    preview_action: formActions.artifactPreview.capability_id, continue_action: formActions.artifactContinue.capability_id }] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
     help: {
       default_topic: "page",

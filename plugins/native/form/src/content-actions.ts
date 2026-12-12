@@ -4,7 +4,7 @@ import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions,
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { FormQuestionInput, FormRecord } from "./contract.js";
+import type { FixedForm, FormQuestionInput, FormRecord } from "./contract.js";
 import { formErrors } from "./error.js";
 import { FORM_RECEIVE_QUESTIONS } from "./prompts.js";
 import { type FormStores } from "./store.js";
@@ -18,7 +18,7 @@ export const formContentActions = {
   create: refreshMetadata(station.create!, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
 };
 
-export function formMarkdown(record: FormRecord): string {
+export function formMarkdown(record: FixedForm): string {
   const lines = [`# ${record.title}`];
   if (record.description) lines.push("", record.description);
   lines.push("");

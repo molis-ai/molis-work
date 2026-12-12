@@ -1,5 +1,5 @@
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
@@ -22,16 +22,14 @@ export function forgetInstalledPackageEntry(home: string, pluginId?: string): vo
 }
 
 /** Reads available stored-package rows and the live install-store stamp without loading package bytes; fails closed on store refusal. */
-function readAvailablePackageSnapshot(home: string, pluginId?: string): {
+function readAvailablePackageSnapshot(home: string, previousStamp: string | null | undefined): {
   readonly stamp: string | null;
   readonly records: Array<PluginInstanceRecord & { readonly package_digest: string }>;
 } {
   try {
     const result = withReadOnlyHomePluginStore(home, (db, stamp) => ({
       stamp,
-      records: readPluginRuntimeRecords(db)
-        .filter(isAvailableStoredPackage)
-        .filter(record => pluginId === undefined || record.plugin_id === pluginId),
+      records: stamp === previousStamp ? [] : pluginInstallRecords(db).list().filter(isAvailableStoredPackage),
     }));
     return result ?? { stamp: null, records: [] };
   } catch (error) {
@@ -74,7 +72,7 @@ export function readInstalledPackageEntries(
   home: string,
   previousStamp: string | null | undefined,
 ): { readonly unchanged: true; readonly stamp: string | null } | { readonly unchanged: false; readonly stamp: string | null; readonly entries: ReadonlyMap<string, PartitionPluginEntry> } {
-  const snapshot = readAvailablePackageSnapshot(home);
+  const snapshot = readAvailablePackageSnapshot(home, previousStamp);
   if (previousStamp !== undefined && snapshot.stamp === previousStamp) {
     return { unchanged: true, stamp: snapshot.stamp };
   }

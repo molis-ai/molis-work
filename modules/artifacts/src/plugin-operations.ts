@@ -38,7 +38,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
 } {
   const { api, process, project_id, actor_id } = input;
   const access = { api, process, project_id, actor_id };
-  const manifest = structuredClone(input.manifest);
+  const { plugin_uuid, artifacts, process_items, permissions } = input.manifest;
+  const manifest = structuredClone({ plugin_uuid, artifacts, process_items, permissions });
   const declaresPermission = (permission: "artifact:read" | "artifact:write") => {
     if (!manifest.permissions.some(item => item.permission === permission)) throw pluginArtifactErrors.plugin_denied("Manifest 未声明该成果权限");
   };
@@ -178,7 +179,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
 }
 
 function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "process" | "project_id" | "actor_id">,
-  manifest: PluginManifest, value: ProcessItemRecord, kind: PluginConsumableVersion["kind"]) {
+  manifest: Pick<PluginManifest, "artifacts" | "process_items">, value: ProcessItemRecord, kind: PluginConsumableVersion["kind"]) {
   // Personal 成果 belongs to the Home's person; personal process items still belong to the recording actor.
   if (kind === "process_item" && value.scope === "personal" && value.owner_actor_id !== input.actor_id) {
     return { kind: "denied" as const, message: "不能读取其他用户的个人过程项" };
@@ -199,7 +200,7 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
  * pass `null` for the 成果库, whose personal versions belong to the Home's person, not to the recording actor.
  */
 function ownsRecord(value: Pick<ProcessItemRecord, "producer_plugin_id" | "producer_binding_signature" | "scope" | "owner_actor_id">,
-  manifest: Pick<PluginManifest, "plugin_uuid" | "publisher">, actor: string | null): boolean {
+  manifest: Pick<PluginManifest, "plugin_uuid">, actor: string | null): boolean {
   return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.plugin_uuid
     && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
 }

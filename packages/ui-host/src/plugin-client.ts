@@ -18,14 +18,15 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
   client: PluginUiClient;
   dispose(): void;
 } {
-  const manifest = structuredClone(input);
-  const registrations = new Set<string>();
-  let disposed = false;
-  if (manifest.plugin_uuid !== context.plugin_id) {
+  if (input.plugin_uuid !== context.plugin_id) {
     throw uiHostErrors.plugin_denied("Host 的 Plugin Manifest 与安装上下文不匹配");
   }
+  const canRegister = input.permissions.some(item => item.permission === "ui:register");
+  const contributions = [...input.ui.contributions], hasViews = !!input.ui.views?.length;
+  const registrations = new Set<string>();
+  let disposed = false;
   const authorize = () => {
-    if (disposed || !manifest.permissions.some(item => item.permission === "ui:register")) {
+    if (disposed || !canRegister) {
       throw uiHostErrors.plugin_denied("Plugin UI 未声明权限或已停止");
     }
     context.requireGrant("ui:register");
@@ -37,7 +38,7 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
         // Whose it is comes from the Manifest the Host trusts, never from the contribution: one that names an owner is refused.
         if (declaresOwner(contribution.descriptor)) throw uiHostErrors.plugin_denied("UI contribution 不能自己写插件身份，由平台按 Manifest 填写");
         const descriptor = structuredClone(contribution.descriptor);
-        if (!manifest.ui.contributions.includes(descriptor.contribution_id)) {
+        if (!contributions.includes(descriptor.contribution_id)) {
           throw uiHostErrors.plugin_denied("只能注册 Manifest 声明的自身 UI contribution");
         }
         host.register<TModel>(ownedContribution({ descriptor, render(request) {
@@ -56,7 +57,7 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
       invalidate(target) {
         // Its own pages only, so no permission: the plugin id is the activation's, and every page reads again as its reader.
         if (disposed || !views.active()) throw uiHostErrors.plugin_denied("Plugin 已停止，不能再让页面重新读取");
-        if (manifest.ui.views?.length) {
+        if (hasViews) {
           views.invalidate(target);
         } else if (target?.topics?.length) {
           // No pages of its own: only the aggregate slices it names (home, overview, search, mainline, badges) read again.

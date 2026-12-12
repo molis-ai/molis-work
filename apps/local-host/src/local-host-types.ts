@@ -85,8 +85,8 @@ export interface LocalHostOptions<Runtime> {
   inputAuthority?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): (() => void) | undefined;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */
   admitActionProvider?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
-  /** A provider was registered or withdrawn, with the project it was bound to; on registration, also the consumption scenes it registered. Observers must not throw. */
-  actionProvidersChanged?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
+  /** Registration and withdrawal both change a provider's offers. Only registration supplies its scenes. */
+  actionProvidersChanged?(provider: ActionProvider, scenes: readonly ActionSceneDefinition[] | undefined, offersChanged: boolean): void;
   /** Every call, once, as it ended (a handler's result or failure, or a refusal before any handler), with its caller and the operation's call id; never its input or result. */
   actionSettled?(caller: CallContext, action: CallDescription, outcome: CallOutcome): void;
   /** The collection exit: every call, once, with its input, result and timing (specs/observation-collection/contract-design.md §4). Must not throw. */

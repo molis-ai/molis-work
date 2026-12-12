@@ -278,7 +278,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     changed,
     ...options.peerSources ? { peerSources: options.peerSources } : {},
   });
-  const view = options.managementOnly ? undefined : supervisedPluginManifests(supervisor, runtime, () => !closed && options.db.open !== false);
+  const view = options.managementOnly ? undefined : supervisedPluginManifests(supervisor, runtime, records, () => !closed && options.db.open !== false);
   const leaveDirectory = view ? watchPluginManifests(view, options.project_id, directoryHome) : () => {};
   // S-81: a known Home install with no active instance here cannot fall back to the shipped writer.
   const unbindArtifacts = view ? bindProjectArtifacts(options.db, { ...view,

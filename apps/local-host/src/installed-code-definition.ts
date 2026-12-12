@@ -139,7 +139,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     const options = spec.passive ? { passive: true } : undefined;
     const forwarder = access?.policy.network && activeHost.forwarder;
     if (!forwarder) {
-      if (access?.policy.network && process.platform === 'darwin') {
+      if (access?.policy.network) {
         throw new ActionError('extension_host.runtime_unavailable', 'The network tier has no Host forwarder', { kind: 'unavailable' });
       }
       return activeHost.load(instance.key, entry, about, options);

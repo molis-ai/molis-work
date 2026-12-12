@@ -101,6 +101,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // The background pass that settles a carry a cut left half done (`placement-actions.ts`): the move that started it is the action exit's
   // record, the carries are the ledger's own history; each pass records how many it found and left (batch 108).
   { owner: "service:home", fact: "home.placement_carry_settle", entries: ["background"], state: "complete" },
+  // What the Assistant published from the personal space into projects (`placement.publish`, batch 111-1): the version and how many projects.
+  // The person's own publishing is the action exit's record.
+  { owner: "service:home", fact: "home.placement_published", entries: ["background"], state: "complete" },
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
   // `host.assistant.work.changed@1` (batch 113, #2654): when an Assistant work changes, the Host tells the installation that owns each object

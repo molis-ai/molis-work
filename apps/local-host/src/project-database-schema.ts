@@ -9,6 +9,7 @@ import { attentionContentReplicationDefinition, ATTENTION_SCHEMA_SQL } from "@mo
 import { ACCEPTANCE_SCHEMA_SQL } from "@molis-ai/molis-work-module-acceptance";
 import { HOME_LAYOUT_JOURNAL, HOME_LAYOUTS_SCHEMA_SQL, homeLayoutJournal, SURFACE_CORRECTIONS_SCHEMA_SQL, SURFACE_CONFIG_JOURNAL, surfaceConfigJournal } from "@molis-ai/molis-work-service-surfaces";
 import { PROJECT_APPROVALS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
+import { PUBLISHING_SCHEMA_SQL } from "@molis-ai/molis-work-service-placement";
 import { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL } from "./project-runtime-settings.js";
 import {
   PLUGIN_EVENTS_SCHEMA_SQL,
@@ -71,6 +72,7 @@ const PROJECT_DATABASE_SCHEMA = [
   PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL,
   PROJECT_GUIDANCE_SCHEMA_SQL,
   ACCEPTANCE_SCHEMA_SQL,
+  PUBLISHING_SCHEMA_SQL,
 ].join("\n");
 
 export const PROJECT_DATABASE_BASELINE: SqliteBaseline = {

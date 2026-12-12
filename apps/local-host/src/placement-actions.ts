@@ -6,9 +6,9 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
-  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, type PlacedObject, type PlacementTargetPage, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
+  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions, type PlacedObject, type PlacementTargetPage, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
-import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
+import { CarrySettling, type PublishingService, PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
@@ -29,10 +29,14 @@ interface PlacementHostPorts {
   projectClient(reference: LocalHostProjectReference): ActionClient;
   /** The local person's own context over one scope, as the Web uses it. */
   ownerContext(reference: LocalHostProjectReference | undefined): Promise<ActionCallContext>;
+  permissions: PublishingHostPorts["permissions"];
 }
 
 export interface PlacementHost {
   readonly service: PlacementService;
+  readonly publishing: PublishingService;
+  /** Carries out, in the background, the publishings and withdrawals recorded in the personal space that this device has not done yet. */
+  settlePublishing(): void;
   relationsFor(projectId: string, candidates: readonly PlacedObject[]): ReturnType<typeof placementRelationsFor>;
   close(): Promise<void>;
 }
@@ -44,6 +48,9 @@ export interface PlacementHost {
  */
 import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.js";
 import { carryKeptVersions } from "./kept-version-carry.js";
+import { hostLog } from "./host-log.js";
+import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
+import { hasPersonalLibrary } from "./publishing-record.js";
 
 export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
 
@@ -114,6 +121,17 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       .record({ fact: "home.placement_carry_settle", outcome: pass.failed ? "failed" : pass.left < pass.pending ? "succeeded" : "no_action",
         stage: "settle", occurred_at: pass.started_at, detail: { pending: pass.pending, left: pass.left } });
   } });
+  const publishing = createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope: servicePorts.scope, ledger,
+    published: (caller, publication, partitionIds) => {
+      liveObservation(ports.homeDirectory)?.sink("home").bind({ kind: "background", entry: "background", actor_id: caller.audit_actor_id ?? caller.actor_id, project_id: null })
+        .record({ fact: "home.placement_published", outcome: "succeeded", stage: "publish", occurred_at: publication.published_at,
+          detail: { version_uuid: publication.version.asset_uuid, projects: partitionIds.length } });
+    } });
+  // The same for a publishing cut short here, or one another of the person's devices recorded: one pass at a time, again after a while.
+  const canPublish = () => !closed && hasPersonalLibrary(ports.homeDirectory);
+  const settling = new CarrySettling({ pendingCarryRecords: () => (canPublish() ? publishing.unsettled() : []), settleCarries: async () => (canPublish() ? publishing.settle() : 0) },
+    { isClosed: () => closed, settled: pass => { if (pass.failed || pass.left) hostLog.warn("placement", "publishing_unsettled", null, { pending: pass.pending, left: pass.left }); } });
+  const settlePublishing = () => { if (!closed) settling.kick(); };
   const settleCarries = () => { if (!closed) carrying.kick(); };
   const forCall = (caller: Parameters<ActionHandlerBinding["handle"]>[0]) => {
     settleCarries();
@@ -132,11 +150,14 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     { ...placementAttachActions.targets, handle: async (caller, input) => { const value = input as { project_id: string; object: PlacedObject } & PlacementTargetPage; return { kinds: await forCall(caller).attachTargets(value.project_id, value.object, value) }; } },
     { ...placementAttachActions.attach, handle: (caller, input) => { const value = input as { object: PlacedObject; project_id: string; target: { kind: string; id: string }; read_revision?: string; mode?: "live" | "fixed"; material_ref?: MaterialRef }; return forCall(caller).attach(value.object, value.project_id, value.target, value.read_revision, { ...(value.mode ? { mode: value.mode } : {}), ...(value.material_ref ? { material_ref: value.material_ref } : {}) }); } },
     { ...placementAttachActions.create, handle: (caller, input) => forCall(caller).create(input as PlacementCreateRequest) },
+    ...publishingHandlers(() => { assertOpen(); settlePublishing(); return publishing; }),
   ];
   const dispose = ports.registry.registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "放置", title_text: { owner: "workbench", key: "workbench.provider.placement" }, kind: "system" },
-    definitions: [...Object.values(placementActions), ...Object.values(placementAttachActions)], handlers });
+    definitions: [...Object.values(placementActions), ...Object.values(placementAttachActions), ...Object.values(publishingActions)], handlers });
   return {
     service,
+    publishing,
+    settlePublishing,
     relationsFor: (projectId, candidates) => {
       assertOpen();
       return placementRelationsFor(ledger, projectId, candidates);
@@ -144,9 +165,10 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     close: () => {
       closed = true;
       carrying.close();
+      settling.close();
       dispose();
       return closing ??= (async () => {
-        await carrying.idle().catch(() => undefined);
+        await Promise.all([carrying.idle(), settling.idle()]).catch(() => undefined);
         if (db.isOpen) db.close();
       })();
     },

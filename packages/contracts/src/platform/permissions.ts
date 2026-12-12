@@ -228,6 +228,8 @@ export interface PermissionGrantQuery {
 export interface AssetPublishingGrants {
   /** Whether this caller may publish into the project: the person acting directly, or the Assistant the person turned on for it. */
   mayPublish(caller: PermissionCaller, partitionId: string): boolean;
+  /** Whether the project itself holds the read now: what a reference that came with it names is looked at only then. */
+  readable(partitionId: string, assetUuid: string): boolean;
   allow(partitionId: string, assetUuid: string, caller?: PermissionCaller): void;
   /** Takes the read back and waits until what was reading has stopped (C-09). Only the person withdraws. */
   withdraw(partitionId: string, assetUuid: string, caller?: PermissionCaller): Promise<void>;

@@ -1,6 +1,8 @@
 import { PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ActionDefinition } from "../platform/actions.js";
+import type { FileContent } from "../platform/file-sources.js";
+import type { PushPublishInput, PushPublishResult, PushReference, PushReferenceVersion, PushTarget } from "../platform/push-publication.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 export const PLACEMENT_PROVIDER_ID = "system.placement";
@@ -178,6 +180,46 @@ export const placementAttachActions = {
     input_schema: object({ station: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" }, project_id: projectRef, title: { type: "string" },
       attach_to: nullable(object({ kind: kindSchema, id })), request_id: id }, ["station", "project_id", "request_id"]),
     output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, attached_key: { type: ["string", "null"] } }) } } as ActionDefinition<PlacementCreateRequest, PlacementConvertResponse & { attached_key: string | null }>,
+};
+
+/** One reference in a project, and the version of it meant (the one it points at when none is named). */
+export interface PublishedItemInput { project_id: string; reference_id: string; version_uuid?: string; request_id?: string }
+const uuidText = { type: "string", minLength: 1, maxLength: 60 };
+const subjectRef = object({ kind: kindSchema, id });
+const publicationView = { type: "object", properties: { lineage_id: uuidText, kind: kindSchema, version: { type: "object" }, published_at: { type: "string" } }, required: ["lineage_id", "kind", "version", "published_at"] };
+const referenceView = { type: "object", properties: { reference_id: uuidText, partition_id: projectRef, lineage_id: uuidText, kind: kindSchema, version: { type: "object" }, published_at: { type: "string" },
+  state: { enum: ["current", "newer_available", "withdrawn"] } }, required: ["reference_id", "partition_id", "lineage_id", "kind", "version", "published_at", "state"] };
+const referenceVersion = { type: "object", properties: { version: { type: "object" }, published_at: { type: "string" }, withdrawn_at: { type: ["string", "null"] } }, required: ["version", "published_at", "withdrawn_at"] };
+
+/** Publishing from the personal space, and what a project does with what was published to it (batch 111-1, publish-and-reference §3). */
+export const publishingActions = {
+  publish: { capability_id: "placement.publish", operation: "command", action: { ...write, audiences: ["user", "agent"],
+    title: "发布给项目", description: "把个人空间里一个对象的当前内容固定成一版，发布到选中的项目：项目只能读这一版，原件留在个人空间。内容没变时再发布不会产生新版本。每个项目各给结果。助理只能发布到本人打开了推送开关的项目。",
+    input_schema: object({ subject: subjectRef, to_partition_ids: { type: "array", minItems: 1, items: projectRef }, enable_plugin: { type: "boolean" } }, ["subject", "to_partition_ids"]),
+    output_schema: object({ publication: publicationView, targets: { type: "array", items: object({ partition_id: projectRef, reference_id: { type: ["string", "null"] }, error_code: { type: ["string", "null"] } }) } }) } } as ActionDefinition<PushPublishInput, PushPublishResult>,
+  targets: { capability_id: "placement.publish.targets", operation: "query", action: { ...read, audiences: ["user"],
+    title: "发布到了哪里", description: "列出个人空间里一个对象的各版发布到了哪些项目、是否已撤回；只读。",
+    input_schema: object({ subject: subjectRef }), output_schema: object({ targets: { type: "array", items: object({ partition_id: projectRef, reference_id: uuidText, publication: publicationView, state: { enum: ["published", "withdrawn"] }, settled: { type: "boolean" } }) } }) } } as ActionDefinition<{ subject: { kind: string; id: string } }, { targets: PushTarget[] }>,
+  withdraw: { capability_id: "placement.publish.withdraw", operation: "command", action: { ...write,
+    title: "撤回发布的一版", description: "从所有项目收回发布的这一版：项目里不能再打开它，只留下当时的标题、类型和时间；已经另存的内容不受影响。撤回后不能恢复，可以重新发布。",
+    input_schema: object({ version_uuid: uuidText }), output_schema: object({ withdrawn: { type: "array", items: projectRef }, unfinished: { type: "array", items: projectRef } }) } } as ActionDefinition<{ version_uuid: string }, { withdrawn: string[]; unfinished: string[] }>,
+  references: { capability_id: "placement.references", operation: "query", action: { ...read,
+    title: "发布给这个项目的内容", description: "列出本人从个人空间发布给这个项目的内容、现在用的是哪一版、有没有新版或已撤回；不读取正文。",
+    input_schema: object({ project_id: projectRef }), output_schema: object({ references: { type: "array", items: referenceView } }) } } as ActionDefinition<{ project_id: string }, { references: PushReference[] }>,
+  reference: { capability_id: "placement.references.get", operation: "query", action: { ...read,
+    title: "一条引用的各版", description: "读取项目里一条引用以及发布给这个项目的各个版本；不读取正文。",
+    input_schema: object({ project_id: projectRef, reference_id: uuidText }), output_schema: object({ reference: referenceView, versions: { type: "array", items: referenceVersion } }) } } as ActionDefinition<PublishedItemInput, { reference: PushReference; versions: PushReferenceVersion[] }>,
+  open: { capability_id: "placement.references.open", operation: "query", action: { ...read,
+    title: "打开发布的一版", description: "只读打开发布给这个项目的一版正文；不给版本时打开引用现在指向的那一版。没有发布给这个项目或已撤回时拒绝。",
+    input_schema: object({ project_id: projectRef, reference_id: uuidText, version_uuid: uuidText }, ["project_id", "reference_id"]),
+    output_schema: object({ reference: referenceView, version: referenceVersion, file: { type: "object" }, generic: { type: "boolean" } }) } } as ActionDefinition<PublishedItemInput, { reference: PushReference; version: PushReferenceVersion; file: FileContent; generic: boolean }>,
+  choose: { capability_id: "placement.references.choose", operation: "command", action: { ...write,
+    title: "换到另一版", description: "让项目里的这条引用改用发布给它的另一版；引用本身不变，项目里对它的关联都还在。",
+    input_schema: object({ project_id: projectRef, reference_id: uuidText, version_uuid: uuidText }), output_schema: object({ reference: referenceView }) } } as ActionDefinition<PublishedItemInput, { reference: PushReference }>,
+  saveCopy: { capability_id: "placement.references.save-copy", operation: "command", action: { ...write,
+    title: "在项目里另存一份", description: "用发布的一版在项目里新建一个自己的对象继续修改，并记下来源；之后与原件互不影响。相同 request_id 重试不会重复新建。",
+    input_schema: object({ project_id: projectRef, reference_id: uuidText, version_uuid: uuidText, request_id: id }, ["project_id", "reference_id", "request_id"]),
+    output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, open }) } } as ActionDefinition<PublishedItemInput, { object: PlacedObject; title: string; open: PlacementOpen }>,
 };
 
 /** Frozen, owner-interpreted saved data. No execution or storage handle is a transferable asset. */

@@ -1,9 +1,26 @@
-import { ActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssetRef } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isDirectHuman, type AssetPublishingGrants } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PushPublication, PushPublishInput, PushPublishResult, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget } from "@molis-ai/molis-work-contracts/platform/push-publication";
+import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget } from "@molis-ai/molis-work-contracts/platform/push-publication";
+import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { PlacedObject, PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import type { PlacementScope } from "./index.js";
 import { publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
+
+/** The plugin that publishes a kind, and the three of its actions that do it (`push.kinds` in its Manifest). */
+export interface PublishingPlugin {
+  readonly plugin_uuid: string;
+  readonly preview_action: string;
+  readonly continue_action: string;
+}
+
+/** A version as a project opens it: the owner's own preview, or the content as it was kept where the owner does not answer (`generic`). */
+export interface OpenedPublication {
+  readonly reference: PushReference;
+  readonly version: PushReferenceVersion;
+  readonly file: FileContent;
+  readonly generic: boolean;
+}
 
 export interface PublishedVersionFacts {
   readonly ref: AssetRef;
@@ -25,13 +42,17 @@ export interface PublishingPorts {
    * The plugin that publishes this kind in the personal space (`push.kinds`), by its Manifest. The Host reads the version it fixed from
    * that plugin's own library: what a plugin says about a version is never taken as the fact.
    */
-  publisher(kind: string): { readonly plugin_uuid: string } | null;
+  publisher(kind: string): PublishingPlugin | null;
   version(partitionId: string, owner: string, versionUuid: string): PublishedVersionFacts | null;
   /** Marks the owner's own record withdrawn, once; the same call again does nothing. */
   withdrawVersion(partitionId: string, owner: string, versionUuid: string, at: string): void;
   /** Whether the project can take something: it is here and not archived, and whether the owner plugin is on there. */
   target(partitionId: string): { readonly archived: boolean; pluginEnabled(pluginUuid: string): boolean } | null;
   enablePlugin(partitionId: string, pluginUuid: string): Promise<void>;
+  /** A published version's bytes for a project whose owner plugin does not answer there; the read is checked for this caller. */
+  content(caller: ActionExecutionContext, versionUuid: string): Promise<Uint8Array>;
+  /** Keeps where a saved copy came from, once per copy. */
+  derived(object: PlacedObject, from: PushDerivedFrom): void;
   /** Tells the pages of the partitions whose publishing changed. */
   changed(partitionIds: readonly string[]): void;
   /** Keeps a record of a publishing the Assistant did and tells the person. */
@@ -41,7 +62,7 @@ export interface PublishingPorts {
 
 export const publishingErrors = defineErrorCodes("placement", {
   publish_not_supported: "invalid", publish_from_personal_only: "invalid", publish_not_allowed: "forbidden", publish_target_archived: "conflict", publish_target_invalid: "invalid",
-  publish_plugin_off: "conflict", publish_version_mismatch: "internal", publish_withdrawn: "conflict", reference_missing: "not_found",
+  publish_plugin_off: "conflict", publish_version_mismatch: "internal", publish_withdrawn: "conflict", reference_missing: "not_found", reference_unreadable: "forbidden",
 });
 
 /**
@@ -131,6 +152,50 @@ export class PublishingService {
     return reference;
   }
 
+  /** Opens the version the reference points at, or another one published here, read-only through its owner. */
+  async open(caller: ActionExecutionContext, partitionId: string, referenceId: string, versionUuid?: string): Promise<OpenedPublication> {
+    const { reference, version } = this.offered(partitionId, referenceId, versionUuid);
+    const owner = await this.ownerAction(partitionId, reference, "preview_action");
+    const artifact = versionRecord(reference, version);
+    if (owner) return { reference, version, generic: false, file: await owner.client.invoke(this.during(owner.caller, caller), owner.action, { artifact }) as FileContent };
+    const bytes = await this.ports.content(caller, version.version.asset_uuid), { title, media_type = "application/octet-stream" } = version.version.snapshot;
+    return { reference, version, generic: true, file: fileContentOf({ subject: { kind: "push_reference", id: referenceId }, revision: version.version.asset_uuid, title, media_type,
+      ...(/^text\/|[/+]json$/u.test(media_type) ? { text: new TextDecoder().decode(bytes) } : { bytes }) }) };
+  }
+
+  /** The project's own object made from a version; from here on the two have nothing to do with each other. The same request makes one. */
+  async saveCopy(caller: ActionExecutionContext, partitionId: string, referenceId: string, requestId: string, versionUuid?: string): Promise<{ object: PlacedObject; title: string; open: PlacementOpen }> {
+    const { reference, version } = this.offered(partitionId, referenceId, versionUuid);
+    const owner = await this.ownerAction(partitionId, reference, "continue_action");
+    if (!owner) throw publishingErrors.publish_plugin_off("这个项目没有启用能另存这类内容的插件");
+    await caller.beforeEffect();
+    const { open } = await owner.client.invoke(this.during(owner.caller, caller), owner.action, { artifact: versionRecord(reference, version), request_id: requestId }) as ArtifactContinueResult;
+    const object = { kind: reference.kind, id: open.id, project_id: partitionId };
+    this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid });
+    this.ports.changed([partitionId]);
+    return { object, title: open.title, open: { project_id: partitionId, surface: open.surface, id: open.id } };
+  }
+
+  /** A version this reference offers and this project may read; the reference alone, which anyone in the project could have written, is not enough. */
+  private offered(partitionId: string, referenceId: string, versionUuid?: string) {
+    const { reference, versions } = this.reference(partitionId, referenceId);
+    const version = versions.find(item => item.version.asset_uuid === (versionUuid ?? reference.version.asset_uuid));
+    if (!version) throw publishingErrors.reference_missing("这条引用没有这一版");
+    if (version.withdrawn_at !== null) throw publishingErrors.publish_withdrawn("发布人已撤回这一版");
+    if (!this.ports.grants.readable(partitionId, version.version.asset_uuid)) throw publishingErrors.reference_unreadable("这一版没有发布到这个项目，或还没同步到这台电脑");
+    return { reference, version };
+  }
+
+  private async ownerAction(partitionId: string, reference: PushReference, role: "preview_action" | "continue_action") {
+    const publisher = this.ports.publisher(reference.kind);
+    if (publisher?.plugin_uuid !== reference.version.owner) return null;
+    const { client, caller } = await this.ports.scope(partitionId);
+    const view = (await client.discover(caller)).find(item => item.capability_id === publisher[role] && item.provider.plugin_id === publisher.plugin_uuid && item.availability.available);
+    return view ? { client, caller, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } } : null;
+  }
+
+  private during(owner: PlacementScope["caller"], caller: ActionExecutionContext) { return { ...owner, beforeEffect: caller.beforeEffect }; }
+
   /**
    * Carries out what the personal space records and this device has not done: a publishing or withdrawal cut short here, or one made on
    * another of the person's devices. Each on its own; one that cannot be done now stays for the next pass. Returns how many stay.
@@ -143,6 +208,12 @@ export class PublishingService {
     }
     if (touched.size) this.ports.changed([PERSONAL_SPACE_PROJECT_ID, ...touched]);
     return left;
+  }
+
+  /** What `settle` would carry out, as it is recorded now: a new publishing or withdrawal reads differently. */
+  unsettled(): string[] {
+    return this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).unsettled())
+      .map(({ partition_id, publication, state }) => JSON.stringify([partition_id, publication.version.asset_uuid, state]));
   }
 
   private async carryOut(target: PushTarget, caller?: ActionExecutionContext): Promise<void> {
@@ -186,4 +257,17 @@ export class PublishingService {
     });
     return { lineage_id, kind: subject.kind, version: facts.ref, published_at: this.ports.now().toISOString() };
   }
+}
+
+/** A published version in the shape a plugin's preview and continue actions take: its original is named only by its lineage. */
+function versionRecord(reference: PushReference, { version, published_at }: PushReferenceVersion): ArtifactVersionRecord {
+  const { snapshot, asset_uuid, owner } = version, sha256 = snapshot.sha256 ?? "";
+  return {
+    version_uuid: asset_uuid, artifact_id: reference.reference_id, version: snapshot.ordinal ?? 1, project_id: reference.partition_id,
+    artifact_type_id: snapshot.type, schema_version: snapshot.schema_version ?? 1, producer_plugin_id: owner, producer_binding_signature: owner, owner_actor_id: LOCAL_PERSON_ACTOR_ID,
+    content_kind: "reference", payload: null, content_ref: asset_uuid, content_digest: `sha256:${sha256}`, size_bytes: snapshot.size ?? 0, metadata: {}, scope: "personal",
+    availability: "available", unavailable_reason: null, lifecycle_state: "active", supersedes_version: null, created_by: LOCAL_PERSON_ACTOR_ID, created_at: published_at,
+    archived_at: null, archived_by: null, origin: { kind: "pinned", subject: { kind: reference.kind, id: reference.lineage_id }, revision: sha256 },
+    title: snapshot.title, media_type: snapshot.media_type ?? "application/json", trace: [],
+  };
 }

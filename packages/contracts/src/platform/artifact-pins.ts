@@ -174,7 +174,8 @@ export function objectOrMissing<T>(read: () => T): T | null {
  */
 export const ARTIFACT_CONTINUE_INPUT_TYPE = "molis.artifacts.continue.request.v1";
 export const ARTIFACT_CONTINUE_OUTPUT_TYPE = "molis.artifacts.continue.v1";
-export interface ArtifactContinueInput { artifact: ArtifactVersionRecord }
+/** `request_id`: the same request asked again answers the object the first one made. */
+export interface ArtifactContinueInput { artifact: ArtifactVersionRecord; request_id?: string }
 export interface ArtifactContinueResult { open: { surface: string; id: string; title: string } }
 
 /**
@@ -194,7 +195,7 @@ export function defineArtifactContinueAction(capabilityId: string, objectTitle: 
     intake: { intake_id: "artifact.continue", item_kind: from.item_kind, title: objectTitle, verb: "从这一版继续", describe: `用成果库里的一版新建一份${objectTitle}继续编辑`,
       accepts: [{ kind: "artifact", artifact_types: from.artifact_types.map(type => ({ ...type })), ...(from.file ? { file: { ...from.file, extensions: [...from.file.extensions] } } : {}) }], examples: [] },
     input_type: ARTIFACT_CONTINUE_INPUT_TYPE, output_type: ARTIFACT_CONTINUE_OUTPUT_TYPE,
-    input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"] },
+    input_schema: { type: "object", properties: { artifact: { type: "object" }, request_id: id }, required: ["artifact"] },
     output_schema: { type: "object", properties: { open: { type: "object", properties: { surface: id, id, title: { type: "string" } }, required: ["surface", "id", "title"] } },
       required: ["open"] } } };
 }
@@ -205,12 +206,12 @@ export function isArtifactContinueAction(action: { input_type?: string; output_t
 
 /** The plugin's half: a new object from the version, for the types it declared; a version it cannot read is refused. */
 export function bindArtifactContinue(definition: ActionDefinition<ArtifactContinueInput, ArtifactContinueResult>, artifactTypeIds: readonly string[],
-  start: (artifact: ArtifactVersionRecord, caller: ActionExecutionContext, content: unknown) => ArtifactContinueResult["open"] | Promise<ArtifactContinueResult["open"]>,
+  start: (artifact: ArtifactVersionRecord, caller: ActionExecutionContext, content: unknown, requestId?: string) => ArtifactContinueResult["open"] | Promise<ArtifactContinueResult["open"]>,
   kept?: KeptVersionReader): ActionHandlerBinding {
   return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
     if (!artifact || !artifactTypeIds.includes(artifact.artifact_type_id) || artifact.availability !== "available") throw new ActionError("actions.input_invalid", "这一版不能在这个插件里继续");
-    return { open: await start(artifact, caller, await artifactContentOf(artifact, kept)) } satisfies ArtifactContinueResult;
+    return { open: await start(artifact, caller, await artifactContentOf(artifact, kept), input.request_id) } satisfies ArtifactContinueResult;
   });
 }
 

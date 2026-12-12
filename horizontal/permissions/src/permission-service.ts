@@ -532,6 +532,11 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     mayPublish: (caller, partitionId) => partitionId !== PERSONAL_SPACE_PROJECT_ID && check({
       scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subject: permissionSubjectOf(caller.principal), caller,
       capability: capabilities.spacePush(partitionId), effect: "local_write" }).verdict === "allow",
+    readable: (partitionId, assetUuid) => {
+      current();
+      const held = lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.assetRead(assetUuid));
+      return Boolean(held.allow && !held.deny);
+    },
     allow: (partitionId, assetUuid, caller) => {
       if (caller && !assetPublishing.mayPublish(caller, partitionId)) throw forbidden("C-11", "没有发布到这个项目的权限");
       write(db => {

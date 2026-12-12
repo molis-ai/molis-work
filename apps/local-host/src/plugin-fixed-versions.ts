@@ -46,6 +46,7 @@ export function canonicalJsonBytes(value: unknown): Uint8Array {
 export function assetRefOf(owner: string, version: PluginFixedVersion): AssetRef {
   return { owner: owner as AssetRef["owner"], asset_uuid: version.version_uuid,
     snapshot: { title: version.title, type: version.artifact_type_id, at: version.fixed_at, ordinal: version.ordinal, sha256: version.sha256,
+      schema_version: version.schema_version, media_type: version.media_type, size: version.size,
       ...(version.source_revision === null ? {} : { revision: version.source_revision }) } };
 }
 
@@ -69,15 +70,14 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
     if (!scope) throw new ActionError("actions.forbidden", "读取固定版本的正文需要当前项目中的插件调用");
     return scope;
   };
-  const own = (versionUuid: AssetUuid) => {
-    const version = reader.get(versionUuid);
-    if (!version) throw new ActionError("actions.not_found", "找不到这个固定版本");
-    return version;
-  };
+  const missing = () => new ActionError("actions.not_found", "找不到这个固定版本");
   const open = (versionUuid: AssetUuid): BlobHandle => {
-    const scope = readScope();
-    own(versionUuid);
-    return openAssetBlob({ homeDirectory: ports.homeDirectory, permissions: ports.permissions }, scope.caller, versionUuid);
+    const { caller } = readScope(), access = { homeDirectory: ports.homeDirectory, permissions: ports.permissions };
+    if (reader.get(versionUuid)) return openAssetBlob(access, caller, versionUuid);
+    // A version of this plugin's kept in another space is read only where it was published, and asked for as the plugin, never as whoever
+    // pressed: a reference that came with the project could otherwise have the person open, and save here, what they never published (C-11).
+    if (blobs.record(versionUuid)?.owner !== owner) throw missing();
+    return openAssetBlob(access, { ...caller, principal: { kind: "plugin", plugin_uuid: owner }, audience: "plugin" }, versionUuid);
   };
   return Object.freeze<PluginFixedVersionsClient>({
     async fix(input: PluginFixVersionInput) {
@@ -132,9 +132,9 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
     },
     open,
     async readJson(versionUuid) {
-      const version = own(versionUuid);
-      if (version.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
-      return JSON.parse(new TextDecoder().decode(await open(versionUuid).bytes())) as unknown;
+      const handle = open(versionUuid);
+      if (handle.info.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
+      return JSON.parse(new TextDecoder().decode(await handle.bytes())) as unknown;
     },
   });
 }

@@ -57,7 +57,7 @@ const SECTIONS = [
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: "workbench.settings-sections.external-ai-tools", query: "client client_custom q filter",
     row: { label: "workbench.settings-sections.external-ai-tools", icon: "terminal", group: "workbench.settings-sections.tools-and-access", order: 55 } },
-  // authorizations (with the local folders in it): settings-local-directories.ts reads plugin.
+  // authorizations (with the local folders in it): settings-authorizations.ts reads plugin.
   { id: "authorizations", title: "workbench.settings-sections.permissions-and-allowances", query: "view plugin",
     row: { label: "workbench.settings-sections.permissions-and-allowances", icon: "lock", group: "workbench.settings-sections.permissions", order: 60 } },
   // Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.

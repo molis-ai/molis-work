@@ -5,6 +5,7 @@ import { SHELF_UI_CONTRIBUTION_ID } from "./ui.js";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID } from "./settings-ui.js";
 import { SHELF_RUNTIME_ACTIONS } from "./runtime-actions.js";
 import { SHELF_ACTIONS, SHELF_PROJECT_ACTIONS } from "./actions.js";
+import { shelfPrompts } from "./prompts.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_OWNER_FILES, SHELF_DOCUMENT_PATH } from "./owner-files.js";
 /** Shelf is a platform part the Host mounts itself (44B, decision 66; 113-4): its id is the platform's, which no package may install. */
@@ -14,6 +15,7 @@ export const SHELF_PROJECT_PLUGIN_ID = "shelf";
 
 /** The platform part the Host mounts once (`ShelfPart`), never installed or switched off; it holds every permission it declares. */
 export const shelfManifest: PluginManifest = {
+  prompts: shelfPrompts,
   plugin_uuid: SHELF_PLUGIN_ID,
   name: "Shelf", name_text: { key: "shelf.directory.name" },
   summary: "把文件放上来处理副本，原件不动。", summary_text: { key: "shelf.directory.summary" },

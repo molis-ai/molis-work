@@ -1,10 +1,11 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

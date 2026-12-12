@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, openCharacters, type CharactersActionPorts, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
+import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCharactersActionHandlers, type CharactersActionPorts, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
 
 const PROJECT = "project-a", OWNER = "actor-a";
 const patch = { title: "核对者", instructions: "先核对证据，再给结论。", host_tools: ["read-file"] };

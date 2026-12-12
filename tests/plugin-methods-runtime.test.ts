@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf, bodiesOf, allowedEditor } from "./fixtures/agent-prompts.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
@@ -168,20 +169,20 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
 test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles and prompts; the person's edit is what a run gets, and outlives a stop", { timeout: 60_000 },
   withHome(async home => {
     const AGENT_ID = "05e18120-be75-4bdc-b6cb-f4b939f26c24";
-    const text = { prompt_id: "probe-role", version: 1, body: "按清单逐项核对" };
+    const text = agentPrompt("probe-role", "按清单逐项核对");
     const plugin = probe({ pluginId: AGENT_ID, methods: [], bodies: [] });
-    const definition: PluginDefinition = { ...plugin.definition, agent_prompts: [text],
-      manifest: { ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: ["probe-role"] }], prompts: [{ prompt_id: "probe-role", version: 1 }] } } };
+    const definition: PluginDefinition = { ...plugin.definition, prompt_bodies: bodiesOf([text]),
+      manifest: { prompts: declarationsOf([text]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: ["probe-role"] }] } } };
     const first = platformIn(home);
     try {
       const started = await first.platform.start([{ definition }]);
       assert.deepEqual(started.running, [AGENT_ID], JSON.stringify(started.failed));
       const registry = homeAgentDefinitions(home);
       assert.deepEqual(registry.roles().filter(role => role.owner_id === AGENT_ID).map(role => [role.role_id, role.name, role.prompt_keys]), [["checker", "核对员", [`${AGENT_ID}/probe-role`]]]);
-      const [prompt] = registry.prompts().filter(view => view.owner_id === AGENT_ID);
+      const [prompt] = registry.prompts.views().filter(view => view.owner_id === AGENT_ID);
       assert.equal(prompt?.kind, "agent");
-      registry.save(prompt!.key, "按清单逐项核对，先列出缺的", "tester");
-      assert.equal(registry.effective(AGENT_ID, text).body, "按清单逐项核对，先列出缺的", "a run gets the person's version");
+      registry.prompts.save(prompt!.key, "按清单逐项核对，先列出缺的", allowedEditor("tester"));
+      assert.equal(registry.prompts.inForce(AGENT_ID, text.prompt_id, text).body, "按清单逐项核对，先列出缺的", "a run gets the person's version");
       await first.platform.runtime.stop(first.installId(AGENT_ID));
       // Stopped, it stays in the person's settings as not running (PG-051 Q1 b), with the edit kept.
       assert.deepEqual(registry.roles().filter(role => role.owner_id === AGENT_ID).map(role => role.source.kind === "plugin" && role.source.state), ["disabled"]);
@@ -189,7 +190,7 @@ test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles
     const again = platformIn(home);
     try {
       assert.deepEqual((await again.platform.start([{ definition }])).running, [AGENT_ID]);
-      assert.equal(homeAgentDefinitions(home).effective(AGENT_ID, text).body, "按清单逐项核对，先列出缺的", "the edit is back with the registration");
+      assert.equal(homeAgentDefinitions(home).prompts.inForce(AGENT_ID, text.prompt_id, text).body, "按清单逐项核对，先列出缺的", "the edit is back with the registration");
     } finally { again.store.close(); }
   }));
 
@@ -197,12 +198,12 @@ test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles
 function agentProbe(options: { version?: string; prompt?: string; author?: string } = {}) {
   const { version = "1.0.0", prompt = "probe-role", author } = options;
   const plugin = probe({ pluginId: AGENT_PROBE, version, ...(author ? { author } : {}) });
-  const definition: PluginDefinition = { ...plugin.definition, agent_prompts: [{ prompt_id: prompt, version: 1, body: `${prompt} 的默认做法` }],
-    manifest: { ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: [prompt] }], prompts: [{ prompt_id: prompt, version: 1 }] } } };
+  const definition: PluginDefinition = { ...plugin.definition, prompt_bodies: bodiesOf([agentPrompt(prompt, `${prompt} 的默认做法`)]),
+    manifest: { prompts: declarationsOf([agentPrompt(prompt, `${prompt} 的默认做法`)]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: [prompt] }] } } };
   return definition;
 }
 const AGENT_PROBE = "05e18120-be75-4bdc-b6cb-f4b939f26c24";
-const promptsOf = (home: string) => homeAgentDefinitions(home).prompts().filter(view => view.owner_id === AGENT_PROBE)
+const promptsOf = (home: string) => homeAgentDefinitions(home).prompts.views().filter(view => view.owner_id === AGENT_PROBE)
   .map(view => `${view.prompt_id}:${view.source.kind === "plugin" ? view.source.state : "system"}`);
 
 test("RAC-193 PG-051 two installations side by side: one stopping leaves the other's; the last out keeps them as not running, the person's edit with them", { timeout: 60_000 },
@@ -215,18 +216,18 @@ test("RAC-193 PG-051 two installations side by side: one stopping leaves the oth
       // Decision 70: the installation is the plugin UUID, whoever the Manifest names as its author; the two projects each run that one installation.
       assert.deepEqual([...ids(first), ...ids(second)], [AGENT_PROBE, AGENT_PROBE], "one installation per plugin UUID, in each project");
       const registry = homeAgentDefinitions(home);
-      const [view] = registry.prompts().filter(item => item.owner_id === AGENT_PROBE);
-      registry.save(view!.key, "先列出缺的", "tester");
+      const [view] = registry.prompts.views().filter(item => item.owner_id === AGENT_PROBE);
+      registry.prompts.save(view!.key, "先列出缺的", allowedEditor("tester"));
       await first.platform.runtime.stop(ids(first)[0]!);
       assert.deepEqual(listed(home, AGENT_PROBE), ["triage"], "the other installation still runs: its method stays");
       assert.deepEqual(promptsOf(home), ["probe-role:enabled"]);
       await second.platform.runtime.stop(ids(second)[0]!);
       assert.deepEqual(listed(home, AGENT_PROBE), [], "the last out: no method for other Agents");
       assert.deepEqual(promptsOf(home), ["probe-role:disabled"], "still in the person's settings, as not running");
-      assert.equal(registry.effective(AGENT_PROBE, { prompt_id: "probe-role", version: 1, body: "probe-role 的默认做法" }).body, "先列出缺的");
+      assert.equal(registry.prompts.inForce(AGENT_PROBE, "probe-role", agentPrompt("probe-role", "probe-role 的默认做法")).body, "先列出缺的");
       assert.deepEqual((await second.platform.runtime.start(ids(second)[0]!)).install.state, "running");
       assert.deepEqual(promptsOf(home), ["probe-role:enabled"], "registered again, with the edit in force");
-      assert.equal(registry.effective(AGENT_PROBE, { prompt_id: "probe-role", version: 1, body: "probe-role 的默认做法" }).body, "先列出缺的");
+      assert.equal(registry.prompts.inForce(AGENT_PROBE, "probe-role", agentPrompt("probe-role", "probe-role 的默认做法")).body, "先列出缺的");
     } finally { first.store.close(); second.store.close(); }
   }));
 

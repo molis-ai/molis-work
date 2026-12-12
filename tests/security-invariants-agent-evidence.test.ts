@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,7 +28,7 @@ async function setup(t: TestContext, rounds: Record<string, Round>, sessionProje
   const directory = await mkdtemp(join(tmpdir(), "agent-evidence-"));
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const seen: string[] = [];
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   composition.agentHost.register({

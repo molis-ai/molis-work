@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { PAGES_GENERATE_FROM_MATERIALS } from "./prompts.js";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PagesBody, PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -19,7 +18,7 @@ function isConfigurationChanged(error: unknown): boolean {
 }
 
 export async function generatePagesFromMaterials(stores: PagesStores, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal">, record: PagesGenerationRecord,
-  complete?: (prompt: InstructedPrompt) => Promise<PluginModelResult>) {
+  complete?: (prompt: PromptCall) => Promise<PluginModelResult>) {
   const { signal } = caller;
   const existing = stores.read(store => store.generation(record.request_id));
   if (existing && existing.request_hash !== record.request_hash) throw pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成");
@@ -53,10 +52,10 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
   let result: PluginModelResult;
   try {
     if (!complete) throw pagesErrors.unavailable("尚未配置写作模型，材料已保留。请配置模型后重试。");
-    const prompt = instructed(PAGES_GENERATE_FROM_MATERIALS, [
+    const prompt = { prompt_id: "pages.generate-from-materials", data: [
       `标题：${request.title}\n用户要求：${request.instructions}`,
       fencedMaterials(request.inputs, randomBytes(8).toString("hex")),
-    ].join("\n\n"));
+    ].join("\n\n") };
     signal?.throwIfAborted();
     result = await complete(prompt);
     signal?.throwIfAborted();

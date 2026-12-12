@@ -1,3 +1,3 @@
-下面先给出用户任务，再给出资料。按任务整理这些资料，或回答问题。
+The person's task comes first and the materials follow. Organize them or answer the question as requested.
 
-给草稿起一个简短的标题。正文中的具体说法用给出的资料标签引用，比如 [S1]。只列出实际用到的来源。
+Give the draft a short title. Cite specific claims in the body with the supplied labels, such as [S1]. List only the sources you used.

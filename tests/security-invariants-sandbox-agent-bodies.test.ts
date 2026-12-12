@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
@@ -12,9 +13,10 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { packageAuthor, packageFiles, packageMethod, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
 
 // S-105: a package's methods (SKP-08, SKC-03) are complete Skill declarations whose bodies are the package's own files. A code
-// package ships its methods under `skills/<skill_id>/SKILL.md` and the Agent prompts its Manifest's `agent` block declares under
+// package ships its methods under `skills/<skill_id>/SKILL.md` and the prompts its Manifest declares under
 // `prompts/<prompt_id>.md` (batch 113 X-3): what it declares wrongly is refused by the install preview before anything is written.
 
+const [REVIEWER, CHECKER] = declarationsOf([agentPrompt("reviewer", ""), agentPrompt("checker", "")]);
 const METHOD = "proofread", METHOD_BODY = `skills/${METHOD}/SKILL.md`;
 function textPackage(publisher = packageAuthor(), change?: (manifest: PluginManifest, files: PackageFiles) => void) {
   const { files, manifest } = packageFiles(publisher.label, (files, manifest) => {
@@ -116,21 +118,21 @@ test("SKP-08 SKC-03 a packaged method whose body file is missing is refused nami
 test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt bodies nor permissions", async () => {
   const agent = (stray: boolean) => ({
     roles: [{ role_id: "reviewer", name: "审阅", ...(stray ? { grants: "all" } : {}) }],
-    prompts: [{ prompt_id: "reviewer", version: 1, ...(stray ? { body: "agent/reviewer.md" } : {}) }, { prompt_id: "checker", version: 1 }],
     subagents: { parent_role_ids: ["reviewer"], roles: [{ role_id: "checker", name: "核对", ...(stray ? { sandbox: "off" } : {}) }],
       ...(stray ? { budget: 0 } : {}) },
     ...(stray ? { execution: "anything" } : {}),
   });
+  const prompts = (stray: boolean) => [{ ...REVIEWER, ...(stray ? { body: "agent/reviewer.md" } : {}) }, CHECKER];
   // The prompts' bodies are the package's own `prompts/<prompt_id>.md` (X-3); a stray field supplies neither a body nor a permission and is
   // ignored with a reminder (S-105, main #2652).
   const bodies = (files: PackageFiles) => { files["prompts/reviewer.md"] = "逐条审阅。"; files["prompts/checker.md"] = "逐项核对。"; };
   const author = packageAuthor();
-  const clean = textPackage(author, (manifest, files) => { Object.assign(manifest, { agent: agent(false) }); bodies(files); });
-  const { payload } = textPackage(author, (manifest, files) => { Object.assign(manifest, { agent: agent(true) }); bodies(files); });
+  const clean = textPackage(author, (manifest, files) => { Object.assign(manifest, { agent: agent(false), prompts: prompts(false) }); bodies(files); });
+  const { payload } = textPackage(author, (manifest, files) => { Object.assign(manifest, { agent: agent(true), prompts: prompts(true) }); bodies(files); });
   const read = readCodePackage(payload), cleanRead = readCodePackage(clean.payload);
   assert.deepEqual(cleanRead.manifest.agent!.roles.map(role => role.role_id), ["reviewer"]);
   assert.deepEqual(read.agentBodies, cleanRead.agentBodies);
-  assert.deepEqual(read.agentPrompts, cleanRead.agentPrompts, "the prompt bodies are the package's files, not a stray body path");
+  assert.deepEqual(read.promptBodies, cleanRead.promptBodies, "the prompt bodies are the package's files, not a stray body path");
   assert.deepEqual(read.agentBodies.map(body => body.entry_id), [METHOD]);
   const parsed = parsePluginManifest(payload.manifest);
   assert.deepEqual(parsed.agent!.roles.map(role => role.role_id), ["reviewer"]);
@@ -143,7 +145,7 @@ test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt
     assert.deepEqual(preview.preview.declarations, baseline.preview.declarations);
     h.unchanged();
   } finally { await h.close(); }
-  assert.throws(() => parsePluginManifest({ ...payload.manifest, agent: { ...agent(true), prompts: [{ prompt_id: "reviewer", version: 1, layer: "task" }] } }), /不能声明为 task 层/);
+  assert.throws(() => parsePluginManifest({ ...payload.manifest, agent: agent(true), prompts: [{ ...REVIEWER, layer: "task" }, CHECKER] }), /layer task cannot be declared/);
   assert.throws(() => parsePluginManifest({ ...payload.manifest, databases: { foreign: {} } }), /databases.*foreign/);
   const ownerFiles = { read_permission: "storage:private", write_permission: "storage:private", entries: [{ name: "notes", kind: "directory" }] };
   assert.doesNotThrow(() => parsePluginManifest({ ...payload.manifest, owner_files: ownerFiles }));
@@ -167,47 +169,43 @@ test("RAC-383 S-84 every file outside the code package format is named, quoted a
   } finally { await h.close(); }
 });
 
-// RAC-2636 S-105 (batch 113 X-3): a code package carries the Agent prompts its Manifest's `agent` block declares as its own files,
-// `prompts/<prompt_id>.md`, with `prompts/<prompt_id>.<language>.md` for a language it declares; a child role's prompt is declared there too.
+// RAC-2636 S-105 (batch 113 X-3): a code package carries the prompts its Manifest declares as its own files, one
+// `prompts/<prompt_id>.md` each whatever language the person reads in; a child role's prompt is declared there too.
 const ROLE_AGENT = {
   roles: [{ role_id: "reviewer", version: 1, name: "审阅" }],
-  prompts: [{ prompt_id: "reviewer", version: 1 }, { prompt_id: "checker", version: 2 }],
   subagents: { parent_role_ids: ["reviewer"], roles: [{ role_id: "checker", version: 2, name: "核对" }] },
 };
 const WORDS = (pluginId: string, locale: string) => JSON.stringify({ format_version: 1, owner: pluginId, locale, messages: { "notes.page.title": "Notes" } });
 function rolePackage(change?: (manifest: PluginManifest, files: PackageFiles) => void) {
   return textPackage(undefined, (manifest, files) => {
-    Object.assign(manifest, { agent: ROLE_AGENT, ui: { ...manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } } });
+    Object.assign(manifest, { agent: ROLE_AGENT, prompts: [REVIEWER, CHECKER], ui: { ...manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } } });
     files["locales/zh.json"] = WORDS(manifest.plugin_uuid, "zh"); files["locales/en.json"] = WORDS(manifest.plugin_uuid, "en");
-    files["prompts/reviewer.md"] = "逐条审阅。"; files["prompts/reviewer.en.md"] = "Review each item."; files["prompts/checker.md"] = "逐项核对。";
+    files["prompts/reviewer.md"] = "逐条审阅。"; files["prompts/checker.md"] = "逐项核对。";
     change?.(manifest, files);
   });
 }
 
-test("RAC-2636 S-105 a code package carries its declared prompts, a child role's among them, as package files with their translations", () => {
+test("RAC-2636 S-105 a code package carries its declared prompts, a child role's among them, as package files", () => {
   const read = readCodePackage(rolePackage().payload);
-  assert.deepEqual(read.agentPrompts, [
-    { prompt_id: "reviewer", version: 1, body: "逐条审阅。", body_by_locale: { en: "Review each item." } },
-    { prompt_id: "checker", version: 2, body: "逐项核对。" },
-  ]);
+  assert.deepEqual(read.promptBodies, { reviewer: "逐条审阅。", checker: "逐项核对。" });
 });
 
-test("RAC-2636 X-3 an empty prompt body is the author's choice: the package is read with it as written, not refused (decision 70: no refusing an unfinished draft)", () => {
+test("RAC-2636 X-3 an empty prompt body is the author's choice: the package is read with it, not refused (decision 70: no refusing an unfinished draft)", () => {
   const read = readCodePackage(rolePackage((_manifest, files) => { files["prompts/reviewer.md"] = " \n"; }).payload);
-  assert.deepEqual(read.agentPrompts?.find(prompt => prompt.prompt_id === "reviewer")?.body, " \n");
+  assert.equal(read.promptBodies.reviewer, "");
 });
 
 for (const [label, change, problem] of [
-  ["a declared prompt with no body", (files: PackageFiles) => { delete files["prompts/reviewer.md"]; delete files["prompts/reviewer.en.md"]; },
+  ["a declared prompt with no body", (files: PackageFiles) => { delete files["prompts/reviewer.md"]; },
     { path: "prompts/reviewer.md", reason: "Prompt reviewer：包里找不到" }],
-  ["a child role's prompt with only a translation", (files: PackageFiles) => { delete files["prompts/checker.md"]; files["prompts/checker.en.md"] = "Check each item."; },
+  ["a child role's prompt with no body", (files: PackageFiles) => { delete files["prompts/checker.md"]; },
     { path: "prompts/checker.md", reason: "Prompt checker：包里找不到" }],
-  ["a translation that is not UTF-8", (files: PackageFiles) => { files["prompts/reviewer.en.md"] = "�"; },
-    { path: "prompts/reviewer.en.md", reason: "Prompt reviewer：正文不是 UTF-8 文字" }],
+  ["a body that is not UTF-8", (files: PackageFiles) => { files["prompts/reviewer.md"] = "�"; },
+    { path: "prompts/reviewer.md", reason: "Prompt reviewer：正文不是 UTF-8 文字" }],
 ] as const) {
   test(`RAC-2636 S-105 a code package with ${label} is refused naming the prompt and the file, before any install effect`, async () => {
     const { payload } = rolePackage((_manifest, files) => change(files));
-    if (label.includes("UTF-8")) payload.files.find(file => file.path === "prompts/reviewer.en.md")!.content_base64 = Buffer.from([0xff, 0xfe, 0x41]).toString("base64");
+    if (label.includes("UTF-8")) payload.files.find(file => file.path === "prompts/reviewer.md")!.content_base64 = Buffer.from([0xff, 0xfe, 0x41]).toString("base64");
     assert.deepEqual(refusalOf(() => readCodePackage(payload)).problems, [problem]);
     const h = await previewHarness();
     try { await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), /Prompt /); h.unchanged(); } finally { await h.close(); }
@@ -215,6 +213,6 @@ for (const [label, change, problem] of [
 }
 
 test("RAC-2636 S-84 a prompt file no declaration names is outside the package format and refused", () => {
-  const { payload } = rolePackage((_manifest, files) => { files["prompts/stray.md"] = "没人声明的正文。"; files["prompts/reviewer.ja.md"] = "未宣言の言語。"; });
-  assert.deepEqual(refusalOf(() => readCodePackage(payload)).problems, ["prompts/reviewer.ja.md", "prompts/stray.md"].map(path => ({ path, reason: "插件包的格式里没有这个文件" })));
+  const { payload } = rolePackage((_manifest, files) => { files["prompts/stray.md"] = "没人声明的正文。"; files["prompts/reviewer.en.md"] = "A second body."; });
+  assert.deepEqual(refusalOf(() => readCodePackage(payload)).problems, ["prompts/reviewer.en.md", "prompts/stray.md"].map(path => ({ path, reason: "插件包的格式里没有这个文件" })));
 });

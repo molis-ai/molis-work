@@ -1,3 +1,5 @@
+import { agentPrompt, bodiesOf, declarationsOf } from "./agent-prompts.js";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { holdServicesAsGranted } from "./home-runtime.js";
 import { ISOLATED_OWNERS } from "./isolated-host.js";
@@ -59,7 +61,7 @@ export type CallerProbe = ReturnType<typeof registerProbe>;
  * a plugin without it is refused. It always declares and holds its private storage and reading the probe.
  */
 export function callerPlugin(name: string, permissions: Readonly<Record<string, boolean>> = {},
-  agent?: Pick<PluginDefinition, "agent_prompts" | "agent_skills"> & { block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
+  agent?: Pick<PluginDefinition, "agent_skills"> & { prompts?: readonly PromptDefinition[]; block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
@@ -68,8 +70,8 @@ export function callerPlugin(name: string, permissions: Readonly<Record<string, 
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block } : {}) },
-    ...(agent?.agent_prompts ? { agent_prompts: agent.agent_prompts } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
+    ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block, prompts: declarationsOf(agent.prompts ?? []) } : {}) },
+    ...(agent?.prompts ? { prompt_bodies: bodiesOf(agent.prompts) } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
   async start(context) { contexts.push(context); return {}; } };
   const context = (projectId?: string) => {
     const found = contexts.filter(item => (item.project_id ?? undefined) === projectId).at(-1);
@@ -83,8 +85,10 @@ export type CallerPlugin = ReturnType<typeof callerPlugin>;
 
 /** `plugin`, declaring one read-only `reader` role: a plugin a test starts rounds as, since starting one is a plugin's own action. */
 export function withReaderRole(plugin: CallerPlugin): CallerPlugin {
-  plugin.definition.manifest.agent = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] };
-  plugin.definition.agent_prompts = [{ prompt_id: "reader", version: 1, body: "Answer from the supplied context only.", layer: "role" }];
+  plugin.definition.manifest.agent = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: [] }] };
+  const prompts = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
+  Object.assign(plugin.definition.manifest, { prompts: declarationsOf(prompts) });
+  plugin.definition.prompt_bodies = bodiesOf(prompts);
   return plugin;
 }
 

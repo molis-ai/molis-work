@@ -156,7 +156,7 @@ export interface FrozenSetup {
   readonly compaction?: { readonly above_tokens: number; readonly version: number };
   readonly model_context?: { readonly window_tokens?: number };
   /** The prompts the round was composed with; `project` ones are the project's own instructions (the rules menu's first group). */
-  readonly prompts?: readonly { readonly prompt_id: string; readonly version: number; readonly layer: string; readonly user_revision?: number }[];
+  readonly prompts?: readonly { readonly prompt_id: string; readonly hash: string; readonly layer: string; readonly user_revision?: number }[];
   /** The repository's instruction files the round was given, recorded once it started; absent on a round from before (batch12-design §3.6). */
   readonly instructions?: AgentRunInstructions;
   /** Which languages the round could understand, checked when it started (A4); absent on a round without code understanding. */

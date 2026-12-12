@@ -1,3 +1,4 @@
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -147,7 +148,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "保留失败与草稿", directory });
     const request: AgentStartRequest = { ...owner, actor_id: "local-user", session, directory, task: "记住需求，不要把失败当成完成", role_id: "reader",
-      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [{ prompt_id: "base", version: 2, layer: "base", body: "Report evidence, never invent success." }] } };
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [resolvedPrompt("base", "Report evidence, never invent success.", { layer: "base" })] } };
     const handle = await adapter.start(request);
     const before = await new Promise<Awaited<ReturnType<typeof adapter.read>>>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("SDK failed to settle rejected network request")), 10_000);

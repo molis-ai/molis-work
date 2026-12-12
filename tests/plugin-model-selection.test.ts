@@ -1,7 +1,8 @@
+import { promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { PluginModelFailure, PluginModelRequest, PluginModelSelection } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { homeProbe, person } from "./fixtures/home-runtime.js";
@@ -37,7 +38,7 @@ async function fixture(t: TestContext) {
   const first = await makeProvider("first", "A default"), second = await makeProvider("second", "B selected");
   const model = probe.contexts.at(-1)!.services!.model!;
   const call = (request: PluginModelRequest = {}) => {
-    probe.behavior.ask = async context => (await context.services!.model!.complete(instructed(probe.instruction, "材料"), request)).text;
+    probe.behavior.ask = async context => (await context.services!.model!.complete(promptCall(probe.instruction, "材料"), request)).text;
     return client.invoke(caller, probe.ask, {});
   };
   return { ...served, probe, model, first, second, call, client, caller };
@@ -79,7 +80,7 @@ test("W5-01-SEL-03 changing the caller's selection while beforeEffect yields can
   const { client, caller, probe, first, second } = await fixture(t);
   const selection = { ...second.selection };
   probe.behavior.ask = async context => {
-    const pending = context.services!.model!.complete(instructed(probe.instruction, "材料"), { selection });
+    const pending = context.services!.model!.complete(promptCall(probe.instruction, "材料"), { selection });
     Object.assign(selection, first.selection);
     return (await pending).text;
   };
@@ -92,7 +93,7 @@ test("W5-01-SHM-02 / W5-01-SEL-03 a selected model whose connection changes whil
   const { home, client, caller, probe, first, second } = await fixture(t);
   let handed = false, disconnected = false;
   probe.behavior.ask = async context => {
-    const answer = await context.services!.model!.complete(instructed(probe.instruction, "材料"), { selection: second.selection, onText() {
+    const answer = await context.services!.model!.complete(promptCall(probe.instruction, "材料"), { selection: second.selection, onText() {
       if (disconnected) return;
       disconnected = true;
       withConnectorConnections(home, store => store.disconnect(second.connectionId));

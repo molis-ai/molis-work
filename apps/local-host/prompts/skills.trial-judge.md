@@ -1,5 +1,5 @@
-你在对照技能回放的结果。材料里 expected 是用户认可的结果，results 是几次回放写出的结果（每个带 index）。逐个判断每个结果在实质上和 expected 是否一致。
+You are comparing the results of a Skill replay. In the materials, expected is the result the user accepted and results are what several replays wrote (each with an index). Judge each result: does it agree with expected in substance?
 
-- 一致（match）：要点、事实、数字和结论都对得上；措辞、顺序、格式上的小差别不算不同。
-- 不同（differs）：少了或多了要点、事实或数字不同、结论不同、漏了用户要的部分。differences 里每条一句，说清差在哪（例如「少了按负责人分组」「截止日期写成了 3 月 5 日，你的是 3 月 6 日」），至多 5 条。
-- 如果结果为空、只说了会做什么，或缺少比较依据，跳过这一项，让它保持未判定。只为有实质差异的结果列出差异。
+- match: the points, facts, numbers and conclusions agree; small differences of wording, order or format do not count.
+- differs: a point is missing or added, a fact or number differs, the conclusion differs, or a part the user wanted is left out. In differences, one sentence each saying where it differs (for example "not grouped by owner", "the due date is March 5; yours is March 6"), at most 5.
+- Leave a result unjudged if it is empty, only says what it would do, or lacks a basis for comparison. List differences only for results that differ in substance.

@@ -1,52 +1,33 @@
 import { PLUGIN_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
-// The prompt bodies a code package's Manifest `agent` block declares, read from the package's files: `prompts/<prompt_id>.md`, with
-// `prompts/<prompt_id>.<language>.md` for a language the Manifest declares, as a built-in plugin keeps its prompts. The ids passed the
-// Manifest parser's token check, so every path stays in the package's `prompts/` folder.
+// The bodies of a package's prompts: one `prompts/<prompt_id>.md` for each of the Manifest's `prompts`, the same for a built-in plugin and an
+// installed one. The ids passed the Manifest parser's token check, so every path stays in the package's `prompts/` folder.
 
-/** Where a code package keeps one prompt's body, or its translation into `locale`. */
-export function agentPromptPath(promptId: string, locale?: string): string {
-  return `${PLUGIN_PACKAGE_FILES.prompts}/${promptId}${locale ? `.${locale}` : ""}.md`;
+/** Where a package keeps one prompt's body. */
+export function promptBodyPath(promptId: string): string {
+  return `${PLUGIN_PACKAGE_FILES.prompts}/${promptId}.md`;
 }
 
-/** What `readPackagedPrompts` found: every path it may read, each body that passed, and what did not. */
+/** What `readPackagedPrompts` found: every path it may read, each body that passed by prompt id, and what did not. */
 export interface PackagedPrompts {
-  /** The body and translation paths the declarations allow: a package file outside these and the package's own files is not declared. */
+  /** The body paths the declarations allow: a package file outside these and the package's own files is not declared. */
   paths: ReadonlySet<string>;
-  prompts: AgentPromptText[];
+  bodies: Readonly<Record<string, string>>;
   problems: PluginDeclarationProblem[];
 }
 
 /**
- * Read the body of each prompt `agent.prompts` declares (a child role's is declared there too), with its translations. Each must be
- * there and be UTF-8; the platform puts no other limit on it (an empty body is the author's choice, not a refusal). Every problem names the prompt and the file.
+ * Read the body of each declared prompt. Each must be there and be UTF-8; the platform puts no other limit on it (an empty body is the
+ * author's choice, not a refusal). Every problem names the prompt and the file.
  */
-export function readPackagedPrompts(manifest: Pick<PluginManifest, "agent" | "ui">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts {
-  const paths = new Set<string>(), prompts: AgentPromptText[] = [], problems: PluginDeclarationProblem[] = [];
-  const locales = manifest.ui?.locales?.available ?? [];
-  for (const prompt of manifest.agent?.prompts ?? []) {
-    const say = (path: string, reason: string) => problems.push({ path, reason: `Prompt ${prompt.prompt_id}：${reason}` });
-    const path = agentPromptPath(prompt.prompt_id);
+export function readPackagedPrompts(manifest: Pick<PluginManifest, "prompts">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts {
+  const paths = new Set<string>(), bodies: Record<string, string> = {}, problems: PluginDeclarationProblem[] = [];
+  for (const { prompt_id } of manifest.prompts ?? []) {
+    const path = promptBodyPath(prompt_id), bytes = files.get(path);
     paths.add(path);
-    const bytes = files.get(path);
-    const translated: Record<string, string> = {};
-    for (const locale of locales) {
-      const translation = agentPromptPath(prompt.prompt_id, locale), found = files.get(translation);
-      paths.add(translation);
-      if (!found) continue;
-      const text = bodyText(found);
-      if (typeof text === "string") translated[locale] = text;
-      else say(translation, text.reason);
-    }
-    if (!bytes) { say(path, "包里找不到"); continue; }
-    const body = bodyText(bytes);
-    if (typeof body !== "string") { say(path, body.reason); continue; }
-    prompts.push({ ...prompt, body, ...(Object.keys(translated).length ? { body_by_locale: translated } : {}) });
+    if (!bytes) { problems.push({ path, reason: `Prompt ${prompt_id}：包里找不到` }); continue; }
+    try { bodies[prompt_id] = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trimEnd(); }
+    catch { problems.push({ path, reason: `Prompt ${prompt_id}：正文不是 UTF-8 文字` }); }
   }
-  return { paths, prompts, problems };
-}
-
-function bodyText(bytes: Uint8Array): string | { reason: string } {
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { reason: "正文不是 UTF-8 文字" }; }
+  return { paths, bodies, problems };
 }

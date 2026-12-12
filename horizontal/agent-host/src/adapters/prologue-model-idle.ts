@@ -1,7 +1,7 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createPrologueError } from "@prologue/sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { NodeHost } from "./prologue-node-kit.js";
+import type { DispatchGuards, NodeHost } from "./prologue-node-kit.js";
 
 // L5-12: Node timers use a signed 32-bit delay. Longer preferences wait in slices.
 
@@ -12,21 +12,24 @@ export function modelIdleReason(): string {
 
 /** The SDK reports both a dropped socket and a mid-stream timeout as "aborted". Own the idle cancellation
  * at the raw frame boundary, before protocol parsers discard keep-alives or collect partial tool arguments. */
-export function withModelIdleWatchdog(host: NodeHost, roundIdleMs: () => number | undefined): NodeHost {
+export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): NodeHost {
   type Handle = Awaited<ReturnType<NodeHost["prepareModelNetwork"]>>;
-  const durations = new WeakMap<Handle, number>();
+  const models = new WeakMap<Handle, number | undefined>();
   return {
     ...host,
     async prepareModelNetwork(request) {
-      const idleMs = roundIdleMs();
-      // A call with no deadline of its own carries MAX_TIMER_MS (a finite stand-in for "none", so the run can be written down) or Infinity.
-      if (request.channel !== "model" || idleMs === undefined || request.timeoutMs < MAX_TIMER_MS) return host.prepareModelNetwork(request);
       const handle = await host.prepareModelNetwork(request);
-      durations.set(handle, idleMs);
+      // A call with no deadline of its own carries MAX_TIMER_MS (a finite stand-in for "none", so the run can be written down) or Infinity.
+      if (request.channel === "model") models.set(handle, request.timeoutMs < MAX_TIMER_MS ? undefined : guards.getStore()?.modelIdleMs);
       return handle;
     },
     async executeModelNetwork(request) {
-      const idleMs = durations.get(request.handle);
+      // MCP, hooks and web requests share the network fence but never send a model prompt.
+      const control = guards.getStore();
+      if (control?.onModelDispatch && !models.has(request.handle)) {
+        return guards.run({ ...control, onModelDispatch: undefined }, () => host.executeModelNetwork(request));
+      }
+      const idleMs = models.get(request.handle);
       if (idleMs === undefined) return host.executeModelNetwork(request);
       let timer: ReturnType<typeof setTimeout> | undefined;
       let expired = false;

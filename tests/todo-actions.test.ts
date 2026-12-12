@@ -481,7 +481,7 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
       definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY,
         ...(model ? { complete: async (prompt, { output }) => {
           assert.ok(output.name);
-          asked.push({ prompt_id: prompt.instruction.prompt_id, data: prompt.data });
+          asked.push({ prompt_id: prompt.prompt_id, data: prompt.data });
           return raw === undefined ? { value: datesReply({ phrase: "tomorrow", when: { kind: "days", offset: 1, time: null } }), text: "" } : { text: raw, json_invalid: true as const };
         } } : {}) }) });
     return bindActionClient(value, () => ({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: simulatedPrincipal("user"), permissions: TODO_ACTION_PERMISSIONS }));

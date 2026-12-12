@@ -1,43 +1,19 @@
-import readNativeMarkdown from "./native-markdown.js";
-import { defineInstructionPrompt, type InstructionPrompt, type LocalizedAgentBody } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
-const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
-
-function extendPromptBody(base: LocalizedAgentBody, delta: LocalizedAgentBody): LocalizedAgentBody {
-  const locales = base.body_by_locale
-    ? Object.fromEntries(Object.entries(base.body_by_locale).map(([locale, text]) => [locale, `${text.trim()}\n\n${(delta.body_by_locale?.[locale] ?? delta.body).trim()}`]))
-    : undefined;
-  return { body: `${base.body.trim()}\n\n${delta.body.trim()}`, ...(locales ? { body_by_locale: locales } : {}) };
-}
-
-const BASIC_BODY = promptBody("todo.organize.basic");
-
-/** The basic organizing method: used when the Assistant (or onboarding) organizes materials without a chosen specialist. */
-export const TODO_ORGANIZE_BASIC = defineInstructionPrompt({
-  owner_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", prompt_id: "todo.organize.basic", version: 5, title: "整理材料里的待办",
-  purpose: "从用户选定的材料里识别要用户处理的事、用户的承诺、在等别人的事和可考虑的建议，并与已有待办比对；不编造责任人、日期、优先级或完成状态",
-  used_by: [
-    { key: "todo.agent-prompt.todo-organize-basic.used-by-1", fallback: "待办整理" },
-    { key: "todo.agent-prompt.todo-organize-basic.used-by-2", fallback: "开始使用时的待办草稿" },
-  ],
-  ...BASIC_BODY,
-});
-
-/** The specialist's method, used when the person chose 待办整理师: shares `todo.organize.basic`'s rules and output schema plus specialist checks. */
-export const TODO_ORGANIZE_ORGANIZER = defineInstructionPrompt({
-  owner_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", prompt_id: "todo.organize.organizer", version: 6, title: "待办整理师的整理方法",
-  purpose: "在基本整理之外，查找隐含期待、随口承诺和未指派的行动项，分清负责与参与，并给出安排建议；仍然不编造、不直接写入",
-  used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1", fallback: "待办整理师" }],
-  ...extendPromptBody(BASIC_BODY, promptBody("todo.organize.organizer")),
-});
-
-/** Quick entry's date reading: the model describes what the date words of a one-line todo mean, in any language; Todo counts the day. */
-export const TODO_DATES_READ = defineInstructionPrompt({
-  owner_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", prompt_id: "todo.dates.read", version: 2, title: "读出一句待办里的日期",
-  purpose: "找出一句待办里说何时做、何时截止或何时提醒的原话，说明它指哪一天（日期由待办自己算），有两种读法时说明",
-  used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1", fallback: "待办的快速记录" }],
-  // Single English source; the Host adds the person's reply language for the ambiguity note.
-  ...readNativeMarkdown("prompts", "todo.dates.read", []),
-});
-
-export const TODO_INSTRUCTIONS: readonly InstructionPrompt[] = [TODO_ORGANIZE_BASIC, TODO_ORGANIZE_ORGANIZER, TODO_DATES_READ];
+/** Everything Todo tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
+export const todoPrompts: readonly PromptDeclaration[] = [
+  // The basic organizing method: used when the Assistant (or onboarding) organizes materials without a chosen specialist.
+  { prompt_id: "todo.organize.basic", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-organize-basic.title" }, purpose: { key: "todo.agent-prompt.todo-organize-basic.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-organize-basic.used-by-1" }, { key: "todo.agent-prompt.todo-organize-basic.used-by-2" }] },
+  // What the specialist's method adds, used when the person chose 待办整理师: sent after `todo.organize.basic`, so an edit of the basic rules holds here too.
+  { prompt_id: "todo.organize.organizer", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-organize-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organize-organizer.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }] },
+  // Quick entry's date reading: the model describes what the date words of a one-line todo mean, in any language; Todo counts the day.
+  { prompt_id: "todo.dates.read", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-dates-read.title" }, purpose: { key: "todo.agent-prompt.todo-dates-read.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1" }] },
+  { prompt_id: "todo-organizer", kind: "agent", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-organizer.title" } },
+];

@@ -36,6 +36,7 @@ const sdk = await import(pathToFileURL(join(sdkDirectory, sdkEntry)).href) as Sd
 
 /** Helpers a plugin does not take from the SDK, with why. An entry that is exported after all, or no longer exists, fails the test. */
 const NOT_FOR_PLUGINS: Readonly<Record<string, string>> = {
+  definePlatformPrompt: "Host side: a platform module's own prompt; a plugin declares its prompts in its Manifest",
   bindActionClient: "Host and test side: binds a client to a call context; a running plugin uses `context.services.actions`",
   withControlChecks: "Host side: joins a control into the checks of a client that forwards it; a plugin's control reaches them through `context.services.actions`",
 };
@@ -76,8 +77,6 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
     "linksToArtifactVersion",
     // BL-646 (T-113): a plugin that declares link kinds names its own objects with this.
     "defineArtifactLinkSubjectsAction",
-    // W3-06 E: the model service takes registered instructions, so a plugin author gets both helpers from the SDK.
-    "defineInstructionPrompt", "instructed",
   ]) assert.equal(typeof sdk[name], "function", name);
   assert.equal(sdk.FRAGMENT_ANY_OBJECT, "molis.any-object");
   assert.ok(sdk.FRAGMENT_INTENTS.length > 0 && sdk.FRAGMENT_GRANULARITIES.length > 0 && sdk.FRAGMENT_ROLES.length > 0);

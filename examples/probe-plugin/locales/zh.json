@@ -13,6 +13,7 @@
     "probe.search.entries": "搜索笔记",
     "probe.files.entries": "列出笔记文件",
     "probe.settings.read": "读取笔记设置",
-    "probe.settings.write": "保存笔记设置"
+    "probe.settings.write": "保存笔记设置",
+    "probe.prompt.read-notes": "读笔记的要求"
   }
 }

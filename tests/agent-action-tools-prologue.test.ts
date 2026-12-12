@@ -1,3 +1,4 @@
+import { agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -58,8 +59,8 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
   t.after(async () => { await adapter.close(); queue.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const directory = { canonical_path: home, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Reviewed actions" });
   const authority: AgentStartAuthority = { authorizedDirectories: [home],
-    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }], prompts: [{ prompt_id: "base", version: 1 }] },
-    prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Use the selected action." }],
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }] },
+    prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" })],
     actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(mcpHost, caller, project); return auth.service.discover(auth.context); },
       prepareReview: (view, input) => prepareMcpActionReview(mcpHost, caller, view, input, project, () => {}, () => {}),
       invoke: async (ref: ExactActionReference, input: unknown, signal?: AbortSignal, _memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl) => {
@@ -140,9 +141,8 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       project_id: "project", owner_actor_id: "user", saved_at: "2026-09-26T00:00:00Z" };
     let removeOnInvoke = false;
     const authority: AgentStartAuthority = { authorizedDirectories: [home], manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base", "writer"], host_tools: [] }],
-      characters: { selection: "optional-role", scope: "owner", role_ids: ["writer"] },
-      prompts: [{ prompt_id: "base", version: 1 }, { prompt_id: "writer", version: 1 }] },
-      prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Use the selected action." }, { prompt_id: "writer", version: 1, layer: "role", body: "Write a note." }],
+      characters: { selection: "optional-role", scope: "owner", role_ids: ["writer"] } },
+      prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" }), agentPrompt("writer", "Write a note.", { layer: "role" })],
       resolveCharacter: () => { if (!characterActive) throw new Error("Character disabled"); return structuredClone(character); },
       // Removing the member takes its fixed versions away: a round that runs with one stops at its next dispatch.
       readCharacter: () => { if (!characterActive) throw new Error("Character removed"); return structuredClone(character); },
@@ -243,7 +243,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
     await allowClientActions(mcpHost, actor, "p", [(await local.inspectActions(caller, project))[0]!]);
-    return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }], prompts: [] },
+    return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }] },
       actions: async (_runtime, validate) => {
         const current = (signal?: AbortSignal) => authorizeMcpActions(mcpHost, { ...caller, signal }, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },

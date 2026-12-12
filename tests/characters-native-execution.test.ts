@@ -8,7 +8,8 @@ import { randomUUID } from "node:crypto";
 import { LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_ID, attachMolisWorkPtySocket, charactersProvider, handleCharactersHttp, type CharactersInvoke } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CHARACTER_ACTION_PERMISSIONS, openCharacterRuns, openCharacters, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
+import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
+import { CHARACTER_ACTION_PERMISSIONS, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterNativeExecution, characterNativeArgs } from "../apps/local-host/dist/character-native-execution.js";
 

@@ -1,3 +1,5 @@
+import { characterFromRow, characterToRow, originalText } from "./repository.js";
+import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
 import { syncError } from './sync-errors.js';
 import type { DatabaseSync } from "node:sqlite";
 import type { CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -102,7 +104,7 @@ export function initializeCharactersReplication(db: DatabaseSync): void {
   });
 }
 
-export function createCharactersReplica(db: DatabaseSync, actorId: string, context: {
+export function createCharactersReplica(db: DatabaseSync, actorId: string, texts: OwnPromptTextStore, context: {
   spaceId: string; authorize(): void; conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
 }): SyncReplicaAdapter {
   const binding = readDatabaseSpace(db);
@@ -139,7 +141,7 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       } | undefined;
       if (!row) return null;
       if (row.owner_actor_id !== actorId) throw syncError("scope", "sync.character_owner_mismatch");
-      const { record } = parseRecord(JSON.parse(row.record), id, actorId);
+      const { record } = parseRecord(characterFromRow(texts, id, row.record), id, actorId);
       const extras = readReplicaExtras(ledger, key) as CharacterExtras | undefined;
       return mergeCharacterExtras({ format: 1, spaceId: context.spaceId, record }, extras);
     },
@@ -156,13 +158,14 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       if (current && current.owner_actor_id !== actorId) throw syncError("scope", "sync.character_owner_mismatch");
       if (value === null) {
         db.prepare("DELETE FROM character_records WHERE character_id=? AND owner_actor_id=?").run(id, actorId);
+        texts.remove(originalText(id));
         writeReplicaExtras(ledger, key, undefined);
         return;
       }
       const { record, extras } = parseWire(value, id);
       db.prepare(`INSERT INTO character_records(character_id,owner_actor_id,updated_at,record) VALUES (?,?,?,?)
         ON CONFLICT(character_id) DO UPDATE SET updated_at=excluded.updated_at,record=excluded.record`)
-        .run(id, actorId, record.updated_at, JSON.stringify(record));
+        .run(id, actorId, record.updated_at, characterToRow(texts, record));
       writeReplicaExtras(ledger, key, extras as Record<string, unknown> | undefined);
       context.authorize();
     },

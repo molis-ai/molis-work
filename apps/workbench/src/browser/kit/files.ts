@@ -1,5 +1,5 @@
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { KitPack, KitPackFile, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { renderMenuGroup, renderMenuItem, type NowMenu } from "@molis-ai/molis-work-design-system/capability-pack";
 import { renderDiff, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
@@ -61,7 +61,9 @@ export async function exportPack(project: string, kit: Kit, pack: KitPack, part:
   return link.download;
 }
 
-interface PreviewRow { row_id: string; owner_id: string; prompt_id: string; title: string; base_version: number; default_version: number | null; status: "applicable" | "base_mismatch" | "prompt_missing" | "same"; diff: DiffView }
+interface PreviewRow { row_id: string; owner_id: string; prompt_id: string; title: string; status: "applicable" | "default_changed" | "prompt_missing" | "same"; diff: DiffView }
+/** Both can be brought back; one written against another default shows as “default updated” afterwards. */
+const applies = (row: Pick<PreviewRow, "status">) => row.status === "applicable" || row.status === "default_changed";
 export interface Importing { file: KitPackFile; name: string; preview?: { preview_id: string; rows: PreviewRow[] }; picked: Set<string>; done?: number }
 
 export async function readKitFile(project: string, chosen: File): Promise<Importing> {
@@ -69,7 +71,7 @@ export async function readKitFile(project: string, chosen: File): Promise<Import
   try { file = JSON.parse(await chosen.text()) as KitPackFile; } catch { throw new Error(readText("workbench.kit.invalid-file")); }
   if (file?.format !== "molis.kit-pack" || !Array.isArray(file.references)) throw new Error(readText("workbench.kit.invalid-file"));
   const preview = file.prompt_overrides?.overrides.length ? await post<Importing["preview"]>(project, "prompt-overrides/preview", { file: file.prompt_overrides }) : undefined;
-  return { file, name: chosen.name, preview, picked: new Set(preview?.rows.filter(row => row.status === "applicable").map(row => row.row_id)) };
+  return { file, name: chosen.name, preview, picked: new Set(preview?.rows.filter(applies).map(row => row.row_id)) };
 }
 
 export async function applyPicked(project: string, importing: Importing): Promise<void> {
@@ -108,13 +110,13 @@ export function importPanel(kit: Kit, project: string, importing: Importing): st
     return `<li class="mw-item"><span class="mw-mark" aria-hidden="true">${icon(KIND_GLYPH[ref.kind])}</span><span><strong>${esc(ref.name)}</strong><small>${esc(readText(KIND_WORD[ref.kind]))} · ${esc(ref.source_title)}</small></span><span class="mw-item__end">${state}${fix}</span></li>`;
   }).join("");
   const rows = (importing.preview?.rows ?? []).map(row => {
-    const status = row.status === "applicable" ? badge(readText("workbench.kit.same-default", { base: row.base_version, here: row.default_version ?? row.base_version }), "success")
+    const status = row.status === "applicable" ? badge(readText("workbench.kit.same-default"), "success")
       : row.status === "same" ? badge(readText("workbench.kit.same-content"))
       : row.status === "prompt_missing" ? badge(readText("workbench.kit.prompt-unavailable"), "warning")
-      : badge(readText("workbench.kit.base-mismatch", { base: row.base_version, here: row.default_version ?? "?" }), "warning");
-    const pick = row.status === "applicable" ? `<label class="mw-check-row"><input type="checkbox" data-kit-pick="${esc(row.row_id)}"${importing.picked.has(row.row_id) ? " checked" : ""}><span>${esc(readText("workbench.kit.apply-prompt", { n: row.title }))}</span></label>` : "";
-    const more = row.status === "applicable" ? `<details class="mw-collapsible" data-slot="collapsible"><summary>${esc(readText("workbench.kit.show-prompt-diff"))}</summary><div class="mw-collapsible__body">${diff(row.diff)}</div></details>` : "";
-    return `<li class="kit-card${row.status === "applicable" ? "" : " is-muted"}"><div class="kit-card__head"><span class="mw-mark" aria-hidden="true">${icon("text")}</span><span><strong>${esc(row.title)}</strong><small>${esc(row.owner_id)}</small></span></div>${status}${pick}${more}</li>`;
+      : badge(readText("workbench.kit.default-changed"), "warning");
+    const pick = applies(row) ? `<label class="mw-check-row"><input type="checkbox" data-kit-pick="${esc(row.row_id)}"${importing.picked.has(row.row_id) ? " checked" : ""}><span>${esc(readText("workbench.kit.apply-prompt", { n: row.title }))}</span></label>` : "";
+    const more = applies(row) ? `<details class="mw-collapsible" data-slot="collapsible"><summary>${esc(readText("workbench.kit.show-prompt-diff"))}</summary><div class="mw-collapsible__body">${diff(row.diff)}</div></details>` : "";
+    return `<li class="kit-card${applies(row) ? "" : " is-muted"}"><div class="kit-card__head"><span class="mw-mark" aria-hidden="true">${icon("text")}</span><span><strong>${esc(row.title)}</strong><small>${esc(row.owner_id)}</small></span></div>${status}${pick}${more}</li>`;
   }).join("");
   const count = importing.picked.size;
   return `<section class="kit-import" aria-labelledby="kit-import-title">${head(readText("workbench.kit.import-title"))}

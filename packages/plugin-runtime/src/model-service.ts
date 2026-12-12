@@ -1,6 +1,6 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isInstructedPrompt, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { isPromptCall, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
 
@@ -40,7 +40,8 @@ export interface PluginModelDispatch {
   readonly beforeDispatch: () => Promise<void>;
   /** Only text deltas; the Runtime checks the original call's current authority before handing each one to the plugin. */
   readonly onText?: (delta: string) => void;
-  readonly system?: InstructionPrompt;
+  /** Another of the plugin's own instructions, sent before the prompt's. */
+  readonly system?: string;
   /** The plugin's own schema, copied before the first wait: the Host asks the model for it and checks the answer against it. */
   readonly structured?: PluginModelSchemaOutput;
   /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
@@ -53,9 +54,9 @@ export interface PluginModelDispatch {
 export interface PluginModelPort {
   choices(): readonly PluginModelChoice[];
   availability(selection?: PluginModelSelection): PluginModelAvailability;
-  /** `owner` is the plugin whose instructions are being sent; the port resolves them to the person's version. */
+  /** `owner` is the plugin whose prompt is being sent, checked to be one its Manifest declares; the port resolves it to the person's version. */
   /** With `dispatch.structured`, the answer carries `value` when it fits the schema and `json_invalid` when it does not. */
-  complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult" | "stop_reason" | "truncated" | "value" | "json_invalid">>;
+  complete(owner: string, prompt: PromptCall, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult" | "stop_reason" | "truncated" | "value" | "json_invalid">>;
 }
 
 /** What the executor says of the running instance: whether it is still the one that runs, and what it holds. */
@@ -106,7 +107,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       try { requireRead(); } catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" }; }
       return port.availability(selectedModel(selection));
     },
-    async complete(prompt: InstructedPrompt, request: PluginModelRequest = {}): Promise<PluginModelResult> {
+    async complete(prompt: PromptCall, request: PluginModelRequest = {}): Promise<PluginModelResult> {
       const scope = currentPluginAction();
       if (!scope || !inPluginInstance(scope, gate)) throw pluginModelErrors.model_action_required("模型只能在本插件自己的动作里调用，不能在启动、路由、定时器或别的插件的动作里调用");
       const { definition, caller } = scope;
@@ -114,7 +115,9 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       if (definition.action.scheduling !== "concurrent") throw pluginModelErrors.model_action_not_concurrent(`动作 ${definition.capability_id} 要等模型，必须声明 scheduling: "concurrent"`);
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
-      const checked = checkRequest(manifest.plugin_uuid, prompt, request);
+      const checked = checkRequest(manifest, prompt, request);
+      // Copied before the first wait, as the rest of the request is.
+      const call: PromptCall = { prompt_id: prompt.prompt_id, data: prompt.data };
       // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
       // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
       const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
@@ -156,7 +159,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         ...(request.system ? { system: request.system } : {}),
         ...(typeof checked.output === "object" ? { structured: checked.output } : {}) };
       let answer: Awaited<ReturnType<PluginModelPort["complete"]>>;
-      try { answer = await port.complete(manifest.plugin_uuid, prompt, dispatch); }
+      try { answer = await port.complete(manifest.plugin_uuid, call, dispatch); }
       catch (error) {
         receiving = false;
         // The Host already rejected this binding. Do not replace that terminal refusal with
@@ -200,11 +203,11 @@ function selectedModel(selection: PluginModelSelection | undefined): PluginModel
 }
 
 /** The call's request before anything is sent: whose instructions, and in what form. How long and how much is the plugin's to say. */
-function checkRequest(pluginId: string, prompt: InstructedPrompt, request: PluginModelRequest) {
-  if (!isInstructedPrompt(prompt)) throw pluginModelErrors.model_instruction_refused("模型只收登记过的指令：用 instructed(指令, 数据) 组织，不能直接给一段文字");
-  const own = (instruction: InstructionPrompt) => instruction.owner_id === pluginId;
-  if (!own(prompt.instruction)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.instruction.prompt_id} 不属于本插件，只能发送自己登记的指令`);
-  if (request.system !== undefined && !own(request.system)) throw pluginModelErrors.model_instruction_refused(`system 指令 ${request.system.prompt_id} 不属于本插件，只能发送自己登记的指令`);
+function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: PluginModelRequest) {
+  if (!isPromptCall(prompt)) throw pluginModelErrors.model_instruction_refused("模型只收声明过的指令：给 { prompt_id, data }，不能直接给一段文字");
+  const own = (id: unknown) => manifest.prompts?.some(declared => declared.prompt_id === id && declared.kind === "instruction") === true;
+  if (!own(prompt.prompt_id)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.prompt_id} 不在本插件 Manifest 的 prompts 里，只能发送自己声明的指令`);
+  if (request.system !== undefined && !own(request.system)) throw pluginModelErrors.model_instruction_refused(`system 指令 ${String(request.system)} 不在本插件 Manifest 的 prompts 里，只能发送自己声明的指令`);
   const output = schemaOutput(request.output ?? "text");
   const text_materials = copyTextMaterials(request.text_materials);
   const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;

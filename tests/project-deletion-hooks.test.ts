@@ -11,8 +11,8 @@ import { HOME_DATABASE_TABLES, WORK_RECORDS_PRIORITY, closeHomeEvaluation, creat
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.ts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 
@@ -235,7 +235,7 @@ test("an English request gets the dialog's sentence and every plugin's data labe
     assert.ok(en.owners[index]!.label, `${owner.owner_id} names its data`);
     assert.notEqual(en.owners[index]!.label, owner.label, `${owner.owner_id} is shown in English`);
   }
-  // Each of the owners' own tables reaches the dialog (not a copy kept by the Host).
+  // Each of the owners' own tables reaches the dialog (not a copy kept by the Host). A plugin owner is named by its plugin_uuid.
   const labels = new Map(en.owners.map(owner => [owner.owner_id, owner.label]));
   assert.equal(labels.get(builtinPluginUuid("pages")), "Pages documents and folders");
   assert.equal(labels.get(builtinPluginUuid("form")), "Forms and every answer they received");

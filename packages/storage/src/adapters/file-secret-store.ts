@@ -492,7 +492,8 @@ function saveFile(file: SecretsFile): void {
     backend: file.backend,
     entries: file.entries,
   };
-  atomicWriteFileSync(p, JSON.stringify(payload, null, 2), { mode: 0o600 });
+  // Durable: a credential connected or revoked must survive a power loss as it was answered (an MCP client's registration among them).
+  atomicWriteFileSync(p, JSON.stringify(payload, null, 2), { mode: 0o600, durable: true });
 }
 
 /**

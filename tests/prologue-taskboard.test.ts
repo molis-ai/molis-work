@@ -109,6 +109,81 @@ test("only step-progress from the current holder changes confirmed-plan progress
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+// A long confirmed-plan round compacts its context, and the results that told the model the board's version (taking the step
+// up, and the opening board snapshot) go with it. A real model then reports with what it can still see, which is no version:
+// the board refuses and saves nothing, and reading the board again gives the version a report needs. A report with an old
+// version is refused as stale in the guards stage of the next test.
+test("after compaction drops the board version, a report on the held step is refused until the round reads the board again", { timeout: 45_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-compacted-board-"));
+  // Enough text that reading it takes the round past the compaction threshold below.
+  await writeFile(join(root, "evidence.txt"), Array.from({ length: 400 }, (_, line) => `evidence line ${line}: ${"the draft cites its sources and each one checks out. ".repeat(3)}`).join("\n"));
+  const run = Promise.withResolvers<AgentRunRef>();
+  let compactions = 0, reads = 0, leftInView: number | undefined, freshVersion: number | undefined;
+  let phase: "open" | "work" | "reread" | "report" | "done" = "open";
+  let beforeStale: AgentStepBoard, afterStale: AgentStepBoard;
+  const versions = (text: string) => [...text.matchAll(/board (?:at|[^ ]+ at) version (\d+)|Plan board snapshot \(version (\d+)/g)].map(match => Number(match[1] ?? match[2]));
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (!body.tools?.length) { compactions++; return response('{"selections":[]}'); }
+    const board = (await adapter.read(await run.promise)).step_board!;
+    const cell = `plan-${board.plan}.${board.nodes[0]!.id}`;
+    const messages = JSON.stringify(body.messages);
+    // What the model can still see: the last board version anywhere in this request.
+    const visible = versions(JSON.stringify(body.system) + messages).at(-1);
+    const report = (version: number | undefined, note: string) =>
+      response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, ...(version === undefined ? {} : { version }), state: "succeeded", note } });
+    switch (phase) {
+      case "open":
+        phase = "work";
+        return response("", { name: "board-open", input: { node: cell } });
+      case "work":
+        // The model keeps working on the step until compaction has taken the result that told it the board's version
+        // (compaction keeps the latest turns, so that takes more than one read).
+        if (compactions === 0 || messages.includes("you hold")) {
+          if (++reads > 6) { phase = "done"; return response("Gave up before compaction took the board version."); }
+          return response("", { name: "read", input: { path: "evidence.txt" } });
+        }
+        beforeStale = board; leftInView = visible; phase = "reread";
+        return report(visible, "Verified with what was left in view");
+      case "reread":
+        afterStale = board; phase = "report";
+        return response("", { name: "board-read", input: { board: board.taskboard_id } });
+      case "report":
+        freshVersion = visible; phase = "done";
+        return report(visible, "Verified after reading the board again");
+      default: return response("Verified the draft.");
+    }
+  });
+  // The Coding Agent's own compaction, at a threshold this round crosses once it has read the evidence.
+  const manifest = { ...codingAgentManifest, compaction: { prompt_id: codingAgentManifest.compaction!.prompt_id, above_tokens: 4_000 } };
+  let adapter = await boardAdapter(root, endpoint);
+  try {
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+    const directory = { canonical_path: root, realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, directory, title: "Compacted" });
+    const plan = { source: { artifact_id: "evidence-plan", version: 1 }, title: "Check evidence", steps: [{ id: "step-1", title: "Check", acceptance: "Every source checks out" }] };
+    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check the evidence.", execution_plan: plan,
+      text_materials: [{ material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) }] },
+      { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    run.resolve(started.ref);
+    const done = await until(async () => {
+      const view = await adapter.read(started.ref);
+      return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view;
+    });
+    assert.equal(done.phase, "completed", done.stop_reason);
+    assert.ok(compactions > 0, "the round's context was compacted");
+    assert.ok(beforeStale!, "the result that gave the board version was compacted away before the report");
+    assert.equal(leftInView, undefined, "no board version was left in view");
+    assert.deepEqual(done.activity.filter(call => call.name === "board-report" && call.state === "failed").map(call => call.error_code), ["TOOL_ARGUMENTS_INVALID"]);
+    assert.deepEqual(afterStale!, beforeStale!, "the refused report saved nothing");
+    assert.equal(afterStale!.nodes[0]!.state, "running");
+    assert.equal(freshVersion, afterStale!.version, "reading the board again gives its current version");
+    assert.equal(done.step_board!.nodes[0]!.state, "succeeded");
+    assert.deepEqual(done.step_board!.nodes[0]!.reports.map(item => item.note), ["Verified after reading the board again"]);
+  } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test('confirmed step graphs use scoped SDK reports, dependency/version guards and durable original state', {timeout:45_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-step-board-'));await writeFile(join(root,'sample.txt'),'ORIGINAL PLAN EVIDENCE');
   let stage='success',turn=0,asked=0,calls=0,firstBoard='',currentBoard='',firstPrefix='';

@@ -1,4 +1,5 @@
 /** The blocks of a Goal frame: what each holds and how its body is read from the item's owner. */
+import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Route } from "./types.js";
 
@@ -44,7 +45,6 @@ export interface Camera { x: number; y: number; z: number }
 export interface Frame { camera: Camera; blocks: FrameBlock[]; expanded: string }
 export type PluginTitleLookup = (surface: string) => string | undefined;
 
-const FRAME_SURFACE = /^[a-z][a-z0-9-]{0,100}$/;
 const FRAME_READING_ID = /^[a-zA-Z0-9._:@/-]{1,1000}$/;
 
 export const kindLabel = (kind: string, pluginTitle?: PluginTitleLookup) =>
@@ -129,8 +129,8 @@ export const fillBody = async (article: HTMLElement | null, block: FrameBlock | 
   body.replaceChildren(status);
   try {
     const row = liveAssetRow(block);
-    const surface = (block.readingSurface && FRAME_SURFACE.test(block.readingSurface) ? block.readingSurface : "")
-      || (row?.dataset.frameReadingSurface && FRAME_SURFACE.test(row.dataset.frameReadingSurface) ? row.dataset.frameReadingSurface : "");
+    const surface = (block.readingSurface && WORK_SURFACE.test(block.readingSurface) ? block.readingSurface : "")
+      || (row?.dataset.frameReadingSurface && WORK_SURFACE.test(row.dataset.frameReadingSurface) ? row.dataset.frameReadingSurface : "");
     const objectId = (block.readingObject && FRAME_READING_ID.test(block.readingObject) ? block.readingObject : "")
       || (row?.dataset.frameReadingObject && FRAME_READING_ID.test(row.dataset.frameReadingObject) ? row.dataset.frameReadingObject : "");
     if (surface && objectId) await loadStageBody(body, surface, objectId, route, readBlock);
@@ -223,7 +223,7 @@ export const readAsset = (target: Element | null): FrameAsset | null => {
   const row = target.closest<HTMLElement>("[data-frame-asset]");
   if (!row) return null;
   const d = row.dataset;
-  const readingSurface = FRAME_SURFACE.test(d.frameReadingSurface || "") ? d.frameReadingSurface! : "";
+  const readingSurface = WORK_SURFACE.test(d.frameReadingSurface || "") ? d.frameReadingSurface! : "";
   const readingObject = FRAME_READING_ID.test(d.frameReadingObject || "") ? d.frameReadingObject! : "";
   return {
     kind: d.frameAsset || "",

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { type Workflow } from "@molis-ai/molis-work-plugin-workflows";
@@ -12,7 +13,7 @@ export async function openWorkflowsBrowser(t: TestContext, { open = true, chrome
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined,
     { chrome, projectPlugins: ["feed", "pages", "workflows"] }, undefined, chrome ? undefined : chromeArgs);
   assert.ok(browser, "Chrome is required for the Workflows ownership regression");
-  const frame = await pluginFrameBrowser(t, browser, "workflows");
+  const frame = await pluginFrameBrowser(t, browser, builtinPluginUuid("workflows"));
   const path = `/projects/${browser.projectId}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const a = (await browser.web.post<{ workflow: Workflow }>(path, {
     title: "流程 A 的材料", chain: { stations: [{ plugin: "feed" }], links: [] },
@@ -30,7 +31,7 @@ export async function openWorkflowsBrowser(t: TestContext, { open = true, chrome
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   if (open) {
-    await browser.click("[data-plugin-strip] [data-work-surface-open=workflows]");
+    await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("workflows")}"]`);
     await frame.waitFor(`document.querySelector('[data-wf-open="${a.workflow_id}"]')`);
     await frame.click(`[data-wf-open="${a.workflow_id}"]`);
     await frame.waitFor(`document.querySelector('.wf-editor')?.dataset.id === '${a.workflow_id}'`);

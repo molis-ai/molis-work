@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -10,7 +11,7 @@ const HOSTILE = '</script><img src=x onerror="alert(1)">';
 
 /** Use the production catalog, where the declared view owns its label. The test runner isolates this file. */
 function withHostileBuiltinView<T>(run: () => T): T {
-  const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.project_plugin_id === "todo");
+  const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === builtinPluginUuid("todo"));
   const view = entry?.manifest.ui.views?.find(item => item.slot === "navigator");
   assert.ok(view);
   const original = view.title_text;

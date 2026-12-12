@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -11,7 +12,6 @@ import { installHostUiText, ownerLabel, projectDeletedHooksFor, runWithLocale } 
 import { applySqliteBaseline, homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openFormStore, openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { DatabaseSync } from "node:sqlite";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -40,9 +40,8 @@ const count = (home: string, store: string, sql: string, ...values: string[]): n
 };
 /** The same count in a project's own library of a plugin that keeps one in each partition (U2): none when the library is gone. */
 /** A built-in plugin's UUID, which names its library, from its project plugin id. */
-const uuidOf = (plugin: string) => BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === plugin)!.manifest.plugin_uuid;
 const countIn = (home: string, projectId: string, plugin: string, sql: string): number => {
-  const file = partitionLibraryFile(home, projectId, uuidOf(plugin));
+  const file = partitionLibraryFile(home, projectId, builtinPluginUuid(plugin));
   if (!existsSync(file)) return 0;
   const db = new DatabaseSync(file, { readOnly: true });
   try { return Number((db.prepare(sql).get() as { n: number }).n); } finally { db.close(); }
@@ -139,13 +138,13 @@ test("deleting a project clears what every Home library keeps for it and leaves 
     assert.deepEqual(held(home, gone), nothing(before));
     // A plugin with a library in each partition (U2): the deleted project's library file is gone with its journals; the kept one's stays.
     for (const store of ["pages", "form", "dataset", "ppt", "workflows", "lingguang", "todo", "images", "risk"]) {
-      for (const suffix of ["", "-journal", "-wal", "-shm"]) assert.equal(existsSync(partitionLibraryFile(home, gone, uuidOf(store)) + suffix), false, `${store}${suffix} of the deleted project`);
-      assert.equal(existsSync(partitionLibraryFile(home, kept, uuidOf(store))), true, `${store} of the kept project`);
+      for (const suffix of ["", "-journal", "-wal", "-shm"]) assert.equal(existsSync(partitionLibraryFile(home, gone, builtinPluginUuid(store)) + suffix), false, `${store}${suffix} of the deleted project`);
+      assert.equal(existsSync(partitionLibraryFile(home, kept, builtinPluginUuid(store))), true, `${store} of the kept project`);
     }
     assert.deepEqual(held(home, kept), before, "another project's data is untouched");
     assert.equal(countIn(home, "personal", "todo", "SELECT COUNT(*) n FROM todo_items"), 2, "the personal space's todos stay");
     // A plugin's library step is named by its Manifest UUID; the judgment rules stay the Host's own `functions` step.
-    for (const [owner, id] of [...["pages", "form", "dataset", "ppt", "workflows", "todo", "lingguang", "images", "risk"].map(plugin => [plugin, uuidOf(plugin)]), ["functions", "functions"]]) {
+    for (const [owner, id] of [...["pages", "form", "dataset", "ppt", "workflows", "todo", "lingguang", "images", "risk"].map(plugin => [plugin, builtinPluginUuid(plugin)]), ["functions", "functions"]]) {
       assert.ok(result.deletion.owner_steps.some(step => step.owner_id === id && step.state === "complete"), `${owner} is recorded in the receipt as done`);
     }
     assert.deepEqual(catalog.listProjectDeletions()[0]?.owner_steps, result.deletion.owner_steps);
@@ -163,7 +162,7 @@ test("FSS-36 the delete dialog lists the library owners' data in the person's la
     const english = scope("en");
     assert.equal(english.length, owners.length);
     assert.ok(english.every((label, index) => label && label !== chinese[index]), "all shipped labels have their English");
-    assert.equal(english[owners.findIndex(owner => owner.id === uuidOf("pages"))], "Pages documents and folders");
+    assert.equal(english[owners.findIndex(owner => owner.id === builtinPluginUuid("pages"))], "Pages documents and folders");
     assert.equal(runWithLocale("en", () => say.text({ owner: "workbench", key: "pages.project-deletion.data" })),
       "This text cannot be shown right now", "the platform cannot borrow a Pages word");
   });

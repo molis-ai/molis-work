@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -40,7 +41,7 @@ test('Characters still lists the person\'s drafts in a Home that keeps the remov
 test('Shelf saves the last keystroke before returning and keeps a failed draft available to retry', { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { navigate, command, sessionId, origin, projectId, evaluate } = b;
-  const child = await pluginFrameBrowser(t,b,'shelf');
+  const child = await pluginFrameBrowser(t,b,SHELF_PLUGIN_ID);
   const shelf = openTestShelfStore(b.homeDirectory);
   const a = await shelf.admit({ filename: '最后输入.md', bytes: Buffer.from('# A\n原文 A'), mime: 'text/markdown' });
   const second = await shelf.admit({ filename: '独立材料.md', bytes: Buffer.from('# B\n原文 B'), mime: 'text/markdown' });
@@ -68,7 +69,7 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
   assert.equal(layout.neighbours, 0, "no other titlebar control overlaps the side panel's glyph");
   assert.equal(layout.hitsShelf, true, `elementFromPoint must hit the side panel button (got ${layout.hitTag})`);
   // Shelf's side panel tab, in the document the panel's frame loads.
-  await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/side/shelf/side` }, sessionId));
+  await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/side/${SHELF_PLUGIN_ID}/side` }, sessionId));
   const row = `[data-shelf-list=materials] [data-shelf-item="${a.item_id}"]`;
   await child.waitFor(`document.querySelector('${row}')`);
   await child.click(row);
@@ -101,7 +102,7 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
 test('Schedule keeps the submitting draft stable, retries failures, and opens the created task once', { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
-  const child=await pluginFrameBrowser(t,b,'schedule');
+  const child=await pluginFrameBrowser(t,b,builtinPluginUuid("schedule"));
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original = window.fetch; window.scheduleRequests = 0;
@@ -117,7 +118,7 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
     };
 })()`},sessionId);
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await click('[data-plugin-strip] [data-work-surface-open=schedule]');
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("schedule")}"]`);
   await child.click('[data-schedule-new]');
   await child.evaluate(`{ const form = document.querySelector('[data-schedule-create-form]');
     form.elements.title.value = '第二轮交互检查'; form.elements.instructions.value = '仅用于隔离测试'; form.elements.time.value = '23:59';
@@ -130,7 +131,7 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   // 服务接入 §10.6 ASC-40: cancellation is deliberately attempted while the real save response is held.
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-create-form] footer [data-schedule-create-close]').disabled"), true);
   const closeBox=await child.evaluate<{x:number;y:number}>("(()=>{const r=document.querySelector('[data-schedule-create-form] footer [data-schedule-create-close]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
-  const frameBox=await evaluate<{x:number;y:number}>("(()=>{const r=document.querySelector('iframe[data-plugin-frame=schedule]').getBoundingClientRect();return{x:r.x,y:r.y}})()");
+  const frameBox=await evaluate<{x:number;y:number}>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("schedule")}"]').getBoundingClientRect();return{x:r.x,y:r.y}})()`);
   for(const type of ['mousePressed','mouseReleased'])await command('Input.dispatchMouseEvent',{type,x:closeBox.x+frameBox.x,y:closeBox.y+frameBox.y,button:'left',clickCount:1},sessionId);
   await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
   await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);

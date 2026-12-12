@@ -505,7 +505,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "pages"));
+  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });
@@ -514,17 +514,17 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
   const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"].map(builtinPluginUuid), plugin_directory: undefined })));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-work-surface-open="pages"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("pages")}"`));
   assert.match(html, /data-pages="workbench"/);
   assert.match(html, /data-pages-editor/);
   assert.match(html, /data-pages-confirm/);
   // The editor kernel loads with Pages' own client when its surface opens, not with every page (#150).
   assert.doesNotMatch(html, /molis-work-pages-editor\.js/);
-  const client = deferredSurfaceClients().find(row => row.id === "pages");
-  assert.equal(client?.plugin_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
-  assert.equal(client.bundle, "pages");
+  const client = deferredSurfaceClients().find(row => row.id === builtinPluginUuid("pages"));
+  assert.equal(client?.plugin_id, pagesManifest.plugin_uuid);
+  assert.equal(client.bundle, pagesManifest.plugin_uuid);
   assert.deepEqual(client.assets, []);
-  const served = pluginWorkbenchClientAsset("pages");
+  const served = pluginWorkbenchClientAsset(builtinPluginUuid("pages"));
   assert.ok(served?.includes("MolisWorkPagesEditor"), "Pages' client bundles its editor kernel on its own");
   const contents = pluginDocuments(owner).join("\n");
   const pages = contents.slice(contents.indexOf('data-pages="workbench"'), contents.indexOf("data-pages-confirm"));
@@ -4310,7 +4310,7 @@ test("链接只收可导航地址，脚本伪协议被丢掉", () => {
   assert.equal(safePagesHref("  molis.ai/docs "), "https://molis.ai/docs");
   assert.equal(safePagesHref("mailto:a@b.com"), "mailto:a@b.com");
   assert.equal(safePagesHref("/projects/p1"), "/projects/p1");
-  assert.equal(safePagesHref("/projects/p1/?openPlugin=pages"), "/projects/p1/?openPlugin=pages");
+  assert.equal(safePagesHref(`/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`), `/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`);
   assert.equal(safePagesHref("#section-1"), "#section-1");
   // F-pm3-16: protocol-relative, backslash-relative, whitespace, and control characters must be rejected.
   assert.equal(safePagesHref("//evil.example/x"), "");

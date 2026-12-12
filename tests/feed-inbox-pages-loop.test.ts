@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { modelPromptText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { feedCaptureFixture } from "./feed-capture-fixture.js";
@@ -150,8 +151,8 @@ test("Multi-material document retains every source and a project-scoped return l
     });
     const body = JSON.stringify(result.document.body);
     assert.match(body, /SUMMARY_EXPORT/); assert.match(body, /第二个来源只支持有限推断/);
-    assert.match(body, /\/projects\/project-a\/\?openPlugin=inbox&openItem=entry-1"/);
-    assert.match(body, /\/projects\/project-a\/\?openPlugin=inbox&openItem=entry-2"/);
+    assert.match(body, new RegExp(String.raw`\/projects\/project-a\/\?openPlugin=${builtinPluginUuid("inbox")}&openItem=entry-1"`));
+    assert.match(body, new RegExp(String.raw`\/projects\/project-a\/\?openPlugin=${builtinPluginUuid("inbox")}&openItem=entry-2"`));
     assert.deepEqual(store.generation(record.request_id)?.inputs.map(i => i.entry_id), ["entry-1", "entry-2"]);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
@@ -164,7 +165,7 @@ test("PG-070: an Inbox return link is the platform's object link, and page start
     assert.equal(links.length, 1);
     // The keys the shell opens an object from (`?openPlugin=&openItem=`), the same link a framed page's click is allowed to follow.
     assert.deepEqual([...links[0]!.keys()], ["openPlugin", "openItem"]);
-    assert.equal(links[0]!.get("openPlugin"), "inbox"); assert.equal(links[0]!.get("openItem"), "entry-1");
+    assert.equal(links[0]!.get("openPlugin"), builtinPluginUuid("inbox")); assert.equal(links[0]!.get("openItem"), "entry-1");
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

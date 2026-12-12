@@ -126,7 +126,7 @@ export function fileSourceDeclarationProblems(key: string, action: Record<string
   const kindsValid = Array.isArray(kinds) && kinds.length > 0 && kinds.every(entry => !!entry && typeof entry === "object"
     && typeof (entry as FileSourceKind).kind === "string" && subjectKinds.includes((entry as FileSourceKind).kind)
     && typeof (entry as FileSourceKind).title === "string" && (entry as FileSourceKind).title.trim().length > 0
-    && typeof (entry as FileSourceKind).surface === "string" && /^[a-zA-Z0-9_-]{1,64}$/u.test((entry as FileSourceKind).surface))
+    && typeof (entry as FileSourceKind).surface === "string" && /^(?:[a-zA-Z0-9_-]{1,64}|system\.[a-z][a-z0-9-]{0,56})$/u.test((entry as FileSourceKind).surface))
     && new Set(kinds.map(entry => (entry as FileSourceKind).kind)).size === kinds.length && kinds.length === subjectKinds.length;
   const schemas = entries ? [FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_OUTPUT_SCHEMA] : content ? [FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_OUTPUT_SCHEMA] : null;
   const role = entries ? "entries" : content ? "content" : null;

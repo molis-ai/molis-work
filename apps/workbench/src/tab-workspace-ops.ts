@@ -10,8 +10,8 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
   const HOST_TITLE_KEYS = { home: "workbench.immersive-navigation.project-home", characters: "workbench.characters.title", market: "workbench.tab-workspace.plugin-market" };
   const pluginTitle = (plugin) => {
     if (titles && titles[plugin]) return titles[plugin];
-    if (HOST_TITLE_KEYS[plugin] && typeof globalThis.t?.text === "function") {
-      try { return globalThis.t.text(HOST_TITLE_KEYS[plugin]); } catch { /* bare unit tests run without a UI text provider: the id stands in */ }
+    if (typeof globalThis.t?.text === "function") {
+      try { return globalThis.t.text(HOST_TITLE_KEYS[plugin] ?? "workbench.immersive-shell.plugin"); } catch { /* bare unit tests run without a UI text provider: the id stands in */ }
     }
     return plugin;
   };

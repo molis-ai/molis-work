@@ -350,7 +350,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   await assert.rejects(actions.invoke(caller, inboxActions.list, {}), { code: "actions.plugin_disabled", message: "此项目未启用该插件" });
   assert.ok(!(await mcp.tools).some(tool => tool.name === statusName));
   assert.equal((await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).status, 403);
-  assert.equal((await webFetch(`${origin}${prefix}/api/stage/inbox`)).status, 403);
+  assert.equal((await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("inbox")}`)).status, 403);
   // Feed needs Inbox (its companion), so removing Inbox took Feed out of the project too.
   assert.ok(!(await withCatalog({ homeDirectory }, catalog => catalog.projectPluginMembership(project.project_id))).plugins.includes(builtinPluginUuid("feed")));
   await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));

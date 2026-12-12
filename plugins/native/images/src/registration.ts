@@ -1,5 +1,5 @@
-import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { IMAGES_PROJECT_PLUGIN_ID, imagesManifest, imagesUiContribution, IMAGES_STYLES, IMAGES_CLIENT_FACTORY_SCRIPT, createImagesPlugin } from "./index.js";
+import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { imagesManifest, imagesUiContribution, IMAGES_STYLES, IMAGES_CLIENT_FACTORY_SCRIPT, createImagesPlugin } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -12,9 +12,8 @@ export const registration: PluginRegistration = {
   factory_export: "createImagesPlugin",
 };
 
-/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
-export const workbench: BuiltinPluginWorkbench = {
-  project_plugin_id: IMAGES_PROJECT_PLUGIN_ID,
+/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+export const workbench: PluginWorkbenchRegistration = {
   order: 2,
   contributions: [imagesUiContribution],
   stylesheet: IMAGES_STYLES,

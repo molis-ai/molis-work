@@ -1,3 +1,4 @@
+import { FORM_PLUGIN_ID } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
@@ -63,7 +64,7 @@ export const formSync: PluginSyncDeclaration = {
   collections: [{
     id: "forms", title: "问卷与答卷", schema_version: 1, requires: [],
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
-    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "form", project: true, record: 2 } },
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: FORM_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(formAggregates),
   }],
 };

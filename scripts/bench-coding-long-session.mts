@@ -19,6 +19,7 @@ const home = await mkdtemp(join(tmpdir(), "molis-long-session-"));
 process.env.MOLIS_WORK_HOME = home;
 process.env.MOLIS_WORK_SECRET_BACKEND = "file";
 const { openMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
+const { CODING_PLUGIN_ID } = await import("@molis-ai/molis-work-plugin-coding");
 const { BUILTIN_PLUGIN_IDS } = await import("@molis-ai/molis-work-app-local-host");
 // The single-Home web core without the account gate: the benchmark measures the runtime, not sign-in.
 const { createSingleHomeTestWebServer: createMolisWorkWebServer } = await import("../tests/fixtures/local-web-core.js");
@@ -149,7 +150,7 @@ if (process.env.SERVER_PROFILE) {
   inspector.disconnect();
 }
 
-if (process.env.NO_BROWSER) { log("server kept running at", `${projectPath}/?surface=coding`, "token", token); await new Promise(() => {}); }
+if (process.env.NO_BROWSER) { log("server kept running at", `${projectPath}/?openPlugin=${CODING_PLUGIN_ID}`, "token", token); await new Promise(() => {}); }
 // And what the page does with it: first paint of the session, DOM size, scrolling from the bottom to the top.
 const browser = await openStudioChrome(await mkdtemp(join(tmpdir(), "molis-long-session-chrome-")));
 if (!browser) throw new Error("Chrome is required");
@@ -157,8 +158,8 @@ const page = await browser.page();
 await page.command("Page.enable"); await page.command("Network.enable");
 await page.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 await page.command("Page.addScriptToEvaluateOnNewDocument", { source: "performance.setResourceTimingBufferSize(100000)" });
-await page.command("Page.navigate", { url: `${projectPath}/?surface=coding` });
-await page.wait("document.querySelector('[data-plugin-strip] [data-plugin-id=\"coding\"]')");
+await page.command("Page.navigate", { url: `${projectPath}/?openPlugin=${CODING_PLUGIN_ID}` });
+await page.wait(`document.querySelector('[data-plugin-strip] [data-plugin-id="${CODING_PLUGIN_ID}"]')`);
 // Page work can outlast one CDP call, so it runs in the page and is collected when done.
 const inPage = async <T,>(script: string, seconds = 180): Promise<T> => {
   await page.evaluate(`window.__bench=undefined;(${script})().then(value=>{window.__bench={value};},error=>{window.__bench={error:String(error)};});0`);
@@ -171,7 +172,7 @@ const inPage = async <T,>(script: string, seconds = 180): Promise<T> => {
 // From opening Coding on the rail to the session's last round on screen, the way a person gets there.
 const opened = await inPage<{ ms: number; session: number; sinceNavigation: number; sections: number }>(`async()=>{const at=performance.now();const until=Date.now()+Number(window.__benchWait||170000);
   const wait=(test)=>new Promise((resolve,reject)=>{const check=()=>{const value=test();if(value)return resolve(value);if(Date.now()>until)return reject(new Error('timeout: sessions='+document.querySelectorAll('[data-coding-session]').length+' sections='+document.querySelector('[data-coding-turns]')?.children.length));requestAnimationFrame(check);};check();});
-  let clicked=0;await wait(()=>{const surface=document.querySelector('[data-work-surface="coding"]');if(!surface||surface.hidden){if(performance.now()-clicked>1500){clicked=performance.now();document.querySelector('[data-plugin-strip] [data-plugin-id="coding"]').click();}return false;}return document.querySelector('[data-coding-session]');});
+  let clicked=0;await wait(()=>{const surface=document.querySelector('[data-work-surface="${CODING_PLUGIN_ID}"]');if(!surface||surface.hidden){if(performance.now()-clicked>1500){clicked=performance.now();document.querySelector('[data-plugin-strip] [data-plugin-id="${CODING_PLUGIN_ID}"]').click();}return false;}return document.querySelector('[data-coding-session]');});
   const listed=performance.now(),row=document.querySelector('[data-coding-session]');if(row.getAttribute('aria-current')!=='true')row.click();
   await wait(()=>document.querySelector('[data-coding-turns] > [data-run]:last-of-type .coding-run-footer'));
   return {ms:Math.round(performance.now()-at),session:Math.round(performance.now()-listed),sinceNavigation:Math.round(performance.now()),sections:document.querySelectorAll('[data-coding-turns] > [data-run]').length};}`);
@@ -224,4 +225,4 @@ await page.screenshot(join(home, "long-session.png"));
 console.log(JSON.stringify({ rounds: ROUNDS, read, steady, opened, dom, idle_kb_10s: Math.round(wire / 1024), traffic, scroll, screenshot: join(home, "long-session.png") }));
 await browser.close();
 if (!process.env.KEEP) { server.close(); process.exit(0); }
-log("server kept running at", `${projectPath}/?surface=coding`);
+log("server kept running at", `${projectPath}/?openPlugin=${CODING_PLUGIN_ID}`);

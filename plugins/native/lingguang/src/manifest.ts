@@ -3,12 +3,12 @@ import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { lingguangContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LINGGUANG_PLUGIN_ID, LINGGUANG_PROJECT_PLUGIN_ID } from "./contract.js";
+import { LINGGUANG_PLUGIN_ID } from "./contract.js";
 import { LINGGUANG_UI_CONTRIBUTION_ID } from "./ui.js";
 import { lingguangSync } from './replication.js';
 import { LINGGUANG_DATABASE } from "./database.js";
 
-export { LINGGUANG_PLUGIN_ID, LINGGUANG_PROJECT_PLUGIN_ID };
+export { LINGGUANG_PLUGIN_ID };
 
 const MATERIAL_BYTES = 36_000_000;
 const BODY_BYTES = 1_000_000;

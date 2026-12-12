@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -12,7 +12,7 @@ import { WebSocket, type RawData } from "ws";
 
 
 import { createServer } from "node:http";
-import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, HOST_SURFACE_REGISTRATIONS, recordProjectEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
@@ -487,11 +487,11 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(browser, /data-global-search-dialog/);
     const goalsDirectory = browser.match(/<section class="desktop-directory-panel desktop-goal-directory"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.equal(goalsDirectory, "");
-    assert.doesNotMatch(browserMarkup, /data-directory-panel="goals"/);
+    assert.doesNotMatch(browserMarkup, new RegExp(String.raw`data-directory-panel="${GOALS_PLUGIN_ID}"`));
     assert.doesNotMatch(browserMarkup, /data-directory-panel="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-directory-open="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-plugin-section="sessions"/);
-    const goalsDoc = pluginDocument(browserMarkup, "goals");
+    const goalsDoc = pluginDocument(browserMarkup, builtinPluginUuid("goals"));
     assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-open-create[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
     assert.match(goalsDoc, /data-tree-depth="4"/);
     assert.match(goalsDoc, /data-goal-id="WEB-SCAN-ROW"/);
@@ -511,11 +511,11 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     const pluginStrip = browser.match(/<nav class="[^"]*plugin-rail immersive-plugin-strip"[^>]*>[\s\S]*?<\/nav>/)?.[0];
     assert.ok(pluginStrip);
     assert.match(pluginStrip, /data-plugin-id="home"[^>]*data-work-surface-open="home"/);
-    for (const plugin of ["goals", "inbox", "feed", "artifacts"]) {
+    for (const plugin of [GOALS_PLUGIN_ID, builtinPluginUuid("inbox"), builtinPluginUuid("feed"), "artifacts"]) {
       assert.match(pluginStrip, new RegExp(`data-work-surface-open="${plugin}"`));
     }
-    assert.doesNotMatch(pluginStrip, /data-plugin-id="shelf"/, "Shelf is a platform part, a tab of the side panel, not an entry of the switcher");
-    assert.match(pluginStrip, /data-work-surface-open="goals"[\s\S]*data-work-surface-open="inbox"/);
+    assert.doesNotMatch(pluginStrip, new RegExp(String.raw`data-plugin-id="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`), "Shelf is a platform part, a tab of the side panel, not an entry of the switcher");
+    assert.match(pluginStrip, new RegExp(String.raw`data-work-surface-open="${GOALS_PLUGIN_ID}"[\s\S]*data-work-surface-open="${builtinPluginUuid("inbox")}"`));
     // No rail (WLN-16, 第 32 批): the top strip carries the Dock, the open tabs and the ＋ that opens the start page (search,
     // the two buttons that get more plugins, every plugin with its own Dock button), then the person's own tray, the side's
     // glyphs and the project, whose menu holds the person. The foot is the work line alone, with the Assistant's input in
@@ -533,7 +533,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browser, /class="plugin-stack"|class="workbench-dock"|data-navigation-labels-toggle/);
     assert.doesNotMatch(pluginStrip, /返回项目目录/);
     assert.doesNotMatch(pluginStrip, /data-plugin-section=|data-plugin-expand=/);
-    assert.doesNotMatch(browserMarkup, /data-plugin-section="goals"/);
+    assert.doesNotMatch(browserMarkup, new RegExp(String.raw`data-plugin-section="${GOALS_PLUGIN_ID}"`));
     assert.match(browser, /class="[^"]*plugin-rail immersive-plugin-strip"/);
     assert.match(browser, /data-titlebar-chrome/);
     assert.match(browser, /data-titlebar-tabs/);
@@ -549,9 +549,9 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     const railItems = pluginStrip?.slice(pluginStrip.indexOf('<div class="plugin-rail-items"'), pluginStrip.indexOf("data-rail-tools-toggle") + "data-rail-tools-toggle".length) ?? "";
     assert.match(railItems, /^<div class="plugin-rail-items"[^>]*><button[^>]*data-plugin-id="home"/);
     // The backbone sits under the first purpose heading, 推进 (plugin-e2e-review §3.1).
-    assert.match(railItems, /data-plugin-id="home"[\s\S]*class="plugin-rail-group" data-rail-zone="tools">推进<\/p>[\s\S]*data-work-surface-open="goals"[\s\S]*data-work-surface-open="inbox"[\s\S]*data-work-surface-open="feed"[\s\S]*data-rail-tools-toggle/);
-    assert.doesNotMatch(railItems, /data-plugin-id="(market|plugin-builder|settings)"/, "the market and the studio are buttons at the head of the switcher, settings under the project");
-    assert.match(extend, /data-global-menu[\s\S]*data-work-surface-open="market"[\s\S]*data-work-surface-open="plugin-builder"/);
+    assert.match(railItems, new RegExp(String.raw`data-plugin-id="home"[\s\S]*class="plugin-rail-group" data-rail-zone="tools">推进<\/p>[\s\S]*data-work-surface-open="${GOALS_PLUGIN_ID}"[\s\S]*data-work-surface-open="${builtinPluginUuid("inbox")}"[\s\S]*data-work-surface-open="${builtinPluginUuid("feed")}"[\s\S]*data-rail-tools-toggle`));
+    assert.doesNotMatch(railItems, new RegExp(`data-plugin-id="(market|${BUILDER_PLUGIN_ID}|settings)"`), "the market and the studio are buttons at the head of the switcher, settings under the project");
+    assert.match(extend, new RegExp(String.raw`data-global-menu[\s\S]*data-work-surface-open="market"[\s\S]*data-work-surface-open="${BUILDER_PLUGIN_ID}"`));
     assert.ok(browser.indexOf('class="plugin-picker-extend"') < browser.indexOf('class="plugin-rail-items"'), "the two buttons are above the project's own entry");
     assert.doesNotMatch(browser, /data-dock-choices|class="dock-choices"|account-global-heading">常驻在 Dock/, "the Dock's list is the buttons on the tiles, not a second list");
     assert.doesNotMatch(railItems, /plugin-rail-rule/);
@@ -564,8 +564,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(browser, /\*\{scrollbar-width:none\}/);
     assert.match(renderMolisWorkWorkbenchStylesheet(), /tree-footer[\s\S]*display: none !important/);
     assert.match(directGoal, /data-desktop-directory="root"/);
-    assert.match(directGoal, /data-desktop-surface="goals"/);
-    assert.doesNotMatch(directGoal, /data-directory-panel="goals"/);
+    assert.match(directGoal, new RegExp(String.raw`data-desktop-surface="${GOALS_PLUGIN_ID}"`));
+    assert.doesNotMatch(directGoal, new RegExp(String.raw`data-directory-panel="${GOALS_PLUGIN_ID}"`));
     assert.match(directGoal, /data-goal-stage-chrome/);
     assert.match(browser, /class="navigator-project-primary"/);
     assert.doesNotMatch(browser, /class="navigator-project-meta"|class="web-project-switcher"/);
@@ -601,26 +601,26 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /data-desktop-directory="root"/);
     assert.doesNotMatch(desktopMarkup, /data-directory-panel="root"|directory-list-region|data-directory-list-title/);
     assert.doesNotMatch(desktop, /data-directory-panel="workspaces"/);
-    assert.doesNotMatch(desktopMarkup, /data-directory-panel="inbox"/);
+    assert.doesNotMatch(desktopMarkup, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("inbox")}"`));
     assert.doesNotMatch(desktopMarkup, /data-directory-panel="artifacts"/);
-    assert.doesNotMatch(desktopMarkup, /data-directory-panel="feed"/);
-    assert.doesNotMatch(desktopMarkup, /data-directory-panel="goals"/);
+    assert.doesNotMatch(desktopMarkup, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("feed")}"`));
+    assert.doesNotMatch(desktopMarkup, new RegExp(String.raw`data-directory-panel="${GOALS_PLUGIN_ID}"`));
     assert.doesNotMatch(desktopMarkup, /data-directory-panel="sessions"/);
-    assert.doesNotMatch(desktopMarkup, /data-directory-panel="shelf"/);
+    assert.doesNotMatch(desktopMarkup, new RegExp(String.raw`data-directory-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
     assert.doesNotMatch(desktopMarkup, /data-plugin-section="sessions"/);
-    assert.doesNotMatch(desktopMarkup, /data-plugin-section="shelf"/);
+    assert.doesNotMatch(desktopMarkup, new RegExp(String.raw`data-plugin-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
     assert.doesNotMatch(desktopMarkup, /data-shelf-stage-shell/, "Shelf has no stage in the work area; it opens in its side tab");
-    assert.match(desktop, /data-plugin-section="feed"/);
+    assert.match(desktop, new RegExp(String.raw`data-plugin-section="${builtinPluginUuid("feed")}"`));
     assert.match(ownerDocument(desktop, "data-source-directory"), /data-directory-panel="sources"[^>]*data-source-directory hidden/);
-    assert.doesNotMatch(desktop, /data-directory-open="inbox"/);
-    assert.match(desktop, /data-work-surface-open="goals"/);
-    assert.match(desktop, /data-work-surface-open="feed"/);
+    assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${builtinPluginUuid("inbox")}"`));
+    assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${GOALS_PLUGIN_ID}"`));
+    assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("feed")}"`));
     assert.match(feedDocument, /data-feed-preset="feed"/);
-    assert.doesNotMatch(desktop, /data-directory-open="goals"|data-directory-open="feed"|data-directory-open="sources"|data-directory-open="sessions"|data-directory-open="inbox"|data-directory-open="artifacts"|data-directory-open="shelf"|data-feed-views/);
+    assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${GOALS_PLUGIN_ID}"|data-directory-open="${builtinPluginUuid("feed")}"|data-directory-open="sources"|data-directory-open="sessions"|data-directory-open="${builtinPluginUuid("inbox")}"|data-directory-open="artifacts"|data-directory-open="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|data-feed-views`));
     assert.doesNotMatch(feedDocument, /data-feed-views/);
     assert.doesNotMatch(desktop, /data-work-surface-open="promotion"|data-work-surface-open="visual"/);
-    assert.match(desktop, /data-work-surface="goals" data-work-surface-label="Goals"/);
-    assert.match(desktop, /data-work-surface="inbox" data-work-surface-label="Inbox"[^>]*hidden/);
+    assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
+    assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"[^>]*hidden`));
     assert.match(ownerDocument(desktop, "data-source-workbench"), /data-work-surface="sources" data-work-surface-label="来源"[^>]*data-source-workbench hidden/);
     assert.doesNotMatch(desktop, /data-directory-panel="promotion"|data-directory-panel="visual"/);
     assert.match(desktop, /class="desktop-project-switcher navigator-project-menu" data-project-menu/);
@@ -649,7 +649,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /data-work-surface="settings"[^>]*>[\s\S]*data-theme-option="dark"/);
     const settingsDirectory = desktop.match(/data-directory-panel="settings"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? "";
     assert.match(settingsDirectory, /data-settings-section="appearance"/);
-    assert.match(settingsDirectory, /data-settings-section="shelf"/);
+    assert.match(settingsDirectory, new RegExp(`data-settings-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
     assert.doesNotMatch(settingsDirectory, /Gmail|Inbox/);
     assert.match(settingsDirectory, /mw-dir-row--compact/);
     assert.match(settingsDirectory, /mw-dir-row__icon/);
@@ -734,7 +734,7 @@ test("the project page works without a desktop shell marker, and the object work
     const noTerminalPane = /data-tui-|class="tui-pane"|pty-client\.js/;
 
     const browserPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL`)).text();
-    assert.match(pluginDocument(browserPage, "goals"), /data-goal-id="TUI-GOAL"/);
+    assert.match(pluginDocument(browserPage, builtinPluginUuid("goals")), /data-goal-id="TUI-GOAL"/);
     assert.doesNotMatch(browserPage, noTerminalPane);
 
     const index = await webFetch(`${origin}/`);
@@ -1288,16 +1288,12 @@ const surfacePages = async () => {
   }
 };
 
-test("RAC-1930 each plugin button opens its registered surface; Goals keeps its readable address", async () => {
+test("RAC-1930 each plugin button opens its own surface and Goals displays its name", async () => {
   const { desktop } = await surfacePages();
   const buttons = [...desktop.matchAll(/<button[^>]*\bdata-plugin-id="([^"]+)"[^>]*\bdata-work-surface-open="([^"]+)"/g)];
-  assert.ok(buttons.some(([, id, surface]) => id === builtinPluginUuid("goals") && surface === "goals"), "Goals owns its link");
-  for (const [, id, surface] of buttons) {
-    const platform = HOST_SURFACE_REGISTRATIONS.find(entry => entry.project_plugin_id === surface);
-    if (platform) assert.equal(id, platform.manifest.plugin_uuid);
-    else if (id !== surface) assert.equal(id, builtinPluginUuid(surface!), `the registered plugin owns ${surface}`);
-  }
-  assert.match(desktop, /data-work-surface="goals" data-work-surface-label="Goals"/);
+  assert.ok(buttons.some(([, id, surface]) => id === builtinPluginUuid("goals") && surface === GOALS_PLUGIN_ID), "Goals owns its link");
+  for (const [, id, surface] of buttons) assert.equal(surface, id, `the button opens ${id}`);
+  assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
   assert.doesNotMatch(desktop, /data-work-surface(?:-open)?="goal"/);
 });
 
@@ -1309,9 +1305,9 @@ test("RAC-1931 the workbench's scripts and styles, Goals' own client parts inclu
   assert.match(scripts, /dataset\.pluginSurface/, "registered surface metadata is distinct from a surface-name mapper");
 });
 
-test("RAC-1933 a page opened on a Goal starts on the surface `goals`", async () => {
+test("RAC-1933 a page opened on a Goal starts on the Goals surface", async () => {
   const { directGoal } = await surfacePages();
-  assert.match(directGoal, /data-desktop-surface="goals"/);
+  assert.match(directGoal, new RegExp(String.raw`data-desktop-surface="${GOALS_PLUGIN_ID}"`));
 });
 
 // RAC-2707/RAC-2709 (BL-121 ②), T-137 and decision 77: the Feed start route, the old Host and Goals prompt routes and the

@@ -35,7 +35,6 @@ export { SCHEDULE_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { SCHEDULE_STYLES } from "./styles.js";
 export {
   SCHEDULE_PLUGIN_ID,
-  SCHEDULE_PROJECT_PLUGIN_ID,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   scheduleManifest,
 } from "./manifest.js";

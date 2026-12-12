@@ -140,7 +140,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     } else {
       assert.equal(saved.length, 1); assert.equal(saved[0]?.title, TITLE); assert.ok(JSON.stringify(saved[0]?.body).includes(SOURCE));
       const result = done.objects.find(object => object.relation === "result" && object.subject.kind === "pages_document");
-      assert.equal(result?.subject.id, saved[0]?.id); assert.deepEqual(result?.open, { surface: "pages", id: saved[0]?.id });
+      assert.equal(result?.subject.id, saved[0]?.id); assert.deepEqual(result?.open, { surface: builtinPluginUuid("pages"), id: saved[0]?.id });
       const opened = await server.web.get<{ document: { body: unknown } }>(`${prefix}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${result!.subject.id}`);
       assert.ok(JSON.stringify(opened.document.body).includes(SOURCE), "the final result reference resolves to the actual owner's document");
     }

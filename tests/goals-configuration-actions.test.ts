@@ -227,7 +227,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     const selectedParent = async () => {
       const response = await fetch(prefix + "/goals/parent");
       assert.equal(response.status, 200);
-      const html = pluginDocument(await response.text(), "goals");
+      const html = pluginDocument(await response.text(), builtinPluginUuid("goals"));
       assert.match(html, /data-goal-canvas-shell/);
       assert.match(html, /data-goal-view="parent"/);
       assert.ok(html.includes(documentProof), "the actual selected parent document retains its note body");

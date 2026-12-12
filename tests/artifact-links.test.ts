@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -20,8 +21,8 @@ const projectId = "links-project";
 const person: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["artifacts:read", "goals:read"] };
 const GOALS = goalsManifest.plugin_uuid;
 const goalNames = async (pluginId: string, ids: readonly string[]) =>
-  new Map(pluginId === GOALS ? ids.map(id => [id, { title: `Goal ${id}`, open: { surface: "goals", id } }] as const) : []);
-const goalRow = (id: string, role: "input" | "output", proposal: boolean) => ({ id, title: `Goal ${id}`, role, proposal, open: { surface: "goals", id } });
+  new Map(pluginId === GOALS ? ids.map(id => [id, { title: `Goal ${id}`, open: { surface: builtinPluginUuid("goals"), id } }] as const) : []);
+const goalRow = (id: string, role: "input" | "output", proposal: boolean) => ({ id, title: `Goal ${id}`, role, proposal, open: { surface: builtinPluginUuid("goals"), id } });
 
 test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each listed under Goals with their Goal, and nothing else is counted as other", async t => {
   const db = openTestSqlite(":memory:");
@@ -68,7 +69,7 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
     model: { view: { versions: [selected], selected, requested: null, compatibility: null }, routePrefix: "",
       links: [{ key: "ledger", state: "links", ...proposedLinks }], primitives: { escape: (value: string) => value, text: pageTextForPacks("zh", packs), formatDate: (value: string) => value } },
   }));
-  assert.match(String(html), /<h3 class="artifact-links-heading">Goals<\/h3><ul data-artifact-linked-plugin="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="G1" data-workbench-item-title="Goal G1" translate="no">Goal G1<\/a><span>提议的输入<\/span>/u);
+  assert.match(String(html), new RegExp(`<h3 class="artifact-links-heading">Goals</h3><ul data-artifact-linked-plugin="${GOALS}"><li><a href="#" data-workbench-item-plugin="${GOALS}" data-workbench-item-id="G1" data-workbench-item-title="Goal G1" translate="no">Goal G1</a><span>提议的输入</span>`, "u"));
   assert.doesNotMatch(String(html), /\/goals\//u, "RAC-2085: a row opens as a workbench item, never by a Goals address");
 });
 
@@ -172,7 +173,7 @@ test("BL-986: a naming port that rejects (its contract is to report and answer) 
 
 test("RAC-2083: one Plugin's answer cannot name another Plugin's object, and opens only on its own surface", async t => {
   const r = linkedVersion(t, declarers(), async (pluginId, ids) => pluginId === "0420c694-8c8b-4234-8a69-735df17e0c58"
-    ? new Map([["N1", { title: "Field notes", open: { surface: "goals", id: "G1" } }], ["G1", { title: "Hijacked", open: { surface: "notes", id: "G1" } }]])
+    ? new Map([["N1", { title: "Field notes", open: { surface: builtinPluginUuid("goals"), id: "G1" } }], ["G1", { title: "Hijacked", open: { surface: "notes", id: "G1" } }]])
     : goalNames(pluginId, ids));
   r.edge("goals", "goal.output", "G1");
   r.edge("notes", "note.cites", "N1");

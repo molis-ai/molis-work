@@ -1,3 +1,4 @@
+import { DATASET_PLUGIN_ID } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { syncError } from './sync-errors.js';
 import type { SyncAggregateDefinition, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
@@ -41,7 +42,7 @@ export const datasetSync: PluginSyncDeclaration = {
   collections: [{
     id: "datasets", title: "数据表与保存版本", schema_version: 1, requires: [],
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
-    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "dataset", project: true, record: 2 } },
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: DATASET_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(datasetAggregates),
   }],
 };

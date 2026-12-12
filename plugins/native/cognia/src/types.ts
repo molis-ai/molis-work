@@ -1,7 +1,6 @@
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ImportSkipReason } from "./import-reasons.js";
 export const COGNIA_PLUGIN_ID = "1057ecf4-58a6-4c70-9d49-8f55c16483f6";
-export const COGNIA_PROJECT_PLUGIN_ID = "cognia";
 export const COGNIA_LIMITS = { files: 1000, text_bytes: 2_000_000, attachment_bytes: 8_000_000, batch_bytes: 32_000_000 } as const;
 export type SourceKind = "obsidian" | "llm-wiki" | "markdown";
 export interface Domain { id: string; name: string }

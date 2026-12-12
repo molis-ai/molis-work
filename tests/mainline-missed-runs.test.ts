@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -18,7 +19,7 @@ const view = (definition: Pick<ActionView, "capability_id" | "operation" | "acti
   availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } });
 const overview = (provider: string, scope: "project" | "home" = "project") => view(defineRunsOverviewAction(`${provider}.runs.overview`, "运行概况", [`${provider}:read`], scope), provider);
 const decision = (provider: string) => view(defineRunDecisionAction(`${provider}.runs.decide`, "处理错过的", [`${provider}:write`], "project"), provider);
-const run = (id: string, extra: Record<string, unknown> = {}) => ({ run_id: id, title: `每天 ${id}`, due_at: "2026-11-14T01:00:00.000Z", missed_at: "2026-11-14T01:00:00.000Z", project_id: "p1", open: { surface: "schedule", id }, needs: [], ...extra });
+const run = (id: string, extra: Record<string, unknown> = {}) => ({ run_id: id, title: `每天 ${id}`, due_at: "2026-11-14T01:00:00.000Z", missed_at: "2026-11-14T01:00:00.000Z", project_id: "p1", open: { surface: builtinPluginUuid("schedule"), id }, needs: [], ...extra });
 type Call = [capability: string, input: unknown, queryOnly: boolean];
 function clientOf(views: ActionView[], answer: (capability: string, input: unknown) => unknown): { client: ActionClient; calls: Call[] } {
   const calls: Call[] = [];
@@ -33,8 +34,8 @@ const withText = (t: { after(fn: () => void): void }, ...files: string[]) => t.a
 test("WLN-39 what runs on its own and was missed is a task that waits on the person: read from the project's runs owners by type, in the task shape, with 「现在做一次」 and 「跳过」 as the owner's own decision action; what is ahead is not a task", async t => {
   withText(t);
   const answers: Record<string, unknown> = {
-    "schedule.runs.overview": { source: { surface: "schedule", title: "定时任务" }, upcoming: [run("ahead", { due_at: "2026-11-20T01:00:00.000Z" })], missed: [run("r1"), run("r2", { open: null }), { run_id: "", title: 7 }, "nonsense"] },
-    "feed.runs.overview": { source: { surface: "feed", title: "Feed" }, upcoming: [], missed: [run("pull", { missed_at: "2026-11-14T03:00:00.000Z" })] },
+    "schedule.runs.overview": { source: { surface: builtinPluginUuid("schedule"), title: "定时任务" }, upcoming: [run("ahead", { due_at: "2026-11-20T01:00:00.000Z" })], missed: [run("r1"), run("r2", { open: null }), { run_id: "", title: 7 }, "nonsense"] },
+    "feed.runs.overview": { source: { surface: builtinPluginUuid("feed"), title: "Feed" }, upcoming: [], missed: [run("pull", { missed_at: "2026-11-14T03:00:00.000Z" })] },
   };
   const { client, calls } = clientOf([overview("schedule"), decision("schedule"), overview("feed"), overview("home", "home"), decision("other")], capability => answers[capability]);
   const read = await readBackgroundTasks(CALLER, client);
@@ -45,8 +46,8 @@ test("WLN-39 what runs on its own and was missed is a task that waits on the per
   assert.equal(window.now, window.upcoming_until, "nothing ahead is asked for");
 
   const [pull, r1, r2] = read.tasks;
-  assert.deepEqual([r1!.title, r1!.state, r1!.waiting, r1!.updated_at, r1!.scope, r1!.executor, r1!.origin], ["每天 r1", "answer", true, "2026-11-14T01:00:00.000Z", "project", { kind: "plugin", label: "定时任务" }, { surface: "schedule", title: "定时任务", icon: "clock" }]);
-  assert.deepEqual(r1!.open, { kind: "item", surface: "schedule", id: "r1", title: "每天 r1", label: "打开" }); assert.equal(r2!.open, null);
+  assert.deepEqual([r1!.title, r1!.state, r1!.waiting, r1!.updated_at, r1!.scope, r1!.executor, r1!.origin], ["每天 r1", "answer", true, "2026-11-14T01:00:00.000Z", "project", { kind: "plugin", label: "定时任务" }, { surface: builtinPluginUuid("schedule"), title: "定时任务", icon: "clock" }]);
+  assert.deepEqual(r1!.open, { kind: "item", surface: builtinPluginUuid("schedule"), id: "r1", title: "每天 r1", label: "打开" }); assert.equal(r2!.open, null);
   assert.deepEqual(r1!.commands, []);
   assert.deepEqual(r1!.decisions.map(asked => [asked.id, asked.answers.map(answer => {
     assert.ok("action" in answer, "the answer comes from the missed run's owner");
@@ -65,7 +66,7 @@ test("WLN-39 what runs on its own and was missed is a task that waits on the per
 test("WLN-39, WLN-10 answering a missed run asks its owner again and runs the owner's decision as the person: 「现在做一次」 and 「跳过」 carry that run only, and a run no longer missed is refused with nothing called", async t => {
   withText(t);
   let missed: unknown[] = [run("r1")];
-  const { client, calls } = clientOf([overview("schedule"), decision("schedule")], capability => capability === "schedule.runs.overview" ? { source: { surface: "schedule", title: "定时任务" }, upcoming: [], missed } : { state: "started" });
+  const { client, calls } = clientOf([overview("schedule"), decision("schedule")], capability => capability === "schedule.runs.overview" ? { source: { surface: builtinPluginUuid("schedule"), title: "定时任务" }, upcoming: [], missed } : { state: "started" });
   const source = { capability_id: "schedule.runs.overview", provider_id: "schedule" }, subject = { kind: "scheduled_run", id: "r1" };
   assert.deepEqual(await decideBackgroundTask(CALLER, client, { source, subject, decision: "missed", role: "approve" }), { role: "approve", output: { state: "started" } });
   assert.deepEqual(calls.at(-1), ["schedule.runs.decide", { run_id: "r1", decision: "run_now" }, false]);

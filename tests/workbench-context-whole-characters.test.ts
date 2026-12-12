@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
 // (决定 91); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
@@ -321,7 +322,7 @@ function assistantSelection(text: string) {
 // 决定 91: what the person selects, and the words a page hands the Assistant to send for them, go whole, however long.
 const LONG_WORDS = "请把这段整理成周报：" + "原话".repeat(20000) + PAIR;
 test("决定 91 the words a page hands the Assistant to send go whole, however long", () => {
-  const message = assistantStrip().tidy({ message_id: "m1", purpose: "delegate", source: { surface: "pages" }, text: "  " + LONG_WORDS + "\n" });
+  const message = assistantStrip().tidy({ message_id: "m1", purpose: "delegate", source: { surface: builtinPluginUuid("pages") }, text: "  " + LONG_WORDS + "\n" });
   assert.equal(message?.text, LONG_WORDS, "only the spaces around it go");
 });
 test("决定 91 a selection the Assistant takes along is kept whole, however long", () => {

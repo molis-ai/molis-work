@@ -56,7 +56,6 @@ export function scheduleUiModel(model: StagePageModel<ScheduleStageData>): Sched
 export const scheduleUiDescriptor: UiContributionDeclaration = {
   contribution_id: SCHEDULE_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "schedule",
   label: "Schedule",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -94,7 +93,7 @@ export function renderScheduleWorkbench(model: ScheduleUiModel): string {
   const listBody = empty
     ? `<div class="mw-empty" data-schedule-empty><span class="mw-empty__mark">${p.icon("timer")}</span><h1>${uiText("schedule.list.empty-title")}</h1><p>${uiText("schedule.list.empty-body")}</p></div>`
     : `${taskRows}${jobFold}${more}`;
-  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="schedule" data-work-surface-label="Schedule" hidden data-schedule-workbench data-schedule-stage-shell data-expanded="false">
+  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="${SCHEDULE_PLUGIN_ID}" data-work-surface-label="Schedule" hidden data-schedule-workbench data-schedule-stage-shell data-expanded="false">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-schedule-list>
       <header class="plugin-stage-chrome schedule-stage-chrome">
         <button class="mw-btn mw-btn--ghost tree-create" type="button" data-schedule-new>${p.icon("plus")}<span>${uiText("schedule.action.new")}</span></button>

@@ -34,7 +34,9 @@ const homeOverview = defineRunsOverviewAction("assistant.runs.overview", "助理
 const homeDecision = defineRunDecisionAction("assistant.runs.decide", "助理", [], "home");
 const run = (id: string, due: string, needs: Array<"network" | "model"> = [], project: string | null = null) =>
   ({ run_id: id, title: id, due_at: due, project_id: project, open: null, needs });
-const MANIFESTS = new Map([["schedule", { plugin_uuid: "schedule", name: "定时任务" }], ["feed", { plugin_uuid: "feed", name: "Feed 来源" }]]);
+const SCHEDULE_PLUGIN_ID = builtinPluginUuid("schedule");
+const FEED_PLUGIN_ID = builtinPluginUuid("feed");
+const MANIFESTS = new Map([[SCHEDULE_PLUGIN_ID, { plugin_uuid: SCHEDULE_PLUGIN_ID, name: "定时任务" }], [FEED_PLUGIN_ID, { plugin_uuid: FEED_PLUGIN_ID, name: "Feed 来源" }]]);
 /** One `scheduled_run` row as the overview index hands it over. */
 const row = (partition: string, plugin: string, id: string, due: string, more: { missed_at?: string; needs?: string[]; open?: { surface: string; id: string } } = {}): OverviewIndexRow =>
   ({ partition_id: partition, install_id: `install-${plugin}`, plugin_id: plugin, kind: "scheduled_run", row_id: id,
@@ -43,7 +45,7 @@ const row = (partition: string, plugin: string, id: string, due: string, more: {
 function harness(rows: readonly OverviewIndexRow[], answers: Record<string, (input: unknown) => unknown>, options: { online?: boolean; model?: boolean; seen?: Record<string, string> } = {}) {
   const calls: string[] = [];
   const projects = [reference("p1"), reference("p2")];
-  const projectViews = (projectId: string) => [view(projectDecision("schedule"), "schedule", projectId), view(projectDecision("feed"), "feed", projectId)];
+  const projectViews = (projectId: string) => [view(projectDecision("schedule"), SCHEDULE_PLUGIN_ID, projectId), view(projectDecision("feed"), FEED_PLUGIN_ID, projectId)];
   const answer = (key: string, input: unknown) => { calls.push(key); const respond = answers[key]; if (!respond) throw new ActionError("actions.not_found", "没有"); return respond(input); };
   const homeViews = [view(homeOverview, "assistant", null), view(homeDecision, "assistant", null)];
   const client = (scope: string | null): RunsClient => ({
@@ -74,11 +76,11 @@ const overview = (source: string, upcoming: unknown[], missed: unknown[] = [], e
 test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home owners asked once; all side by side, sorted, each with where it came from", async () => {
   const title = "Follow up with the project owner.\n".repeat(12) + "Last detail";
   const { ports, calls } = harness([
-    row("p1", "schedule", "t2", "2026-11-11T12:00:00.000Z", { needs: ["model"] }),
-    row("p1", "schedule", "t0", "2026-11-11T06:00:00.000Z", { missed_at: NOW }),
-    row("p1", "feed", "pull", "2026-11-11T10:00:00.000Z", { needs: ["network"] }),
+    row("p1", SCHEDULE_PLUGIN_ID, "t2", "2026-11-11T12:00:00.000Z", { needs: ["model"] }),
+    row("p1", SCHEDULE_PLUGIN_ID, "t0", "2026-11-11T06:00:00.000Z", { missed_at: NOW }),
+    row("p1", FEED_PLUGIN_ID, "pull", "2026-11-11T10:00:00.000Z", { needs: ["network"] }),
     // Past the two days, or gone by: not listed.
-    row("p2", "feed", "far", "2026-11-14T10:00:00.000Z"), row("p2", "schedule", "past", "2026-11-11T08:00:00.000Z"),
+    row("p2", FEED_PLUGIN_ID, "far", "2026-11-14T10:00:00.000Z"), row("p2", SCHEDULE_PLUGIN_ID, "past", "2026-11-11T08:00:00.000Z"),
   ], {
     "home:assistant.runs.overview": overview("assistant", [{ ...run("fu", "2026-11-11T11:00:00.000Z", ["model"]), title }], [{ ...run("fu-old", "2026-11-11T08:00:00.000Z"), missed_at: NOW, title }]),
   });
@@ -86,7 +88,7 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
   assert.equal(result.state, "running");
   assert.deepEqual(calls, ["home:assistant.runs.overview"], "only the Home owner is asked; no project is");
   assert.deepEqual(result.upcoming.map(item => [item.run_id, item.project_id, item.source.scope_project_id, item.source.provider_id, item.source.title]), [
-    ["pull", "p1", "p1", "feed", "Feed 来源"], ["fu", null, null, "assistant", "assistant"], ["t2", "p1", "p1", "schedule", "定时任务"]], "by time; a partition's run is that partition's");
+    ["pull", "p1", "p1", FEED_PLUGIN_ID, "Feed 来源"], ["fu", null, null, "assistant", "assistant"], ["t2", "p1", "p1", SCHEDULE_PLUGIN_ID, "定时任务"]], "by time; a partition's run is that partition's");
   assert.deepEqual(result.missed.map(item => [item.run_id, item.source.surface]), [["fu-old", "assistant"]], "partition missed rows are not backfilled (User 12-06 §5.3)");
   assert.equal(result.upcoming.find(item => item.run_id === "fu")?.title, title);
   assert.equal(result.missed[0]?.title, title);
@@ -95,7 +97,7 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
 });
 
 test("RES-05 a Home owner that fails, times out or answers what cannot be drawn is named by its code; the partitions' runs are listed as usual", async () => {
-  const { ports } = harness([row("p2", "feed", "pull", "2026-11-11T10:00:00.000Z", { needs: ["network"] }), row("p1", "schedule", "t1", "2026-11-11T11:00:00.000Z", { needs: ["model"] })], {
+  const { ports } = harness([row("p2", FEED_PLUGIN_ID, "pull", "2026-11-11T10:00:00.000Z", { needs: ["network"] }), row("p1", SCHEDULE_PLUGIN_ID, "t1", "2026-11-11T11:00:00.000Z", { needs: ["model"] })], {
     "home:assistant.runs.overview": () => { throw new ActionError("assistant.unreadable", "PRIVATE owner words"); },
   }, { online: false });
   const result = await runtimeOverview(ports);
@@ -120,12 +122,12 @@ test("RES-05 现在做 and 跳过 go to the decision action of the same owner in
     "p1:feed.runs.decide": input => { decided.push(input); return { state: "started" }; },
     "home:assistant.runs.decide": input => { decided.push(input); return { state: "skipped" }; },
   });
-  assert.deepEqual(await decideRuntimeRun(ports, runtimeRunDecisionRequest({ scope_project_id: "p1", provider_id: "feed", run_id: "pull:1", decision: "run_now" })), { state: "started" });
+  assert.deepEqual(await decideRuntimeRun(ports, runtimeRunDecisionRequest({ scope_project_id: "p1", provider_id: FEED_PLUGIN_ID, run_id: "pull:1", decision: "run_now" })), { state: "started" });
   assert.deepEqual(await decideRuntimeRun(ports, runtimeRunDecisionRequest({ scope_project_id: null, provider_id: "assistant", run_id: "followup:a:1", decision: "skip" })), { state: "skipped" });
   assert.deepEqual(decided, [{ run_id: "pull:1", decision: "run_now" }, { run_id: "followup:a:1", decision: "skip" }]);
-  assert.deepEqual(await decideRuntimeRun(ports, runtimeRunDecisionRequest({ scope_project_id: "closed", provider_id: "feed", run_id: "pull:1", decision: "skip" })), { state: "gone" });
+  assert.deepEqual(await decideRuntimeRun(ports, runtimeRunDecisionRequest({ scope_project_id: "closed", provider_id: FEED_PLUGIN_ID, run_id: "pull:1", decision: "skip" })), { state: "gone" });
   assert.deepEqual(await decideRuntimeRun(ports, runtimeRunDecisionRequest({ scope_project_id: "p1", provider_id: "nobody", run_id: "x", decision: "skip" })), { state: "gone" });
-  for (const bad of [{ scope_project_id: "p1", provider_id: "feed", run_id: "x", decision: "later" }, { provider_id: "feed", run_id: "x", decision: "skip" }])
+  for (const bad of [{ scope_project_id: "p1", provider_id: FEED_PLUGIN_ID, run_id: "x", decision: "later" }, { provider_id: FEED_PLUGIN_ID, run_id: "x", decision: "skip" }])
     assert.throws(() => runtimeRunDecisionRequest(bad), { code: "actions.input_invalid" });
 });
 
@@ -133,8 +135,8 @@ test("User 12-06 §5.3 UPP-37 missed partition runs are not listed for backfill 
   const asked: Record<string, string | null> = {};
   const told = "2026-11-10T09:00:00.000Z";
   const rows = [
-    row("p1", "schedule", "a", "2026-11-03T10:00:00.000Z", { missed_at: "2026-11-03T10:00:00.000Z" }),
-    row("p1", "feed", "e", "2026-11-11T08:00:00.000Z", { missed_at: "2026-11-11T08:30:00.000Z" }),
+    row("p1", SCHEDULE_PLUGIN_ID, "a", "2026-11-03T10:00:00.000Z", { missed_at: "2026-11-03T10:00:00.000Z" }),
+    row("p1", FEED_PLUGIN_ID, "e", "2026-11-11T08:00:00.000Z", { missed_at: "2026-11-11T08:30:00.000Z" }),
   ];
   const result = await runtimeOverview(harness(rows, { "home:assistant.runs.overview": input => { asked.home = (input as RunsWindow).expired_after; return overview("assistant", [], [], 0, "助理定时")(input); } },
     { seen: { [expiredOwnerKey(null, "assistant")]: told } }).ports);
@@ -148,7 +150,7 @@ test("User 12-06 §5.3 UPP-37 missed partition runs are not listed for backfill 
 test("BL-missed-runs-never-expire the marks are kept in the Home owner by owner: a restart reads them back, only the owners told move, never back or past now", t => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-expired-seen-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const a = expiredOwnerKey("p1", "feed"), b = expiredOwnerKey("p2", "feed"), assistant = expiredOwnerKey(null, "assistant");
+  const a = expiredOwnerKey("p1", FEED_PLUGIN_ID), b = expiredOwnerKey("p2", FEED_PLUGIN_ID), assistant = expiredOwnerKey(null, "assistant");
   assert.deepEqual(expiredSeen(home), {}, "nothing told yet: every expired run still kept is counted once");
   assert.deepEqual(markExpiredSeen(home, NOW, [a, assistant], new Date(NOW)), { [a]: NOW, [assistant]: NOW });
   assert.deepEqual(expiredSeen(home), { [a]: NOW, [assistant]: NOW }, "read back as a restarted Host reads it; p2 was closed and keeps no mark");
@@ -186,7 +188,7 @@ test("User 12-06 §5.3 /api/runtime/expired/seen returns 409 on cache miss witho
   const originA = `http://127.0.0.1:${addrA.port}`;
   const webA = new LocalHostHttpClient({ origin: originA, controlToken: token });
   const project = await createProject(webA, "Expired Summary Project");
-  const openRes = await fetch(`${originA}/projects/${project.project_id}/?openPlugin=schedule`);
+  const openRes = await fetch(`${originA}/projects/${project.project_id}/?openPlugin=${SCHEDULE_PLUGIN_ID}`);
   assert.equal(openRes.status, 200);
   const dueAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
   const missedAt = new Date(Date.now() - 86_400_000).toISOString();
@@ -223,9 +225,9 @@ test("User 12-06 §5.3 /api/runtime/expired/seen returns 409 on cache miss witho
 test("B2R-02 a delayed Home provider cannot retain a revoked project in the runtime response", async () => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { ports } = harness([
-    row("p1", "schedule", "first", "2026-11-11T10:00:00.000Z"), row("p2", "schedule", "second", "2026-11-11T10:00:00.000Z"),
-    row("p1", "schedule", "missed", "2026-11-11T06:00:00.000Z", { missed_at: NOW }),
-    row("p1", "schedule", "expired", "2026-10-01T00:00:00.000Z", { missed_at: NOW }),
+    row("p1", SCHEDULE_PLUGIN_ID, "first", "2026-11-11T10:00:00.000Z"), row("p2", SCHEDULE_PLUGIN_ID, "second", "2026-11-11T10:00:00.000Z"),
+    row("p1", SCHEDULE_PLUGIN_ID, "missed", "2026-11-11T06:00:00.000Z", { missed_at: NOW }),
+    row("p1", SCHEDULE_PLUGIN_ID, "expired", "2026-10-01T00:00:00.000Z", { missed_at: NOW }),
   ], { "home:assistant.runs.overview": async input => { entered.resolve(); await release.promise; return overview("assistant", [])(input); } });
   let denied = "";
   const pending = runtimeOverview({ ...ports, readableProjects: ids => ids.filter(id => id !== denied), projectRuns: async (...args) => {
@@ -241,7 +243,7 @@ test("B2R-02 a delayed Home provider cannot retain a revoked project in the runt
   assert.equal(result.updating, undefined, "the only refreshing partition lost access");
   assert.deepEqual(result.missed, []);
   assert.equal(result.expired.count, 0);
-  assert.ok(!result.expired.owners.includes(expiredOwnerKey("p1", "schedule")));
+  assert.ok(!result.expired.owners.includes(expiredOwnerKey("p1", SCHEDULE_PLUGIN_ID)));
 });
 
 test("UPP-30 the runtime panel applies project readability to cached scheduled runs", async t => {
@@ -250,7 +252,7 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   const a = await home.createProject("A"), b = await home.createProject("B");
   const now = new Date().toISOString(), due = new Date(Date.now() + 60_000).toISOString();
   for (const project of [a, b]) {
-    await fetch(`${home.origin}/projects/${project.project_id}/?openPlugin=schedule`);
+    await fetch(`${home.origin}/projects/${project.project_id}/?openPlugin=${SCHEDULE_PLUGIN_ID}`);
     await writePartitionOverviewRows(home.home, project.project_id, scheduleManifest, rows => rows.upsert("scheduled_run",
       { row_id: project.project_id, title: project.project_id, due_at: due, updated_at: now }));
   }
@@ -273,7 +275,7 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   const inFlight = titles();
   try {
     await beforeOverviewResponds(inFlight, entered.promise, projected);
-    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, a.project_id) });
+    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: SCHEDULE_PLUGIN_ID, expected_revision: await projectPluginRevision(home.web, a.project_id) });
   } finally { release.resolve(); }
   const afterRemoval = await inFlight;
   assert.ok(!afterRemoval.includes(a.project_id) && afterRemoval.includes(b.project_id), "B2R-02: removal while the Home run source waits applies to this response");

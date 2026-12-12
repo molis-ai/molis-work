@@ -40,7 +40,7 @@ test("C7 Goals' resume summary picks its own focus and leaves the directory it w
   const before = structuredClone(directory);
   const summary = goalsResumeSummary(directory, none);
   assert.deepEqual(summary.focus?.subject, { kind: "goal", id: "active" });
-  assert.deepEqual(summary.focus?.open, { surface: "goals", id: "active" });
+  assert.deepEqual(summary.focus?.open, { surface: builtinPluginUuid("goals"), id: "active" });
   assert.deepEqual(directory, before, "building the summary does not change the directory");
 });
 
@@ -117,7 +117,7 @@ test("context_resolve shows Goals' own pick as the focus and writes no Session",
     result = await resolve();
     assert.equal(goals(result).focus.subject.id, "FOCUS-LATEST", "the focus is Goals' own pick: the newest open Goal");
     assert.equal(Object.hasOwn(goals(result).focus, "source"), false, "decision 77: no host focus, so no source to tell apart");
-    assert.equal(goals(result).focus.url, new URL(objectLink(project.project_id, { surface: "goals", id: "FOCUS-LATEST", title: "最近的目标" }), connection.webBaseUrl).toString());
+    assert.equal(goals(result).focus.url, new URL(objectLink(project.project_id, { surface: builtinPluginUuid("goals"), id: "FOCUS-LATEST", title: "最近的目标" }), connection.webBaseUrl).toString());
     // Sessions are retired (BL-177): the context no longer reads or reports a Session.
     assert.equal(Object.hasOwn(result, "session_registry"), false);
     await runtime.close();

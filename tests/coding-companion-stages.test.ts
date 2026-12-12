@@ -158,8 +158,8 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
     assert.match(coding, /data-coding-workbench/);
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
-    assert.ok(unavailable.some(stage => stage.surface === "git"), "Git's own stage, which fails the same way, is the unavailable shell");
-    assert.ok(!unavailable.some(stage => stage.surface === "coding"));
+    assert.ok(unavailable.some(stage => stage.surface === builtinPluginUuid("git")), "Git's own stage, which fails the same way, is the unavailable shell");
+    assert.ok(!unavailable.some(stage => stage.surface === builtinPluginUuid("coding")));
   });
 });
 
@@ -272,7 +272,7 @@ test("RAC-2682 only the actual page owner publishes and a failed main render ado
       assert.ok(seen.filter(entry => entry.pluginId !== codingManifest.plugin_uuid).every(entry => !entry.page), "no foreign plugin stage receives the publisher");
       if (fail) {
         assert.equal(result.page, undefined);
-        assert.ok(result.unavailable.some(entry => entry.surface === "coding"));
+        assert.ok(result.unavailable.some(entry => entry.surface === builtinPluginUuid("coding")));
       } else {
         assert.equal(result.page?.parts.title, "Actual owner");
         assert.match(result.page!.html, /data-coding-workbench/);

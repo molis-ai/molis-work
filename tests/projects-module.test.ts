@@ -372,8 +372,8 @@ test("SRB-16 a tool binding never changes whether an existing folder is verified
 
 test("113-B1 D-01 / Q5 default initial project plugins come from the UUID list the Host hands in, not from the module", () => {
   const catalog = [
-    { project_plugin_id: "other", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000001" } },
-    { project_plugin_id: "chosen", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000002" } },
+    { manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000001" } },
+    { manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000002" } },
   ];
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-000000000002"]), [catalog[1]!.manifest.plugin_uuid]);
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, []), [], "no list means no defaults");

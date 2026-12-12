@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -10,7 +11,7 @@ test("the open Goals filter follows the skin's popover surface in both themes", 
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!b) return;
   const { goals } = b;
-  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/?openPlugin=goals" }, b.sessionId));
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + `/?openPlugin=${builtinPluginUuid("goals")}` }, b.sessionId));
   await goals.clientReady();
   await goals.click("[data-tree-filter-trigger]");
   await goals.waitFor("document.querySelector('[data-tree-filter]')?.checkVisibility()");
@@ -37,8 +38,8 @@ test("a Japanese Pages title keeps its text and shows keyboard focus after a the
   const store = openPagesStore(b.homeDirectory, b.projectId!);
   const record = store.create({ title: "月曜日の会議" });
   store.close();
-  const pages = await pluginFrameBrowser(t, b, "pages");
-  const path = `/projects/${b.projectId}/?openPlugin=pages&openItem=${record.id}`;
+  const pages = await pluginFrameBrowser(t, b, builtinPluginUuid("pages"));
+  const path = `/projects/${b.projectId}/?openPlugin=${builtinPluginUuid("pages")}&openItem=${record.id}`;
   await b.command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=ja&next=" + encodeURIComponent(path) }, b.sessionId));
   const title = "document.querySelector('[data-pages-title]')";
@@ -65,8 +66,8 @@ test("presenter notes and navigation follow the theme while the slide keeps the 
   const notes = "Mention the changes since Monday";
   store.update(deck.id, { slides: [{ title: deck.title, bullets: [], notes }] });
   store.close();
-  const ppt = await pluginFrameBrowser(t, b, "ppt");
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=ppt&openItem=${deck.id}` }, b.sessionId));
+  const ppt = await pluginFrameBrowser(t, b, builtinPluginUuid("ppt"));
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${builtinPluginUuid("ppt")}&openItem=${deck.id}` }, b.sessionId));
   await ppt.click("[data-ppt-present]");
   await ppt.waitFor("document.querySelector('.ppt-present-slide')?.checkVisibility()");
   await ppt.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'n' }))");

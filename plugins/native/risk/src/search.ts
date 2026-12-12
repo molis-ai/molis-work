@@ -3,11 +3,11 @@ import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextActio
   type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RISK_READ } from "./actions.js";
 import { riskErrors } from "./error.js";
-import { RISK_KIND, RISK_PROJECT_PLUGIN_ID } from "./identity.js";
+import { RISK_KIND, RISK_PLUGIN_ID } from "./identity.js";
 import type { RiskRecord } from "./model.js";
 import type { RiskStore } from "./store.js";
 
-const searchKinds = [{ kind: RISK_KIND, title: "风险", surface: RISK_PROJECT_PLUGIN_ID }];
+const searchKinds = [{ kind: RISK_KIND, title: "风险", surface: RISK_PLUGIN_ID }];
 const subjectReader = defineSubjectContextAction("risk.subject.read", RISK_KIND, "风险", [...RISK_READ]);
 const entries = defineSearchEntriesAction("risk.search.entries", searchKinds, "风险", [...RISK_READ]);
 
@@ -26,7 +26,7 @@ function riskContent(risk: RiskRecord): string {
 }
 
 export function createRiskSearchHandlers(read: <T>(run: (store: RiskStore) => T) => T): ActionHandlerBinding[] {
-  const open = (risk: RiskRecord) => ({ surface: RISK_PROJECT_PLUGIN_ID, id: risk.risk_id });
+  const open = (risk: RiskRecord) => ({ surface: RISK_PLUGIN_ID, id: risk.risk_id });
   return [
     bindSearchEntriesHandler(riskSearchActions.entries, () => read(store => store.all().map(risk => ({
       subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, summary: searchText(risk.statement, 400),

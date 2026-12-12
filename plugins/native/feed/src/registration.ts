@@ -1,6 +1,6 @@
 import { FEED_CLIENT_FACTORY_SCRIPT } from "./client.js";
-import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createFeedPlugin, FEED_PROJECT_PLUGIN_ID, feedManifest, feedUiContribution, FEED_STYLES } from "./index.js";
+import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { createFeedPlugin, feedManifest, feedUiContribution, FEED_STYLES } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -13,9 +13,8 @@ export const registration: PluginRegistration = {
   factory_export: "createFeedPlugin",
 };
 
-/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
-export const workbench: BuiltinPluginWorkbench = {
-  project_plugin_id: FEED_PROJECT_PLUGIN_ID,
+/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+export const workbench: PluginWorkbenchRegistration = {
   clientFactory: FEED_CLIENT_FACTORY_SCRIPT, clientMounts: "surfaces",
   order: 5,
   contributions: [feedUiContribution],

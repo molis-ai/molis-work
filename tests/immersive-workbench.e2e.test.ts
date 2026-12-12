@@ -49,7 +49,7 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
   assert.equal(await evaluate("document.querySelector('[data-work-surface=home]').hidden"), false);
-  assert.equal(await evaluate("document.querySelector('[data-work-surface=goals]').hidden"), true);
+  assert.equal(await evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("goals")}"]').hidden`), true);
   assert.deepEqual(await evaluate("window.__uiErrors"), []);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
   const homeRail = await evaluate<Record<string, string>>(`(() => {
@@ -66,8 +66,8 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   assert.equal(homeRail.goals, homeRail.feed, "idle glyphs stay neutral; position and name say which tool it is");
   assert.equal(homeRail.feed, homeRail.inbox);
   assert.equal(homeRail.goals, homeRail.market);
-  await click('[data-plugin-strip] [data-work-surface-open="goals"]');
-  await waitFor("document.querySelector('[data-plugin-strip] [data-work-surface-open=goals]').getAttribute('aria-current') === 'page'");
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
+  await waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]').getAttribute('aria-current') === 'page'`);
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
   await goals.click("[data-board-view-tab=canvas]");
@@ -85,10 +85,10 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
     return node.dataset.goalId;
   })()`);
   await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId));
-  await click('[data-plugin-strip] [data-work-surface-open="feed"]');
-  await waitFor("document.body.dataset.desktopSurface === 'feed' && document.querySelector('[data-work-surface=feed]:not([hidden])')");
-  await click('[data-plugin-strip] [data-work-surface-open="goals"]');
-  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]`);
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}' && document.querySelector('[data-work-surface="${builtinPluginUuid("feed")}"]:not([hidden])')`);
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("goals")}'`);
   await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId) + " && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
   assert.equal(await evaluate("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')"), true);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
@@ -100,7 +100,7 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
   assert.deepEqual((boardSnapshot(store, DEMO_PROJECT_ID) as { runs?: unknown }).runs, (before as { runs?: unknown }).runs);
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
-  await click('[data-plugin-strip] [data-work-surface-open="goals"]');
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   await waitFor("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open') && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
   await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
   await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list'");
@@ -114,7 +114,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { store, projectId, command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
-  const inbox = await pluginFrameBrowser(t, browser, "inbox"), feed = await pluginFrameBrowser(t, browser, "feed");
+  const inbox = await pluginFrameBrowser(t, browser, builtinPluginUuid("inbox")), feed = await pluginFrameBrowser(t, browser, builtinPluginUuid("feed"));
   const app = openProjectVersionStores(store);
   installProducers(store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
   const [original] = [1, 2].map(version => app.artifacts.commands.registerVersion({ ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
@@ -186,15 +186,15 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + otherId + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
   assert.equal(await evaluate("Boolean(document.querySelector('[data-plugin-strip] [data-plugin-id=artifacts]'))"), true, "the platform Artifact entry is present without Plugin membership");
-  assert.ok(await evaluate("Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open=feed]'))"));
-  assert.ok(await evaluate("Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open=inbox]'))"));
-  await click('[data-plugin-strip] [data-work-surface-open="inbox"]');
-  await waitFor("document.body.dataset.desktopSurface === 'inbox' && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
+  assert.ok(await evaluate(`Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]'))`));
+  assert.ok(await evaluate(`Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]'))`));
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("inbox")}' && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')`);
   await inbox.waitFor("document.querySelector('[data-inbox-stage-shell]')");
   assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-stage-group-empty]')?.textContent || document.querySelector('[data-inbox-detail-empty]')?.textContent || ''"), /现在没有需要你介入的事项/);
   assert.equal(await evaluate("document.querySelector('[data-feed-views]')"), null);
-  await click('[data-plugin-strip] [data-work-surface-open="feed"]');
-  await waitFor("document.body.dataset.desktopSurface === 'feed'");
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]`);
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}'`);
   await feed.waitFor("document.querySelector('[data-feed-stage-directory]') && document.querySelector('[data-feed-list]')");
   assert.equal(await feed.evaluate("document.querySelector('[data-feed-views]')"), null);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane')?.dataset.desktopDirectory"), "root");
@@ -210,9 +210,9 @@ test("Project entry lands at home, while refresh preserves work and Goal links r
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
-  await click('[data-plugin-strip] [data-work-surface-open="goals"]');
+  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   // RAC-1934: Goals opens on the surface named by its id, as every plugin does (T-114).
-  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("goals")}'`);
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
   await goals.evaluate("document.querySelector('[data-goal-collapse]')?.click(); document.querySelector('[data-board-view-tab=canvas]')?.click()");
@@ -229,9 +229,9 @@ test("Project entry lands at home, while refresh preserves work and Goal links r
     return node.dataset.goalId;
   })()`);
   await goals.waitFor("!document.querySelector('[data-goal-node-workspace]').hidden");
-  await waitFor("document.querySelector('[data-work-surface=goals]')?.dataset.expanded === 'true' && Object.values(sessionStorage).some(v => v.includes('\"workspaceMode\":\"focus\"'))");
+  await waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("goals")}"]')?.dataset.expanded === 'true' && Object.values(sessionStorage).some(v => v.includes('"workspaceMode":"focus"'))`);
   await reloadPage();
-  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("goals")}'`);
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.hidden === false");
   const linkedGoal = goalId === "CORE" ? "WEB" : "CORE";

@@ -48,8 +48,8 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     if (!target) return false;
     if (page && target.object?.surface !== "frame-block") throw new ActionError("actions.forbidden", "插件页面无权读取此舞台表面");
     const showing = await ports.shown();
-    const pluginId = ports.context.plugin_directory?.find(entry => entry.id === target.plugin)?.plugin_id;
-    if (!pluginId || !showing.includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
+    const pluginId = target.plugin;
+    if (!ports.context.plugin_directory?.some(entry => entry.plugin_id === pluginId) || !showing.includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
     const owner = await ports.owner(pluginId);
     if (owner?.entry.manifest.plugin_uuid !== pluginId) throw new ActionError("actions.plugin_disabled", "插件舞台没有运行中的提供方");
     owner.assertCurrent();
@@ -80,7 +80,7 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     const data = await readRuntimeStageOwner(owner, (action, bound) => ports.bind(action, bound, signal), target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object));
     if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
-    const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: showing }, data, target.object, owner.entry.manifest.plugin_uuid);
+    const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: showing }, data, target.object);
     owner.assertCurrent(); assertPluginReadAllowed();
     const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model });
     assertPluginReadAllowed();

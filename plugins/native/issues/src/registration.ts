@@ -1,4 +1,4 @@
-import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { issuesManifest, issuesUiContribution, createIssuesPlugin, ISSUES_CLIENT_FACTORY_SCRIPT } from "./index.js";
 
 /**
@@ -12,9 +12,8 @@ export const registration: PluginRegistration = {
   factory_export: "createIssuesPlugin",
 };
 
-/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
-export const workbench: BuiltinPluginWorkbench = {
-  project_plugin_id: "issues",
+/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+export const workbench: PluginWorkbenchRegistration = {
   order: 5,
   contributions: [issuesUiContribution],
   clientFactory: ISSUES_CLIENT_FACTORY_SCRIPT,

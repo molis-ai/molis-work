@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -134,7 +134,7 @@ for (const [name, ready] of [
 ] as const) {
   test(`FIX-4 Shelf's real data page returns without calling a runtime provider that ${name}`, { timeout: 20_000 }, async t => {
     const fixture = await runtimeSettingsServer(t, ready);
-    const response = await fixture.get("shelf");
+    const response = await fixture.get(SHELF_PLUGIN_ID);
     assert.equal(response.status, 200);
     const html = await response.text();
     const doc = framedSettingsDocument(html);
@@ -147,7 +147,7 @@ for (const [name, ready] of [
 
 test("FIX-4 a page that declares runtimes queries once and renders the returned runtime", { timeout: 20_000 }, async t => {
   const fixture = await runtimeSettingsServer(t, async () => {});
-  const response = await fixture.get("coding-settings");
+  const response = await fixture.get(builtinPluginUuid("coding"));
   assert.equal(response.status, 200);
   const html = await response.text();
   const doc = framedSettingsDocument(html);
@@ -159,7 +159,7 @@ test("FIX-4 a page that declares runtimes queries once and renders the returned 
 
 test("FIX-4 runtime failure on a dependent page remains a visible HTTP action error", { timeout: 20_000 }, async t => {
   const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); });
-  const response = await fixture.get("coding-settings");
+  const response = await fixture.get(builtinPluginUuid("coding"));
   assert.equal(response.status, 500);
   const body = await response.json() as { error: string; code: string; diagnostic_id: string };
   assert.deepEqual({ error: body.error, code: body.code }, { error: "runtime directory unavailable", code: "actions.execution_failed" });
@@ -173,7 +173,7 @@ test("FIX-4 a settings data action's own failure is still visible without a runt
   const client = fixture.host.homeActionClient();
   t.mock.method(client, "invoke", async () => { throw new ActionError("actions.execution_failed", "settings data unavailable"); });
   t.mock.method(fixture.host, "homeActionClient", () => client);
-  const response = await fixture.get("shelf");
+  const response = await fixture.get(SHELF_PLUGIN_ID);
   assert.equal(response.status, 500);
   const body = await response.json() as { error: string; code: string; diagnostic_id: string };
   assert.deepEqual({ error: body.error, code: body.code }, { error: "settings data unavailable", code: "actions.execution_failed" });
@@ -184,10 +184,9 @@ test("FIX-4 a settings data action's own failure is still visible without a runt
 
 function settingsPage(overrides: Partial<UiContributionDescriptor> = {}): UiContributionDescriptor {
   return {
-    plugin_id: "io.molis.work.native.example",
+    plugin_id: "5e08d574-ba8b-4fc7-9650-27eda74735c5",
     contribution_id: "io.molis.work.native.example.settings.v1",
     kind: "settings-page",
-    navigation_id: "example",
     label: "Example",
     surfaces: [
       { surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" },
@@ -200,7 +199,7 @@ function settingsPage(overrides: Partial<UiContributionDescriptor> = {}): UiCont
 test("INTEGRATION-FIX72-02: Shelf refuses old missing settings without rewriting; current catalogs keep their defaults", async () => {
   const homeDirectory = await mkdtemp(join(tmpdir(), "molis-work-plugin-settings-legacy-"));
   try {
-    const root = join(homeDirectory, "plugin-files", "system.shelf");
+    const root = join(homeDirectory, "plugin-files", SHELF_PLUGIN_ID);
     await mkdir(root, { recursive: true });
     const filename = join(root, "catalog.json");
     const original = JSON.stringify({
@@ -238,19 +237,19 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   );
   assert.deepEqual(
     pluginSettingsNavItemsFrom([
-      settingsPage({ navigation_id: "runtimes", label: "Should not steal external AI tools" }),
+      settingsPage({ plugin_id: "runtimes", label: "Should not steal external AI tools" }),
     ]),
     [],
   );
   assert.deepEqual(
     pluginSettingsNavItemsFrom([
-      settingsPage({ navigation_id: "connectors", label: "Should not steal Connectors" }),
+      settingsPage({ plugin_id: "connectors", label: "Should not steal Connectors" }),
     ]),
     [],
   );
   assert.deepEqual(
     pluginSettingsNavItemsFrom([
-      settingsPage({ navigation_id: "appearance", label: "Should not steal appearance" }),
+      settingsPage({ plugin_id: "appearance", label: "Should not steal appearance" }),
     ]),
     [],
   );
@@ -266,24 +265,24 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   const listed = pluginSettingsNavItemsFrom([
     { ...feedUiContribution.descriptor, plugin_id: builtinPluginUuid("feed") },
     { ...inboxUiContribution.descriptor, plugin_id: builtinPluginUuid("inbox") },
-    { ...shelfSettingsUiDescriptor, plugin_id: "system.shelf" },
+    { ...shelfSettingsUiDescriptor, plugin_id: SHELF_PLUGIN_ID },
     settingsPage(),
   ]);
-  assert.deepEqual(listed.map((item) => item.section_id), ["shelf", "example"]);
+  assert.deepEqual(listed.map((item) => item.section_id), [SHELF_PLUGIN_ID, settingsPage().plugin_id]);
   // The plugins a page shows are the Host's to work out (W5-02 B1); a new project shows its personal plugins.
   const live = listPluginSettingsNavItems([]);
-  assert.equal(findPluginSettingsNavItem("coding-settings")?.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
+  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.plugin_id, builtinPluginUuid("coding"));
   assert.equal(findPluginSettingsNavItem("unregistered-settings"), null);
-  assert.ok(listPluginSettingsNavItems([builtinPluginUuid("coding")]).some(item => item.section_id === "coding-settings"));
+  assert.ok(listPluginSettingsNavItems([builtinPluginUuid("coding")]).some(item => item.section_id === builtinPluginUuid("coding")));
   // The judgment service connection lives under Capabilities → Connections, not a plugin settings page.
   // RAC-73: Characters' page, Settings › 角色 (specs/archive/page-interaction-flow), is the Host's own section since CHR-1, not a plugin's.
-  assert.deepEqual(live.map((item) => item.section_id), ["shelf"]);
+  assert.deepEqual(live.map((item) => item.section_id), [SHELF_PLUGIN_ID]);
   assert.equal(isHostGlobalSettingsSection("characters"), true);
-  const shelf = live.find((item) => item.section_id === "shelf");
-  assert.equal(shelf?.plugin_id, "system.shelf");
+  const shelf = live.find((item) => item.section_id === SHELF_PLUGIN_ID);
+  assert.equal(shelf?.plugin_id, SHELF_PLUGIN_ID);
   assert.equal(shelf?.contribution_id, SHELF_SETTINGS_UI_CONTRIBUTION_ID);
   assert.equal(shelf?.label, "Shelf");
-  assert.deepEqual(listPluginSettingsNavItems(["goals"]).map((item) => item.section_id), ["shelf"]);
+  assert.deepEqual(listPluginSettingsNavItems([builtinPluginUuid("goals")]).map((item) => item.section_id), [SHELF_PLUGIN_ID]);
   assert.equal(live.some((item) => item.section_id === "mcp"), false);
   assert.equal(live.some((item) => item.section_id === "functions"), false);
 });
@@ -299,7 +298,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
     primitives: shelfPrimitives,
   });
   assert.match(on, /data-shelf-settings/);
-  assert.match(on, /data-settings-panel="shelf"/);
+  assert.match(on, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(on, /name="drop_wheel_enabled"[^>]*checked/);
   assert.match(on, /拖放轮盘/);
   assert.match(on, /快捷键/);
@@ -358,6 +357,7 @@ for (const declared of [true, false]) {
       import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
       import { shelfSurface as registration } from "@molis-ai/molis-work-module-shelf/surface";
       const manifest = structuredClone(registration.manifest);
+      const SHELF_PLUGIN_ID = manifest.plugin_uuid;
       const view = manifest.ui.views.find(item => item.slot === "settings");
       assert.ok(view, "the existing Shelf settings view is the input");
       if (${declared}) view.settings_address = { query: ["tab", "filter"], hash: ["#section"] };
@@ -367,10 +367,10 @@ for (const declared of [true, false]) {
       const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
       installHostUiText();
       const { HOST_FRAMED_SURFACES, listPluginSettingsNavItems } = await import("@molis-ai/molis-work-app-workbench");
-      const entry = HOST_FRAMED_SURFACES.find(item => item.project_plugin_id === "shelf");
+      const entry = HOST_FRAMED_SURFACES.find(item => item.manifest.plugin_uuid === SHELF_PLUGIN_ID);
       assert.equal(entry, registration, "the shell consumes the platform part's original registration object");
       assert.equal(entry.manifest, parsed, "the catalog consumes the parsed Manifest");
-      const nav = listPluginSettingsNavItems(["shelf"]).find(item => item.section_id === "shelf");
+      const nav = listPluginSettingsNavItems([SHELF_PLUGIN_ID]).find(item => item.section_id === SHELF_PLUGIN_ID);
       assert.ok(nav);
       assert.deepEqual(nav.address, ${declared} ? { query: "tab filter", hash: "#section" } : { query: "", hash: "" },
         "Manifest declaration reaches the real nav item");
@@ -382,10 +382,10 @@ for (const declared of [true, false]) {
         project: { project_id: "p1", display_name: "Settings" }, projects: [{ project_id: "p1", display_name: "Settings" }],
         route_prefix: "/projects/p1", demo: false, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [], counts: {},
         input_bindings: [], policy_bindings: [], events: [], feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-        enabled_plugins: ["shelf"],
+        enabled_plugins: [SHELF_PLUGIN_ID],
       });
       const tags = html.match(/<[^>]*data-settings-section="[^"]+"[^>]*>/g) ?? [];
-      const row = tags.find(tag => /data-settings-section="shelf"/.test(tag));
+      const row = tags.find(tag => tag.includes('data-settings-section="' + SHELF_PLUGIN_ID + '"'));
       assert.ok(row, "the real workbench renders the Shelf settings row");
       if (${declared}) {
         assert.match(row, /data-settings-address-query="tab filter"/, "sections forwards query to the real row");
@@ -398,11 +398,11 @@ for (const declared of [true, false]) {
       }));
       const { createSettingsAddressHarness } = await import("./tests/fixtures/settings-address.ts");
       const shell = createSettingsAddressHarness(rows);
-      assert.equal(shell.open("/settings/shelf?project=p1&tab=members&filter=active&evil=1#section"),
-        ${declared} ? "/settings/shelf?project=p1&tab=members&filter=active#section" : "/settings/shelf?project=p1",
+      assert.equal(shell.open("/settings/${SHELF_PLUGIN_ID}?project=p1&tab=members&filter=active&evil=1#section"),
+        ${declared} ? "/settings/${SHELF_PLUGIN_ID}?project=p1&tab=members&filter=active#section" : "/settings/${SHELF_PLUGIN_ID}?project=p1",
         "real rendered declarations govern the complete forwarded address");
-      assert.equal(shell.open("/settings/shelf?tab=members&evil=1#other"),
-        ${declared} ? "/settings/shelf?tab=members" : "/settings/shelf", "undeclared query and hash are dropped");
+      assert.equal(shell.open("/settings/${SHELF_PLUGIN_ID}?tab=members&evil=1#other"),
+        ${declared} ? "/settings/${SHELF_PLUGIN_ID}?tab=members" : "/settings/${SHELF_PLUGIN_ID}", "undeclared query and hash are dropped");
     `], { cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 60_000, stdio: "pipe" });
   });
 }
@@ -415,19 +415,19 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.doesNotMatch(directory, /data-settings-section="connectors"/);
   assert.doesNotMatch(directory, /data-settings-section="planning"/);
   assert.match(directory, /data-settings-section="diagnostics"/);
-  assert.match(directory, /data-settings-section="shelf"/);
+  assert.match(directory, new RegExp(`data-settings-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(directory, /data-settings-section="functions"/);
-  const withGoals = renderSettingsDirectorySection(directoryPrimitives, ["goals"]);
+  const withGoals = renderSettingsDirectorySection(directoryPrimitives, [builtinPluginUuid("goals")]);
   const sectionOrder = [...withGoals.matchAll(/data-settings-section="([^"]+)"/g)].map((match) => match[1]);
   // One list for the cover and the independent page (specs/archive/page-interaction-flow), in the six groups of the batch 113 settings
   // directory: 本机 (运行与更新 holds the desktop's 运行 switches; 诊断 links 调用记录), 个人, AI (能力包 opens 提示词, 全部能力 and the
   // judgment rules), 工具与接入 (服务连接 holds 网页搜索; 外部 AI 工具 holds what clients may use), 权限 (权限与放行 holds 本机目录), plugin pages last.
-  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "connections", "runtimes", "authorizations", "shelf"]);
+  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
   assert.doesNotMatch(withGoals, /data-settings-cover/);
   assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["本机", "个人", "AI", "工具与接入", "权限", "插件"]);
   assert.doesNotMatch(directory, /Gmail|Inbox/);
   const html = renderMolisWorkSettings({
-    section: "shelf",
+    section: SHELF_PLUGIN_ID,
     plugin_settings_html: renderShelfSettings({
       settings: shelfSettings(),
       primitives,
@@ -438,8 +438,8 @@ test("workbench settings directory and standalone settings list the same grouped
     diagnostics,
     shown_plugins: [],
   });
-  assert.match(html, /data-settings-section="shelf"/);
-  assert.match(html, /href="\/settings\/shelf"/);
+  assert.match(html, new RegExp(`data-settings-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
+  assert.match(html, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(html, /data-shelf-settings/);
   assert.match(html, /拖放轮盘/);
   assert.doesNotMatch(settingsDocument(html), /Gmail|Inbox/);
@@ -451,13 +451,13 @@ test("workbench settings directory and standalone settings list the same grouped
     diagnostics,
     shown_plugins: [],
   });
-  assert.match(appearance, /href="\/settings\/shelf"/);
+  assert.match(appearance, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(appearance, /href="\/capabilities/, "every platform page lives under /settings");
-  const standaloneOrder = [...appearance.matchAll(/href="\/settings\/([a-z-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "connections", "runtimes", "authorizations", "shelf"]);
+  const standaloneOrder = [...appearance.matchAll(/href="\/settings\/([a-z0-9.~-]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
   assert.doesNotMatch(appearance, /href="\/settings\/connectors"/);
   assert.match(appearance, /class="settings-document appearance-document"/);
-  assert.doesNotMatch(appearance, /data-settings-panel="shelf"|name="drop_wheel_enabled"|class="shelf-settings-document"/);
+  assert.doesNotMatch(appearance, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|name="drop_wheel_enabled"|class="shelf-settings-document"`));
 });
 
 test("外部 AI 工具 holds the MCP access part as a Host global section, not a Functions settings-page", () => {
@@ -531,18 +531,18 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
 
   const missing = await fetch(`${origin}/settings/inbox`);
   assert.equal(missing.status, 404);
-  const page = await (await fetch(`${origin}/settings/shelf`)).text();
+  const page = await (await fetch(`${origin}/settings/${SHELF_PLUGIN_ID}`)).text();
   const doc = framedSettingsDocument(page);
   assert.match(doc, /data-shelf-settings/);
-  assert.match(doc, /data-settings-panel="shelf"/);
-  assert.match(page, /href="\/settings\/shelf"/);
+  assert.match(doc, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
+  assert.match(page, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(doc, /name="drop_wheel_enabled"[^>]*checked/);
   assert.doesNotMatch(doc, /Gmail|Inbox/);
 
   const appearancePage = await (await fetch(`${origin}/settings/appearance`)).text();
-  assert.match(appearancePage, /href="\/settings\/shelf"/);
+  assert.match(appearancePage, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(appearancePage, /class="settings-document appearance-document"/);
-  assert.doesNotMatch(appearancePage, /data-settings-panel="shelf"|name="drop_wheel_enabled"|class="shelf-settings-document"/);
+  assert.doesNotMatch(appearancePage, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|name="drop_wheel_enabled"|class="shelf-settings-document"`));
 
   const read = await (await fetch(`${origin}/api/platform/shelf/settings`)).json() as { drop_wheel_enabled: boolean };
   assert.equal(read.drop_wheel_enabled, true);
@@ -572,7 +572,7 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(openTestShelfStore(homeDirectory).settings().drop_wheel_enabled, false);
   const reread = await (await fetch(`${origin}/api/platform/shelf/settings`)).json() as { drop_wheel_enabled: boolean };
   assert.equal(reread.drop_wheel_enabled, false);
-  const after = await (await fetch(`${origin}/settings/shelf`)).text();
+  const after = await (await fetch(`${origin}/settings/${SHELF_PLUGIN_ID}`)).text();
   assert.doesNotMatch(framedSettingsDocument(after), /name="drop_wheel_enabled"[^>]*checked/);
 
   const remappedChord = { key_code: 14, carbon_modifiers: 6144 };
@@ -591,7 +591,7 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(remappedBody.values[0]!.value.toggle.key_code, 14);
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.toggle.key_code, 14);
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.capture.key_code, 13);
-  const remappedPage = await (await fetch(`${origin}/settings/shelf`)).text();
+  const remappedPage = await (await fetch(`${origin}/settings/${SHELF_PLUGIN_ID}`)).text();
   const remappedDoc = framedSettingsDocument(remappedPage);
   assert.match(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset>/);
   assert.doesNotMatch(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset hidden/);

@@ -16,7 +16,6 @@ export interface WorkflowStepItem { readonly plugin: string; readonly item_id: s
 /** Workflows: pure data rules. No storage, no network, no plugin internals. */
 
 export const WORKFLOWS_PLUGIN_ID = "738c293f-f4f6-4752-9526-2580d65c2ae4";
-export const WORKFLOWS_PROJECT_PLUGIN_ID = "workflows";
 
 export type WorkflowLinkKind = "function" | "ai" | "manual" | "judgment";
 

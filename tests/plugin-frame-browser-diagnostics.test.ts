@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -426,7 +427,7 @@ test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <
     extractHeadStyleLinks(content: string, origin: string): { headLinks: string; bodyContent: string };
   };
   const origin = "http://127.0.0.1:4173";
-  const input = '<link rel="stylesheet" href="/assets/molis-work-plugins/coding.css">'
+  const input = `<link rel="stylesheet" href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
     + '<link title="a>b" rel="stylesheet" href="/assets/molis-work-plugins/quoted.css">'
     + '<link title=\'rel="stylesheet" href="/assets/spoof.css"\' rel="icon" href="/favicon.ico">'
     + '<link rel="stylesheet" href="https://evil.invalid/assets/x.css">'
@@ -436,7 +437,7 @@ test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <
     + '<main><textarea><link rel="stylesheet" href="/assets/in-body.css"></textarea></main>';
   const result = extractHeadStyleLinks(input, origin);
   assert.equal(result.headLinks,
-    '<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/coding.css">'
+    `<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
     + '<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/quoted.css">');
   assert.ok(!result.bodyContent.includes("coding.css"), "hoisted same-origin /assets/ link removed from body");
   assert.ok(!result.bodyContent.includes("quoted.css"), "quote-aware > inside title attribute still hoists leading link");
@@ -1197,7 +1198,7 @@ test("X1-03 each session shares one channel without publishing its name and stop
   followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:1", frame: { kind: "attention", partition_id: null, seq: 1 } } });
   assert.deepEqual(kinds, ["reset", "attention"]);
   followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:2",
-    frame: { kind: "invalidate", plugin_uuid: "feed", partition_id: "p", topics: ["self"], seq: 2 } } });
+    frame: { kind: "invalidate", plugin_uuid: builtinPluginUuid("feed"), partition_id: "p", topics: ["self"], seq: 2 } } });
   const queued: string[] = [];
   const hidden = follower.subscribe({ visible: () => false, frame: event => queued.push(event.kind) }, true);
   assert.deepEqual(queued, ["invalidate"]);
@@ -1727,9 +1728,9 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   start({ projectId: "p", route: (path: string) => "/projects/p" + path });
   assert.deepEqual(paths, ["/projects/p/api/attention?surface="]);
-  surface = "feed";
+  surface = builtinPluginUuid("feed");
   pending.shift()!.resolve({ line: { events: ["old"] } }); await settle(); resume?.();
-  assert.deepEqual(paths.slice(1), ["/projects/p/api/attention?surface=feed"]);
+  assert.deepEqual(paths.slice(1), [`/projects/p/api/attention?surface=${builtinPluginUuid("feed")}`]);
   pending.shift()!.resolve({ line: { events: ["feed:done"] } }); await settle(); resume?.();
   const tell = (id: number, partition: string) => channel!.onmessage!({ data: { id: "boot:" + id, frame: { kind: "attention", partition_id: partition, seq: id } } });
   tell(1, "other"); assert.equal(paths.length, 2);

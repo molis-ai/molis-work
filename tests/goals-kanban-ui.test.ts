@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createWorkbenchUiHost, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
@@ -7,7 +8,7 @@ import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { currentLocale } from "@molis-ai/molis-work-app-local-host";
 
-const GOAL_CANVAS_STYLES = pluginOnDemandStylesheet("goals") ?? "";
+const GOAL_CANVAS_STYLES = pluginOnDemandStylesheet(builtinPluginUuid("goals")) ?? "";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.momentum({ translate: t.text, escapeHtml, icon, currentLocale,

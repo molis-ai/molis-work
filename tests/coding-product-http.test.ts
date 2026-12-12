@@ -118,7 +118,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal((await request(a+'/sessions/'+session)).body.session.runtime_session_id,null);
     // A new project has no folder of the person's yet: only its default location, the default working directory (SSC-17).
     const state=await request(a+'/state');assert.equal(state.status,200);assert.deepEqual(state.body.workspaces.map((item:{default:boolean})=>item.default),[true]);
-    const settingsResponse = await fetch(origin + '/settings/coding-settings?project=' + projects[0]);
+    const settingsResponse = await fetch(origin + `/settings/${builtinPluginUuid("coding")}?project=` + projects[0]);
     assert.equal(settingsResponse.status, 200);
     const settingsPage = await settingsResponse.text();
     assert.match(settingsPage, /data-plugin-slot="workbench\.settings"/, 'plugin settings render inside an opaque srcdoc settings slot');
@@ -131,7 +131,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.match(settingsHtml, /主任务只读；已分配子目录逐笔审查写入/);
     assert.ok(settingsHtml.includes('/projects/' + projects[0] + '/'));
     const modelSettingsHtml = await (await fetch(origin + '/settings/models?project=' + projects[0])).text();
-    assert.ok(modelSettingsHtml.includes('/settings/coding-settings'));
+    assert.ok(modelSettingsHtml.includes(`/settings/${builtinPluginUuid("coding")}`));
     const workspace = path.join(root,'input-folder');await mkdir(workspace,{recursive:true});
     // An input folder, added in the project's settings as the person does, is one Coding offers.
     const bound=await addProjectFolder(directoriesWebOf(request),projects[0],workspace);

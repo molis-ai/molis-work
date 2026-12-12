@@ -29,7 +29,7 @@ function unavailableStage(response: ServerResponse, expected?: SurfaceInstallati
 }
 
 /**
- * Shelf's page (`/plugins/shelf`, `/side/shelf/<view>`) and its declared routes (`/api/platform/shelf/…`, which the web server rewrites to
+ * Shelf's page (`/plugins/system.shelf`, `/side/system.shelf/<view>`) and its declared routes (`/api/platform/shelf/…`, which the web server rewrites to
  * `/api/plugins/system.shelf/…`), served from `ShelfPart`. Called only after the common local transport Host/Origin/token checks. Under a
  * project's path (`/projects/<id>/…`) a page or route runs in that project once it exists and reaches Shelf; the project comes from the path
  * alone. Without the prefix it runs in no project, as the person's own. Nobody turns Shelf off, restarts, upgrades or removes it (S-34): the
@@ -55,7 +55,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
   if (!shelf) return unavailableStage(response, expected);
   const pluginId = shelf.manifest.plugin_uuid;
   // A tagged lazy frame names an installation; Shelf is none, so such a frame never draws it.
-  if (expected || (page ? page[1] !== shelf.key : route![1] !== pluginId)) return unavailableStage(response, expected);
+  if (expected || (page ? page[1] !== pluginId : route![1] !== pluginId)) return unavailableStage(response, expected);
   const side = sidePage?.[2] ?? (page ? url.searchParams.get("side") : null);
   const sideView = side ? shelf.manifest.ui?.views?.find(view => view.slot === "side" && view.view_id === side) : undefined;
   if (side !== null && !sideView) { sendLocalWebJson(response, 404, { error: readErrorWord("common.error.endpoint-not-found") }); return true; }
@@ -64,7 +64,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
     const missing = localizeActionErrorResponse(new ActionError("actions.missing", readErrorWord("common.error.endpoint-not-found")));
     sendLocalWebJson(response, missing.status, missing.body); return true;
   }
-  const entry = { project_plugin_id: shelf.key, manifest: shelf.manifest };
+  const entry = { manifest: shelf.manifest };
   const pageLocale = () => ({ readText, htmlLang, accountRegistration, appearance: appearance?.current() });
   try { await shelf.ready(); }
   catch (error) {
@@ -104,7 +104,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
   request.once("aborted", disconnected); response.once("close", disconnected);
   const plain = { ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, () => {
     if (host.lifecycle() !== "running" || !shelf.installation(shelf.record.install_id)) throw new ActionError("actions.plugin_unavailable", readErrorWord("common.error.plugin-unavailable"));
-  }, pageAuthority?.assertCurrent), page_context: clientPageContext(request, url, page => page.pathname === `/plugins/${shelf.key}` || page.searchParams.get("openPlugin") === shelf.key ? shelf.manifest.name : null), project_title: project?.display_name };
+  }, pageAuthority?.assertCurrent), page_context: clientPageContext(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null), project_title: project?.display_name };
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     abort.signal.throwIfAborted();

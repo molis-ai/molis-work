@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -121,7 +122,7 @@ const fromHtml = (html: string) => [...html.matchAll(/<button([^>]*)>/g)].map(([
   .map(([, name, value]) => [name!.replace(/-([a-z])/g, (_all, letter: string) => letter.toUpperCase()), unescape(value!)]))));
 
 const worked = { work: { work_id: "w1", executor: { kind: "assistant" }, state: "completed" }, reviews: [], cards: [],
-  objects: [{ relation: "result", open: { surface: "pages", id: "a" }, state: "current", subject: { kind: "page", id: "a" }, title: "周报", recorded_revision: null, current_revision: null, recorded_at: "" }],
+  objects: [{ relation: "result", open: { surface: builtinPluginUuid("pages"), id: "a" }, state: "current", subject: { kind: "page", id: "a" }, title: "周报", recorded_revision: null, current_revision: null, recorded_at: "" }],
   rounds: [{ run_id: "run-1", text: "整理周报", phase: "completed", awaiting_input: [], activity: [], materials: [], context: null, started_at: "", ended_at: null,
     turns: [{ turn_id: "t1", kind: "user", text: "再加上第三季度的数字", at: null, steer: { id: "s1", state: "read" } }] }] } as unknown as AssistantWorkView;
 const say = pageText("zh");

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
@@ -40,8 +41,8 @@ for (const delivery of ['resolve','reject'] as const) test(`ASR-04 a delayed sta
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
   await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.cohortOrdering.events");
   // Include a mounted side view in the account switch. A document still mounting mid-switch can cancel preparation ("View closed").
-  await click('[data-side-tab="plugin:issues/capture"]');
-  await waitFor(`document.querySelector('[data-side-body="plugin:issues/capture"] iframe[data-loaded]')?.contentDocument?.querySelector('[data-plugin-page][data-ui-client-state=ready]')`);
+  await click(`[data-side-tab="plugin:${builtinPluginUuid("issues")}/capture"]`);
+  await waitFor(`document.querySelector('[data-side-body="plugin:${builtinPluginUuid("issues")}/capture"] iframe[data-loaded]')?.contentDocument?.querySelector('[data-plugin-page][data-ui-client-state=ready]')`);
   await click('.bar-account [data-account-link]');
   // Opening the menu refreshes the account and keeps its buttons disabled meanwhile; a press on a disabled button is dropped.
   await waitFor("(b => b && !b.hidden && !b.disabled)(document.querySelector('#mw-account-menu:not([hidden]) [data-personal-action=switch]'))");

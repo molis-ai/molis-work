@@ -17,7 +17,6 @@ interface PluginSettingsNavItem {
   readonly contribution_id: string;
   readonly surface_id: string;
   readonly plugin_id: string;
-  readonly project_plugin_id: string;
   readonly label: string;
   readonly icon: PluginIconName;
   /** Whether this settings view requests the Host's Agent Runtime list. */
@@ -105,12 +104,12 @@ export function manifestSettingsViews(
  * A settings page's declared inputs, keyed by its view's contribution: its own read action and whether it needs the runtime list.
  * The SDK checks both declarations. The Host does not infer either dependency from the plugin's name or from the other input.
  */
-let settingsInputs: ReadonlyMap<string, { action?: ActionDefinition; runtimes: boolean; address: { query: string; hash: string } }> | undefined;
+let settingsInputs: ReadonlyMap<string, { section_id: string; action?: ActionDefinition; runtimes: boolean; address: { query: string; hash: string } }> | undefined;
 function declaredSettingsInputs(): NonNullable<typeof settingsInputs> {
   settingsInputs ??= new Map(SHIPPED_WORKBENCH_PARTS.flatMap(entry =>
     manifestSettingsViews(entry.manifest).map(view => [
       view.contribution_id,
-      { action: view.settings_data_action, runtimes: view.settings_runtimes, address: view.address },
+      { section_id: view.section_id, action: view.settings_data_action, runtimes: view.settings_runtimes, address: view.address },
     ] as const),
   ));
   return settingsInputs;
@@ -131,15 +130,13 @@ export function pluginSettingsNavItemsFrom(
       && item.surfaces?.some((surface) => surface.target_slot_id === WORKBENCH_UI_SLOTS.settings.slot_id)
     ))
     .map((item) => {
-      const section_id = item.navigation_id || item.plugin_id.split(".").at(-1) || item.plugin_id;
+      const section_id = declaredSettingsInputs().get(item.contribution_id)?.section_id ?? item.plugin_id;
       const surface_id = item.surfaces?.find((surface) => surface.target_slot_id === WORKBENCH_UI_SLOTS.settings.slot_id)?.surface_id ?? "settings";
-      const project_plugin_id = SHIPPED_WORKBENCH_PARTS.find((entry) => entry.manifest.plugin_uuid === item.plugin_id)?.project_plugin_id ?? section_id;
       return {
         section_id,
         contribution_id: item.contribution_id,
         surface_id,
         plugin_id: item.plugin_id,
-        project_plugin_id,
         label: item.label,
         icon: icons.get(item.contribution_id) ?? "settings",
         settings_runtimes: declaredSettingsInputs().get(item.contribution_id)?.runtimes ?? false,

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -97,7 +98,7 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
   const ownerPlugin = scheduledOwnerPlugin();
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [ownerPlugin.definition] }); if (!b) return;
   const { origin, projectId, command, sessionId } = b;
-  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, b, "schedule");
+  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, b, builtinPluginUuid("schedule"));
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: projectId! });
   await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
   const person = bindActionClient(b.localHost!.actionClient(ref), () => ({ actor_id: "web-user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS }));
@@ -113,8 +114,8 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
   const row = `[data-schedule-row][data-schedule-job-id="${record.jobId}"]`, detail = "[data-schedule-detail]:not([hidden])";
   const open = async (lang: "zh" | "en" | "ja", theme: "light" | "dark") => {
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, sessionId);
-    await b.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=schedule`)}` }, sessionId));
-    await b.surfaceReady("schedule");
+    await b.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${builtinPluginUuid("schedule")}`)}` }, sessionId));
+    await b.surfaceReady(builtinPluginUuid("schedule"));
     await waitFor(`document.querySelector(${JSON.stringify(row)})?.getClientRects().length > 0 || document.querySelector(${JSON.stringify(detail)})`, 20_000);
   };
   const shoot = async (name: string) => {

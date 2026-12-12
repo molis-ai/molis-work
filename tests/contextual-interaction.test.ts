@@ -1,3 +1,5 @@
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -32,7 +34,7 @@ const view = (p: ActionView["provider"], capability_id: string, extra: Partial<A
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
   action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
-const pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), goals = provider("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "Goals");
+const pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), goals = provider(GOALS_PLUGIN_ID, "Goals");
 const choice = (offer_id: string, intent: FragmentOfferChoice["intent"], capability_id: string, extra: Partial<FragmentOfferChoice> = {}): FragmentOfferChoice =>
   ({ offer_id, title: offer_id, intent, apply: "result", hint: `${offer_id} hint`, action: { capability_id }, ...extra });
 const offers = (p: ActionView["provider"], id: string, choices: FragmentOfferChoice[]) => view(p, id, {
@@ -154,7 +156,7 @@ test("decision 91: the selection, titles, headings, text around, recent actions 
   const recent = Array.from({ length: 6 }, (_, index) => `动作 ${index}\n第二行`);
   const memory = Array.from({ length: 8 }, (_, index) => ({ kind: "preference", text: `偏好 ${index}：${long}` }));
   const state = judgmentState(focus({ object: { kind: "doc", id: "d1", title: titles[0] }, targets, surroundings: { heading_path: titles, before: long, after: long },
-    belongs_to: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "g1", title: long, noun: "目标" } }), { recent, memory });
+    belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "g1", title: long, noun: "目标" } }), { recent, memory });
   const lines = state.text.split("\n");
   const read = (head: string) => { const line = lines.find(item => item.startsWith(head)); assert.ok(line, head); return line.slice(head.length); };
   const list = (text: string, separator: string) => JSON.parse(`[${text.replaceAll(`"${separator}"`, '","')}]`) as string[];
@@ -549,11 +551,11 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not", () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>
     view(p, id, { search_source: { kinds: kinds.map(entry => ({ ...entry, title: entry.kind })) } } as Partial<ActionView["action"]>);
-  const inbox = provider("41df8c2c-f1c7-4cd6-8f20-e59848760bc1", "Inbox"), other = provider("x.other", "Other");
-  const map = surfaceKinds([source(inbox, "inbox.search.entries", [{ kind: "inbox_entry", surface: "inbox" }]),
-    source(goals, "goals.search.entries", [{ kind: "goal", surface: "goals" }]),
+  const inbox = provider(INBOX_PLUGIN_ID, "Inbox"), other = provider("x.other", "Other");
+  const map = surfaceKinds([source(inbox, "inbox.search.entries", [{ kind: "inbox_entry", surface: INBOX_PLUGIN_ID }]),
+    source(goals, "goals.search.entries", [{ kind: "goal", surface: GOALS_PLUGIN_ID }]),
     source(other, "other.search.entries", [{ kind: "note", surface: "shared" }]), source(inbox, "inbox.more", [{ kind: "draft", surface: "shared" }])]);
-  assert.deepEqual(map, { inbox: { kind: "inbox_entry", plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" }, goals: { kind: "goal", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } });
+  assert.deepEqual(map, { [INBOX_PLUGIN_ID]: { kind: "inbox_entry", plugin_id: INBOX_PLUGIN_ID }, [GOALS_PLUGIN_ID]: { kind: "goal", plugin_id: GOALS_PLUGIN_ID } });
 });
 
 test("every input Pages prepares passes the input contract of the action it names, for a passage and for several documents", () => {
@@ -583,13 +585,13 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
     if (reference.capability_id === "memory.signals.report") return { state: "counted", count: 1, distinct: 1, candidate_id: null, threshold: { count: 3, distinct: 2 } };
     return { offers: preparePagesFragmentOffers(input as FragmentOffersInput, "pages_document", pages.provider_id) };
   } };
-  const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", version: 3, title: "周报" }, belongs_to: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "G1", title: "留存" },
+  const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", version: 3, title: "周报" }, belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G1", title: "留存" },
     surroundings: { heading_path: ["风险"] } });
   const recalled = await recallForJudgment(f, { directory: "memory-a", actions });
   assert.deepEqual(recalled, { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }] });
   const asked = calls.find(call => call.capability_id === "memory.recall")!.input;
   assert.deepEqual(asked.situation, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object_kind: "pages_document",
-    objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "pages_document", id: "d1" }, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "G1" }] });
+    objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "pages_document", id: "d1" }, { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G1" }] });
   assert.ok(asked.query.startsWith("风险 我们认为") && asked.limit <= 8 && asked.budget_chars <= 1000);
   assert.deepEqual(await recallForJudgment(f, { directory: "memory-b", actions: { ...actions, discover: async () => views.slice(0, 2) } }), { state: "ok", items: [] }, "no memory here, nothing recalled");
 

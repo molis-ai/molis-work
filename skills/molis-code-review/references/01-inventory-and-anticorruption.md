@@ -56,7 +56,7 @@
 
 - **R1 平台不分插件出身（对齐 P1 / P1b，A 组）**：
   - 严查平台直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 决定行为（须统一走 `effectivePluginManifests(partition)` 并监听 `plugin.changed` 事件失效缓存，严禁首次读后缓存到重启！重点核查同步来的项目报第三方插件「未安装」、伙伴插件/页面路由/可达性只看自带插件等问题）。
-  - 严查 `manifest.kind === "native"` 特判、7 类「`builtinPluginByProjectKey(k) ?? builtinPluginByManifestId(k)` 短 key 或 UUID 双查链」（平台只认 `plugin_uuid`）、在提示词/JSON 预设/正则（如 `/coding/`）/合同枚举（如 `coding-basics`）点名具体插件或 UUID，以及向模型透传 `official` 字段。
+  - 严查 `manifest.kind === "native"` 特判、从目录名推算插件身份或另设路由键（目录、页面、深链、侧栏、设置、看板与资源地址只认 `manifest.plugin_uuid`，界面显示名称）、在提示词/JSON 预设/正则（如 `/coding/`）/合同枚举（如 `coding-basics`）点名具体插件或 UUID，以及向模型透传 `official` 字段。
   - **唯一允许保留的两种自带差异**：① `C-10` 进程内同步绑定（前提是同一能力对所有外装插件均有声明式路径）；② 安装期确认（自带随构建视同已确认，外装在安装时确认一次，确认后本人权限与运行待遇 100% 相同，`Q3`）。新项目默认插件预设（如 Schedule / `Pages + Todo + Jelly`）须放在发行/蓝图配置而非平台源码写死 UUID（`Q5`）。
 - **R2 零无依据业务上限、零静默截断、零死墙钟（对齐 P3 / P4，C 组 & `A7` 唯一登记表）**：
   - **对照 `A7` 唯一合法硬保护表逐一验明正身**：平台仅允许保留 `C-01..C-12`、16 项物理/DoS 护栏 **`L5-01..L5-16`**（`L5-01` 压缩比 200；`L5-02` Office/包安装 64 MiB & 单文件 8 MiB & 4000/5000 条目 & 导入归档 20 MiB；`L5-03` gunzip 防爆；`L5-04/05` 清单与 OAuth 正则长 256/重复 100；`L5-06/07` JSON 深度 100/节点 100 万 & UI 令牌递归 12；`L5-08` LCS 步数 20 万仍返完整 diff；`L5-09/10` 路径 64 段/255 字/`PATH_MAX` 4096；`L5-11` Node 单块 Buffer 上限超走流式；`L5-12` 32 位 `MAX_TIMER_MS`；`L5-13` SQLite `busy_timeout = 5000`；`L5-14` `mutationKeys <= 4096` 环表 & DNS 64 KiB；`L5-15` 观测库 64 MiB & 90 天滚动清理［无每日条数顶］；`L5-16` 同步 JSON 请求体 256 KiB、VCS 单次缓冲 8 MiB 超抛 `vcs.output_too_large` 不截断、网页抓取 4 MiB & 5 跳重定向超抛 `material.too_large` 不截断）及 `A7` 明确登记的外部上下文/内存有界缓冲（模型流空闲保护 `assistant.model_idle_minutes` 默认 10 分钟、Skill 正文 2 万字、Sessions 归属建议预算、Shelf 18 万字/50 图/32-128 MB/请求体 3 MB/剪贴板环表 10 条——全部超出时结构化报错拒绝，从不静默截断）。

@@ -1,14 +1,15 @@
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, bindFileEntriesHandler, bindPluginActionRoute, bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
-import { PROBE_KEEP_JOB, PROBE_PROJECT_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
+import { PROBE_KEEP_JOB, PROBE_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
 import { CREATED, NOTE_TYPE, PAGE, attention, probeManifest } from "./manifest.js";
 import { probeMethods, probePrompt } from "./methods.js";
 import { notebookSettings } from "./settings.js";
 
 export const page: UiContribution = {
   descriptor: { contribution_id: PAGE, kind: "primary-page", label: "Probe", slots: [],
-    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+      { surface_id: "aside", target_slot_id: "workbench.side", format: "declarative-html" }] },
   render: () => '<section class="probe-notes">Probe notebook</section>',
 };
 
@@ -35,7 +36,7 @@ export function createProbePlugin(): PluginDefinition {
         return note;
       };
       const entry = (note: ProbeNote) => ({ subject: { kind: PROBE_SUBJECT_KIND, id: note.id }, revision: note.updated_at,
-        updated_at: note.updated_at, open: { surface: PROBE_PROJECT_PLUGIN_ID, id: note.id } });
+        updated_at: note.updated_at, open: { surface: PROBE_PLUGIN_ID, id: note.id } });
       let delivered: string | null = null, received: string | null = null;
       const notebook = notebookSettings(storage, context.install_id);
       return { views: [page],

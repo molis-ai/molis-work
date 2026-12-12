@@ -5,7 +5,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { findPluginSettingsNavItem, INSTALLED_PLUGIN_BUNDLE, manifestSettingsViews, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderInstalledPluginBody, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
+import { findPluginSettingsNavItem, manifestSettingsViews, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderInstalledPluginBody, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
@@ -75,7 +75,7 @@ async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsPr
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
     // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its packages'.
     const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
-    return [...new Map(entries.map(entry => [entry.id, entry] as const)).values()];
+    return [...new Map(entries.map(entry => [entry.plugin_id, entry] as const)).values()];
   }).catch(() => []);   // a project that cannot be read now adds no plugin; the Home's and the market's stay
 }
 
@@ -458,7 +458,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     const hostEntry = hostSurfaceByManifestId(pluginSettings.plugin_id);
     const builtinEntry = builtinPluginByManifestId(pluginSettings.plugin_id);
     const isHomeScoped = Boolean(hostEntry) || builtinEntry?.manifest.runtime?.scope === "home";
-    const pluginKey = pluginSettings.project_plugin_id;
+    const pluginKey = pluginSettings.plugin_id;
     const disabledInProject = Boolean(!isHomeScoped && contextProject && membership.plugins && !membership.plugins.includes(pluginSettings.plugin_id));
     const context: SettingsPageContext = {
       projects: disabledInProject ? [] : projects.map((project) => ({ project_id: project.project_id, name: project.display_name })),
@@ -546,7 +546,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       target.label,
       false,
       true,
-      INSTALLED_PLUGIN_BUNDLE,
+      target.plugin_id,
       { contribution_id: target.view.contribution_id, surface: matchedSurface, target_slot_id: "workbench.settings" },
       target.plugin_id,
       undefined,

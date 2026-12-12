@@ -1,3 +1,4 @@
+import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID } from "./identity.js";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineWorkEventsAction, assertWorkEventWindow, type WorkEventWindow, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -32,9 +33,9 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
       const title = sourceFault && source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name })
         : related?.title || (entry.subject_type === "feed_item" ? item?.title : null) || uiText.text("inbox.work-event.untitled");
       const sourceLabel = entry.subject_type === "feed_item" ? item?.source_label || "Feed" : sourceFault ? source?.name || uiText.text("inbox.work-event.source") : "Goals";
-      const target = sourceFault && source ? { kind: "group" as const, surface: "feed", id: source.source_id, title: source.name, label: uiText.text("inbox.work-event.view-source") }
-        : related ? { kind: "item" as const, surface: entry.subject_type === "goal_decision" ? "goals" : "feed", id: entry.subject_id, title: related.title, label: uiText.text("inbox.work-event.open-item") }
-        : { kind: "item" as const, surface: "inbox", id: key, title, label: uiText.text("inbox.work-event.view-item") };
+      const target = sourceFault && source ? { kind: "group" as const, surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("inbox.work-event.view-source") }
+        : related ? { kind: "item" as const, surface: entry.owner_plugin_uuid, id: entry.subject_id, title: related.title, label: uiText.text("inbox.work-event.open-item") }
+        : { kind: "item" as const, surface: INBOX_PLUGIN_ID, id: key, title, label: uiText.text("inbox.work-event.view-item") };
       return { event_kind: "attention-created", event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: (sourceFault ? source?.category : item?.category) ?? DEFAULT_CONNECTION_SERVICE_CATEGORY,
         title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : entry.subject_type === "goal_decision" ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
@@ -44,6 +45,6 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
           [uiText.text("inbox.work-event.fact-attached"), goalLabel]],
         needs_attention: true, open: target };
     }));
-    return { source: { surface: "inbox", title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
+    return { source: { surface: INBOX_PLUGIN_ID, title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
   } };
 }

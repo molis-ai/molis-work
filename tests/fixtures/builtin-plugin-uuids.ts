@@ -1,10 +1,14 @@
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "../../apps/local-host/dist/plugin-registry.generated.js";
+import { shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
+import { studioSurface } from "@molis-ai/molis-work-plugin-studio/surface";
 
-const BY_PROJECT_KEY = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]));
+/** Resolve a fixture package to the UUID its Manifest declares. */
+const packages = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(({ package_name, manifest }) => [package_name, manifest.plugin_uuid]));
+export const SHELF_PLUGIN_ID = shelfSurface.manifest.plugin_uuid;
+export const BUILDER_PLUGIN_ID = studioSurface.manifest.plugin_uuid;
 
-/** A built-in plugin's fixed UUID, by its project key (`todo`, `coding`): for tests that go over several built-ins by name. */
-export function builtinPluginUuid(projectKey: string): string {
-  const uuid = BY_PROJECT_KEY.get(projectKey);
-  if (!uuid) throw new Error(`no built-in plugin under the project key ${projectKey}`);
+export function builtinPluginUuid(name: string): string {
+  const uuid = packages.get("@molis-ai/molis-work-plugin-" + name);
+  if (!uuid) throw new Error(`Unknown fixture package ${name}`);
   return uuid;
 }

@@ -218,9 +218,9 @@ test("real Host: the file tab lists and previews plugin files through the action
 
     // A plugin's side tab renders for a plugin the project enables (灵光); a view that is not there answers the panel's frame
     // with a sentence, not a JSON body.
-    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`);
+    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`);
     assert.equal(sideTab.status, 200);
-    assert.match(await sideTab.text(), /data-side-view="lingguang\/side"/u);
+    assert.match(await sideTab.text(), new RegExp(String.raw`data-side-view="${builtinPluginUuid("lingguang")}\/side"`, "u"));
     const gone = await fetch(`${origin}/projects/${a.project_id}/side/nothing/side`);
     assert.equal(gone.status, 404);
     assert.match(gone.headers.get("content-type") ?? "", /text\/html/u);
@@ -234,10 +234,10 @@ test("real Host: the file tab lists and previews plugin files through the action
     await membership(true);
     const hiddenSources = (await get("/api/side/files/sources")).body.sources as typeof sources;
     assert.ok(!hiddenSources.some(source => source.plugin_id === pages.plugin_id), "a hidden plugin lists no files");
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 404);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 404);
     await membership(false);
     assert.ok(((await get("/api/side/files/sources")).body.sources as typeof sources).some(source => source.plugin_id === pages.plugin_id));
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 200);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 200);
     void randomUUID;
   } finally {
     await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());

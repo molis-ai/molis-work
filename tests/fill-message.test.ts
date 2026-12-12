@@ -51,7 +51,7 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     }
   }
   let found = 0;
-  for (const owner of ["workbench", ...BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.ui.locales).map(entry => entry.project_plugin_id)]) {
+  for (const owner of ["workbench", ...BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.ui.locales).map(entry => entry.manifest.ui.locales!.text_prefix!)]) {
     const zh = pagePack(owner, "zh").messages, en = pagePack(owner, "en").messages;
     for (const [key, word] of Object.entries(en)) {
       if (typeof word === "string") {

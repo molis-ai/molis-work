@@ -11,7 +11,8 @@
 - 官方可安装生态由官方发布并审核；第三方源码由用户自行构建和安装。
 - 本地 Plugin 默认个人安装、个人数据、不同步。Team 共享是后续方向（Team/Server 目前没有正式实现，见 [SSOT](../SSOT-MATRIX.md)），届时也须用户在 Plugin 内明确选择 Team Project。
 - Team Plugin 将由 Team 决定在 Server 上安装和授权；它不能远程安装用户本地 Plugin 或取得个人权限。
-- 每个插件以 UUID 识别。同一 UUID 的不同内容经本人预览确认后替换，继续使用同一安装。
+- 每个插件只用 `manifest.plugin_uuid` 标识。同一 UUID 的不同内容经本人预览确认后替换，继续使用同一安装。
+- 目录条目的 `plugin_id`、工作台页面、`open.surface`、侧栏 `/side/<plugin_uuid>/<view>`、设置、看板和插件资源地址都用这个值。界面取视图标题或插件名。没有 Manifest 的平台页面用 `PLATFORM_SURFACES` 的编号。
 
 ## 3. 能力与内容交换
 

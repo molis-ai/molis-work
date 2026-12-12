@@ -76,7 +76,7 @@
 | 双实例插件 | 已退役（第 109-3 批）：一个插件在每个分区各跑一份完整实例，不再分 Home 一半与项目一半；见[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) | 无 | 双实例、Home 一半、项目一半（均已删除） |
 | 随激活作业 | 插件这次激活保留、Manifest `background.jobs` 声明过的后台作业（`services.background.keep`）：以安装自己的身份和授权执行（不借原调用者受众），但严格遵守 C-09（用户 2026-12-08 A2 裁定）——登记它的单次调用取消/撤权、MCP 授权撤销、插件停止、项目关闭或删除、Home 关闭均立即中止且零写入，不落盘、不重放（`docs/system/SECURITY-INVARIANTS.md` S-52，`docs/platform/PLUGIN-DEVELOPMENT.md`「随激活存活的后台作业」） | 无 | 后台作业（裸写，见 2.5）、activations 表（Coding 旧写法） |
 | 宿主事件 | 宿主自己发出、插件按 Manifest 声明订阅的事件（X-6），`host.` 前缀；投递方式由类型表固定：定向的只投给事件上记着的那个安装，广播的投给持有登记权限的每个订阅安装；即时、不落库、不重投，订阅不写来源插件（S-54） | 无（用户看不见） | 插件事件（指它时；插件事件由运行中的插件发、落项目库）、领域事件（X-6 的另一种来源，还没有订阅口） |
-| 插件的名字 | `project_plugin_id`、`manifest.plugin_uuid`、`manifest.name`、界面显示名、目录与包名，五样各有用处 | 显示名中英文混用 | 见第 3 节 |
+| 插件的名字 | `manifest.plugin_uuid` 唯一标识插件，界面用插件名或视图标题 | 显示名中英文混用 | 见第 3 节 |
 | 翻译键 | 界面文字在语言文件里的稳定标识，标识概念和位置，不含措辞；措辞是对应语言的值 | 无（用户看不见） | 中文原文当键（第 16 批前的写法，见 2.7） |
 | 文字主人 | 一句界面文字归谁：插件的 `plugin_id`，或平台主人的名字（现行登记为 `workbench`，见 `packages/design-system/resources/registry.json`；原独立 `packages/im-ui` 已删除）；每个主人一张词表，不合成一张 | 无（用户看不见） | 词典所有者；把 `common.*` 当作谁都能写的词（它归 `workbench`） |
 | 语言文件 | 一个文字主人一种语言的一份词表，`locales/<语言>.json`：插件在 Manifest 的 `ui.locales` 声明，平台主人在资源登记表登记语言目录；工作台、宿主、内置与外部插件沿同一套规则取词 | 无 | `*_EN` 词典、`ui.messages`（第 16 批前的写法）、合成总表 `EN` |
@@ -408,31 +408,30 @@
 
 ## 3. 插件的名字
 
-### 3.1 五样名字
+### 3.1 身份、显示名和包名
 
 | 名字 | 是什么 | 例子 |
 | --- | --- | --- |
-| `project_plugin_id` | 项目里启用与隐藏、插件切换器、工作面都用的短 id（`ProjectPluginId`） | `goals`、`form`、`plugin-builder` |
-| `plugin_uuid` | 插件唯一身份（第 113 批起，合同 `platform/plugin-identity`）：新建、打包、创作台生成时铸造的 UUID，内置插件各持固定值；授权主体键 `plugin:<uuid>`、分区库 `libraries/<uuid>.db` 都按它。允许同名，不认名字、版本、安装号或签名。Manifest 的键是 `plugin_uuid`（W1-c 起取代原来的反向域名 `manifest.plugin_id`）；安装记录、事件订阅、发行物留存、提示词覆盖（`owner_id`）等都以它为键 | `3f6c…-4…`（UUIDv4） |
+| `manifest.plugin_uuid` | 插件唯一身份。安装、启用、授权、分区库、事件和提示词覆盖用它。工作台的目录、页面、侧栏、深链、设置、搜索、看板与插件资源地址也用它。插件可以同名 | UUIDv4 |
 | `manifest.name` | Manifest 里的名字。它不只是导航标题缺省时的显示名：成果类型声明、「继续」与「被谁引用」入口（含按声明链接的插件分组的小标题）里的 `plugin_title` 取它（`apps/local-host/src/artifact-type-registry.ts:180,155,163,199`），成果预览里的「在 X 打开原对象」用它（`apps/local-host/src/artifact-library-http.ts:78`），动作提供方的标题也取它（`packages/plugin-runtime/src/action-provider.ts:34`），所以会出现在界面上 | `Forms`、`待办` |
 | 界面显示名 | `manifest.ui.views[].title`，插件切换器和标签页标题用它 | `Forms`、`角色` |
 | 目录与包名 | `plugins/native/<目录>`，`@molis-ai/molis-work-plugin-<目录>` | `plugins/native/todo` |
 
 ### 3.2 写法规则
 
-- 讲产品时先写界面显示名；要精确指代时写 `project_plugin_id`。路径、包名、`plugin_id` 只在讲代码或身份时写。
+- 讲产品时用界面显示名。代码中用 `manifest.plugin_uuid` 精确指代插件，目录和包名只用来定位源码。
 - `manifest.name` 应与界面显示名一致，因为上面几处会把它直接显示出来。曾经只有 `characters` 不一致（名称 Characters，界面「角色」）；它按 2.3 的决定并入宿主后（CHR-1，2026-10-22）这个差异已消失。
-- 内置插件清单以各包 `src/registration.ts` 为准，`apps/workbench/src/builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG` 从它们生成（现行代码共 **20 个内置插件**；Files 第 06 批退役、Text Stats 2026-11-22 退役、Alchemist 第 44B 批退役；Characters 并入 `modules/characters`，Artifacts 归 `modules/artifacts`，Shelf 第 44B 批收归平台部件 `modules/shelf`，插件创作台第 47 批收归 `horizontal/plugin-studio`，均不再列入内置插件目录）。官方集成的 `plugin_id` 是 `io.molis.work.integration.<连接器>`（`plugins/official-integrations/*/src/index.ts`）。
+- 内置插件清单以各包 `src/registration.ts` 为准，`apps/workbench/src/builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG` 从它们生成。
 
 ### 3.3 内置插件的名字对照
 
-规则上 `plugin_id` 是 `io.molis.work.<project_plugin_id>`，目录和包名与 `project_plugin_id` 相同，界面 UI 声明（`UiContributionDeclaration`）里没有 `plugin_id`，登记时由平台按 Manifest 填（PG-098，2026-10-25）。下表列出全部 **20 个内置插件**，凡不规则的在最后一栏写明；表后第 1–4 条是跨插件的说明。（注：`成果 / artifacts` 现为平台模块 `modules/artifacts`，`Shelf / shelf` 现为平台部件 `modules/shelf`，`插件创作工作台 / plugin-builder` 现为平台自带入口 `horizontal/plugin-studio`，均不在此内置插件表中。）
+下表按源码目录列出界面显示名。平台部件 Shelf 和插件创作台有自己的 Manifest，各用其中的 `plugin_uuid`。没有 Manifest 的平台页面沿用 `PLATFORM_SURFACES` 声明的编号。
 
-| `project_plugin_id` | `manifest.name` | 界面显示名 | 不规则之处 |
+| 源码目录 | `manifest.name` | 界面显示名 | 不规则之处 |
 | --- | --- | --- | --- |
 | `goals` | Goals | Goals | |
 | `inbox` | Inbox | Inbox | |
-| `feed` | Feed | Feed | 存量的捕获成果记着旧生产者 `io.molis.work.native.feed` / `native:feed`（表后第 3 条） |
+| `feed` | Feed | Feed | |
 | `schedule` | Schedule | Schedule | |
 | `coding` | Coding | Coding | |
 | `git` | Git | Git | |
@@ -446,20 +445,14 @@
 | `form` | Forms | Forms | id 单数，名称复数 |
 | `dataset` | Dataset | Dataset | |
 | `ppt` | PPT | PPT | |
-| `workflows` | 工作流程 | 工作流程 | Manifest 的 `plugin_id` 是 `io.molis.work.native.workflows`，比其他插件多一段 `.native.`（表后第 1 条） |
+| `workflows` | 工作流程 | 工作流程 | |
 | `issues` | Issue | Issue | |
 | `risk` | 风险 | 风险 | |
 | `work-brief` | Work Brief | Work Brief | |
 
 中文界面里这 20 个内置插件的显示名中英文混用：15 个用英文（Goals、Inbox、Feed、Schedule、Coding、Git、Diff、Cognia、Jelly、Pages、Forms、Dataset、PPT、Issue、Work Brief），5 个用中文（图片、灵光、待办、工作流程、风险）。Characters（`modules/characters`）、成果（`modules/artifacts`）、Shelf（`modules/shelf`）与插件创作工作台（`horizontal/plugin-studio`）均为平台能力而非内置插件；实验插件（`experiments`）、Files、Text Stats 与 Alchemist 已退役删除，均不在清单里。
 
-表外的几处不规则：
-
-1. **Manifest 的 `plugin_id` 多一段 `.native.`**：只有工作流程（`plugins/native/workflows/src/model.ts:7`）。它是安装记录、事件订阅、发行物留存和提示词覆盖（`owner_id`，`plugins/native/workflows/src/prompts.ts:5`）的键，改名属 R-B8（2026-10-26 已定不做，见 R-C）。
-2. **UI 声明里不写 `plugin_id`（PG-098，2026-10-25 已改）**：原来 5 个插件共 16 个描述写成 `io.molis.work.native.<x>`，而它们的 Manifest 是 `io.molis.work.<x>`，构建期装配的插件没有一致性检查，所以没被发现。现在插件写的 `UiContribution.descriptor` 是 `UiContributionDeclaration`，没有 `plugin_id`；平台登记时按受信任的 Manifest 填（`ownedContribution`：`ui:register` 用安装上下文的 `plugin_id`，内置的 `registration.workbench.contributions` 用登记项的 `manifest.plugin_uuid`），声明自己带 `plugin_id` 一律拒绝（`declaresOwner`）。所以不再有「描述里的身份与 Manifest 不一致」这件事，R-A9 作废。
-3. **存量成果版本里记着旧的生产者**：宿主时代 Feed 的出站规则自己写生产者 `FEED_ARTIFACT_PRODUCER`：版本 `0.0.0`、签名 `native:feed`，`plugin_id` 在 10-25（`6cac075ed`）之前是 `io.molis.work.native.feed`，之后是 `io.molis.work.feed`。RAC-510（2026-10-27，批 C）之后 Feed 经 `services.artifacts.join` 写，生产者由平台按 Feed 的 Manifest 盖（`io.molis.work.feed`、跟随产品版本——当时为 `0.3.0`，N34 后已复位为 `0.1.0`、`official-feed-binding`），类型对照 `artifacts.produces` 检查，`FEED_ARTIFACT_PRODUCER` 已删。生产者存在成果表的 `producer_plugin_id`、`producer_binding_signature`（`modules/artifacts/src/repository.ts:52`），所以存量还是旧值，改存量属 R-B9。
-4. **贡献 id（`contribution_id`）不是插件 id**：多数内置插件的贡献 id 以 `io.molis.work.native.<x>.` 开头（如 `io.molis.work.native.todo.ui.v1`，`plugins/native/todo/src/ui.ts:4`）。这是贡献 id 的命名空间，不要拿它推 `plugin_id`；它不在改名范围内。
-
+UI 贡献的 `contribution_id` 标识一项贡献。平台从受信任的 Manifest 或安装上下文填入 `plugin_id`（`ownedContribution`），拒绝插件自行指定所有者。不能从贡献的命名空间推算插件身份。
 
 ## 4. 界面用词决定记录
 
@@ -587,7 +580,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 | R-A6 | `AgentMethodView`、`AgentMethodRegistration`、`METHOD_TOOLS`、`inspectMethodDeclarations`、`method_owner`、`codingMethods`/`pagesMethods`/`todoMethods` 及其所在文件（`plugins/native/coding/src/methods.ts`、`plugins/native/pages/src/methods.ts`、`plugins/native/todo/src/roles.ts`）。**2026-10-26 已做（W5-14 片 2）**：`codingSkills`/`pagesSkills`/`todoSkills`/`issuesSkills`（Issues 同型，表里原先没列），`coding|pages|issues/src/methods.ts` → `skills.ts`；`todo/src/roles.ts` 里还有 Todo 的角色与提示词，不是只放 Skill 的文件，所以文件不改名，只改常量。其余前五项 **2026-10-29 已做（T-111）**：`AgentMethodView`、`AgentMethodRegistration` → `AgentSkillView`、`AgentSkillRegistration`，`METHOD_TOOLS` → `SKILL_TOOLS`（值不变），`inspectMethodDeclarations` → `inspectSkillDeclarations`，agent-host 授权里的 `method_owner` → `skill_owner`（内存字段，不落库） | `AgentSkill*`、`SKILL_TOOLS`、`inspectSkillDeclarations`、`skill_owner`、`*Skills`、`skills.ts` | 前五项源码 7 个文件，`codingMethods`/`pagesMethods`/`todoMethods` 11 个文件 | 只含类型、函数和文件名。Manifest 的 `methods` 键、`assistant.methods.*`、字段 `method_id` 和助理物料种类值 `"method"` 都是合同或已存数据，见 R-B5 |
 | R-A7 | （已作废，2026-10-23）目录 `plugins/native/work` 与包 `@molis-ai/molis-work-plugin-work` 随 Sessions 下线（SC-4）一起删除，改名不再需要 | — | — | 重做 Sessions 时按 BL-177 另起包名 |
 | R-A8 | 旧英文词典里找不到字面使用处、又含旧术语的键 | 已随第 16 批旧 `*en.ts` 删除清理 | 原统计 11 条（旧工作台总词典、信息环、判断规则及 Feed 的旧英文文件均已删除） | 现行翻译门禁 `scripts/gates/translations.mjs` 统一核对各主人 `locales/*.json` 缺键与多余键 |
-| R-A9 | （已作废，2026-10-25）UI 描述里的 `plugin_id` 不再由插件写，平台按 Manifest 填（3.3 表后第 2 条） | — | — | PG-098 |
+| R-A9 | （已作废，2026-10-25）UI 描述里的 `plugin_id` 不再由插件写，平台按 Manifest 填（3.3） | — | — | PG-098 |
 | R-A11 | 注释与局部变量里把项目叫 board/Board 的，以及把 Agent role 叫 Characters 的 | 项目；Agent role | 无法按名计数，改 R-A1 时顺带 | 例：`modules/judgment-rules/src/store.ts` 的局部变量 `board`（`plugins/native/goals/src/document-collection.ts` 与 `goal-tree-materialization-order.ts` 里未用的 `_boardId` 已于 2026-10-26 删改，W5-14 片 1）；`plugins/native/goals/src/contract/goals.ts` 的注释；`apps/workbench/src/browser/characters/builtin.ts` 的注释把系统与插件的角色叫 Characters |
 
 ### R-B　持久化或合同里的标识符（改名等于改数据或合同）

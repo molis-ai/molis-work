@@ -61,7 +61,7 @@ test("每个目录里的插件都在导航条上有自己的一格", () => {
     const hasNavigator = (entry.manifest.ui.views ?? []).some((view) => view.slot === "navigator");
     if (!hasNavigator) continue;
     assert.equal(rail.includes(entry.manifest.plugin_uuid), true,
-      `${entry.project_plugin_id} 声明了 navigator 视图却没出现在导航条上`);
+      `${entry.manifest.plugin_uuid} 声明了 navigator 视图却没出现在导航条上`);
   }
 });
 

@@ -221,7 +221,7 @@ test("QEA-80: schema 1 imports stay exact through restart, download and continue
   const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(),
     body: JSON.stringify({ reference: { version_uuid: saved.version_uuid }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(continued.status, 201, await continued.clone().text());
-  assert.equal((await continued.json()).open.surface, "pages");
+  assert.equal((await continued.json()).open.surface, PAGES_PLUGIN_ID);
 
   for (const blocked of [futurePath, `/api${futurePath}/file`]) {
     const refused = await get(blocked);

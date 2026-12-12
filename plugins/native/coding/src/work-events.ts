@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "./contract.js";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sessionState } from "./projection.js";
 import { codingOutputs } from "./outputs.js";
@@ -34,7 +35,7 @@ export function codingWorkEvents(sessions: CodingSessionStore, projectId: string
     events.push({ event_id: "coding-session:" + session.session_id, subject: { kind: "coding_session", id: session.session_id }, title: title || label,
       summary: standing ? uiText.text(standing) : uiText.text("coding.home-background.the-round-ended"), content: "", facts: [], category: "personal",
       placement: active ? "active" : "occurred", occurred_at: session.updated_at, state: CODING_RING[session.state] ?? "round-ended", needs_attention: false,
-      open: { kind: "item", surface: "coding", id: session.session_id, title: title || label, label } });
+      open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || label, label } });
   }
   return events;
 }
@@ -55,7 +56,7 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
           subject: { kind: "coding_run", id: run.run_id }, title: title || label,
           summary: uiText.text("coding.home-background.the-round-ended"), content: "", facts: [], category: "personal", placement: "occurred",
           occurred_at: run.ended_at, state: CODING_RING[sessionState({ phase: run.phase })] ?? "round-ended", needs_attention: false,
-          open: { kind: "item", surface: "coding", id: session.session_id, title: title || label, label } }];
+          open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || label, label } }];
       });
     const delivered: WorkEvent[] = codingOutputs(context, [CODING_REPORT_TYPE]).flatMap(({ record, reference }) => {
       const report = codingReportPreview(record);
@@ -64,8 +65,8 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
         subject: { kind: "artifact", id: reference.version_uuid }, title: report.title,
         summary: uiText.text("coding.work-events.artifact-delivered"), content: "", facts: [], category: "personal", placement: "occurred",
         occurred_at: report.saved_at, needs_attention: false,
-        open: { kind: "item", surface: "coding", id: report.session_id, title: report.title, label: uiText.text("coding.home-background.open-session") } }];
+        open: { kind: "item", surface: CODING_PLUGIN_ID, id: report.session_id, title: report.title, label: uiText.text("coding.home-background.open-session") } }];
     });
-    return { source: { surface: "coding", title: "Coding", icon: "code" }, events: [...codingWorkEvents(sessions, context.project_id ?? "", input), ...finished, ...delivered] };
+    return { source: { surface: CODING_PLUGIN_ID, title: "Coding", icon: "code" }, events: [...codingWorkEvents(sessions, context.project_id ?? "", input), ...finished, ...delivered] };
   });
 }

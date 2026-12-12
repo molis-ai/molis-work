@@ -1,3 +1,4 @@
+import { builtinPluginUuid, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -44,11 +45,10 @@ const feedPackage = (edit: (json: PackageJson) => void) => {
 };
 const problems = (changes: Record<string, string | null>, packages: readonly Entry[] = WORKSPACE_PACKAGES) =>
   pluginRegistryProblems(tree(changes), packages).join("\n");
-/** A generated entry: the plugin's registration with its own workbench entry beside it, and the key that entry gives. */
-const ENTRY_LINE = /^  \{ \.\.\.(\w+)Registration, project_plugin_id: (\w+)Workbench\.project_plugin_id, workbench: (\w+)Workbench \},$/gm;
+/** A generated entry: the plugin's registration with its own workbench entry beside it. */
+const ENTRY_LINE = /^  \{ \.\.\.(\w+)Registration, workbench: (\w+)Workbench \},$/gm;
 const IMPORT_LINE = /^import \{ registration as (\w+)Registration, workbench as (\w+)Workbench \} from "([^"]+)\/registration";$/gm;
-const listedBindings = (text: string) => [...text.matchAll(ENTRY_LINE)].map(([, registration, key, workbench]) => {
-  assert.equal(key, registration, "the key is the plugin's own workbench entry's");
+const listedBindings = (text: string) => [...text.matchAll(ENTRY_LINE)].map(([, registration, workbench]) => {
   assert.equal(workbench, registration, "beside its own registration");
   return registration;
 });
@@ -81,7 +81,7 @@ test("host-08 / 2c-5: a registration keeps only its Manifest and factory; everyt
     assert.match(problems(feed("  manifest: feedManifest,", `${snippet}\n  manifest: feedManifest,`)), new RegExp(`has key "${key}", which PluginRegistration does not declare`), key);
   }
   assert.match(problems(feed('  package_name: "@molis-ai/molis-work-plugin-feed",', '  package_name: "@molis-ai/molis-work-plugin-inbox",')), /must give "package_name" as its own package name, "@molis-ai\/molis-work-plugin-feed"/);
-  assert.match(problems(feed("  project_plugin_id: FEED_PROJECT_PLUGIN_ID,\n", "")), /has no "project_plugin_id" in its workbench entry/);
+  assert.match(problems(feed("  order: 5,", '  order: 5, project_plugin_id: "extra",')), /has workbench key "project_plugin_id"/);
 });
 
 test("W5-02-REG-02: --check fails on a catalog that is stale or edited by hand", () => {
@@ -114,21 +114,12 @@ test("W5-02-REG-02: --check names the package whose declaration and file disagre
 
 test("W5-02-REG-02: --check refuses keys the contract does not have, in the registration and in the workbench entry", () => {
   assert.match(problems(feed("  manifest: feedManifest,", "  extra: true,\n  manifest: feedManifest,")), /has key "extra", which PluginRegistration does not declare/);
-  assert.match(problems(feed("  order: 5,", "  order: 5,\n  placement: \"stage\",")), /has workbench key "placement", which BuiltinPluginWorkbench does not declare/);
+  assert.match(problems(feed("  order: 5,", "  order: 5,\n  placement: \"stage\",")), /has workbench key "placement", which PluginWorkbenchRegistration does not declare/);
   assert.match(problems(feed("  manifest: feedManifest,", "  ...{},\n  manifest: feedManifest,")), /has a member that is not a plain property \(\.\.\.\{\}\)/);
   assert.match(problems(feed("  manifest: feedManifest,", "  manifest: feedManifest,\n  manifest: feedManifest,")), /repeats key "manifest"/);
-  assert.match(problems(feed("export const workbench: BuiltinPluginWorkbench = {", "export const workbench: BuiltinPluginWorkbench = WORKBENCH;\nconst WORKBENCH: BuiltinPluginWorkbench = {")), /must give `workbench` an object literal/);
+  assert.match(problems(feed("export const workbench: PluginWorkbenchRegistration = {", "export const workbench: PluginWorkbenchRegistration = WORKBENCH;\nconst WORKBENCH: PluginWorkbenchRegistration = {")), /must give `workbench` an object literal/);
   assert.match(problems(feed("export const registration: PluginRegistration =", "export let registration: PluginRegistration =")), /must declare `registration` with const/);
   assert.match(problems(feed("export const registration: PluginRegistration = {", "export const registration: PluginRegistration = REGISTRATION;\nconst REGISTRATION: PluginRegistration = {")), /must give `registration` an object literal/);
-});
-
-test("W5-02-REG-02: --check refuses a project_plugin_id it cannot read, or one another plugin has", () => {
-  assert.match(problems(feed("project_plugin_id: FEED_PROJECT_PLUGIN_ID", 'project_plugin_id: "Feed_Entries"')), /gives "project_plugin_id" "Feed_Entries", which is not a short id/);
-  const literal = Object.fromEntries(["plugins/native/feed", "plugins/native/inbox"].map(dir => {
-    const file = `${dir}/src/registration.ts`, text = readReal(file)!;
-    return [file, text.replace(/project_plugin_id: [A-Z_]+,/, 'project_plugin_id: "same",')];
-  }));
-  assert.match(problems(literal), /project_plugin_id "same" is given by .+ and .+; each plugin needs its own/);
 });
 
 test("W5-02-REG-02: --check refuses a package under plugins/native/ that has no registration, even when its catalog entry was dropped with it", () => {
@@ -175,29 +166,28 @@ test("W5-02-REG-02 / 113-B3: --check refuses retired registration keys (catalog_
     ["clientAssets", 'clientAssets: [],'],
     ["specimens", 'specimens: () => [],'],
   ] as const) {
-    assert.match(problems(feed("  order: 5,", `  order: 5,\n  ${snippet}`)), new RegExp(`has workbench key "${key}", which BuiltinPluginWorkbench does not declare`), key);
+    assert.match(problems(feed("  order: 5,", `  order: 5,\n  ${snippet}`)), new RegExp(`has workbench key "${key}", which PluginWorkbenchRegistration does not declare`), key);
   }
 });
 
-test("W5-02-REG-02: the built catalog has no repeated key or Manifest id, and every id it names is in it", () => {
+test("W5-02-REG-02: the built catalog has no repeated Manifest id, and every id it names is in it", () => {
   assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG), []);
-  const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "feed")!;
-  const without = (id: string) => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.project_plugin_id !== id);
+  const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("feed"))!;
+  const without = (id: string) => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.plugin_uuid !== id);
   const cases: Array<[string, readonly BuiltinPluginEntry[], RegExp]> = [
-    ["repeated key", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], /two plugins have the project key feed/],
-    ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy" }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
-    ["dangling enable_with", without("inbox"), /feed enables 41df8c2c-f1c7-4cd6-8f20-e59848760bc1 with it, which is not in the catalog/],
+    ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, feedEntry], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
+    ["dangling enable_with", without(builtinPluginUuid("inbox")), new RegExp(`${feedEntry.manifest.plugin_uuid} enables ${builtinPluginUuid("inbox")} with it, which is not in the catalog`)],
   ];
   for (const [label, catalog, expected] of cases) assert.match(catalogProblems(catalog).join("\n"), expected, label);
 });
 
 test("113-B1 platform framed surfaces stay outside the plugin catalog and match between Host and Workbench", () => {
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "plugin-builder"), false, "the studio is not a catalog plugin");
+  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.manifest.plugin_uuid === BUILDER_PLUGIN_ID), false, "the studio is not a catalog plugin");
   assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES), [], "the platform surfaces' declarations stay valid");
-  assert.match(catalogProblems(BUILTIN_PLUGIN_CATALOG, [BUILTIN_PLUGIN_CATALOG[0]!]).join("\n"), /two plugins have the project key /);
+  assert.match(catalogProblems(BUILTIN_PLUGIN_CATALOG, [BUILTIN_PLUGIN_CATALOG[0]!]).join("\n"), /two plugins have the Manifest id /);
   // The Host's list and the shell's are the same declarations, so the shell never frames a surface the Host gives no requests or words.
-  assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]),
-    HOST_FRAMED_SURFACES.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]), "the two platform surface lists agree");
+  assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, entry.manifest.plugin_uuid]),
+    HOST_FRAMED_SURFACES.map(entry => [entry.manifest.plugin_uuid, entry.manifest.plugin_uuid]), "the two platform surface lists agree");
   assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => entry.package_name), ["@molis-ai/molis-work-plugin-studio", "@molis-ai/molis-work-module-shelf"]);
 });
 
@@ -224,7 +214,7 @@ test("W5-02-REG-02: loading the Host rejects an invalid catalog before the modul
   assert.equal(valid.status, 0, valid.stderr);
   assert.equal(valid.stdout, "host loaded");
   for (const [mode, expected] of [
-    ["duplicate", /Built-in plugin catalog: two plugins have the project key /],
+    ["duplicate", /Built-in plugin catalog: two plugins have the Manifest id /],
     ["dangling", /Built-in plugin catalog: .* enables da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181 with it, which is not in the catalog/],
   ] as const) {
     const invalid = load(mode);
@@ -297,7 +287,7 @@ test("W5-02-REG-03: a new plugin is its own package; the generator lists it and 
   const packages = [...WORKSPACE_PACKAGES, { path: dir, name }];
   const own = {
     [`${dir}/package.json`]: `${JSON.stringify({ name, exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" }, "./registration": { types: "./dist/registration.d.ts", import: "./dist/registration.js" } }, "molis-work": { registration: "./registration" } }, null, 2)}\n`,
-    [`${dir}/src/registration.ts`]: readReal(FEED)!.replace("project_plugin_id: FEED_PROJECT_PLUGIN_ID", 'project_plugin_id: "future"').replace("@molis-ai/molis-work-plugin-feed", name),
+    [`${dir}/src/registration.ts`]: readReal(FEED)!.replace("@molis-ai/molis-work-plugin-feed", name),
   };
   assert.match(problems(own, packages), /out of date or edited by hand/, "the catalog does not list it until regenerated");
   const { text, platformText, problems: refused } = pluginRegistry(tree(own), packages);
@@ -323,7 +313,7 @@ test("RAC-574 RAC-575 a new plugin with a project runtime changes only its own p
   const own = {
     [`${dir}/package.json`]: `${JSON.stringify({ ...sampleJson, name, "molis-work": { ...sampleJson["molis-work"] } }, null, 2)}\n`,
     [`${dir}/src/registration.ts`]: readReal(`${sample}/src/registration.ts`)!
-      .replace("project_plugin_id: DIFF_PROJECT_PLUGIN_ID", 'project_plugin_id: "probe-future"').replaceAll(sampleJson.name, name),
+      .replaceAll(sampleJson.name, name),
   };
   const packages = [...WORKSPACE_PACKAGES, { path: dir, name }];
   const { text, platformText, problems: refused } = pluginRegistry(tree(own), packages);

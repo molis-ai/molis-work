@@ -1,3 +1,4 @@
+import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -175,7 +176,7 @@ function readShellPluginTitles(): Readonly<Record<string, string>> {
 function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, consumeGesture: FrameGestureCheck, pageRoutes?: readonly string[]): void {
   let url: URL;
   try { url = new URL(message.url); } catch { return; }
-  const objectLink = url.pathname === prefix + "/" && /^[a-z][a-z0-9-]{0,100}$/u.test(url.searchParams.get("openPlugin") ?? "")
+  const objectLink = url.pathname === prefix + "/" && WORK_SURFACE.test(url.searchParams.get("openPlugin") ?? "")
     && [...url.searchParams.keys()].every(key => ["openPlugin", "openItem", "openTitle", "openVersion"].includes(key));
   if (url.origin !== location.origin) {
     if (!consumeGesture(message.credential)) return;
@@ -219,7 +220,7 @@ function claimShellRefresh(storageScope: string, alreadyRefreshed: boolean): boo
 
 /** An installed surface may have appeared since this shell loaded. The server rebuilds the current project's catalog. */
 function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimReload: () => boolean, consumeGesture: FrameGestureCheck, credential?: unknown, view?: unknown, panel?: unknown): void {
-  if (typeof surface !== "string" || !/^[a-z][a-z0-9-]{0,100}$/u.test(surface)) return;
+  if (typeof surface !== "string" || !WORK_SURFACE.test(surface)) return;
   if (host.openPlugin && document.querySelector('[data-work-surface="' + CSS.escape(surface) + '"]')) {
     host.openPlugin(surface, typeof view === "string" && view.length <= 1000 ? view : undefined, typeof panel === "string" && panel.length <= 100 ? panel : undefined);
     return;
@@ -305,7 +306,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       openPlugin(host, args[0], prefix, claimReload, consumeGesture, message.credential, args[1], args[2]);
     }
   } else if (message.name === "openItem" || message.name === "openBeside") {
-    if (!text(args[0], 101) || !/^[a-z][a-z0-9-]{0,100}$/u.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
+    if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
     if (paneId) host.focusPane?.(paneId);
     const view = typeof args[3] === "string" ? args[3] : undefined;
     if (message.itemTabId !== undefined) {
@@ -430,7 +431,7 @@ function codeClientModule(page: unknown): string | undefined {
 function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined, settingsSlot = false): HTMLIFrameElement {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.title = root.dataset.workSurfaceLabel ?? pack.id; frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
+  frame.title = root.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin"); frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
   const hasToolbar = Boolean(pack.toolbarActions?.length);
   frame.style.cssText = hasToolbar
     ? "position:absolute;top:var(--mw-plugin-toolbar-h,40px);right:0;bottom:0;left:0;width:100%;height:calc(100% - var(--mw-plugin-toolbar-h,40px));border:0;padding:0;background:transparent"

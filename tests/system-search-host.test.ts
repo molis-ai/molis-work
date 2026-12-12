@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -64,7 +64,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const first = await search(refA, "预算");
     assert.deepEqual(ids(first), ["94020ba8-1177-4976-a21a-f2ee58b702e2:pages_document"], JSON.stringify(first.sources));
     assert.equal(first.hits[0]!.title, "第四季度计划要点");
-    assert.deepEqual(first.hits[0]!.open, { surface: "pages", id: page.id });
+    assert.deepEqual(first.hits[0]!.open, { surface: builtinPluginUuid("pages"), id: page.id });
     assert.equal(first.hits[0]!.locator.text, "预算");
     assert.ok(first.sources.some(source => source.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && source.state === "ready"));
     assert.deepEqual(ids(await search(refA, "OKR")), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);
@@ -101,7 +101,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.equal(clipHit.partition_label, null);
     const openedClip = await call(refA, searchActions.open, { hit_id: clipHit.hit_id });
     assert.equal(openedClip.state, "ok");
-    if (openedClip.state === "ok") assert.deepEqual(openedClip.open, { surface: "shelf", id: clipHit.subject.id });
+    if (openedClip.state === "ok") assert.deepEqual(openedClip.open, { surface: SHELF_PLUGIN_ID, id: clipHit.subject.id });
     const agent: ActionCallContext = { ...await owner(refA), actor_id: "agent:reader", audience: "agent" };
     const agentSees = await host.actionClient(refA).invoke(agent, searchActions.query, { query: "抹香鲸" }) as SearchQueryResponse;
     assert.deepEqual(ids(agentSees), ["system.shelf:shelf_item"], "an Agent never finds clipboard history");

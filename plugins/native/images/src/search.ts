@@ -1,11 +1,11 @@
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionCallContext, type ActionHandlerBinding, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { IMAGES_PROJECT_PLUGIN_ID, type ImageJob } from "./contract.js";
+import { IMAGES_PLUGIN_ID, type ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import type { ImagesService } from "./service.js";
 
 const subjectReader = defineSubjectContextAction("images.subject.read", "image_job", "生图记录", ["images:read"]);
-const searchKinds = [{ kind: "image_job", title: "生成记录", surface: IMAGES_PROJECT_PLUGIN_ID, glyph: "image" }];
+const searchKinds = [{ kind: "image_job", title: "生成记录", surface: IMAGES_PLUGIN_ID, glyph: "image" }];
 const searchEntries = defineSearchEntriesAction("images.search.entries", searchKinds, "生图记录", ["images:read"]);
 
 /** Images' part in the system search: this project's generation records by their description and model. Image bytes are not text. */
@@ -14,8 +14,8 @@ export const imagesSearchActions = {
   entries: { ...searchEntries, action: { ...searchEntries.action, search_source: { kinds: searchKinds, refresh: {} } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): each generated picture, previewed as itself. */
-  files: defineFileEntriesAction("images.files.entries", [{ kind: "generated_image", title: "生成的图片", surface: IMAGES_PROJECT_PLUGIN_ID }], "生成的图片", ["images:read"]),
-  fileContent: defineFileContentAction("images.files.content", [{ kind: "generated_image", title: "生成的图片", surface: IMAGES_PROJECT_PLUGIN_ID }], "生成的图片", ["images:read"]),
+  files: defineFileEntriesAction("images.files.entries", [{ kind: "generated_image", title: "生成的图片", surface: IMAGES_PLUGIN_ID }], "生成的图片", ["images:read"]),
+  fileContent: defineFileContentAction("images.files.content", [{ kind: "generated_image", title: "生成的图片", surface: IMAGES_PLUGIN_ID }], "生成的图片", ["images:read"]),
 };
 const revisionOf = (job: ImageJob) => `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
 const titleOf = (job: ImageJob) => searchText(job.prompt, 80) || "生成记录";
@@ -26,12 +26,12 @@ export function createImagesSearchHandlers(service: () => ImagesService): Action
   return [
     bindSearchEntriesHandler(imagesSearchActions.entries, caller => service().listJobs(project(caller)).map(job => ({
       subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job), summary: summaryOf(job), updated_at: job.finished_at ?? job.created_at,
-      content: "context" as const, open: { surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id } }))),
+      content: "context" as const, open: { surface: IMAGES_PLUGIN_ID, id: job.id } }))),
     bindFileEntriesHandler(imagesSearchActions.files, caller => service().listJobs(project(caller)).flatMap(job => job.images.map((image, index) => ({
       subject: { kind: "generated_image", id: `${job.id}/${image.id}` }, revision: `${image.id}:${image.byte_length}`,
       title: `${titleOf(job)}${job.images.length > 1 ? ` (${index + 1})` : ""}.${image.mime_type.split("/")[1] === "jpeg" ? "jpg" : image.mime_type.split("/")[1]}`,
       folder: [job.model || "生成的图片"], media_type: image.mime_type, size: image.byte_length, updated_at: job.finished_at ?? job.created_at,
-      open: { surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id } })))),
+      open: { surface: IMAGES_PLUGIN_ID, id: job.id } })))),
     { ...imagesSearchActions.fileContent, handle: (caller, input) => {
       const subject = (input as FileContentInput).subject;
       const [jobId, imageId] = String(subject.id).split("/");
@@ -48,7 +48,7 @@ export function createImagesSearchHandlers(service: () => ImagesService): Action
         throw error;
       }
       return subjectContextPage({ subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job), content: [job.prompt, summaryOf(job)].filter(Boolean).join("\n"),
-        open: { surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id } }, input, caller);
+        open: { surface: IMAGES_PLUGIN_ID, id: job.id } }, input, caller);
     }),
   ];
 }

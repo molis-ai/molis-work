@@ -39,7 +39,7 @@ const writeSourceFiles = [join(root, "apps/local-host/src"), ...readdirSync(join
 
 const code = writeSourceFiles.map(file => file.text).join("\n");
 const pluginDirs = new Map<string, string>(
-  PLATFORM_PLUGIN_REGISTRATIONS.map(registration => [`plugin:${registration.manifest.plugin_uuid}`, `plugins/native/${registration.project_plugin_id}/src/`]),
+  PLATFORM_PLUGIN_REGISTRATIONS.map(registration => [`plugin:${registration.manifest.plugin_uuid}`, `plugins/native/${registration.manifest.plugin_uuid}/src/`]),
 );
 
 function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: string }> {

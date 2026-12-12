@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -6,6 +7,10 @@ import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import type { PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { GLOBAL_SEARCH_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/global-search.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+
+const FEED_PLUGIN_ID = builtinPluginUuid("feed");
+const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
+const PAGES_PLUGIN_ID = builtinPluginUuid("pages");
 
 interface Tab { id: string; plugin: string; kind: string; title: string; itemId?: string; view?: string; pinned?: boolean; groupId?: string }
 interface Pane { id: string; tabs: Tab[]; activeTabId: string | null; groups: Array<{ id: string; title: string; color: string; collapsed: boolean }>; viewPlugin: string | null }
@@ -90,16 +95,16 @@ test("D17 ui-03: prunePaneClones disposes closed tab clones while preserving all
 
 test("RAC-2687 generic view is owned by the active item or the default plugin head in the exact pane", () => {
   const ops = fresh(), state = ops.create(), pane = ops.focused(state);
-  const head = ops.openPlugin(state, "feed");
+  const head = ops.openPlugin(state, FEED_PLUGIN_ID);
   assert.equal(ops.activeTab(state), null);
   assert.equal(ops.writeView(state, pane.id, "source-a"), true);
   assert.equal(head.view, "source-a");
   assert.equal(ops.readView(state, pane.id), "source-a");
-  const item = ops.openItem(state, "feed", "message-1");
+  const item = ops.openItem(state, FEED_PLUGIN_ID, "message-1");
   assert.equal(ops.writeView(state, pane.id, "all"), true);
   assert.equal(item.view, "all");
   assert.equal(ops.readView(state, pane.id, head.id), "source-a");
-  const pages = ops.openPlugin(state, "pages");
+  const pages = ops.openPlugin(state, PAGES_PLUGIN_ID);
   assert.equal(ops.writeView(state, pane.id, "outline"), true, "the generic owner accepts another plugin's string");
   assert.equal(pages.view, "outline");
   assert.equal(valid(roundTrip(state)), true);
@@ -111,11 +116,11 @@ test("RAC-2687 generic view is owned by the active item or the default plugin he
 
 test("RAC-2687 Goal Frame is the absent view and work survives grouped pinned nested-pane JSON round trips", () => {
   const ops = fresh(), state = ops.create(), first = ops.focused(state);
-  const goal = ops.openItem(state, "goals", "CORE");
+  const goal = ops.openItem(state, GOALS_PLUGIN_ID, "CORE");
   assert.equal(ops.readView(state, first.id), undefined);
   assert.equal(ops.writeView(state, first.id, "work"), true);
   ops.togglePinned(state, first.id, goal.id);
-  const feed = ops.openItem(state, "feed", "message-1");
+  const feed = ops.openItem(state, FEED_PLUGIN_ID, "message-1");
   ops.writeView(state, first.id, "source-a", feed.id);
   ops.addTabToNewGroup(state, first.id, feed.id);
   ops.splitPane(state, first.id, "right", "copy", first.id, feed.id);
@@ -136,7 +141,7 @@ test("RAC-2687 Goal Frame is the absent view and work survives grouped pinned ne
 
 test("RAC-2687 any retired field rejects the whole layout including inactive panes and mixed new views", () => {
   const ops = fresh(), state = ops.create(), first = ops.focused(state);
-  const item = ops.openItem(state, "goals", "CORE");
+  const item = ops.openItem(state, GOALS_PLUGIN_ID, "CORE");
   ops.writeView(state, first.id, "work");
   ops.splitPane(state, first.id, "right", "copy", first.id, item.id);
   for (const field of ["goalView", "feedTask"]) for (const value of [undefined, null, "", "work"]) {
@@ -153,7 +158,7 @@ test("RAC-2687 any retired field rejects the whole layout including inactive pan
 
 test("RAC-2687 fixed-pane writes cannot follow a later focus or fall back after their pane disappears", () => {
   const ops = fresh(), state = ops.create(), first = ops.focused(state);
-  const item = ops.openItem(state, "feed", "message-1");
+  const item = ops.openItem(state, FEED_PLUGIN_ID, "message-1");
   ops.writeView(state, first.id, "source-a");
   ops.splitPane(state, first.id, "right", "copy", first.id, item.id);
   const second = ops.focused(state);
@@ -168,11 +173,11 @@ test("RAC-2687 fixed-pane writes cannot follow a later focus or fall back after 
 
 for (const mode of ["copy", "move"]) test(`RAC-2687 splitting a default plugin head by ${mode} retains its view and independent tab identity`, () => {
   const ops = fresh(), state = ops.create(), source = ops.focused(state);
-  const head = ops.openPlugin(state, "feed");
+  const head = ops.openPlugin(state, FEED_PLUGIN_ID);
   ops.writeView(state, source.id, "source-a");
   assert.equal(source.activeTabId, null, "exercise the real layout menu's default-sourceTabId branch");
   ops.splitPane(state, source.id, "right", mode);
-  const target = ops.focused(state), targetHead = target.tabs.find(tab => tab.kind === "plugin" && tab.plugin === "feed")!;
+  const target = ops.focused(state), targetHead = target.tabs.find(tab => tab.kind === "plugin" && tab.plugin === FEED_PLUGIN_ID)!;
   assert.notEqual(target.id, source.id);
   assert.notEqual(targetHead.id, head.id, "the existing default-page split creates its own head");
   assert.equal(target.activeTabId, null);
@@ -189,9 +194,9 @@ for (const mode of ["copy", "move"]) test(`RAC-2687 splitting a default plugin h
 
 test("RAC-2687 copying moving and closing then reopening a plugin group preserve each tab's own view", () => {
   const ops = fresh(), state = ops.create(), first = ops.focused(state);
-  const item = ops.openItem(state, "feed", "message-1");
+  const item = ops.openItem(state, FEED_PLUGIN_ID, "message-1");
   ops.writeView(state, first.id, "source-a", item.id);
-  const head = first.tabs.find(tab => tab.kind === "plugin" && tab.plugin === "feed")!;
+  const head = first.tabs.find(tab => tab.kind === "plugin" && tab.plugin === FEED_PLUGIN_ID)!;
   ops.writeView(state, first.id, "all", head.id);
   ops.splitPane(state, first.id, "right", "copy", first.id, item.id);
   const second = ops.focused(state), copied = ops.activeTab(state)!;
@@ -199,7 +204,7 @@ test("RAC-2687 copying moving and closing then reopening a plugin group preserve
   ops.writeView(state, second.id, "source-b", copied.id);
   ops.moveTab(state, second.id, copied.id, first.id);
   assert.equal(ops.readView(state, first.id, item.id), "source-a", "merging a duplicate preserves the existing tab's view");
-  const closed = ops.closePluginGroup(state, first.id, "feed");
+  const closed = ops.closePluginGroup(state, first.id, FEED_PLUGIN_ID);
   assert.ok(closed);
   ops.reopenPluginGroup(state, closed);
   assert.equal(ops.readView(state, first.id, item.id), "source-a");

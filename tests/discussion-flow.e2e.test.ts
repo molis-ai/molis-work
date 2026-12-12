@@ -22,11 +22,12 @@ test("a failed project switch keeps export on the visible project", async t => {
     globalThis.EventSource = class { addEventListener() {} close() {} };
   ` });
   await page.command("Page.navigate", { url: server.origin + "/continuity" });
-  await page.wait("document.querySelector('#project-title').textContent === 'Alpha'");
+  await page.wait("document.querySelector('#project-title')?.textContent === 'Alpha'");
   await page.click('[data-project="b"]');
   await page.wait("document.querySelector('#notice').textContent === 'offline'");
   assert.equal(await page.evaluate("document.querySelector('#project-title').textContent"), "Alpha");
   await page.click("#export");
+  await page.wait("globalThis.exportPath");
   assert.equal(await page.evaluate("globalThis.exportPath"), "/continuity/api/projects/a/assets");
 });
 

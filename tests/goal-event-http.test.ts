@@ -632,7 +632,7 @@ test("HTTP Goal page keeps accepted legacy constraints, inputs and outputs reada
   const projectOrigin = `${origin}/projects/${encodeURIComponent(BOARD)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   try {
-    const page = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goal.goal_id)}`)).text(), "goals");
+    const page = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goal.goal_id)}`)).text(), builtinPluginUuid("goals"));
     const start = page.indexOf('data-event-panel="description"');
     const end = page.indexOf('data-event-panel="requirements"');
     assert.ok(start >= 0 && end > start, "description panel must be in the Goal document");
@@ -810,7 +810,7 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
     });
     // The request commits to the outcome it would replace, and to nothing on the platform's requirement list (§10.9 question 3).
     assert.deepEqual(staleRequest.decision_request.commitment, { outcome: "展示购买按钮即可", requirements: [] });
-    const freshPage = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text(), "goals");
+    const freshPage = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text(), builtinPluginUuid("goals"));
     assert.match(freshPage, /name="agreement_change_decision" value="authorize"/);
     assert.match(freshPage, /name="agreement_change_decision" value="deny"/);
     assert.doesNotMatch(freshPage, /name="agreement_change_decision"[^>]*checked/);
@@ -828,7 +828,7 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
       body: JSON.stringify({ ...versions(), outcome: "只展示价格", idempotency_key: "http-outcome-again" }),
     });
     assert.equal(again.status, 200, await again.clone().text());
-    const stalePage = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text(), "goals");
+    const stalePage = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text(), builtinPluginUuid("goals"));
     assert.match(stalePage, /已经变化/);
     assert.match(stalePage, /刷新或重新请求/);
     const beforeStale = app.goalEvents.readState(BOARD, goalId);
@@ -1158,7 +1158,7 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
-    const page = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(child.goal.goal_id)}`)).text(), "goals");
+    const page = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(child.goal.goal_id)}`)).text(), builtinPluginUuid("goals"));
     assert.match(page, /已帮你填好退回原因，可直接发送或补充修改意见/);
     assert.match(page, /已按下方问题预填，可以直接采用，也可以改写/);
     assert.doesNotMatch(page, /Molis Work 会自动附上上方问题/);

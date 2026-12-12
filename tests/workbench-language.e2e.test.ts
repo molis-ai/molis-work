@@ -254,7 +254,7 @@ test("language save holds editors until reload, recovers on failure and stays bl
 test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the chosen language", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const problemsBefore = new Set(hostTextProblems());
-  const route = "/projects/" + b.projectId + "/?openPlugin=goals";
+  const route = "/projects/" + b.projectId + `/?openPlugin=${builtinPluginUuid("goals")}`;
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await b.waitFor("typeof t === 'function'");
   await b.goals.clientReady(25000);
@@ -270,7 +270,7 @@ test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the
   await b.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function'", 25000);
   await b.goals.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
   await b.goals.clientReady(25000);
-  assert.equal(await b.evaluate<string>("document.body.dataset.desktopSurface"), "goals", "the Workbench loads again where it was");
+  assert.equal(await b.evaluate<string>("document.body.dataset.desktopSurface"), builtinPluginUuid("goals"), "the Workbench loads again where it was");
   assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real Host rendered every visible owner without missing text");
 });

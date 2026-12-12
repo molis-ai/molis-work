@@ -105,7 +105,7 @@ test("W3-06-F-02 local web discovers a scene-only installation in its project by
   for (const scene of probe.scenes) Object.assign(scene, { result_type: "molis.behavior-recommendation.v1",
     result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string", enum: ["keep"] } } } } });
   probe.definition.manifest = { ...probe.definition.manifest, actions: [], routes: [] };
-  probe.definition.start = async context => { const contribution = await original(context); return { kind: "app", action_scenes: contribution.kind === "app" ? contribution.action_scenes : [] }; };
+  probe.definition.start = async context => { const contribution = await original(context); return { action_scenes: contribution.action_scenes }; };
   const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const one = await project("Scene scope");
   const catalog = async () => {

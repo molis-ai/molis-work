@@ -13,7 +13,7 @@ export function currentPluginInstance(input: {
   const state=input.state();if(!state||state.status!=='running'||state.install_id===null)return undefined;
   let origin: PluginContributionSource | undefined;
   const installId=state.install_id,contribution=input.contribution(installId, source => { origin = source; });
-  if(!contribution||contribution.kind!=='app')return undefined;
+  if(!contribution)return undefined;
   let token=input.tokens.get(input.pluginId);
   if(token===undefined){token=Symbol(input.pluginId);input.tokens.set(input.pluginId,token);}
   const active = () => input.tokens.get(input.pluginId)===token&&input.enabled()

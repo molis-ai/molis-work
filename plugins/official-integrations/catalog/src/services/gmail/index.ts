@@ -2,11 +2,10 @@ import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
-  PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { gmailAccountPresentation } from "./account-presentation.js";
 import { GMAIL_SCOPE_PRESETS } from "./scope.js";
 import { gmailSays } from "./words.js";
@@ -26,7 +25,6 @@ export {
 export const gmailIntegrationManifest = {
   plugin_uuid: "141b6974-4801-4c93-a485-4b4349aa2342",
   name: "Gmail",
-  kind: "integration",
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
@@ -76,16 +74,23 @@ export function createGmailIntegrationPlugin(input: {
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
 }) {
-  const definition: PluginDefinition = definePollingIntegrationPlugin({
-    manifest: gmailIntegrationManifest,
-    createProvider(context, binding) {
-      context.requireGrant("network:googleapis.com");
-      context.requireGrant("secret:gmail");
-      return input.providerFor(binding);
+  const manifest = gmailIntegrationManifest;
+  const definition = definePlugin({
+    manifest,
+    async start(context) {
+      return {
+        presentSource: gmailSourcePresentation,
+        sources: { gmail: pollingSource({
+          manifest, now: input.now,
+          createProvider(binding) {
+            context.requireGrant("network:googleapis.com");
+            context.requireGrant("secret:gmail");
+            return input.providerFor(binding);
+          },
+          presentAccount: (cursor, label, binding) => gmailAccountPresentation(cursor, label, binding.config.scope),
+        }) },
+      };
     },
-    presentAccount: (cursor, label, binding) => gmailAccountPresentation(cursor, label, binding.config.scope),
-    presentSource: gmailSourcePresentation,
-    now: input.now,
   });
   return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }

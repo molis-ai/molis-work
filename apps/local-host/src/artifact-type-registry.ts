@@ -3,7 +3,6 @@ import { intakeMaterial, isArtifactLinkSubjectsAction, isArtifactReferrersAction
 import { ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
 export { artifactLinkKindKey };
 import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginSurface } from "./plugin-registry.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 
 // The platform's table of 成果 types, read from what each producer's Manifest declares (PG-079, PG-064 in
@@ -79,7 +78,7 @@ export const HOST_ARTIFACT_PRODUCERS: readonly HostArtifactProducer[] = [
   { ...ARTIFACTS_HOST_PRODUCER, surface: "artifacts" },
 ];
 
-export const artifactManifestSource = (manifest: PluginManifest, surface: string): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid, name: manifest.name, surface,
+export const artifactManifestSource = (manifest: PluginManifest): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid, name: manifest.name, surface: manifest.plugin_uuid,
   artifacts: manifest.artifacts, ...manifest.process_items ? { process_items: manifest.process_items } : {}, actions: manifest.actions ?? [] });
 
 /**
@@ -89,7 +88,7 @@ export const artifactManifestSource = (manifest: PluginManifest, surface: string
  */
 export function artifactProducerSources(projectId?: string | null, home?: string): readonly ArtifactProducerSource[] {
   return [
-    ...effectivePluginManifests(projectId, home).map(manifest => artifactManifestSource(manifest, pluginSurface(manifest))),
+    ...effectivePluginManifests(projectId, home).map(artifactManifestSource),
     ...HOST_ARTIFACT_PRODUCERS.map(host => ({ plugin_id: host.plugin_id, name: host.name, surface: host.surface, artifacts: { produces: host.produces, consumes: [] }, actions: host.actions })),
   ];
 }

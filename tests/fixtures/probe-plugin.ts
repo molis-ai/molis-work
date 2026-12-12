@@ -1,13 +1,12 @@
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { PluginAppContribution, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContribution, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 type Answer = { project_id: string | null };
 /** Every action answers in what project it ran; a `reach` answers with the answer of the action it called. */
 type ProbeAction = ActionDefinition<{ call?: string }, Answer>;
-type Share = Omit<PluginAppContribution, "kind">;
 
 /**
  * A partition plugin for probes (batch 109-3 replaced the dual-instance probe): one Manifest, one instance in each partition that runs it.
@@ -26,7 +25,7 @@ export function probePlugin(name = "probe", writes = false) {
       kind: write ? "operation" : "query", effect: write ? "local_write" : "read", audiences, subject_kinds: [], input_schema: { type: "object", properties: { call: { type: "string" } } } } });
   const actions = { project: action("project", ["user", "mcp", "workflow"], writes), reach: action("reach", ["user"]) };
   const own = Object.values(actions);
-  const manifest: PluginManifest = { plugin_uuid: id, name, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "artifact:read", read].map(permission => ({ permission, reason: "分区探针" })),
     capabilities: { provides: [] },
@@ -47,12 +46,12 @@ export function probePlugin(name = "probe", writes = false) {
   const stage = { descriptor: { contribution_id: view, kind: "embedded" as const, label: name,
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => `<section>${name}</section>` };
   /** The instance; `extra` adds to what it offers (an action the test declares in the Manifest). */
-  const definition = (extra: (all: typeof actions) => Share = () => ({})): PluginDefinition => ({ manifest,
+  const definition = (extra: (all: typeof actions) => PluginContribution = () => ({})): PluginDefinition => ({ manifest,
     event_types: [{ event_type_id: changed, type_version: 1, validate: payload => payload }],
     async start(context) {
       services.project = context.services;
       const answer = (caller: ActionExecutionContext): Answer => ({ project_id: caller.project_id ?? null });
-      const own: Share = { actions: [{ ...actions.project, handle: async caller => {
+      const own: PluginContribution = { actions: [{ ...actions.project, handle: async caller => {
         await probe(caller);
         const gate = held; held = undefined;
         if (gate) { gate.entered.resolve(); await gate.release.promise; await caller.beforeEffect(); }
@@ -61,7 +60,7 @@ export function probePlugin(name = "probe", writes = false) {
         input.call ? context.services!.actions!.invoke(target(input.call), {}, caller) : answer(caller) }],
         routes: [bindPluginActionRoute(context, actions.project, () => ({}), "project")], views: [stage], onUpstreamReady: () => {} };
       const more = extra(actions);
-      return { kind: "app" as const, ...own, ...more, actions: [...own.actions ?? [], ...more.actions ?? []], routes: [...own.routes ?? [], ...more.routes ?? []],
+      return { ...own, ...more, actions: [...own.actions ?? [], ...more.actions ?? []], routes: [...own.routes ?? [], ...more.routes ?? []],
         views: [...own.views ?? [], ...more.views ?? []] };
     } });
   return { id, read, manifest, actions, services, view, stage, project: definition(), definition,
@@ -73,5 +72,5 @@ export function probePlugin(name = "probe", writes = false) {
 export function homeProbePlugin(name = "home-probe"): { id: string; definition: PluginDefinition } {
   const base = probePlugin(name);
   const manifest: PluginManifest = { ...base.manifest, actions: [], routes: [], ports: undefined, events: undefined, artifacts: { produces: [], consumes: [] } };
-  return { id: base.id, definition: { manifest, start: async () => ({ kind: "app" as const, views: [base.stage] }) } };
+  return { id: base.id, definition: { manifest, start: async () => ({ views: [base.stage] }) } };
 }

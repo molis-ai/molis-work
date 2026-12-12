@@ -1,5 +1,4 @@
 import { intakeMaterial, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginSurface } from "./plugin-registry.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 
 /** What onboarding hands a plugin (contract-design §2.5). */
@@ -36,7 +35,7 @@ export function onboardingTakers(kind: OnboardingMaterialKind, project?: { id?: 
     };
     const material = intakeMaterial(action.action.intake, "drafts"), get = material && own(material.get), keep = material && own(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_uuid, surface: pluginSurface(manifest), name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as ActionDefinition,
+    return [{ plugin_id: manifest.plugin_uuid, surface: manifest.plugin_uuid, name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as ActionDefinition,
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

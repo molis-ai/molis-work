@@ -36,7 +36,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function manifest(extra: Partial<PluginManifest> & Record<string, unknown>, permissions = ["connections:use"]): PluginManifest {
   return {
-    plugin_uuid: "ef7c403a-c8a6-4129-b94d-a954b3c6da6f", name: "Connections", kind: "app",
+    plugin_uuid: "ef7c403a-c8a6-4129-b94d-a954b3c6da6f", name: "Connections",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,

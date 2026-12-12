@@ -13,19 +13,19 @@ installHostUiText();
 
 test("RAC-711 the Host marks each built-in from its own registration: what it brings along, and 常开 only from what this Home agreed to", () => {
   const market = builtinMarketDirectory();
-  assert.deepEqual(market.map(entry => entry.id), PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.project_plugin_id), "every built-in, in the registration's order");
+  assert.deepEqual(market.map(entry => entry.plugin_id), PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid), "every built-in, in the registration's order");
   assert.ok(market.every(entry => !Object.hasOwn(entry, "personal")), "the market exposes the current member contract");
   for (const entry of market) {
     const companions = BUILTIN_PLUGIN_REGISTRY.companions(entry.plugin_id);
-    assert.deepEqual(entry.companions ?? [], companions, `${entry.id} brings along what the registration says`);
+    assert.deepEqual(entry.companions ?? [], companions, `${entry.plugin_id} brings along what the registration says`);
     if (companions.length === 0) assert.equal("companions" in entry, false, "no empty mark");
   }
-  assert.deepEqual(market.find(entry => entry.id === "feed")?.companions, [builtinPluginUuid("inbox")]);
+  assert.deepEqual(market.find(entry => entry.plugin_id === builtinPluginUuid("feed"))?.companions, [builtinPluginUuid("inbox")]);
 });
 
 test("RAC-711 a running plugin can use a build-owned directory key and its relationships only with the build's own Manifest", () => {
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
-  const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
+  const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("feed"))!;
   const manifests = new Map<string, ReturnType<DirectorySource["manifest"]>>([
     [feed.manifest.plugin_uuid, feed.manifest],
     ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { publisher_id: "Example" }, ui: { views: [] } } as ReturnType<DirectorySource["manifest"]>],
@@ -36,8 +36,8 @@ test("RAC-711 a running plugin can use a build-owned directory key and its relat
     manifest: id => id === feed.manifest.plugin_uuid ? { ...feed.manifest, publisher: { publisher_id: author } } : manifests.get(id),
   });
   const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher!.publisher_id));
-  assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, [builtinPluginUuid("inbox")]]);
-  assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
+  assert.deepEqual([builtin!.plugin_id, builtin!.chosen, builtin!.companions], [builtinPluginUuid("feed"), true, [builtinPluginUuid("inbox")]]);
+  assert.deepEqual([other!.plugin_id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
   // A different declaration at the build-owned UUID cannot take its directory entry.
   assert.ok(!runningPluginDirectory(source("Another author")).some(entry => entry.plugin_id === feed.manifest.plugin_uuid));
 });

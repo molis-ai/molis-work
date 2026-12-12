@@ -1,6 +1,6 @@
 import type { OverviewTaskRow, PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
-import { TODO_PROJECT_PLUGIN_ID, type TodoItem } from "./contract.js";
+import { TODO_PLUGIN_ID, type TodoItem } from "./contract.js";
 
 /**
  * Todo's rows in the platform's overview table (specs/unified-partition-plugins §6.1, batch 108): one `task` row per todo still to do (open,
@@ -47,5 +47,5 @@ export function todoDue(entryKey: string, dueAt: string, find: (id: string) => T
   const item = find(entryKey.slice("task:".length));
   const row = item ? todoOverviewRow(item) : null;
   if (!item || !row?.remind_at || Date.parse(row.remind_at) !== Date.parse(dueAt)) return { reminder: null };
-  return { reminder: { title: item.title, open: { surface: TODO_PROJECT_PLUGIN_ID, id: item.id } } };
+  return { reminder: { title: item.title, open: { surface: TODO_PLUGIN_ID, id: item.id } } };
 }

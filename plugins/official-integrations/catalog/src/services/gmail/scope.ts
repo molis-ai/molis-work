@@ -1,4 +1,4 @@
-/** Gmail Provider scope presets owned by the official Integration Plugin; their names are keys of Gmail's own words (`gmailSays`). */
+/** Gmail Provider scope presets owned by the Gmail plugin; their names are keys of Gmail's own words (`gmailSays`). */
 export const GMAIL_SCOPE_PRESETS = [
   {
     value: "in:inbox is:unread",

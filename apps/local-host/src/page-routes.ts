@@ -23,7 +23,7 @@ export function matchPageRoute(url: URL, state: ProjectPluginState, directory: P
     if (!manifest?.ui.page_routes?.length || manifest.plugin_uuid !== entry.plugin_id) continue;
     const match = matchDeclaredPageRoute([manifest], url.pathname, url.searchParams);
     if (!match) continue;
-    const owner = captureRuntimeStageOwner(platform, "project", { project_plugin_id: entry.id, manifest });
+    const owner = captureRuntimeStageOwner(platform, "project", { manifest });
     if (owner) return { ...match, owner, directoryEntry: entry };
   }
   return null;

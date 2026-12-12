@@ -20,7 +20,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function probe(manifestTweak?: (manifest: PluginManifest) => void) {
   const manifest = {
-    plugin_uuid: ID, name: "Frozen probe", kind: "app",
+    plugin_uuid: ID, name: "Frozen probe",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -35,7 +35,7 @@ function probe(manifestTweak?: (manifest: PluginManifest) => void) {
     async start() {
       // A method runs with `this` as the object it was defined on, as when the Runtime called it on that object directly.
       seen.self = this; seen.starts++;
-      return { kind: "app", views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] },
+      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] },
         render: () => "<p>stage</p>" }] };
     },
     async stop() {},
@@ -66,7 +66,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   assert.throws(() => { (platform.permissions as unknown[]).push({ permission: "storage:private", reason: "late" }); }, TypeError);
   assert.equal(seen.self, definition, "the plugin's method ran with `this` as its own object");
 
-  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { project_plugin_id: "frozen-probe", manifest })!;
+  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { manifest })!;
   assert.ok(owner, "the running instance owns its stage");
   assert.equal(owner.entry.manifest, platform, "the owner is judged on the platform's copy");
   const record = runtime.get(owner.install_id);
@@ -81,7 +81,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   assert.equal(supervisor.manifest(ID), platform, "the running instance keeps the same Manifest");
   assert.equal(JSON.stringify(platform), before, "and its content");
   assert.doesNotThrow(() => owner.assertCurrent(), "the owner fence still holds");
-  const again = captureRuntimeStageOwner({ runtime, supervisor }, "project", { project_plugin_id: "frozen-probe", manifest: platform })!;
+  const again = captureRuntimeStageOwner({ runtime, supervisor }, "project", { manifest: platform })!;
   assert.equal(again.install_id, owner.install_id);
   assert.equal(again.producer, owner.producer, "the same owner is judged");
   assert.deepEqual(runtime.get(owner.install_id), record, "the install record is unchanged");
@@ -101,7 +101,7 @@ test("T402 a declaration that is not plain data is not copied, and the fence kee
   assert.equal(supervisor.manifest(ID), manifest, "the platform reads the caller's object as before");
   assert.equal(isFrozenRegisteredManifest(manifest), false);
   assert.equal(Object.isFrozen(manifest), false, "nothing is frozen");
-  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { project_plugin_id: "frozen-probe", manifest })!;
+  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { manifest })!;
   assert.doesNotThrow(() => owner.assertCurrent());
   label = "Changed after capture";
   assert.throws(() => owner.assertCurrent(), code("actions.provider_changed"), "a changed serialization is still refused");

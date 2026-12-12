@@ -533,7 +533,7 @@ export const skillCatalogActions = {
 
 /**
  * Importing Skills from this machine (§6): the person's own, no MCP tool, never handed to an Agent, a workflow or a plugin. The result
- * is a content plugin signed with this Home's publisher identity and installed by the same confirmation as any package: neither action
+ * has no code entrypoint and is labelled with this Home's publisher identity and installed by the same confirmation as any package: neither action
  * enables anything (`skills.settings.set` does), and confirming asks the same protected entry `plugins.install.confirm` asks.
  */
 export const skillImportActions = {

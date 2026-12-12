@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
@@ -419,7 +420,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
       }],
       selected_id: "item_pdf",
   }));
-  assert.doesNotMatch(workbench, /data-directory-panel="shelf"/);
+  assert.doesNotMatch(workbench, new RegExp(String.raw`data-directory-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(workbench, /data-shelf-stage-shell/);
   assert.match(workbench, /data-shelf="directory"/);
   assert.match(workbench, /data-shelf-stage-group="materials"/);
@@ -437,7 +438,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /剪贴板历史/);
   assert.match(workbench, /显示全部/);
   assert.match(workbench, /单击选择，双击复制为当前/);
-  assert.match(workbench, /data-work-surface="shelf"/);
+  assert.match(workbench, new RegExp(String.raw`data-work-surface="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(workbench, /对照原文/);
   assert.match(workbench, /编辑副本/);
   assert.match(workbench, /data-shelf-edit/);
@@ -559,7 +560,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /html\[data-resolved-theme="dark"\] \[data-shelf\] \.shelf-paper \{[\s\S]*background: var\(--da-panel\)/);
   assert.match(SHELF_STYLES, /\.shelf-paper:active \{ background: var\(--da-press\); \}/);
   // No work-area stage, so no rule reaches into the workbench's plugin sections or its immersive body.
-  assert.doesNotMatch(SHELF_STYLES, /data-plugin-section="shelf"|body\.immersive-workbench/);
+  assert.doesNotMatch(SHELF_STYLES, new RegExp(String.raw`data-plugin-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|body\.immersive-workbench`));
   assert.doesNotMatch(SHELF_STYLES, /#5e6ad2|--focus:|filter: brightness/);
   const sheet = renderMolisWorkWorkbenchStylesheet();
   // Soft Workbench (DESIGN.md → Plugin identity): Shelf keeps DropAgent structure on the shared tokens —

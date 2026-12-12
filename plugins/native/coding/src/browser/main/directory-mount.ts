@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, errorMessage } from "../dom.js";
 import { sessionTitle } from "../session-title.js";
@@ -79,14 +80,14 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
       } else if (target.dataset.codingSession) {
         event.preventDefault(); const session = rows.find(row => row.session_id === target.dataset.codingSession);
         const shownTitle = session ? sessionTitle(session) : undefined;
-        if ((mouse.metaKey || mouse.ctrlKey) && host.openBeside) host.openBeside("coding", target.dataset.codingSession, shownTitle);
-        else host.openItem?.("coding", target.dataset.codingSession, shownTitle);
+        if ((mouse.metaKey || mouse.ctrlKey) && host.openBeside) host.openBeside(CODING_PLUGIN_ID, target.dataset.codingSession, shownTitle);
+        else host.openItem?.(CODING_PLUGIN_ID, target.dataset.codingSession, shownTitle);
       } else if (target.dataset.codingFilter) {
         root.querySelectorAll("[data-coding-filter]").forEach(button => button.setAttribute("aria-pressed", String(button === target))); render();
       } else if (target.hasAttribute("data-coding-search-toggle")) {
         const query = root.querySelector<HTMLElement>("[data-coding-query]"); if (query) { query.hidden = !query.hidden; target.setAttribute("aria-expanded", String(!query.hidden)); }
-      } else if (target.hasAttribute("data-coding-new")) host.openPlugin?.("coding");
-      else if (target.dataset.codingFace) host.openPlugin?.("coding");
+      } else if (target.hasAttribute("data-coding-new")) host.openPlugin?.(CODING_PLUGIN_ID);
+      else if (target.dataset.codingFace) host.openPlugin?.(CODING_PLUGIN_ID);
     };
     void action().catch(fail);
   });

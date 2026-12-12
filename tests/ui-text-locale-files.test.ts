@@ -110,17 +110,17 @@ test("FSS-53 reading a bad file while running does not throw: no pack, and the p
 
 test("FSS-70 a plugin's words are strict unless its parsed Manifest is a content pack: the language file has no say, and neither does a caller", () => {
   const withMarkup = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "<b> {count}" }) };
-  for (const kind of ["app", "integration", "native"]) assert.deepEqual(codes(manifestOf({ kind }), withMarkup), ["ui.locale_markup"], kind);
+  assert.deepEqual(codes(manifestOf(), withMarkup), ["ui.locale_markup"]);
   const marked = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "<b> {count}" }, { contentPack: true }) };
   assert.deepEqual(codes(manifestOf(), marked), ["ui.locale_markup"], "a language file cannot claim to be a content pack: its words are still checked for markup");
-  assert.deepEqual(codes(manifestOf({ kind: "content" }), withMarkup), [], "the manifest of a content pack");
+  assert.deepEqual(codes(manifestOf({ entrypoints: [] }), withMarkup), [], "the manifest of a content pack");
   assert.equal(pluginLocaleReader(manifestOf(), reader(withMarkup))!.pack("en"), null, "the running side has the same rule");
-  assert.ok(pluginLocaleReader(manifestOf({ kind: "content" }), reader(withMarkup))!.pack("en"));
+  assert.ok(pluginLocaleReader(manifestOf({ entrypoints: [] }), reader(withMarkup))!.pack("en"));
 });
 
 test("FSS-70 a content pack's word goes through createTextReader escaped once, and .text gives it as written", () => {
   const files = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "R&D {count}", "notes.main.pic": "<img onerror=x>" }), "locales/zh.json": packText("zh", { "notes.main.saved": "研发 {count}", "notes.main.pic": "图" }) };
-  const pack = pluginLocaleReader(manifestOf({ kind: "content" }), reader(files))!.pack("en")!;
+  const pack = pluginLocaleReader(manifestOf({ entrypoints: [] }), reader(files))!.pack("en")!;
   const say = createTextReader({ packs: [pack], locale: "en" });
   const picture = tryOwnedTextRef({ key: "notes.main.pic" }, WORDS)!;
   assert.equal(say(picture), "&lt;img onerror=x&gt;");
@@ -128,7 +128,7 @@ test("FSS-70 a content pack's word goes through createTextReader escaped once, a
 });
 
 test("FSS-70 a package with a placeholder that is no name is refused for a content pack too", () => {
-  assert.deepEqual(codes(manifestOf({ kind: "content" }), { ...GOOD, "locales/zh.json": packText("zh", { "notes.main.saved": "{foo bar}" }) }), ["ui.locale_placeholder"]);
+  assert.deepEqual(codes(manifestOf({ entrypoints: [] }), { ...GOOD, "locales/zh.json": packText("zh", { "notes.main.saved": "{foo bar}" }) }), ["ui.locale_placeholder"]);
 });
 
 // Everything below reads a real project directory.
@@ -299,10 +299,10 @@ test("FSS-53 FSS-60 a real bundle installation serves its words to its own autho
 test("FSS-53 built-in registrations use the same declared language files as a plugin project", () => {
   // The platform's framed surfaces (the studio, 47-1 C; Shelf, 44B) declare their files the same way, each in its own package.
   const SURFACE_PACKAGES: Record<string, string> = { "plugin-builder": "horizontal/plugin-studio", shelf: "modules/shelf" };
-  const entries = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ entry, directory: path.join("plugins/native", entry.project_plugin_id) })),
-    ...HOST_FRAMED_SURFACES.map(entry => ({ entry, directory: SURFACE_PACKAGES[entry.project_plugin_id]! }))];
+  const entries = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ entry, directory: path.join("plugins/native", entry.manifest.ui.locales!.text_prefix!) })),
+    ...HOST_FRAMED_SURFACES.map(entry => ({ entry, directory: SURFACE_PACKAGES[entry.manifest.ui.locales!.text_prefix!]! }))];
   assert.ok(entries.length > 1);
-  assert.deepEqual(HOST_FRAMED_SURFACES.map(entry => entry.project_plugin_id).sort(), Object.keys(SURFACE_PACKAGES).sort(), "a new platform surface names its package here");
+  assert.deepEqual(HOST_FRAMED_SURFACES.map(entry => entry.manifest.ui.locales!.text_prefix!).sort(), Object.keys(SURFACE_PACKAGES).sort(), "a new platform surface names its package here");
   for (const { entry, directory } of entries) {
     assert.ok(entry.manifest.ui.locales, entry.manifest.plugin_uuid);
     const available = new Set(entry.manifest.ui.locales.available);

@@ -16,7 +16,7 @@ test("the Host shares the chunked JSON buffer across routes and projects for one
   const routes = ["first", "second"];
   const definition = { ...probe.definition, manifest: { ...probe.definition.manifest, actions: [],
     routes: routes.map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}` })) },
-    start: async () => ({ kind: "app" as const, routes: routes.map(route_id => chunkedJsonRoute({ route_id, handle(request) {
+    start: async () => ({ routes: routes.map(route_id => chunkedJsonRoute({ route_id, handle(request) {
       received.push(request.body);
       return { status: 200, body: request.body };
     } })) }) };
@@ -51,7 +51,7 @@ test("W5-01-STREAM-05 repeated success, throw, cancellation and stop release eve
   // This test exercises the Runtime router alone; it needs no Host action registry or business storage binding.
   const definition = { ...probe.definition, manifest: { ...probe.definition.manifest, actions: [],
     routes: probe.definition.manifest.routes!.filter(route => route.route_id === "direct") },
-    start: async () => ({ kind: "app" as const, routes: [{ route_id: "direct", handle: (request: PluginRouteRequest) => probe.behavior.route(request) }] }) };
+    start: async () => ({ routes: [{ route_id: "direct", handle: (request: PluginRouteRequest) => probe.behavior.route(request) }] }) };
   const started = await supervisor.start([{ definition }]);
   assert.deepEqual(started.running, [probe.id], JSON.stringify(started.failed));
   const watching = openWatches(supervisor);
@@ -103,7 +103,7 @@ test("W5-01-STREAM-06 withdrawing a contribution answers a waiting plain request
   };
   const definition = { ...probe.definition, manifest: { ...probe.definition.manifest, actions: [],
     routes: probe.definition.manifest.routes!.filter(route => route.route_id === "json" || route.route_id === "direct") },
-    start: async () => ({ kind: "app" as const, routes: [{ route_id: "json", handle: plain }, { route_id: "direct", handle: streamed }] }) };
+    start: async () => ({ routes: [{ route_id: "json", handle: plain }, { route_id: "direct", handle: streamed }] }) };
   assert.deepEqual(definition.manifest.routes.map(route => [route.route_id, route.method, route.stream ?? null]), [["json", "POST", null], ["direct", "POST", "ndjson"]]);
   const started = await supervisor.start([{ definition }]);
   assert.deepEqual(started.running, [probe.id], JSON.stringify(started.failed));

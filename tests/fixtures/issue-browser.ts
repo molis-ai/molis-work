@@ -10,18 +10,18 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 export type IssueBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
-export const ISSUE_FRAME = '[data-side-body="plugin:issues/capture"] iframe';
+export const ISSUE_FRAME = `[data-side-body="plugin:${builtinPluginUuid("issues")}/capture"] iframe`;
 /**
  * The capture window only while it is shown. In the personal space its frame can be mounted hidden beside the Issues page (batch 108), so a
  * test on the page reaches the page's own frame, and a test on the capture window the window once it opens.
  */
-const SHOWN_ISSUE_FRAME = '[data-side-panel]:not([hidden]) [data-side-body="plugin:issues/capture"]:not([hidden]) iframe';
+const SHOWN_ISSUE_FRAME = `[data-side-panel]:not([hidden]) [data-side-body="plugin:${builtinPluginUuid("issues")}/capture"]:not([hidden]) iframe`;
 /**
  * Issues runs in each partition since batch 108; the chord and the Home's tab open the personal space's (R14). Its routes and its own page
  * are the personal space's.
  */
 export const ISSUES_API = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973`;
-export const ISSUES_PAGE = `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=issues`;
+export const ISSUES_PAGE = `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${builtinPluginUuid("issues")}`;
 
 /** The person has Issues in their personal space: the platform does not add it there on its own (V6). */
 export async function personalIssues(b: Pick<IssueBrowser, "web">): Promise<void> {
@@ -45,7 +45,7 @@ const SIDE_FRAME_COUNTS = `(() => { if (window !== window.top) return; const cou
 /** Real input in the opaque Issue view; a side panel retains its own trusted outer document. */
 export async function issueView(t: TestContext, b: IssueBrowser, evidence = "issue-capture", { enablePersonal = true } = {}) {
   if (enablePersonal) await personalIssues(b);
-  const child = await pluginFrameBrowser(t, b, "issues", SHOWN_ISSUE_FRAME);
+  const child = await pluginFrameBrowser(t, b, builtinPluginUuid("issues"), SHOWN_ISSUE_FRAME);
   // Counted afresh in each page: from now in this one, and from the start in every page opened after.
   await b.command("Page.addScriptToEvaluateOnNewDocument", { source: SIDE_FRAME_COUNTS }, b.sessionId);
   await b.evaluate(SIDE_FRAME_COUNTS);

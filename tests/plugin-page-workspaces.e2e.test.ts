@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, realpath } from "node:fs/promises";
@@ -94,7 +95,7 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
 
 test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one window after another window changed a different folder succeeds without losing either change", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "coding");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("coding"));
   const prefix = `/projects/${browser.projectId}`;
   const asked = join(browser.homeDirectory, "asked-folder"), elsewhere = join(browser.homeDirectory, "elsewhere-folder");
   await mkdir(asked); await mkdir(elsewhere);
@@ -120,8 +121,8 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {
     set(target,key,value){target[key]=key==='coding'?host=>{window.workspaceHost=host;return value(host)}:value;return true}
   });`);
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/?openPlugin=coding" }, browser.sessionId));
-  await browser.surfaceReady("coding"); await child.click("[data-coding-new]");
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("coding")}` }, browser.sessionId));
+  await browser.surfaceReady(builtinPluginUuid("coding")); await child.click("[data-coding-new]");
   await browser.waitFor(CODING_OPEN, 20_000);
   const before = await state();
   const [askedPath, elsewherePath] = [await realpath(asked), await realpath(elsewhere)];

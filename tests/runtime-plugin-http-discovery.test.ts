@@ -176,13 +176,13 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   let starts = 0;
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, name: "Unfamiliar",
-      kind: "app", publisher: { publisher_id: "example" },
+      publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/persist" }] },
     async start(context) {
       starts++;
-      return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
+      return { actions: [{ ...action, handle: (_caller, input) => {
         const value = (input as { value: number }).value;
         store.db.prepare("INSERT INTO unfamiliar_results (value) VALUES (?)").run(value * 2);
         return result(value);
@@ -270,11 +270,11 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     assert.ok(hostPlatform);
     const definition: PluginDefinition = {
       manifest: { plugin_uuid: pluginId, name: "Web Note",
-        kind: "app", publisher: { publisher_id: "example" },
+        publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
         capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },
-      async start(context) { return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
+      async start(context) { return { actions: [{ ...action, handle: (_caller, input) => {
         handled.push(Object.keys(input as object));
         runtime.store.db.prepare("INSERT INTO web_plugin_notes VALUES (?)").run((input as { text: string }).text);
         return { count: (runtime.store.db.prepare("SELECT count(*) AS count FROM web_plugin_notes").get() as { count: number }).count };
@@ -411,7 +411,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
 
   const original = platform.supervisor.contribution.bind(platform.supervisor);
   const form = original(FORM_PLUGIN_ID);
-  assert.ok(form?.kind === "app");
+  assert.ok(form);
   // Inject failures at the Runtime's public contribution port; each assertion still requests the production project page.
   for (const [contribution, zh, en] of [
     [null, "插件正在运行，但未提供页面", "The plugin is running but has not provided a page"],
@@ -444,7 +444,7 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   const placeholder = async (locale = "zh") => {
     const response = await request(`/projects/${one.project_id}`, { headers: { cookie: `molis_work_locale=${locale}` } });
     assert.equal(response.status, 200);
-    return (await response.text()).match(/<section\b[^>]*data-work-surface="form"[^>]*data-project-plugin-unavailable[^>]*>[\s\S]*?<\/section>/u)?.[0] ?? null;
+    return (await response.text()).match(new RegExp(String.raw`<section\b[^>]*data-work-surface="${FORM_PLUGIN_ID}"[^>]*data-project-plugin-unavailable[^>]*>[\s\S]*?<\/section>`, "u"))?.[0] ?? null;
   };
   const button = (stage: string | null) => stage?.match(/<button[^>]*data-project-plugin-restart="([a-z-]+)"[^>]*data-restart-plugin="([^"]+)"/u)?.slice(1) ?? null;
   assert.equal(await placeholder(), null, "a running Form draws its stage");
@@ -519,7 +519,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   const platform = await localHost.withProject(molisWorkHostProjectReference({ databasePath, projectId }), runtime => runningPluginPlatform(runtime.store, projectId, FORM_PLUGIN_ID));
   assert.ok(platform);
   const installId = platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!;
-  const stage = '[data-work-surface="form"][data-project-plugin-unavailable]';
+  const stage = `[data-work-surface="${FORM_PLUGIN_ID}"][data-project-plugin-unavailable]`;
   const button = stage + ' button[data-project-plugin-restart]', note = stage + ' [data-project-plugin-restart-status]';
   const requests: Array<{ url: string; method: string; token: string | string[] | undefined }> = [];
   browser.server.on("request", request => {
@@ -527,7 +527,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   });
   await platform.runtime.reportCrash(installId);
   await reloadPage();
-  await click('[data-plugin-strip] [data-work-surface-open="form"]');
+  await click(`[data-plugin-strip] [data-work-surface-open="${FORM_PLUGIN_ID}"]`);
   await waitFor(`!!document.querySelector(${JSON.stringify(button)})`);
   const pageProof = await evaluate<string>('document.querySelector("meta[name=molis-work-page-session]").content');
   assert.notEqual(pageProof, browser.controlToken, "the page sends a session proof, never the Host control credential");
@@ -549,7 +549,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: a plugin's content, even with a forged workspace/pool/placeholder, cannot borrow the shell's request");
   assert.equal(requests.length, 0);
   await evaluate("document.querySelector('#restart-forgeries').remove()");
-  await click('[data-plugin-strip] [data-work-surface-open="form"]');
+  await click(`[data-plugin-strip] [data-work-surface-open="${FORM_PLUGIN_ID}"]`);
   await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart = 'disable'`);
   await click(button);
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: an unknown operation cannot turn into release-quarantine");
@@ -587,10 +587,10 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   refuse = false;
   await evaluate("window.__samePage = true");
   await click(button); // The stage becomes the one the server draws now, in place.
-  await waitFor(`!document.querySelector(${JSON.stringify(stage)}) && !!document.querySelector('[data-work-surface="form"]')`);
+  await waitFor(`!document.querySelector(${JSON.stringify(stage)}) && !!document.querySelector('[data-work-surface="${FORM_PLUGIN_ID}"]')`);
   assert.equal(await evaluate("window.__samePage"), true, "restarted in place, not reloaded");
   assert.equal(platform.runtime.get(installId).state, "running");
-  const form = await pluginFrameBrowser(t, browser, "form");
+  const form = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
   await form.waitFor("!!document.querySelector('[data-form-new]')");
 
   // Reach real quarantine the way the Runtime still quarantines: after a crash, consecutive failed starts spend the recovery budget.
@@ -605,7 +605,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   }
   failing.mock.restore();
   await reloadPage();
-  await click('[data-plugin-strip] [data-work-surface-open="form"]');
+  await click(`[data-plugin-strip] [data-work-surface-open="${FORM_PLUGIN_ID}"]`);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart`), "release-quarantine");
   await click(button);
   await waitFor(`!document.querySelector(${JSON.stringify(stage)})`);
@@ -628,7 +628,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   const platform = await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId, FORM_PLUGIN_ID));
   assert.ok(platform);
   const original = platform.supervisor.contribution.bind(platform.supervisor), form = original(FORM_PLUGIN_ID);
-  assert.ok(form?.kind === "app");
+  assert.ok(form);
   const forged = { ...form, views: form.views?.map(view => ({ ...view, render(request: Parameters<typeof view.render>[0]) {
     return view.render(request).replace('data-form="workbench"', 'data-form="workbench" data-project-plugin-unavailable="workbench" data-home-plugin-unavailable="workbench"');
   } })) };

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -24,11 +25,11 @@ type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 interface Surface { id: string; open(browser: Browser): Promise<void>; ready: string }
 
 const visible = (selector: string) => `Boolean([...document.querySelectorAll(${JSON.stringify(selector)})].some(node => node.getClientRects().length && !node.closest('[hidden]')))`;
-const coreWorkVisible = `document.body.dataset.desktopSurface === 'goals' && ${visible('[data-goal-node-workspace][data-expanded-goal="CORE"]')}`;
-const plugin = (id: string): Surface => ({
-  id,
-  open: async ({ click, surfaceReady }) => { await click(`[data-plugin-strip] [data-plugin-id=${id}]`); await surfaceReady(id, 15_000); },
-  ready: `document.body.dataset.desktopSurface === ${JSON.stringify(id)}`,
+const coreWorkVisible = `document.body.dataset.desktopSurface === '${builtinPluginUuid("goals")}' && ${visible('[data-goal-node-workspace][data-expanded-goal="CORE"]')}`;
+const plugin = (name: string): Surface => ({
+  id: name,
+  open: async ({ click, surfaceReady }) => { await click(`[data-plugin-strip] [data-plugin-id="${builtinPluginUuid(name)}"]`); await surfaceReady(builtinPluginUuid(name), 15_000); },
+  ready: `document.body.dataset.desktopSurface === ${JSON.stringify(builtinPluginUuid(name))}`,
 });
 
 const SURFACES: Surface[] = [
@@ -70,11 +71,11 @@ const SURFACES: Surface[] = [
   {
     id: "goal-frame",
     open: async ({ click, waitFor, openGoalFrame }) => {
-      await click('[data-plugin-strip] [data-work-surface-open="goals"]');
+      await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
       await waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'", 15_000);
       await openGoalFrame('.tree-node[data-select-goal="CORE"]');
     },
-    ready: `Boolean(document.querySelector('.tab-item[aria-current][data-plugin=goals][data-tab-kind=item][data-item-id=CORE]')) && ${visible('[data-goal-frame-surface][data-frame-goal="CORE"]')}`,
+    ready: `Boolean(document.querySelector('.tab-item[aria-current][data-plugin="${builtinPluginUuid("goals")}"][data-tab-kind=item][data-item-id=CORE]')) && ${visible('[data-goal-frame-surface][data-frame-goal="CORE"]')}`,
   },
   {
     id: "goal-work",

@@ -42,7 +42,7 @@ function delegateProbe(name: string, options: { declare?: boolean; permissions?:
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
   const behavior: { handle?(context: PluginStartContext, caller: ActionExecutionContext): Promise<unknown> } = {};
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       ...(options.declare === false ? [] : [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }]),
@@ -50,7 +50,7 @@ function delegateProbe(name: string, options: { declare?: boolean; permissions?:
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
+    return { actions: [{ ...action, async handle(caller, raw) {
       seen.push(caller);
       if (behavior.handle) return behavior.handle(context, caller);
       const directive = raw as Directive, directory = context.services!.actions!.directory!;
@@ -497,7 +497,7 @@ function routeProbe(name: string) {
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       { permission: DELEGATE, reason: "Call other actions as the person who asked" }],
@@ -505,7 +505,7 @@ function routeProbe(name: string) {
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "storage:private" }],
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
+    return { actions: [{ ...action, async handle(caller, raw) {
       const directive = raw as Directive, actions = context.services!.actions!;
       const result = directive.op === "query" ? await actions.invokeQuery(directive.reference!, directive.input ?? {})
         : await actions.directory!.invoke(directive.reference!, directive.input ?? {});
@@ -583,7 +583,7 @@ function pageProbe(name: string, delegate: boolean, extraPermissions: readonly s
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the call returned" },
       ...(delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }] : []),
@@ -591,7 +591,7 @@ function pageProbe(name: string, delegate: boolean, extraPermissions: readonly s
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
+    return { actions: [{ ...action, async handle(caller, raw) {
       const directive = raw as Directive, actions = context.services!.actions!;
       const result = delegate && actions.directory ? await actions.directory.invoke(directive.reference!, directive.input ?? {}) : await actions.invoke(directive.reference as never, directive.input ?? {});
       await caller.beforeEffect();

@@ -440,7 +440,6 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   const attached = await registry.attach({
     plugin_uuid: "a7d2b72b-0aed-4273-9b68-82bb9fe11e8d",
     name: "CLI Only Fixture",
-    kind: "integration",
     publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [],
@@ -566,7 +565,7 @@ test("BLIND-28 saves an automation report only to the document plugin the person
   const bundle = codeBundle(undefined, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ services }) {
       const notes = () => JSON.parse(services.storage.get("notes") ?? "[]");
-      return { kind: "app", views: [], actions: [
+      return { views: [], actions: [
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1, handle: () => notes() },
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, version: 1, handle: (_caller, input) => {
           const id = input.request_id, rows = notes();

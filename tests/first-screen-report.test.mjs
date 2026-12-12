@@ -1,3 +1,4 @@
+import { ISSUES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-issues";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -180,7 +181,7 @@ test("FSS-BG-04 browser audit reports missed GETs and non-GETs without failing f
 test("FSS-BG-04 browser audit retains document identity for same-path streams and rejects an unsuccessful one", () => {
   const key = "chooser/en";
   const path = "/events";
-  const hidden = "/plugins/issues?side=capture";
+  const hidden = `/side/${ISSUES_PLUGIN_ID}/capture`;
   const observed = (document, frame_id) => ({ url: path, document, frame_id, method: "GET", status: 200, same_origin: true, stream: true, requested_stream: true });
   const coverage = document => [requestKey(path, document, SSE_FIRST_EVENT), { path, document, response: SSE_FIRST_EVENT }];
   const http = { [key]: { responses: Object.fromEntries([coverage("/"), coverage(hidden)]) } };
@@ -191,9 +192,9 @@ test("FSS-BG-04 browser audit retains document identity for same-path streams an
     excluded: [], registered_not_observed: [],
   });
   requests[1].stream = false;
-  assert.throws(() => auditFirstScreen(http, browser), /from \/plugins\/issues\?side=capture\]: browser returned an unexpected response type/);
+  assert.throws(() => auditFirstScreen(http, browser), new RegExp(String.raw`from ${hidden}\]: browser returned an unexpected response type`));
   requests[1].status = 403;
-  assert.throws(() => auditFirstScreen(http, browser), /from \/plugins\/issues\?side=capture\]: browser returned HTTP 403/);
+  assert.throws(() => auditFirstScreen(http, browser), new RegExp(String.raw`from ${hidden}\]: browser returned HTTP 403`));
   requests.splice(1, 1);
   assert.deepEqual(auditFirstScreen(http, browser)[key].registered_not_observed, [requestKey(path, hidden, SSE_FIRST_EVENT)]);
 });

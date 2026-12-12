@@ -53,14 +53,14 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
     scope: "project" as const, effect: "local_write" as const, audiences: ["agent" as const], permissions: [READ], subject_kinds: [],
     input_schema: { type: "object" as const }, output_schema: { type: "object" as const } } };
   const relation = (["list", "bind", "release", "create"] as const).map(role => defineTaskServesAction(role, `homebg.serves.${role}`, ["homebg_task"], `示例任务的去处（${role}）`, [READ]));
-  const definition: PluginDefinition = { manifest: { plugin_uuid: BACKGROUND_PLUGIN_ID, name: "homebg", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: BACKGROUND_PLUGIN_ID, name: "homebg",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读自己的后台任务" },
       ...(relay ? [{ permission: ACCEPTANCE_REPORT_PERMISSION, reason: "把要求交给平台" }] : [])],
     capabilities: { provides: []}, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [declared, stop, answering, events, ...relation, ...(reader ? [read] : []), ...(relay ? [relaySet] : [])] },
   async start(context: PluginStartContext) {
-    return { kind: "app", views: [], actions: [{ ...declared, async handle(caller: ActionExecutionContext) {
+    return { views: [], actions: [{ ...declared, async handle(caller: ActionExecutionContext) {
       state.calls.push({ project: caller.project_id ?? null, query_only: caller.query_only === true });
       return await state.answer(caller.project_id ?? "");
     } }, { ...stop, async handle(caller: ActionExecutionContext, input: unknown) {

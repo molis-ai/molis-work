@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -259,8 +260,8 @@ test("F-pm3-13: Pages sync allows same-project portable object links and refuses
     })),
   });
   const allowedLinks = [
-    objectLink("project", { surface: "pages", id: "doc-1", title: "中文 标题" }),
-    objectLink("project", { surface: "inbox", id: "inbox-1" }),
+    objectLink("project", { surface: PAGES_PLUGIN_ID, id: "doc-1", title: "中文 标题" }),
+    objectLink("project", { surface: builtinPluginUuid("inbox"), id: "inbox-1" }),
     objectLink("project", { kind: "pages_document", id: "doc-2" }),
   ];
   const page = a.create({ title: "带回链的文稿", body: linkBody(allowedLinks) });
@@ -272,12 +273,12 @@ test("F-pm3-13: Pages sync allows same-project portable object links and refuses
   assert.deepEqual(b.get(page.id).body, page.body);
 
   const rejectedLinks = [
-    objectLink("other", { surface: "pages", id: "doc-1" }),
-    "//evil.example/projects/project/?openPlugin=pages",
+    objectLink("other", { surface: PAGES_PLUGIN_ID, id: "doc-1" }),
+    `//evil.example/projects/project/?openPlugin=${PAGES_PLUGIN_ID}`,
     "/\\evil.example",
-    "/projects/project/../other/?openPlugin=pages",
+    `/projects/project/../other/?openPlugin=${PAGES_PLUGIN_ID}`,
     "./local.md",
-    "/projects/project/?openPlugin=pages\nfoo",
+    `/projects/project/?openPlugin=${PAGES_PLUGIN_ID}\nfoo`,
   ];
   for (const href of rejectedLinks) {
     a.update(page.id, { body: linkBody([href]) });
@@ -292,7 +293,7 @@ test("F-pm3-13: Pages sync allows same-project portable object links and refuses
     base: 1,
     operationId: "foreign-project-link",
     revision: 2,
-    value: { ...envelope, record: { ...envelope.record, body: linkBody([objectLink("other", { surface: "pages", id: "doc-1" })]) } },
+    value: { ...envelope, record: { ...envelope.record, body: linkBody([objectLink("other", { surface: PAGES_PLUGIN_ID, id: "doc-1" })]) } },
   });
   assert.equal(target.conflicts().length, 1);
   assert.equal(target.conflicts()[0]!.waiting, true);

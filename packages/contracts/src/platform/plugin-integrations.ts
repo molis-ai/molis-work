@@ -374,7 +374,7 @@ export interface PluginIntegrationDeclaration {
 }
 
 /**
- * How a source's account reads after a pull, as its integration plugin says: the label shown for the source, and any other fields the
+ * How a source's account reads after a pull, as its plugin says: the label shown for the source, and any other fields the
  * plugin keeps in the source's configuration (Gmail's scope and authorization). The Feed writes them; the Host names no integration.
  */
 export interface IntegrationAccountPresentation {
@@ -393,7 +393,7 @@ export interface SourcePresentation {
 }
 
 /**
- * What the platform gives an integration plugin for one source: references only, never a secret. The connection is the one the source
+ * What the platform gives a plugin for one source: references only, never a secret. The connection is the one the source
  * already holds, never one looked up by `service_id`. An installed package learns only whether the source has an account (`has_account`):
  * the registry hands it `connection_id` and `credential_ref` as `null` and its pulls reach the account through `ConnectorCallControl.account`
  * (S-95, C7). All shipped official integrations run through `ExtensionHost` with the same confined binding.

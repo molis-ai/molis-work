@@ -456,7 +456,7 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         const goals = context.resume?.sections.find(section => section.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891");
         const listed = [goals?.focus, ...(goals?.next ?? [])].find(item => item?.subject.id === started.goal.goal_id);
         assert.ok(listed, "the new Goal is in Goals' resume summary");
-        assert.equal(listed.url, new URL(objectLink(created.project.project_id, { surface: "goals", id: started.goal.goal_id, title: listed.title }), origin).toString());
+        assert.equal(listed.url, new URL(objectLink(created.project.project_id, { surface: builtinPluginUuid("goals"), id: started.goal.goal_id, title: listed.title }), origin).toString());
         return { goalId: started.goal.goal_id, noteId: note.event_id };
       });
 

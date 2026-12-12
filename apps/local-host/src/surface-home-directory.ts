@@ -3,7 +3,7 @@ import { ActionError, type ActionSubjectContext, type ExactActionReference } fro
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_ICON_NAMES, pluginTextOwner, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PLUGIN_ICON_NAMES, pluginTextOwner, t, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -14,7 +14,6 @@ import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { hasStoredPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { runningInstallationMatches, installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
-import { installedStageSurface } from "./installed-stage-section.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -75,7 +74,7 @@ function homeMembership(ports: DirectoryPorts) {
 
 function homeRoute(owner: RuntimeStageOwner): Route | undefined {
   const stage = projectHomeStageLocation(owner.entry.manifest, owner.view);
-  return stage ? { kind: owner.packaged ? "package" : "native", ...stage, shell: owner.entry.project_plugin_id, owner } : undefined;
+  return stage ? { kind: owner.packaged ? "package" : "native", ...stage, shell: owner.entry.manifest.plugin_uuid, owner } : undefined;
 }
 
 function formsFor(record: PluginInstanceRecord, scope: SurfaceInstallationRef["scope"], manifest: PluginManifest | undefined,
@@ -125,8 +124,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
     if (builtin && packaged) return [];
     const fixture = !builtin && !packaged ? existingPartitionPluginHost(ports.homeDirectory)?.fixtureManifest(id) : undefined;
-    const stage = builtin ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
-    const key = stage?.project_plugin_id ?? id;
+    const stage = builtin ?? (fixture ? { manifest: fixture } : undefined);
     if (!stage && !packaged) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     const wanted = partitionReachesPlugin(id, exact, membership.shown, membership.disabled, !!fixture);
@@ -136,7 +134,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     // SCS-11: a package switched off in this partition is still its member and can offer its exact installation for recovery.
     const switchedOffHere = packaged && record.state === "disabled" && membership.disabled.has(id);
     if (!wanted && !removed && !switchedOffHere) return [];
-    if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
+    if (exact && !exact.ui.views?.length) return [];
     const platform = packaged ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
     const producer = platform?.supervisor.activeInstance(id)?.source?.();
@@ -144,7 +142,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const release = packaged ? installed?.releaseFor(id) : undefined;
     const readable = !packaged || (!installed?.recoveryErrors.has(id) && installedStageReleaseMatches(record, release, exact));
     const owner = active && exact && readable
-      ? captureRuntimeStageOwner(platform, scope, { project_plugin_id: release ? installedStageSurface(release) : key, manifest: exact }) : undefined;
+      ? captureRuntimeStageOwner(platform, scope, { manifest: exact }) : undefined;
     const route = owner && sameInstalledRelease(owner.installation, record) ? homeRoute(owner) : undefined;
     const forms = formsFor(record, scope, exact, route);
     // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
@@ -154,10 +152,10 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin && !removed;
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
-    const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
+    const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
     const directory: PluginDirectoryEntry = exact
-      ? { id: route?.shell ?? key, plugin_id: id, chosen: builtin !== undefined, ...projectDirectoryWords(exact) }
-      : { id: route?.shell ?? key, plugin_id: id, name: stage?.manifest.name ?? id, chosen: builtin !== undefined, ui: { views: [] } };
+      ? { plugin_id: id, chosen: builtin !== undefined, ...projectDirectoryWords(exact) }
+      : { plugin_id: id, name: stage?.manifest.name ?? t.text("workbench.immersive-shell.plugin"), chosen: builtin !== undefined, ui: { views: [] } };
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
     return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words,
       forms, enable, unavailable }];
@@ -169,7 +167,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: typeof rawIcon === "string" ? PLUGIN_ICON_NAMES.find(icon => icon === rawIcon) : undefined },
     plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
       revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
-      home: { order: ordered.get(entry.id) ?? ordered.size, installation_generation: installation.installation_generation,
+      home: { order: ordered.get(entry.plugin_id) ?? ordered.size, installation_generation: installation.installation_generation,
         manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
         ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },
     };

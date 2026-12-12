@@ -1,5 +1,4 @@
 export const PAGES_PLUGIN_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
-export const PAGES_PROJECT_PLUGIN_ID = "pages";
 export const PAGES_ARTIFACT_TYPE_ID = "io.molis.work.pages.document";
 export const PAGES_ARTIFACT_SCHEMA_VERSION = 1;
 

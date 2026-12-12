@@ -150,7 +150,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
   await withProject(async (store, state) => {
     const failing = withContribution(state, (pluginId, real) => {
       const contribution = real as { kind?: string; views?: Array<{ descriptor: unknown }> } | undefined;
-      if (pluginId !== "920e5488-c8d1-41dc-a336-5bcfd3581a69" || contribution?.kind !== "app") return real;
+      if (pluginId !== "920e5488-c8d1-41dc-a336-5bcfd3581a69" || !contribution) return real;
       return { ...contribution, views: (contribution.views ?? []).map(view => ({ descriptor: view.descriptor, render: () => { throw new Error("the surface failed"); } })) };
     });
     const { html, unavailable } = renderProjectRuntimeStages(failing, store, { shown: SHOWN, drawn: [], model: model() });
@@ -158,8 +158,8 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
     assert.match(coding, /data-coding-workbench/);
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
-    assert.ok(unavailable.some(stage => stage.surface === "git"), "Git's own stage, which fails the same way, is the unavailable shell");
-    assert.ok(!unavailable.some(stage => stage.surface === "coding"));
+    assert.ok(unavailable.some(stage => stage.surface === builtinPluginUuid("git")), "Git's own stage, which fails the same way, is the unavailable shell");
+    assert.ok(!unavailable.some(stage => stage.surface === builtinPluginUuid("coding")));
   });
 });
 
@@ -242,7 +242,7 @@ test("RAC-449 C-10 Coding declares no cross-plugin HTML slots and Git declares n
   await withProject(async (_store, state) => {
     const coding = projectPluginPlatform(state, "4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.supervisor.contribution("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     const git = projectPluginPlatform(state, "920e5488-c8d1-41dc-a336-5bcfd3581a69")?.supervisor.contribution("920e5488-c8d1-41dc-a336-5bcfd3581a69");
-    if (coding?.kind !== "app" || git?.kind !== "app") throw new Error("Coding and Git must be running as apps");
+    if (!coding || !git) throw new Error("Coding and Git must be running");
     assert.deepEqual((coding.views ?? []).flatMap(view => view.descriptor.slots), [], "Coding opens no cross-plugin HTML splice slots");
     const gitTargets = (git.views ?? []).flatMap(view => view.descriptor.surfaces ?? []).map(surface => surface.target_slot_id);
     assert.ok(gitTargets.every(target => !target.startsWith("coding.")), `Git targets only workbench slots, got ${gitTargets.join(", ")}`);
@@ -256,7 +256,7 @@ test("RAC-2682 only the actual page owner publishes and a failed main render ado
       const seen: Array<{ pluginId: string; surface: string; page: boolean }> = [];
       const wrapped = withContribution(state, (pluginId, real) => {
         const contribution = real as { kind?: string; views?: UiContribution<StagePageModel>[] } | undefined;
-        if (contribution?.kind !== "app") return real;
+        if (!contribution) return real;
         return { ...contribution, views: contribution.views?.map(view => ({ ...view, render: (request: Parameters<typeof view.render>[0]) => {
           seen.push({ pluginId, surface: request.surface, page: Boolean(request.model.page) });
           if (pluginId === codingManifest.plugin_uuid && request.surface === "workbench") {
@@ -272,7 +272,7 @@ test("RAC-2682 only the actual page owner publishes and a failed main render ado
       assert.ok(seen.filter(entry => entry.pluginId !== codingManifest.plugin_uuid).every(entry => !entry.page), "no foreign plugin stage receives the publisher");
       if (fail) {
         assert.equal(result.page, undefined);
-        assert.ok(result.unavailable.some(entry => entry.surface === "coding"));
+        assert.ok(result.unavailable.some(entry => entry.surface === builtinPluginUuid("coding")));
       } else {
         assert.equal(result.page?.parts.title, "Actual owner");
         assert.match(result.page!.html, /data-coding-workbench/);

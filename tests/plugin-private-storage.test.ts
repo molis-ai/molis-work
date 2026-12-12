@@ -49,10 +49,10 @@ test("Plugin private storage persists opaque values, isolates installations and 
     other.storage.set("../../outside", "another plugin");
     assert.throws(() => denied.storage.get("../../outside"), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
       && error.code === "plugin.grant_denied");
-    assert.throws(() => denied.storage.set("../../outside", "overwrite"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    assert.throws(() => denied.storage.set("../../outside", "overwrite"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
     assert.equal(original.storage.get("../../outside"), value);
     await original.runtime.uninstall(original.installId);
-    assert.throws(() => original.storage.set("../../outside", "stale"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    assert.throws(() => original.storage.set("../../outside", "stale"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
     db.close();
     db = openTestSqlite(file);
     owner = new SqlitePluginPrivateStorage(db);
@@ -200,7 +200,7 @@ test("persisted running state rehydrates a plugin contribution after process res
   assert.equal(reopened.contribution(installed.install.install_id),null);
   const started = await reopened.start(installed.install.install_id);
   assert.equal(started.replayed,false);
-  assert.equal(reopened.contribution(installed.install.install_id)?.kind,"app");
+  assert.ok(reopened.contribution(installed.install.install_id));
   assert.equal((await reopened.start(installed.install.install_id)).replayed,true);
   await reopened.stop(installed.install.install_id);
   library.close();

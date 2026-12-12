@@ -55,7 +55,7 @@ test("W4-10-01 a project page's attention read carries the board cursor the Goal
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   // Wait for the first Goals action's catch-up before comparing two successive reads of a stable cursor.
   await home.web.get(`${base}/api/board`);
-  const attention = await home.web.get<Attention>(`${base}/api/attention?surface=todo`);
+  const attention = await home.web.get<Attention>(`${base}/api/attention?surface=${builtinPluginUuid("todo")}`);
   const { observed_event_cursor } = await home.web.get<{ observed_event_cursor: number }>(`${base}/api/board/cursor`);
   assert.equal(attention.board_cursor, observed_event_cursor, "the cursor is the board's own");
   assert.equal(attention.background_tasks, null, "a project page has no cross-project list: its tasks come with its line");
@@ -114,11 +114,11 @@ test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin 
     events.saveCursor({ ...cursor, revision: randomUUID(), delivered_sequence: event.sequence - 1, state: "quarantined", last_error_code: "plugin.subscriber_outcome_unknown" });
     events.saveCursor({ ...cursor, subscriber_generation: "qa022-earlier-generation", revision: randomUUID(), delivered_sequence: event.sequence, state: "idle", last_error_code: null });
   } finally { db.close(); }
-  const attention = await home.web.get<Attention>(`${base}/api/attention?surface=todo`);
+  const attention = await home.web.get<Attention>(`${base}/api/attention?surface=${builtinPluginUuid("todo")}`);
   const { pending } = await home.web.get<{ pending: Array<{ cursor: { subscriber_plugin_id: string; state: string } }> }>(`${base}/api/plugins/runtime/events`);
   assert.deepEqual(pending.map(view => [view.cursor.subscriber_plugin_id, view.cursor.state]), [["920e5488-c8d1-41dc-a336-5bcfd3581a69", "quarantined"]]);
   assert.equal(attention.plugin_events_pending, 1, "the held delivery, and only it");
-  const { notices } = await home.web.get<{ notices: unknown[] }>(`${base}/api/assistant/notices?surface=todo`);
+  const { notices } = await home.web.get<{ notices: unknown[] }>(`${base}/api/assistant/notices?surface=${builtinPluginUuid("todo")}`);
   assert.deepEqual(attention.notices, notices, "the surface's notices, as the Assistant tells them");
   const { observed_event_cursor } = await home.web.get<{ observed_event_cursor: number }>(`${base}/api/board/cursor`);
   assert.equal(attention.board_cursor, observed_event_cursor);
@@ -149,7 +149,7 @@ test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attenti
   const told = (surface: string | null) => [{ notice_id: "notice-1", kind: "reminder", surface }];
   const table = { tasks: [{ id: "task-1" }], issues: [] }, line = { events: [{ id: "event-1" }], table, issues: [] };
   let lineReads = 0;
-  const exact: Attention = { background_tasks: tasks, notices: told("todo"), plugin_events_pending: 3, board_cursor: 41, line, tasks: table };
+  const exact: Attention = { background_tasks: tasks, notices: told(builtinPluginUuid("todo")), plugin_events_pending: 3, board_cursor: 41, line, tasks: table };
   const failing = { current: null as keyof Attention | null, rejects: false };
   const fail = (part: keyof Attention) => failing.current === part && (failing.rejects ? "rejects" : "throws");
   const answer = <T>(part: keyof Attention, value: T): T | Promise<T> => {
@@ -165,7 +165,7 @@ test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attenti
     boardCursor: () => answer("board_cursor", 41) as number,
     mainline: { line: () => { lineReads++; return Promise.resolve(answer("line", line)); } },
   });
-  assert.deepEqual(await read("/api/attention?surface=todo"), exact);
+  assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), exact);
   // N42: the task panel's table is the one the line was placed with; one read of the line answers both.
   assert.equal(lineReads, 1, "the line is read once for the line and the task panel");
   assert.deepEqual((await read()).notices, told(null), "no surface asked about is the Home's notices");
@@ -175,13 +175,13 @@ test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attenti
     for (const rejects of part === "board_cursor" ? [false] : [false, true]) {
       failing.current = part; failing.rejects = rejects;
       // The task table comes with the line: an unreadable line leaves the panel with what it last showed, too.
-      assert.deepEqual(await read("/api/attention?surface=todo"), { ...exact, [part]: null, ...(part === "line" ? { tasks: null } : {}) }, `${part} ${rejects ? "rejected" : "threw"}: only it is null`);
+      assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), { ...exact, [part]: null, ...(part === "line" ? { tasks: null } : {}) }, `${part} ${rejects ? "rejected" : "threw"}: only it is null`);
     }
   }
   const partLogs = logs.filter(entry => entry.area === "attention" && entry.event === "part_failed");
   assert.deepEqual(partLogs.map(entry => entry.fields?.part).sort(), ["background_tasks", "board_cursor", "line", "notices", "plugin_events_pending"], "each failing attention reader logs once until it recovers");
   failing.current = null;
-  assert.deepEqual(await read("/api/attention?surface=todo"), exact, "a reader that answers again is read again");
+  assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), exact, "a reader that answers again is read again");
 });
 
 test("W4-10-01 QA-022 where a page has no plugins, no board or no line, those parts answer none, not a failure", async t => {

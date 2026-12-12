@@ -109,14 +109,14 @@ async function setup(t: TestContext) {
     write();
   };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: ID, name: "Scene probe", kind: "app",
+    plugin_uuid: ID, name: "Scene probe",
     publisher: { publisher_id: "sceneprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: ["storage:private", "artifact:read", "artifact:write", "model:invoke", PERMISSION].map(permission => ({ permission, reason: "场景验证" })),
     capabilities: { provides: []}, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [{ event_type_id: EVENT, type_version: 1 }], subscribes: [] }, actions: [preview.definition, ...ownDefinitions], action_scenes: [scene],
   }, event_types: [{ event_type_id: EVENT, type_version: 1, validate: payload => payload }], async start(context) {
     services = context.services;
-    return { kind: "app", views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: (caller: { beforeEffect: () => Promise<void> }) => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
+    return { views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: (caller: { beforeEffect: () => Promise<void> }) => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
       ...scene,
       bindings: () => { read("bindings"); return [binding]; },
       targets: async caller => {

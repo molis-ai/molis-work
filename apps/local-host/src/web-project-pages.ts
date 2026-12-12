@@ -60,7 +60,7 @@ function renderOwnedPageSurface(owner: RuntimeStageOwner, surface: string, stage
 
 /** A package's directory is inert in the shell. Opening its frame checks the same producer that drew it. */
 export function renderPackageDirectoryPanels(owner: RuntimeStageOwner, surfaces: readonly string[], stage: StagePageModel, data: unknown) {
-  const { project_plugin_id: id, manifest } = owner.entry;
+  const { manifest } = owner.entry, id = manifest.plugin_uuid;
   return surfaces.map(surface => {
     const html = renderOwnedPageSurface(owner, surface, stage, data, stage.request ?? {});
     const mount = { contribution_id: owner.view.descriptor.contribution_id, surface, target_slot_id: "workbench.directory" };
@@ -114,11 +114,11 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   const pageItem = owner?.packaged && installed.find(item => item.pluginId === owner.entry.manifest.plugin_uuid && item.stage);
   if (owner?.packaged && !pageItem) throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新打开");
   if (owner && pageItem) {
-    const key = owner.entry.project_plugin_id, main = projectHomeStageLocation(owner.entry.manifest, owner.view);
+    const key = owner.entry.manifest.plugin_uuid, main = projectHomeStageLocation(owner.entry.manifest, owner.view);
     if (!main) throw new ActionError("actions.unavailable", "插件没有可用的主舞台");
     const body = renderOwnedPageSurface(owner, main.surface, input.stageModel(key, view), view.stage_data?.[key], view.stage_request?.[key] ?? {});
     view = { ...view, page_stage: { owner: key, parts: { open_stage: true, title: pageItem.label },
-      html: installedStageSection({ pluginId: pageItem.pluginId, surface: key, label: pageItem.label,
+      html: installedStageSection({ pluginId: key, label: pageItem.label,
         prefix: view.route_prefix, installation: owner.installation, html: body }), before_global_search: "", after_global_search: "" } };
   }
   return { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage ? [item.stage] : [])],
@@ -289,7 +289,7 @@ export function createLocalProjectPagesHttp(ports: {
       if (!pluginServices) throw new Error("项目插件缺少统一动作服务装配");
       view = await withProjectPluginSurfaces(view, { store, projectId: options.projectId, homeDirectory, configuration: projectConfiguration ?? { plugins: view.shown_plugins ?? [] }, pluginServices, match, stageModel: declaredStageModel });
     }
-    if (!isRoot && match && !view.page_stage) view = { ...view, initial_plugin: match.owner.entry.project_plugin_id };
+    if (!isRoot && match && !view.page_stage) view = { ...view, initial_plugin: match.owner.entry.manifest.plugin_uuid };
     if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };
     else if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
     match?.owner.assertCurrent();

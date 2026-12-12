@@ -10,7 +10,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
-import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { manifestSvgIconPaths, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
@@ -69,7 +69,7 @@ function methodFilePaths(manifest: PluginManifest): string[] {
 
 export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const manifest = validated('清单', () => parsePluginManifest(payload.manifest));
-  if (manifest.kind === 'content') refuse('内容包不带代码');
+  if (declaresOnly(manifest)) refuse('内容包不带代码');
   const files = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')] as const));
   if (files.size !== payload.files.length) refuse('包内文件路径重复');
   const prompts = readPackagedPrompts(manifest, files);

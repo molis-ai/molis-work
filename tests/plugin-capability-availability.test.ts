@@ -41,11 +41,11 @@ async function startPlugin(host: LocalHost<unknown>, project: ReturnType<typeof 
   const modules = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const raw = host.client(project), contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: "b5b512e1-8353-4e20-b4ce-43168e55656b", name: "Dependency", kind: "app",
+    manifest: { plugin_uuid: "b5b512e1-8353-4e20-b4ce-43168e55656b", name: "Dependency",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: options.permissions ?? [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       ...(options.definitions ? { actions: options.definitions } : {}), ...(options.background ? { background: options.background } : {}) },
-    async start(context) { contexts.push(context); return { kind: "app", ...(options.actions ? { actions: options.actions(context) } : {}) }; },
+    async start(context) { contexts.push(context); return { ...(options.actions ? { actions: options.actions(context) } : {}) }; },
     async stop(context) { options.onStop?.(context.services!.actions!); },
   };
   const actions = { registry: host.actionRegistry(project), client: { ...host.actionClient(project), ...host.syncActionClient(project) }, project_id: project.project_id };

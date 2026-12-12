@@ -40,7 +40,7 @@ const bytesOf = base64 => Uint8Array.from(atob(base64), char => char.charCodeAt(
 export default {
   start(context) {
     const services = context.services;
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: ADD, version: 1, handle: async (caller, input) => {
         await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); });
         if (input.fileBase64) await services.ownerFiles.write(writer => { writer.mkdir("notes"); writer.writeFile("notes/hello.txt", bytesOf(input.fileBase64), "create"); });

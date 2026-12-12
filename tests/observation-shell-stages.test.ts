@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -46,7 +47,7 @@ function page() {
 
 test("OCL-07 OCL-10: what is shown, time on it per minute, and one search's stages are recorded by the shell in its project; reports wait two seconds, or leave at once when hidden", { timeout: 60_000 }, async t => {
   const p = page();
-  p.show({ surface: "pages", id: "doc-1" });
+  p.show({ surface: builtinPluginUuid("pages"), id: "doc-1" });
   p.second(); p.scroll(); p.second(); p.second();
   assert.equal(p.sent.length, 0, "nothing is sent before the two seconds are up");
   p.timers();
@@ -59,12 +60,12 @@ test("OCL-07 OCL-10: what is shown, time on it per minute, and one search's stag
   search.presented([a, b], { scope: "all", more: false });
   search.chosen(b, 1);
   search.locate("requested", b, undefined, { away: false });
-  search.locate("visible", b, undefined, { surface: "todo" });
-  search.locate("highlighted", b, undefined, { surface: "todo" });
+  search.locate("visible", b, undefined, { surface: builtinPluginUuid("todo") });
+  search.locate("highlighted", b, undefined, { surface: builtinPluginUuid("todo") });
   const left = p.records.interaction("search");
   left.presented([a], { scope: "project", more: false });
   left.dismissed();
-  p.show({ surface: "todo", id: "task-9" });
+  p.show({ surface: builtinPluginUuid("todo"), id: "task-9" });
   p.second();
   p.hide();
   assert.equal(p.sent.at(-1)!.keepalive, true, "a hidden page sends what it holds at once");
@@ -107,9 +108,9 @@ test("OCL-07: a locate's loading and return stages are recorded for the chosen i
   search.presented([a], { scope: "project" });
   search.chosen(a, 0);
   search.locate("requested", a, undefined, { away: false });
-  search.locate("loading", a, undefined, { away: false, surface: "pages" });
-  search.locate("visible", a, undefined, { surface: "pages" });
-  search.locate("highlighted", a, undefined, { surface: "pages" });
+  search.locate("loading", a, undefined, { away: false, surface: builtinPluginUuid("pages") });
+  search.locate("visible", a, undefined, { surface: builtinPluginUuid("pages") });
+  search.locate("highlighted", a, undefined, { surface: builtinPluginUuid("pages") });
   p.records.returned();
   p.records.returned();
   p.timers();

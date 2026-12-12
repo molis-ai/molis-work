@@ -25,12 +25,11 @@ const uuidFor = (id: string) => uuids.get(id) ?? uuids.set(id, randomUUID()).get
  * (the deletion reads only that library's `deletion`), under its own id.
  */
 function declaringEntry(id: string, deletion: { label: string; order?: number }): BuiltinPluginEntry {
-  const template = catalog.find(entry => entry.project_plugin_id === "work-brief");
+  const template = catalog.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("work-brief"));
   assert.ok(template);
   const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
-  return { ...template, project_plugin_id: id,
-    manifest: { ...template.manifest, plugin_uuid: uuidFor(id), databases: { partition: library } } } as BuiltinPluginEntry;
+  return { ...template, manifest: { ...template.manifest, plugin_uuid: uuidFor(id), databases: { partition: library } } } as BuiltinPluginEntry;
 }
 
 /** A Home directory that has no registry yet in this process: the registry is made from the catalog the first time it is asked for. */
@@ -72,11 +71,11 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.
     const declared = catalog.flatMap(entry => {
       const label = entry.manifest.databases?.partition?.deletion?.label;
-      return label ? [{ id: entry.project_plugin_id, label }] : [];
+      return label ? [{ id: entry.manifest.plugin_uuid, label }] : [];
     });
-    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "feed", "form", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"]);
-    assert.deepEqual(catalog.filter(entry => "project_data" in entry).map(entry => entry.project_plugin_id), []);
-    for (const entry of declared) assert.equal(owners.find(owner => owner.id === builtinPluginUuid(entry.id))?.label, entry.label, entry.id);
+    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "feed", "form", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"].map(builtinPluginUuid).sort());
+    assert.deepEqual(catalog.filter(entry => "project_data" in entry).map(entry => entry.manifest.plugin_uuid), []);
+    for (const entry of declared) assert.equal(owners.find(owner => owner.id === entry.id)?.label, entry.label, entry.id);
   });
 });
 

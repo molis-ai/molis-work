@@ -29,7 +29,6 @@
 
 - **远程目录索引与官方上架审核**：插件市场目前展示内置目录与本地已装包；独立远程插件市场与签名/审核服务按 `BL-058` 后续规划，不进本机运行期。
 - **Windows 原生隔离沙箱**：Windows（`win32`）的 AppContainer / Job Object 隔离属后续跨端规划（当前 `win32` 按 `extension_host.unsupported_platform` 明确拒绝）。
-- **完整第三方轮询集成（自定义 `service_id` 接入 Feed）**：第三方集成包声明自定义 `service_id` 尚不能直接接入 Feed 账号来源（V-BASE-01）。
 
 ## 2. 原则
 
@@ -77,7 +76,7 @@ Manifest 中会改变跨插件默认接线的两类声明，在安装预览里�
 - **进程与页面边界（`S-extension-host-isolation`）**：`index.mjs` 在 `ExtensionHost` 的 worker 里启动，按 Manifest 登记动作、视图与声明；`client.mjs` 在 `srcdoc` iframe 内载入。存储、网络、模型与跨插件动作全部经由宿主隔离通道，每次调用复核调用方、统一权限服务与 `beforeEffect()`（`C-09`）。插件代码不得在宿主主进程执行、不得私自写盘或越权读代码根之外的文件、不得绕过 `services.connections` 触发 SSRF（`C-04`）、不得在 `srcdoc` 帧内载入他插件代码或任意内联脚本（`C-05`）。
 - **平台支持**：macOS（Seatbelt `sandbox-exec` + Node `--permission`）与 Linux（`bwrap` 外层隔离 + Node `--permission`，缺工具 fail-closed `extension_host.runtime_unavailable`）均运行同一单 `ExtensionHost` 进程；其他未支持平台（如 Windows）按 `extension_host.unsupported_platform` 拒绝启动。
 - **`methods`（技能）与 `agent` 提示词**：外部包声明的 `methods`（`skills/<id>/SKILL.md`）与内置插件走同一条注册、冻结与撤销路径，彻底去除技能版本号与业务条数硬顶（仅保留 `[L5]` 物理/DoS 防护）。
-- **`kind: "integration"`**：与内置集成共享同一套 Manifest 声明；自定义 `service_id` 接入 Feed 见 V-BASE-01。
+- **服务和来源**。同一代码包可同时声明 `connection_services`、`integrations` 和 `actions`，启动时返回 `sources[integration_id]` 与动作处理器。账号来源通过本次拉取的 `control.account` 请求已授权的地址，凭据由宿主附加。随应用提供的插件和服务 ID 保留，安装包的连接固定到原声明方。
 
 ## 6. 市场入口与未来演进
 

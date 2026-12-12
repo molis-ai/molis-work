@@ -375,24 +375,23 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
       assert.ok(projectPluginPlatforms(state).length > 0, "Runtime 必须实际启动，不能仅将 app 插件从检查中排除");
       // A plugin's market words are its Manifest's `summary` since W5-02 PR-B (B2); the registration no longer carries them.
       const shipped = BUILTIN_PLUGIN_CATALOG.filter(entry => Boolean(entry.manifest.summary));
-      const packed = new Set(BUILTIN_PLUGIN_WORKBENCH.map(pack => pack.project_plugin_id));
+      const packed = new Set(BUILTIN_PLUGIN_WORKBENCH.map(pack => pack.plugin_uuid));
       for (const entry of shipped) {
-        if (packed.has(entry.project_plugin_id)) continue;
-        assert.equal(entry.manifest.kind, "app", `${entry.project_plugin_id} 缺少静态装配`);
+        if (packed.has(entry.manifest.plugin_uuid)) continue;
+        assert.equal(entry.manifest.entrypoints.length > 0, true, `${entry.manifest.plugin_uuid} 缺少静态装配`);
         const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
-        assert.ok(platform, `${entry.project_plugin_id} 未启动分区实例`);
-        assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running", entry.project_plugin_id);
+        assert.ok(platform, `${entry.manifest.plugin_uuid} 未启动分区实例`);
+        assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running", entry.manifest.plugin_uuid);
         const contribution = platform.supervisor.contribution(entry.manifest.plugin_uuid);
-        assert.equal(contribution?.kind, "app");
-        if (contribution?.kind !== "app") throw new Error(`${entry.project_plugin_id} 未返回 app 贡献`);
+        assert.ok(contribution);
         for (const view of entry.manifest.ui.views ?? []) {
           assert.ok(contribution.views?.some(actual => actual.descriptor.contribution_id === view.contribution_id),
-            `${entry.project_plugin_id} 缺少声明的页面 ${view.view_id}`);
+            `${entry.manifest.plugin_uuid} 缺少声明的页面 ${view.view_id}`);
         }
       }
       // The platform's own framed surfaces (the studio, 47-1 C) are packed too, from the platform's list rather than the catalog.
       const owners = [...shipped, ...HOST_FRAMED_SURFACES];
-      for (const id of packed) assert.ok(owners.some(entry => entry.project_plugin_id === id), `${id} 是孤立的静态装配`);
+      for (const id of packed) assert.ok(owners.some(entry => entry.manifest.plugin_uuid === id), `${id} 是孤立的静态装配`);
     } finally {
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);
       store.close();

@@ -3,7 +3,7 @@ export type { TodoUiModel, TodoUiPrimitives, TodoUiSurface } from "./ui.js";
 export { TODO_STYLES } from "./styles.js";
 export { TODO_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { createTodoPlugin } from "./plugin.js";
-export { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID, todoManifest } from "./manifest.js";
+export { TODO_PLUGIN_ID, todoManifest } from "./manifest.js";
 export { ownTodoStores, TodoStore, TODO_DATABASE } from "./store.js";
 export { todoDue, todoOverviewRow } from "./overview.js";
 export { todoSync, todoCollection } from './replication.js';

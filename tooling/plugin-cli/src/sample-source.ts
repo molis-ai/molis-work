@@ -51,7 +51,7 @@ export function sampleStateMachine(pluginId: string): StateMachineDeclaration<"e
 }
 
 /** Uses only the packed public SDK, never repository implementation paths. */
-export const samplePluginSource = `import { definePlugin, defineAction, definePollingIntegrationPlugin, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+export const samplePluginSource = `import { definePlugin, defineAction, pollingSource, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -124,38 +124,57 @@ export default definePlugin({
         }] };
       },
     };
-    const polling = definePollingIntegrationPlugin({ manifest, createProvider: () => provider });
-    // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
-    return { ...await polling.start(context), state_machines: [resultMachine.describe()], actions: [
-      defineAction(healthAction, () => provider.health()).handler,
-      bindOwnerPluginAction(context, readAction, () => { const saved = savedResult(); return { count: saved?.count ?? 0, latest: saved ? resultAt(saved.version_uuid) : null }; }),
-      bindOwnerPluginAction(context, publishAction, () => publishResult()),
-      // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
-      bindArtifactPreview(previewAction, resultType.artifact_type_id, artifact => ({
-        media_type: "text/markdown", text: "# " + artifact.payload.title + "\\n\\nResult " + artifact.payload.sequence + "\\n",
-      })),
-    ] };
+    const source = manifest.integrations?.find(entry => entry.kind === "source");
+    const statusAction = definition("status");
+    const scheduleAction = definition("reminders.schedule");
+    const readStatus = () => {
+      const count = Number(storage.get("delivered-count") ?? "0");
+      return {
+        delivered_count: Number.isSafeInteger(count) && count >= 0 ? count : 0,
+        last_entry_key: storage.get("last-entry-key"),
+      };
+    };
+    return {
+      ...(source ? { sources: { [source.integration_id]: pollingSource({ manifest, createProvider: () => provider }) } } : {}),
+      state_machines: [resultMachine.describe()],
+      async onDue(delivery, dueContext) {
+        dueContext.beforeEffect();
+        const current = readStatus();
+        storage.set("delivered-count", String(current.delivered_count + 1));
+        storage.set("last-entry-key", delivery.entry_key);
+        const title = storage.get("reminder-title:" + delivery.entry_key) ?? delivery.entry_key;
+        return { reminder: { title } };
+      },
+      actions: [
+        bindActionHandler(statusAction, () => readStatus()),
+        bindActionHandler(scheduleAction, input => {
+          const entry = services.due.register({ entry_key: input.entry_key, due_at: input.due_at });
+          if (input.title?.trim()) {
+            storage.set("reminder-title:" + entry.entry_key, input.title.trim());
+          }
+          return entry;
+        }),
+        defineAction(healthAction, () => provider.health()).handler,
+        bindOwnerPluginAction(context, readAction, () => { const saved = savedResult(); return { count: saved?.count ?? 0, latest: saved ? resultAt(saved.version_uuid) : null }; }),
+        bindOwnerPluginAction(context, publishAction, () => publishResult()),
+        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
+        bindArtifactPreview(previewAction, resultType.artifact_type_id, artifact => ({
+          media_type: "text/markdown", text: "# " + artifact.payload.title + "\\n\\nResult " + artifact.payload.sequence + "\\n",
+        })),
+      ],
+    };
   },
 });
 `;
 
-/** Permissions declared by the generated `kind: "app"` plugin scaffold. */
-export function appSamplePermissions(owner: string): PluginPermissionDeclaration[] {
-  return [
-    { permission: "storage:private", reason: "Save private state for this app plugin", reason_text: { key: `${owner}.permission.storage-private.reason` } },
-    { permission: "ui:register", reason: "Show the app plugin page in the workbench", reason_text: { key: `${owner}.permission.ui-register.reason` } },
-  ];
-}
-
-/** Actions declared by the generated `kind: "app"` plugin scaffold (`status` + `reminders.schedule`). */
-export function appSampleActions(pluginId: string): ActionDefinition[] {
+export function reminderActions(pluginId: string): ActionDefinition[] {
   return [
     {
       capability_id: `${pluginId}.status`,
       operation: "query",
       action: {
-        title: "Read app status",
-        description: "Read the last delivered reminder and total count recorded by this app plugin.",
+        title: "Read reminder status",
+        description: "Read the last delivered reminder and total count recorded by this plugin.",
         kind: "query",
         effect: "read",
         scope: "project",
@@ -206,63 +225,3 @@ export function appSampleActions(pluginId: string): ActionDefinition[] {
     },
   ];
 }
-
-/** Self-contained `kind: "app"` scaffold using `services.due`, `onDue`, `services.storage`, and `services.ui`. */
-export const appSamplePluginSource = `import { definePlugin, bindActionHandler } from "@molis-ai/molis-work-plugin-sdk";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import manifest from "./manifest.json" with { type: "json" };
-
-export default definePlugin({
-  manifest,
-  async start(context) {
-    const services = context.services;
-    if (!services?.storage) throw new Error("This sample requires the Molis Work application Host");
-    const storage = services.storage;
-    const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_uuid + "." + name);
-    const statusAction = definition("status");
-    const scheduleAction = definition("reminders.schedule");
-    const readStatus = () => {
-      const count = Number(storage.get("delivered-count") ?? "0");
-      return {
-        delivered_count: Number.isSafeInteger(count) && count >= 0 ? count : 0,
-        last_entry_key: storage.get("last-entry-key"),
-      };
-    };
-    services.ui?.register({
-      descriptor: {
-        contribution_id: manifest.ui.contributions[0],
-        kind: "primary-page", label: manifest.name, slots: [],
-        surfaces: [{ surface_id: "main", target_slot_id: "plugin.main", format: "html" }],
-      },
-      render() {
-        const current = readStatus();
-        return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.delivered", { count: current.delivered_count }) + "</p></section>";
-      },
-    });
-    return {
-      kind: "app",
-      actions: [
-        bindActionHandler(statusAction, () => readStatus()),
-        bindActionHandler(scheduleAction, input => {
-          const entry = services.due
-            ? services.due.register({ entry_key: input.entry_key, due_at: input.due_at })
-            : { entry_key: input.entry_key, due_at: input.due_at };
-          if (input.title?.trim()) {
-            storage.set("reminder-title:" + entry.entry_key, input.title.trim());
-          }
-          return entry;
-        }),
-      ],
-      async onDue(delivery, dueContext) {
-        dueContext.beforeEffect();
-        const current = readStatus();
-        storage.set("delivered-count", String(current.delivered_count + 1));
-        storage.set("last-entry-key", delivery.entry_key);
-        const title = storage.get("reminder-title:" + delivery.entry_key) ?? delivery.entry_key;
-        return { reminder: { title } };
-      },
-    };
-  },
-});
-`;
-

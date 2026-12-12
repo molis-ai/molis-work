@@ -121,7 +121,7 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
     model: model(),
   });
   assert.equal(directory, "");
-  assert.doesNotMatch(directory, /data-directory-panel="schedule"/);
+  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("schedule")}"`));
   const empty = render({
     contribution_id: SCHEDULE_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -134,7 +134,7 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(empty, /<section[^>]*data-schedule-create-pane[^>]*hidden>/);
   assert.doesNotMatch(empty, /data-schedule-create-dialog/);
   assert.doesNotMatch(empty, /这里只负责闹钟/);
-  assert.doesNotMatch(empty, /data-directory-panel="schedule"/);
+  assert.doesNotMatch(empty, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("schedule")}"`));
   const populated = render({
     contribution_id: SCHEDULE_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -143,7 +143,7 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(populated, /data-schedule-row/);
   assert.match(populated, /叫醒成功/);
   assert.match(populated, /其他插件的提醒/);
-  assert.match(populated, /data-work-surface="schedule"/);
+  assert.match(populated, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("schedule")}"`));
   const failed = render({ contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, surface: 'workbench',
     model: model({ jobs: [job({ last_wakeup: { ...job().last_wakeup!, status: 'failed', detail: '原安装身份需要确认 <legacy>' } })] }) });
   assert.match(failed, /叫醒失败/);
@@ -256,10 +256,10 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
 test("启用 Schedule 后导航出现且没有第二列目录", () => {
   const rail = railEntries(["goals", "inbox", "schedule", "feed"].map(builtinPluginUuid)).map((entry) => [entry.surface, entry.label, entry.glyph]);
   assert.deepEqual(rail, [
-    ["goals", "Goals", "target"],
-    ["inbox", "Inbox", "inbox"],
-    ["schedule", "Schedule", "timer"],
-    ["feed", "Feed", "rss"],
+    [builtinPluginUuid("goals"), "Goals", "target"],
+    [builtinPluginUuid("inbox"), "Inbox", "inbox"],
+    [builtinPluginUuid("schedule"), "Schedule", "timer"],
+    [builtinPluginUuid("feed"), "Feed", "rss"],
     ["artifacts", "成果", "package"],
     ["sessions", "外部会话", "history"],
   ]);
@@ -276,7 +276,6 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
       goals: [],
       relations: [],
       goal_tree_proposals: [],
-      
     },
     project: { project_id: "project-schedule", display_name: "闹钟" },
     projects: [{ project_id: "project-schedule", display_name: "闹钟" }],
@@ -301,11 +300,11 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
     stage_data: { [builtinPluginUuid("schedule")]: { jobs: [job()], tasks: [] } },
   } as MolisWorkWebView;
   const html = renderMolisWorkWeb(view);
-  assert.match(html, /data-work-surface-open="schedule"/);
-  assert.doesNotMatch(html, /data-directory-open="schedule"/);
-  assert.match(html, /data-work-surface="schedule" data-work-surface-label="Schedule"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("schedule")}"`));
+  assert.doesNotMatch(html, new RegExp(`data-directory-open="${builtinPluginUuid("schedule")}"`));
+  assert.match(html, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("schedule")}" data-work-surface-label="Schedule"`));
   const documents = [...html.matchAll(/<script type="application\/json" data-plugin-document>([^<]+)<\/script>/g)].map(match => JSON.parse(match[1]!));
-  assert.ok(documents.some(document => /data-work-surface="schedule"/.test(document) && /data-schedule-job-id="job-1"/.test(document)), 'the actual Schedule projection is inert until mounted in its isolated frame');
+  assert.ok(documents.some(document => new RegExp(String.raw`data-work-surface="${builtinPluginUuid("schedule")}"`).test(document) && /data-schedule-job-id="job-1"/.test(document)), 'the actual Schedule projection is inert until mounted in its isolated frame');
 });
 
 // Moved here from the Schedule task grant tests, whose grants are gone (batch 113 P3a, D-23): what of them is still Schedule's own.
@@ -388,7 +387,6 @@ async function startedSchedule() {
       assert.equal(job, "schedule-reconcile"); work = callback; return { done: Promise.resolve(), cancel: unused };
     } },
   } } as never);
-  if (started.kind !== "app") throw new Error("expected app contribution");
   assert.ok(work);
   return {
     told: () => told, stopping: () => { stopping = true; }, revokeOnRegister: () => { revokeOnRegister = true; },

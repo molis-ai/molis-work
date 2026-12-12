@@ -311,7 +311,7 @@ test("Artifact navigation and export retain the selected catalog Project", async
 test("Goal context embeds explicit exact Artifact relations and refreshes owner state without mutating facts", async (t) => {
   const { store, library, get, surface } = await fixture(t);
   const documentPath = "/goals/V1";
-  const empty = pluginDocument(await (await get(documentPath)).text(), "goals");
+  const empty = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
   assert.doesNotMatch(empty, /artifact-embed|data-placement-input-fixed|<h3>交付物<\/h3>/);
   const first = library.artifacts.commands.registerVersion(registration()).artifact;
   const second = library.artifacts.commands.registerVersion(registration({ version: 2,
@@ -334,7 +334,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   const beforeEdges = ledger.query.list(access);
   const beforeArtifacts = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID);
-  const page = pluginDocument(await (await get(documentPath)).text(), "goals");
+  const page = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
   // Deliverables are the card under 「完成要求」; inputs, fixed here, are listed with the Goal's other inputs (五.1, one entry).
   assert.match(page, /<h3>交付物<\/h3>/);
   assert.match(page, /v2 · 交付物</);
@@ -362,11 +362,11 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, version_uuid: first.version_uuid,
     actor_id: "report-owner", reason: "Source disconnected" });
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: second.version_uuid, actor_id: "report-owner" });
-  const changed = pluginDocument(await (await get(documentPath)).text(), "goals");
+  const changed = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
   assert.match(changed, /固定的第 1 版<\/span><small>这一版现在不可用 · Source disconnected<\/small>/);
   assert.match(changed, /这个版本已归档/);
   ledger.commands.remove(access, "input", "Owner removed the input association");
-  const removed = pluginDocument(await (await get(documentPath)).text(), "goals");
+  const removed = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
   assert.match(removed, /v2 · 交付物</);
   const unknown = await get("/goals/missing");
@@ -411,11 +411,11 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
   const start = async (name: string, schema_version: number, title: string, binding_signature: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
       preview: { capability_id: preview.capability_id } };
-    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, publisher: { publisher_id: "example" },
+    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, name, publisher: { publisher_id: "example" },
       actions: [preview], artifacts: { produces: [{ ...type, title_text: { key: word } }], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "producer" } },
     }));
-    const definition: PluginDefinition = { manifest, async start() { return { kind: "app", actions: [{ ...preview, handle: () => ({ kind: "text", text: "Original" }) }] }; } };
+    const definition: PluginDefinition = { manifest, async start() { return { actions: [{ ...preview, handle: () => ({ kind: "text", text: "Original" }) }] }; } };
     const fixture = { definition, localePacks: () => pluginLocaleReader(manifest, path => path === "locales/en.json"
       ? JSON.stringify({ format_version: 1, owner: id, locale: "en", messages: { [word]: title } }) : null) };
     const home = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
@@ -484,7 +484,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     assert.match(html, /data-artifact-business-preview/);
     assert.match(html, /原任务结果/);
     assert.match(html, /在 Coding 打开原对象/);
-    assert.ok(html.includes("openPlugin=coding") && html.includes("openItem=session-fixed"));
+    assert.ok(html.includes(`openPlugin=${builtinPluginUuid("coding")}`) && html.includes("openItem=session-fixed"));
     assert.doesNotMatch(html, /<script>attack\(\)<\/script>|href="javascript:/);
   }
   assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, {version_uuid:original.version_uuid}), original);

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -317,7 +318,7 @@ test("a project work finds, reads and — after the person approves the exact in
     () => reply(undefined, "Saved the note."),
   ]);
   try {
-    const sent = await f.service.send({ text: "Save a note saying hello", request_id: "req-00000001", context: { source: { surface: "pages", title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
+    const sent = await f.service.send({ text: "Save a note saying hello", request_id: "req-00000001", context: { source: { surface: builtinPluginUuid("pages"), title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
     assert.equal(sent.outcome, "started");
     assert.deepEqual(sent.work.scope, { kind: "project", project_id: "project" });
     await until(() => f.requests[0], "first model request");
@@ -1779,7 +1780,7 @@ test("a card a page prepared from the person's selection is checked like the Ass
   const card = { title: "记到笔记", summary: "把选中的一句存进项目笔记", reference: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" },
     input: { text: "会后 24 小时内发纪要" }, editable: ["text"], source_object: { kind: "pages_document", id: "doc-7", version: 3, title: "周会纪要" },
     materials: [{ title: "周会纪要（选中）", text: "会后 24 小时内发纪要" }] };
-  const source = { surface: "pages", title: "Pages" };
+  const source = { surface: builtinPluginUuid("pages"), title: "Pages" };
   try {
     const before = f.requests.length;
     const placed = await f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
@@ -1821,7 +1822,7 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
   const f = await fixture(t, []);
   const card = { title: "记到笔记", summary: "把选中的一句存进项目笔记", reference: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" },
     input: { text: "会后 24 小时内发纪要" }, source_object: { kind: "pages_document", id: "doc-7", version: 3, title: "周会纪要" } };
-  const source = { surface: "pages", title: "Pages" };
+  const source = { surface: builtinPluginUuid("pages"), title: "Pages" };
   const scope = f.project.project_id;
   const work = (actor_id: string, extra: Record<string, unknown> = {}) => f.store.create({ actor_id, title: "进行中的工作", scope, origin: null, project_ref: f.project, ...extra });
   try {
@@ -2164,7 +2165,7 @@ test("after find-capabilities the next request types each found capability's inp
     () => reply(undefined, "There are no notes yet."),
   ]);
   try {
-    const sent = await f.service.send({ text: "How many notes are there?", request_id: "req-00000601", context: { source: { surface: "pages", title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
+    const sent = await f.service.send({ text: "How many notes are there?", request_id: "req-00000601", context: { source: { surface: builtinPluginUuid("pages"), title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "completion");
     type Sent = { tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
     const input = (body: Sent, tool: string) => body.tools.find(one => one.name === tool)?.input_schema?.properties?.input;

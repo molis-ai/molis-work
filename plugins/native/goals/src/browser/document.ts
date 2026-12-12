@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOAL_NOT_FOUND } from "../document-routes.js";
 import { failureOf } from "./dom.js";
@@ -26,7 +27,7 @@ export function documentClient(host: DocumentHost) {
     template.innerHTML = String(html || "").trim();
     const nextView = template.content.querySelector("[data-goal-view]");
     if (!nextView) throw new Error(globalThis.t.text("goals.document-client.incomplete-response"));
-    (documentPane.querySelector('[data-work-surface="goals"]') || documentPane).replaceChildren(nextView);
+    (documentPane.querySelector('[data-goal-surface]') || documentPane).replaceChildren(nextView);
     afterReplace();
   };
 
@@ -41,7 +42,7 @@ export function documentClient(host: DocumentHost) {
     indicator.dataset.goalDocumentLoading = "true";
     indicator.setAttribute("role", "status");
     indicator.textContent = globalThis.t.text("goals.document-client.loading-goal");
-    (documentPane.querySelector('[data-work-surface="goals"]') || documentPane).prepend(indicator);
+    (documentPane.querySelector('[data-goal-surface]') || documentPane).prepend(indicator);
   };
 
   const loadGoalDocument = async (goalId: string): Promise<boolean | null> => {
@@ -59,7 +60,7 @@ export function documentClient(host: DocumentHost) {
           const code = res.body && typeof res.body === "object" && "code" in res.body ? String((res.body as { code?: unknown }).code || "") : "";
           if (res.status === 404 && code === GOAL_NOT_FOUND) {
             if (recordGone) recordGone(goalId);
-            else document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: "goals", itemId: goalId } }));
+            else document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: GOALS_PLUGIN_ID, itemId: goalId } }));
           }
           showError(globalThis.t.text("goals.document-client.load-failed"));
           return false;
@@ -77,7 +78,7 @@ export function documentClient(host: DocumentHost) {
       // A Goal this project no longer has (Goals' own not-found, not any 404): its tab stays, struck through, and its pane says why.
       if (failure.status === 404 && failure.code === GOAL_NOT_FOUND) {
         if (recordGone) recordGone(goalId);
-        else document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: "goals", itemId: goalId } }));
+        else document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: GOALS_PLUGIN_ID, itemId: goalId } }));
       }
       // A refusal, a missing Goal included, keeps the one copy this read has always shown; an unreachable Host says so.
       showError((failure.status ? "" : failure.message) || globalThis.t.text("goals.document-client.load-failed"));

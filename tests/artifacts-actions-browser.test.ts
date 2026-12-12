@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { writeFile, mkdir } from "node:fs/promises";
@@ -54,7 +55,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`);
   await evaluate(`document.querySelector('[data-artifact-attach-target] select').value = ${JSON.stringify(target)}`);
   await click("[data-artifact-attach-target-form] button[type=submit]");
-  await waitFor("Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin=\"goals\"][data-workbench-item-id=\"V1\"]'))");
+  await waitFor(`Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin="${builtinPluginUuid("goals")}"][data-workbench-item-id="V1"]'))`);
   // A fixed input is listed with the Goal's other inputs (artifact-positioning 五.1, one entry), opening its exact version.
   const fixedInput = `Boolean(document.querySelector('[data-goal-inputs] [data-placement-input-fixed] [data-workbench-item-id="/artifacts/versions/${exact!.version_uuid}"]'))`;
   await visit("/goals/V1");

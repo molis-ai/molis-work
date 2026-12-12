@@ -24,8 +24,8 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
       return { form, submission: store.submit(form.id, { original: answer }), kept };
     } finally { store.close(); }
   })();
-  const child = await pluginFrameBrowser(t, browser, "form");
-  const next = `/projects/${project}/?openPlugin=form`;
+  const child = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  const next = `/projects/${project}/?openPlugin=${FORM_PLUGIN_ID}`;
   const seconds = new Date(submission.submitted_at).getUTCSeconds().toString().padStart(2, "0");
   // An open form is its own page and the list sits behind it, so another form is reached through back (read once the reloaded
   // client is connected); a row's form is open once the editor stands and the row is marked, and only then do its tabs belong to it.
@@ -85,18 +85,18 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const browser=await openGoalBrowser(t,true,undefined,async prompt=>{modelCalls++;assert.match(prompt,/常用工具/);return JSON.stringify(/内部同事/.test(prompt)
     ?{status:"done",questions:[{title:"你最常用的工具是什么？",type:"text"}]}
     :{status:"needs_input",why:"先确认问卷给谁填",questions:[{id:"audience",prompt:"给谁填？",options:[{label:"内部同事",recommended:true},{label:"外部客户"}]}]});}, undefined, undefined, { chrome });if(!browser)return;
-  const {evaluate,waitFor,click}=await pluginFrameBrowser(t,browser,"form");
+  const {evaluate,waitFor,click}=await pluginFrameBrowser(t,browser,FORM_PLUGIN_ID);
   const {command,sessionId,navigate,reloadPage,origin,projectId,homeDirectory}=browser;
   const read=()=>{const store=openFormStore(homeDirectory,projectId!);try{const forms=store.list();return {forms,submissions:forms[0]?store.listSubmissions(forms[0].id):[]};}finally{store.close();}};
   const idle=()=>waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   const saved=()=>waitFor("['已保存','已发布'].includes(document.querySelector('[data-form-editor-status]').textContent)");
   const input=async(selector:string,value:string)=>evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   const open=async()=>{
-    await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
-    if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form'){
-      await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
+    await browser.waitFor(`document.querySelector('[data-work-surface-open="${FORM_PLUGIN_ID}"]')`);
+    if(await browser.evaluate('document.body.dataset.desktopSurface')!==FORM_PLUGIN_ID){
+      await browser.click(`[data-plugin-strip] [data-work-surface-open="${FORM_PLUGIN_ID}"]`);
     }
-    await browser.waitFor("document.body.dataset.desktopSurface === 'form'");
+    await browser.waitFor(`document.body.dataset.desktopSurface === '${FORM_PLUGIN_ID}'`);
   };
   const output=reviewEvidenceUrl("action-service/");await mkdir(output,{recursive:true});
   const screenshot=async(name:string)=>{
@@ -105,7 +105,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   };
   await command('Emulation.setDeviceMetricsOverride',{width,height:width===390?844:950,deviceScaleFactor:1,mobile:width===390},sessionId);
   await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]},sessionId);
-  await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=form`},sessionId));await open();
+  await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`},sessionId));await open();
   await click('[data-form-new]');await idle();const id=read().forms[0]!.id;
   await input('[data-form-title]','实际问卷');await saved();
   // Each question is created by the real editor, including stable option IDs.
@@ -278,12 +278,12 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
 
 test('Form unavailable model keeps local question creation usable',{timeout:45_000},async t=>{
   const browser=await openGoalBrowser(t,true,undefined,null, undefined, undefined, { chrome });if(!browser)return;
-  const {evaluate,waitFor,click}=await pluginFrameBrowser(t,browser,"form");
+  const {evaluate,waitFor,click}=await pluginFrameBrowser(t,browser,FORM_PLUGIN_ID);
   const {command,sessionId,navigate,origin,projectId}=browser;
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:950,deviceScaleFactor:1,mobile:false},sessionId);
-  await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=form`},sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
-  if(await browser.evaluate('document.body.dataset.desktopSurface')!=='form')await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
+  await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`},sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${FORM_PLUGIN_ID}"]')`);
+  if(await browser.evaluate('document.body.dataset.desktopSurface')!==FORM_PLUGIN_ID)await browser.click(`[data-plugin-strip] [data-work-surface-open="${FORM_PLUGIN_ID}"]`);
   await click('[data-form-new]');await waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   assert.equal(await evaluate("document.querySelector('[data-form-generate-ai]').disabled"),true);
   assert.match(await evaluate<string>("document.querySelector('[data-form-ai-reason]').textContent"),/模型/);
@@ -294,13 +294,13 @@ test('Form unavailable model keeps local question creation usable',{timeout:45_0
 test("BSH-01 Form reads its only fixed version after losing the committed HTTP response", { timeout: 45_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
-  const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "form");
+  const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
   const { command, sessionId, navigate, origin, projectId, homeDirectory, store } = browser;
   assert.ok(projectId);
   await browser.setViewport(1440, 950);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=form` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=form]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "form") await browser.click('[data-plugin-strip] [data-work-surface-open=form]');
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${FORM_PLUGIN_ID}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== FORM_PLUGIN_ID) await browser.click(`[data-plugin-strip] [data-work-surface-open="${FORM_PLUGIN_ID}"]`);
   const idle = () => waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   await click('[data-form-new]');
   await idle();

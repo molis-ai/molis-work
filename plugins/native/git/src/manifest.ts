@@ -13,8 +13,6 @@ const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const CODING_RUN_UPDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated";
 const CODING_FILE_CHANGED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.file-changed";
 const CODING_WORKSPACE_INVALIDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.workspace-invalidated";
-/** What the project database stores for this Plugin. */
-export const GIT_PROJECT_PLUGIN_ID = "git";
 
 export const GIT_WORKSPACE_INPUT_PORT = "workspace";
 export const GIT_RUN_CHANGESET_INPUT_PORT = "run-changeset";
@@ -37,7 +35,6 @@ export const gitManifest: PluginManifest = {
   plugin_uuid: GIT_PLUGIN_ID,
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
-  kind: "app",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

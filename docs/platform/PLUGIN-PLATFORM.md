@@ -11,7 +11,8 @@
 - 官方可安装生态由官方发布并审核；第三方源码由用户自行构建和安装。
 - 本地 Plugin 默认个人安装、个人数据、不同步。Team 共享是后续方向（Team/Server 目前没有正式实现，见 [SSOT](../SSOT-MATRIX.md)），届时也须用户在 Plugin 内明确选择 Team Project。
 - Team Plugin 将由 Team 决定在 Server 上安装和授权；它不能远程安装用户本地 Plugin 或取得个人权限。
-- 每个插件以 UUID 识别。同一 UUID 的不同内容经本人预览确认后替换，继续使用同一安装。
+- 每个插件只用 `manifest.plugin_uuid` 标识。同一 UUID 的不同内容经本人预览确认后替换，继续使用同一安装。
+- 目录条目的 `plugin_id`、工作台页面、`open.surface`、侧栏 `/side/<plugin_uuid>/<view>`、设置、看板和插件资源地址都用这个值。界面取视图标题或插件名。没有 Manifest 的平台页面用 `PLATFORM_SURFACES` 的编号。
 
 ## 3. 能力与内容交换
 
@@ -75,11 +76,11 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 `expected_reference` 比较预览时的原输出，避免旧确认覆盖其他选择；当前已经是目标引用时重试直接返回。连线层持久保存当前引用，沿原输入图投递给声明兼容类型的消费者。生成新版本始终读取端口原 Artifact 身份的最新版本，选择另一成果或旧版本不会回退生成序号。它不替代消费插件的界面、处理流程或业务验收，也不赋予消费者执行权限。
 
-## 5. Native 与 Integration Plugin
+## 5. 插件按声明提供能力
 
-Native Plugin 是一级产品入口，组合 Module API 和 UI；它不吸收 Module implementation。所有内置插件都由应用清单登记；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
+插件可以组合公开 API 和 UI，不依赖 Module 的内部实现。所有内置插件都由应用清单登记；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
 
-Integration Plugin 把 Provider 的 Manifest、Local/Server entry、设置 UI、Connector/Listener/Signal/Action Adapter 放在一起。Host 只看 Contract 和 Receipt，不包含 GitHub/Gmail 等 provider 条件分支。
+同一份 Manifest 可以用 `connection_services` 声明服务、用 `integrations` 关联来源、用 `actions` 登记动作，同时提供视图和设置。宿主逐项检查同一个 `PluginContribution`，来源按 `sources[integration_id]` 绑定。没有代码入口的插件只交付声明和内容。见[开发示例](PLUGIN-DEVELOPMENT.md#在同一插件中提供服务来源和动作)。
 
 ### 状态机声明
 

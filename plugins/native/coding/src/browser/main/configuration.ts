@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingIntentOptions } from "../../composer-labels.js";
 import { el, errorMessage } from "../dom.js";
@@ -75,7 +76,7 @@ export function chooseIntent(page: Page, value: string) {
  */
 export function retitle(page: Page, id: string, before: string | undefined | false, after: string | undefined | false) {
   const { host, root } = page;
-  if (id && id === page.s.current && before && after && before !== after && root.getBoundingClientRect().width > 0) host.openItem("coding", id, after);
+  if (id && id === page.s.current && before && after && before !== after && root.getBoundingClientRect().width > 0) host.openItem(CODING_PLUGIN_ID, id, after);
 }
 
 /** The runtime's roles decide which kinds of round the composer offers. */

@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { assertPluginLocales, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
 import { manifestAdvisories, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocaleSetProblem } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { packageFileReader, readLocaleFileOrNull } from "./package-files.js";
 
 /** Return the effective manifest. An authoring caller may also collect notes about the JSON as written and any readable code. */
@@ -12,7 +12,7 @@ export async function validatePluginManifestFile(filePath: string, report?: (not
   const manifest = parsePluginManifest(authored);
   if (report) {
     const files = new Map<string, string>();
-    if (manifest.kind !== "content") {
+    if (!declaresOnly(manifest)) {
       const read = await packageFileReader(dirname(filePath)).catch(() => null);
       const entries = manifest.entrypoints.map(({ entrypoint }) => entrypoint.replace(/^\.\//u, ""));
       if (read) for (const path of new Set([...entries, PLUGIN_PACKAGE_FILES.client])) {

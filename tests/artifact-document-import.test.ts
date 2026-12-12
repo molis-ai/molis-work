@@ -221,7 +221,7 @@ test("QEA-80: schema 1 imports stay exact through restart, download and continue
   const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(),
     body: JSON.stringify({ reference: { version_uuid: saved.version_uuid }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(continued.status, 201, await continued.clone().text());
-  assert.equal((await continued.json()).open.surface, "pages");
+  assert.equal((await continued.json()).open.surface, PAGES_PLUGIN_ID);
 
   for (const blocked of [futurePath, `/api${futurePath}/file`]) {
     const refused = await get(blocked);
@@ -868,7 +868,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work" as const, summary: "A document source a package declares",
       auth_kind: "token" as const, auth: { methods: [{ kind: "token" as const, label: "Doc import token" }] }, capabilities: [{ label: "文档导入", fulfillment: "live" as const }] };
     const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", name: "Doc import fixture",
-      kind: "integration" as const, publisher: { publisher_id: "io.example" },
+      publisher: { publisher_id: "io.example" },
       entrypoints: [{ deployment: "local" as const, entrypoint: "./plugin.mjs" }],
       permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" as const }, connection_services: [service],

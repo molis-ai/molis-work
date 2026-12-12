@@ -4,14 +4,14 @@ import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { pagesContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { IMPORTED_DOCUMENT_READ_TYPES } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID, PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION } from "./contract.js";
+import { PAGES_PLUGIN_ID, PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION } from "./contract.js";
 import { PAGES_UI_CONTRIBUTION_ID } from "./ui.js";
 import { pagesSkills } from "./skills.js";
 import { PAGES_DATABASE } from "./database.js";
 import { pagesSyncDeclaration } from './sync-declaration.js';
 import { PAGES_SUBJECT_KIND, pagesPresentation } from "./presentation.js";
 
-export { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID };
+export { PAGES_PLUGIN_ID };
 
 const PAGES_BODY_BYTES = 1_000_000;
 /** An import carries the uploaded files themselves (base64), up to a hundred of them. */
@@ -26,7 +26,6 @@ export const pagesManifest: PluginManifest = {
   summary: "写文档，可导出 Markdown / PDF。", summary_text: { key: "pages.directory.summary" },
   // Offered to other Agents for business work; bodies in ./skills.ts.
   methods: pagesSkills.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
-  kind: "native",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Declaration order is match order: the fixed paths come before the ones that take a document id.

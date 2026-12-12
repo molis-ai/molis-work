@@ -16,7 +16,7 @@ import { withPageText } from "./fixtures/page-text.js";
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("RAC-2340 platform Artifact navigation and declared surfaces remain reachable without any project Plugins", () => withPageText("zh", [], () => {
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "artifacts"), false);
+  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.manifest.plugin_uuid === "artifacts"), false);
   const nav = railEntries([], []);
   assert.deepEqual(nav.map(entry => [entry.id, entry.chosen]), [["artifacts", false], ["sessions", false]]);
   const tabs = clientPluginDirectory([]);
@@ -40,7 +40,7 @@ test("RAC-2341 resolved registrations cannot take the platform key or replace it
   assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG), []);
   const alias = ["arti", "facts"].join("");
   const first = BUILTIN_PLUGIN_CATALOG[0]!;
-  assert.match(catalogProblems([{ ...first, project_plugin_id: alias }]).join("\n"), /project key belongs to the platform/u);
+  assert.match(catalogProblems([{ ...first, manifest: { ...first.manifest, plugin_uuid: alias } }]).join("\n"), /id belongs to the platform/u);
   const host = createWorkbenchUiHost([]), before = host.list();
   assert.throws(() => host.register({ ...artifactBrowserUiContribution, descriptor: { ...artifactBrowserUiContribution.descriptor, plugin_id: "ea99aaa1-4179-4f08-861a-8ad6299c344d" } }), { code: "ui_host.contribution_conflict" });
   assert.deepEqual(host.list(), before);
@@ -81,7 +81,6 @@ test("RAC-2342: the Module keeps all 17 actions and the platform provider and pr
   assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "成果");
   assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", binding_signature: "official-artifacts-binding" });
   assert.equal(module.ARTIFACTS_PLUGIN_ID, "system.artifacts");
-  assert.equal(module.ARTIFACTS_PROJECT_PLUGIN_ID, "artifacts");
   assert.deepEqual(module.ARTIFACTS_HOME_STORE, { path: "artifacts" });
   const version_uuid = "1de46e12-502c-4534-a71a-4e200aab62dc";
   const url = module.artifactVersionPath({ version_uuid });

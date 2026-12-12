@@ -81,7 +81,7 @@ test("file entries page by kind and id with a revision over every entry; preview
 
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
-  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", name: "侧栏样例", kind: "native",
+  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", name: "侧栏样例",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
@@ -168,9 +168,9 @@ test("real Host: the file tab lists and previews plugin files through the action
   const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", name: "新插件",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-    async start() { return { kind: "app", actions: [
+    async start() { return { actions: [
       { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", folder: ["资料"], media_type: "text/plain", size: 12, updated_at: null, open: null }]) },
       { ...content, handle: () => fileContentOf({ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", media_type: "text/plain", text: "新插件自己的文件内容" }) },
     ] }; } });
@@ -218,9 +218,9 @@ test("real Host: the file tab lists and previews plugin files through the action
 
     // A plugin's side tab renders for a plugin the project enables (灵光); a view that is not there answers the panel's frame
     // with a sentence, not a JSON body.
-    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`);
+    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`);
     assert.equal(sideTab.status, 200);
-    assert.match(await sideTab.text(), /data-side-view="lingguang\/side"/u);
+    assert.match(await sideTab.text(), new RegExp(String.raw`data-side-view="${builtinPluginUuid("lingguang")}\/side"`, "u"));
     const gone = await fetch(`${origin}/projects/${a.project_id}/side/nothing/side`);
     assert.equal(gone.status, 404);
     assert.match(gone.headers.get("content-type") ?? "", /text\/html/u);
@@ -234,10 +234,10 @@ test("real Host: the file tab lists and previews plugin files through the action
     await membership(true);
     const hiddenSources = (await get("/api/side/files/sources")).body.sources as typeof sources;
     assert.ok(!hiddenSources.some(source => source.plugin_id === pages.plugin_id), "a hidden plugin lists no files");
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 404);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 404);
     await membership(false);
     assert.ok(((await get("/api/side/files/sources")).body.sources as typeof sources).some(source => source.plugin_id === pages.plugin_id));
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 200);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 200);
     void randomUUID;
   } finally {
     await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());
@@ -258,9 +258,9 @@ test("BSH-13 one request answers every source's first page: a failing source doe
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, sourceKinds, `${name} 来源`, [`${name}:read`]);
     const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), name,
-      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-      async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
+      async start() { return { actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
         called[name]++;
         if (name === "broken") throw new ActionError("actions.service_unavailable", "这个来源暂时读不到");
         return Array.from({ length: 501 }, (_, n) => ({ subject: { kind: `${name}-file`, id: `f${n}` }, revision: "1", title: `第${n}份.txt`, folder: ["资料"], media_type: "text/plain", size: 1, updated_at: null, open: null }));
@@ -309,7 +309,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
 
 test("a Plugin names the websites it uses in the side panel browser as exact origins, and the author's check prints them", async () => {
   const manifest = (permissions: unknown[]) => ({
-    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", name: "Sites", kind: "integration",
+    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", name: "Sites",
     publisher: { publisher_id: "local-developer" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   });

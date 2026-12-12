@@ -6,7 +6,7 @@ import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modul
 import { ARTIFACT_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
 import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
-import { builtinPluginByManifestId, pluginSurface } from "./plugin-registry.js";
+import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 
 type Declares = { artifacts: Pick<PluginManifest["artifacts"], "produces">; process_items?: PluginManifest["process_items"] };
@@ -38,7 +38,7 @@ export function projectArtifactDeclaration(db: PluginRuntimeDatabase, version: A
   const known = views.some(view => view.knownPluginIds().includes(id));
   const manifest = installation?.manifest ?? (known ? undefined : offlineBuildManifest(db, id));
   if (!manifest) return undefined;
-  const source = artifactManifestSource(manifest, pluginSurface(manifest));
+  const source = artifactManifestSource(manifest);
   const declaration = artifactTypeDeclarations([{ ...source, artifacts: { ...source.artifacts, produces: source.artifacts.produces.filter(sameType) } }]).get(artifactTypeDeclarationKey(id, version.artifact_type_id));
   return declaration && { ...declaration, provider_id: installation?.provider ?? id };
 }

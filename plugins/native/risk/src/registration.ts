@@ -1,6 +1,5 @@
-import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { RISK_CLIENT_FACTORY_SCRIPT } from "./client.js";
-import { RISK_PROJECT_PLUGIN_ID } from "./identity.js";
 import { riskManifest } from "./manifest.js";
 import { createRiskPlugin } from "./plugin.js";
 import { riskUiContribution } from "./ui.js";
@@ -16,9 +15,8 @@ export const registration: PluginRegistration = {
   factory_export: "createRiskPlugin",
 };
 
-/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
-export const workbench: BuiltinPluginWorkbench = {
-  project_plugin_id: RISK_PROJECT_PLUGIN_ID,
+/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+export const workbench: PluginWorkbenchRegistration = {
   order: 27,
   contributions: [riskUiContribution], clientFactory: RISK_CLIENT_FACTORY_SCRIPT,
 };

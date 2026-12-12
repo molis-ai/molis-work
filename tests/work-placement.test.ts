@@ -400,7 +400,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),
         { ...goalReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id;
           if (id !== project + "-goal") throw new ActionError("goals.not_found", "目标不存在");
-          return subjectContext({ subject: { kind: "goal", id }, revision: "1", title: project === "q4" ? "Q4 发布评审" : "整理访谈", content: "", attached_to: [{ kind: "goal", id }], open: { surface: "goals", id } }); } }] });
+          return subjectContext({ subject: { kind: "goal", id }, revision: "1", title: project === "q4" ? "Q4 发布评审" : "整理访谈", content: "", attached_to: [{ kind: "goal", id }], open: { surface: builtinPluginUuid("goals"), id } }); } }] });
   }
   f.notes.set("n1", { id: "n1", project: "q4", title: "发布说明", body: "", version: 1 });
   await f.service.attach({ kind: "note", id: "n1", project_id: "q4" }, "q4", { kind: "goal", id: "q4-goal" });

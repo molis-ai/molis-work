@@ -1,3 +1,4 @@
+import { INBOX_PLUGIN_ID } from "./identity.js";
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
@@ -14,7 +15,7 @@ export const inboxContentActions = { ...workflowActions, receive: invalidateAfte
 
 export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox 事项", ["inbox:read"]);
 /** System search: open entries by title, reason and source. The related material's body stays with its owner (Feed keeps it encrypted). */
-const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox 事项", surface: "inbox", glyph: "inbox" }], "Inbox 事项", ["inbox:read"]);
+const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox 事项", surface: INBOX_PLUGIN_ID, glyph: "inbox" }], "Inbox 事项", ["inbox:read"]);
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
 export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
 const REASON_TEXT: Readonly<Record<string, string>> = { manual: "手动加入", source_rule: "来源规则加入", goal_decision: "目标待决定", source_fault: "来源故障", artifact_out_failed: "成果发出失败" };
@@ -91,7 +92,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
       const summary = [REASON_TEXT[entry.reason] ?? entry.reason, item?.source_label, item?.summary, typeof entry.detail?.message === "string" ? entry.detail.message : ""].filter(Boolean).join(" · ").slice(0, 600);
       const key = attentionEntryKey(entry);
       return { subject: { kind: "inbox_entry", id: key }, revision: searchRevisionOf([String(entry.revision), entry.status, title, summary]), title, summary,
-        updated_at: entry.updated_at, content: "summary", open: { surface: "inbox", id: key } };
+        updated_at: entry.updated_at, content: "summary", open: { surface: INBOX_PLUGIN_ID, id: key } };
     });
   }), bindActionHandler(inboxSubjectAction, async (input, caller) => {
     const entry = ports.entry(input.subject_id);
@@ -101,6 +102,6 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
     const key = attentionEntryKey(entry), current = ports.entry(key);
     if (!sameInboxEntry(current, entry)) throw new ActionError("actions.subject_changed", "事项在读取期间已变化");
     return subjectContextPage({ subject: { kind: "inbox_entry", id: key }, revision: `${entry.revision}:${related.revision}`,
-      title: related.title, content: related.content, truncated: related.truncated, open: { surface: "inbox", id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) }, input, caller);
+      title: related.title, content: related.content, truncated: related.truncated, open: { surface: INBOX_PLUGIN_ID, id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) }, input, caller);
   })];
 }

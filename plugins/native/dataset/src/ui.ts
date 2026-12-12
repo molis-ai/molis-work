@@ -1,3 +1,4 @@
+import { DATASET_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -22,7 +23,6 @@ export interface DatasetUiModel {
 export const datasetUiDescriptor: UiContributionDeclaration = {
   contribution_id: DATASET_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "dataset",
   label: "Dataset",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -47,7 +47,7 @@ export const datasetUiContribution: UiContribution<DatasetUiModel> = {
 
 export function renderDatasetWorkbench(_model: DatasetUiModel): string {
   return renderPluginStageShell({
-    surface: "dataset",
+    surface: DATASET_PLUGIN_ID,
     label: "Dataset",
     dataset: "dataset",
     body: `

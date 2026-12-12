@@ -21,7 +21,7 @@ test("RAC-2682 the declared Goals refresh surface returns content without docume
       { collection: view, selection, selected: null, presentation_states: view.goals.map(item => ({ goal_id: item.goal.goal_id, status: "open" })) }, { goal_id: goalId });
     assert.doesNotMatch(html, /<(?:!doctype\b|\/?(?:html|head|body)\b)/iu);
     assert.match(html, /^\n    <div data-refresh-tree-chrome/u);
-    assert.match(html, /<section data-document-pane><section data-work-surface="goals">/u);
+    assert.match(html, new RegExp(String.raw`<section data-document-pane><section data-work-surface="${builtinPluginUuid("goals")}">`, "u"));
     assert.match(html, new RegExp('data-goal-view="' + goalId + '"', "u"));
     assert.match(html, /<dialog[^>]+data-create-dialog/u);
     assert.match(html, /<script id="molis-work-data" type="application\/json">/u);
@@ -136,11 +136,11 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const pageResponse = await fetch(`${served.origin}/projects/${project.project_id}/goals/${goal.goal_id}`);
   assert.equal(pageResponse.status, 200);
   const html = await pageResponse.text();
-  const goalsHtml = pluginDocument(html, "goals");
+  const goalsHtml = pluginDocument(html, builtinPluginUuid("goals"));
   assert.doesNotMatch(html, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, "SLIM-06: Goals stage stays inside its inert plugin document, never inline in shell DOM");
   assert.equal((goalsHtml.match(/data-goal-canvas-shell(?=[\s>])/g) ?? []).length, 1, "the actual Runtime stage is not drawn again from the catalog");
   assert.match(html, /<title>Declared stage selection · Molis Work<\/title>/);
-  assert.match(html, /data-desktop-surface="goals"/);
+  assert.match(html, new RegExp(String.raw`data-desktop-surface="${builtinPluginUuid("goals")}"`));
   assert.match(html, /data-board-view="current"/);
   const chip = (page: string, goalId: string) => page.match(new RegExp('data-goal-id="' + goalId + '"[^>]*>[\\s\\S]*?class="mw-presentation mw-presentation--chip"([\\s\\S]*?)</div>', "u"))?.[1] ?? "";
   assert.match(chip(goalsHtml, subjects[0]!.id), /等你决定|Needs your decision/u);

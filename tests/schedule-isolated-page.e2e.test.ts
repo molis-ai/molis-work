@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,11 +18,11 @@ test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens,
   // hides the directory chrome (the shard 4 failure). Set the size the test describes before looking for the button.
   await browser.setViewport(1440, 900);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
-  const child = await pluginFrameBrowser(t, browser, "schedule");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("schedule"));
   const api = `/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const open = async () => {
-    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
-    await browser.surfaceReady("schedule");
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
+    await browser.surfaceReady(builtinPluginUuid("schedule"));
   };
   await open();
   assert.equal(await child.evaluate("(()=>{try{return Boolean(parent.document)}catch(error){return error.name}})()"), "SecurityError");
@@ -85,7 +86,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
-  const child = await pluginFrameBrowser(t, browser, "schedule");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("schedule"));
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const actions = typedActionClient(browser.localHost!.actionClient(ref));
@@ -101,8 +102,8 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
     await runningPartitionPlatformServices(browser.homeDirectory)!.timer.fire(new Date(due + 1000));
   };
   const row = (id: string) => `[data-schedule-row][data-schedule-task-id="${id}"]`, detail = (id: string) => `[data-schedule-detail="${id}"]`;
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
-  await browser.surfaceReady("schedule");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
+  await browser.surfaceReady(builtinPluginUuid("schedule"));
   await child.waitFor(`document.querySelector('${row(first.task_id)}')?.getClientRects().length > 0`, 20_000);
   // Marks this page: a reload would lose it.
   await child.evaluate("window.__scheduleStayed = true");
@@ -162,7 +163,7 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
-  const child = await pluginFrameBrowser(t, browser, "schedule");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("schedule"));
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const actions = typedActionClient(browser.localHost!.actionClient(ref));
@@ -182,8 +183,8 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
     await child.waitFor("!document.querySelector('[data-schedule-create-pane]').hidden");
     return child.evaluate<Form>(form);
   };
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
-  await browser.surfaceReady("schedule");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
+  await browser.surfaceReady(builtinPluginUuid("schedule"));
   await child.waitFor(`document.querySelector('${row(once.task_id)}')?.getClientRects().length > 0`, 20_000);
 
   const oneOff = await edit(once.task_id);
@@ -207,7 +208,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
-  const child = await pluginFrameBrowser(t, browser, "schedule");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("schedule"));
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   // The changes below come through Schedule's actions as the Assistant's or an MCP client's would, not through the page.
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
@@ -236,9 +237,9 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   // Hold the sole stream before the Host receives its cursor. The page has already drawn Alpha when the action renames it.
   await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/events", requestStage: "Request" }] }, browser.sessionId);
   const checked = holding(url => url.pathname === "/api/events");
-  const loading = browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
+  const loading = browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
   await loading;
-  await browser.surfaceReady("schedule");
+  await browser.surfaceReady(builtinPluginUuid("schedule"));
   await child.waitFor(`document.querySelector('${row(alpha.task_id)}')?.getClientRects().length > 0`, 20_000);
   await child.evaluate("window.__scheduleStayed = true");
   const first = await within(checked, "the shell did not attach its event stream");
@@ -331,8 +332,8 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
     if (pageDocument(url)) redundantPageReads += 1;
   });
   try {
-    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
-    await browser.surfaceReady("schedule");
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
+    await browser.surfaceReady(builtinPluginUuid("schedule"));
     // Reload may restore Alpha's selected detail (collapsing the directory list), or show its row in the list.
     await child.waitFor(`document.querySelector('${row(alpha.task_id)}')?.getClientRects().length > 0 || document.querySelector('${detail(alpha.task_id)}:not([hidden])')?.getClientRects().length > 0`, 20_000);
     await within(connected.promise.then(() => "open"), "the shell did not reconnect");

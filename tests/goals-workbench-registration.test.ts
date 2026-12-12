@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { compactClientScript } from "../scripts/client-literals.mjs";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
@@ -14,7 +15,7 @@ const count = (text: string, part: string) => text.split(part).length - 1;
 
 test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registration, not embedded into shared shell sheets", () => {
   const sheet = renderMolisWorkWorkbenchStylesheet(), rules = goals.stylesheet!;
-  const own = pluginOnDemandStylesheet("goals") ?? "";
+  const own = pluginOnDemandStylesheet(builtinPluginUuid("goals")) ?? "";
   assert.equal(Object.hasOwn(goals, "stylesheetLayer"), false, "PEQ-08: Goals has no beneath-shell special layer");
   assert.equal(Object.hasOwn(goals, "stylesheetPrefixes"), false, "113-B1: Goals has no compile-time stylesheetPrefixes hook");
   assert.deepEqual(registration.manifest.ui.record_row, { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" });

@@ -1,3 +1,4 @@
+import { WORKFLOWS_PLUGIN_ID } from "./model.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -22,7 +23,6 @@ export interface WorkflowsUiModel {
 export const workflowsUiDescriptor: UiContributionDeclaration = {
   contribution_id: WORKFLOWS_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "workflows",
   label: "workflows.page.title",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -49,7 +49,7 @@ export const workflowsUiContribution: UiContribution<WorkflowsUiModel> = {
 export function renderWorkflowsWorkbench(_model: WorkflowsUiModel): string {
   const t = uiText;
   return renderPluginStageShell({
-    surface: "workflows",
+    surface: WORKFLOWS_PLUGIN_ID,
     label: uiText.text("workflows.page.title"),
     dataset: "workflows",
     extraAttrs: 'data-wf-mode="list"',

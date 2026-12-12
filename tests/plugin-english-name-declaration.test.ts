@@ -8,7 +8,7 @@ import {
   renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { builtinMarketDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 installHostUiText();
 const primitives = { readText: t.text, escapeHtml, icon: (name: string) => `<svg data-icon="${name}"></svg>` };
@@ -17,7 +17,7 @@ const PREFIXES: Record<string, string> = { [LEDGER]: "ledger", [STAGE]: "stage" 
 const view = (pluginId: string, id: string, slot: string, title: string, extra: Record<string, unknown> = {}) =>
   ({ view_id: id, slot, title, contribution_id: `${pluginId}.${id}`, icon: "list", ...extra });
 const manifestOf = (id: string, name: string, views: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, locales = true) => ({
-  plugin_uuid: id, name, kind: "app",
+  plugin_uuid: id, name,
   publisher: { publisher_id: "example" },
   entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -85,7 +85,7 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
       enabledPluginIds: () => records.map(item => item.plugin_uuid), state: () => ({ status: "running" }),
       manifest: id => records.find(item => item.plugin_uuid === id),
     }));
-    assert.equal(directory.find(entry => entry.id === LEDGER)?.name, "Publisher’s ledger name");
+    assert.equal(directory.find(entry => entry.plugin_id === LEDGER)?.name, "Publisher’s ledger name");
     // A5 places a plugin on the rail or island only when its UUID is enabled in this project.
     const members = records.map(item => item.plugin_uuid), rail = railEntries(members, directory);
     assert.ok(!railEntries([], directory).some(entry => entry.id === LEDGER));
@@ -95,7 +95,7 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
     assert.equal(rail.find(entry => entry.id === unknown.plugin_uuid)?.label, "原视图", "a registration of the same prefix cannot supply this instance's words");
     assert.ok(!JSON.stringify(directory).includes("title_text"));
   });
-  const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ id: "raw", plugin_id: "a41f5b85-a5ae-4822-9161-967d8a5aa365", name: "  A\u0007B  ", chosen: false, ui: { views: [
+  const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ plugin_id: "a41f5b85-a5ae-4822-9161-967d8a5aa365", name: "  A\u0007B  ", chosen: false, ui: { views: [
     { view_id: "nav", slot: "navigator", title: "😀".repeat(100) }, { view_id: "isle", slot: "island", title: "\u0007" }, { view_id: "other", slot: "navigator", title: 5 },
   ] } }));
   const [clean] = sanitizePluginDirectory([raw]);
@@ -113,9 +113,10 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
     const rail = renderPluginRail(primitives, enabled, directory), market = renderPluginMarket(primitives, directory);
     const extend = renderPickerExtend(primitives, [], true);
     for (const [id, name] of Object.entries(names)) {
-      assert.equal(titles[id], name);
+      const key = id === "artifacts" ? id : id === "plugin-builder" ? BUILDER_PLUGIN_ID : builtinPluginUuid(id);
+      assert.equal(titles[key], name);
       assert.match(id === "plugin-builder" ? extend : rail, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
-      if (pluginMarketCards(directory).some(card => card.surface === id)) assert.ok(market.includes(`<h2>${name}</h2>`), id);
+      if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h2>${name}</h2>`), id);
     }
     assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
       ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");
@@ -126,14 +127,14 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
 test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through a round trip", () => {
   for (const entry of BUILTIN_PLUGIN_CATALOG) {
     const roundTrip = parsePluginManifest(JSON.parse(JSON.stringify(entry.manifest)));
-    if (entry.project_plugin_id in en) assert.ok(roundTrip.name_text, entry.project_plugin_id);
+    if (entry.manifest.ui.locales!.text_prefix! in en) assert.ok(roundTrip.name_text, entry.manifest.ui.locales!.text_prefix!);
   }
 });
 
 test("RAC-1727 RAC-2732-2 publisher names are escaped in the rail and absent from the placement-only JSON", () => runWithLocale("en", () => {
   const evil = '<img src=x onerror="alert(1)">';
   const manifest = parsePluginManifest(manifestOf(LEDGER, "原名", [view(LEDGER, "nav", "navigator", "导航", { title_text: { literal: evil } })], {}, false));
-  const projected = { ...projectDirectoryWords(manifest), id: LEDGER, plugin_id: LEDGER, chosen: false };
+  const projected = { ...projectDirectoryWords(manifest), plugin_id: LEDGER, chosen: false };
   const rendered = renderPluginRail(primitives, [LEDGER], pluginDirectoryFor([projected]));
   assert.doesNotMatch(rendered, /<img src=x/u);
   assert.match(rendered, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/u);

@@ -67,6 +67,6 @@ test("the check catches a leftover reference in a branch that rarely runs", () =
 });
 
 test("separate plugin assets do not depend on variables inside the Workbench closure", { timeout: 120_000 }, () => {
-  const assets = BUILTIN_PLUGIN_WORKBENCH.map(pack => pluginWorkbenchClientAsset(pack.project_plugin_id) ?? "").join("\n");
+  const assets = BUILTIN_PLUGIN_WORKBENCH.map(pack => pluginWorkbenchClientAsset(pack.plugin_uuid) ?? "").join("\n");
   assert.deepEqual([...undeclaredNames(assets)].filter(([name]) => !PAGE_GLOBALS.has(name)), []);
 });

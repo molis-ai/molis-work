@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "../identity.js";
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentOffersInput, WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type InferActionInput, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
@@ -62,7 +63,7 @@ const GOALS_START_INTAKE: ActionIntake = {
 /** What the card says once the proposal is filed: it is not in force yet, and the way on is Goals. */
 export const GOALS_TREE_SUBMIT_RESULT: ActionResultView = {
   summary: "已提交目标提案：要在 Goals 里确认才生效",
-  link: { label: "去 Goals 确认", href_template: objectLinkTemplate({ surface: "goals", fragment: "{/proposal/proposal_id}" }) },
+  link: { label: "去 Goals 确认", href_template: objectLinkTemplate({ surface: GOALS_PLUGIN_ID, fragment: "{/proposal/proposal_id}" }) },
 };
 
 /** An action only the person can call, through a protected entry: the other audiences never see it. */

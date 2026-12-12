@@ -1,5 +1,5 @@
 import type { ToolbarActionEvent, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { sanitizeSvgDataUri } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { sanitizeSvgDataUri, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import type { FrameDown, FrameHost, FramePack, FrameScope } from "./types.js";
 
@@ -9,7 +9,7 @@ export interface PageToolbarActionsOptions {
   readonly root: HTMLElement;
   readonly port: MessagePort;
   readonly scope: FrameScope;
-  readonly pack: Pick<FramePack, "plugin_id" | "toolbarActions">;
+  readonly pack: Pick<FramePack, "toolbarActions">;
   readonly pageId: string;
   readonly route: (path: string) => string;
   readonly ready: () => boolean;
@@ -56,7 +56,7 @@ export function pageToolbarActions(options: PageToolbarActionsOptions): { enable
   header.className = "mw-plugin-view-toolbar";
   header.dataset.pluginViewToolbar = "";
   header.setAttribute("role", "toolbar");
-  header.setAttribute("aria-label", root.dataset.workSurfaceLabel ?? options.pack.plugin_id);
+  header.setAttribute("aria-label", root.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin"));
 
   const buttons: HTMLButtonElement[] = [];
   for (const action of actions) {

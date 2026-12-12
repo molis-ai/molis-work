@@ -28,8 +28,8 @@ export interface MatchedFileHandler {
 }
 
 export type FileHandlerDirectoryEntry =
-  | Pick<PluginDirectoryEntry, "id" | "plugin_id" | "file_handlers"> & { readonly name?: string }
-  | Pick<ClientDirectoryEntry, "id" | "uuid" | "file_handlers">;
+  | Pick<PluginDirectoryEntry, "plugin_id" | "file_handlers"> & { readonly name?: string }
+  | Pick<ClientDirectoryEntry, "id" | "file_handlers">;
 
 /** Extracts a lowercase dotted extension (e.g. `".csv"`) from `extension`, `name`, or `path`. */
 export function normalizeFileExtension(file: Pick<FileHandlerTarget, "name" | "path" | "extension">): string | null {
@@ -79,7 +79,7 @@ export function matchFileHandlers(
   for (const entry of directory) {
     const handlers = entry.file_handlers;
     if (!Array.isArray(handlers) || handlers.length === 0) continue;
-    const pluginUuid = "plugin_id" in entry ? entry.plugin_id : (entry.uuid ?? entry.id);
+    const pluginUuid = "plugin_id" in entry ? entry.plugin_id : entry.id;
     const pluginName = "name" in entry && typeof entry.name === "string" ? entry.name : undefined;
 
     for (const handler of handlers) {
@@ -96,7 +96,7 @@ export function matchFileHandlers(
       }
       if (matchedBy.length > 0) {
         matches.push({
-          surface_id: entry.id,
+          surface_id: pluginUuid,
           plugin_uuid: pluginUuid,
           ...(pluginName ? { plugin_name: pluginName } : {}),
           handler,

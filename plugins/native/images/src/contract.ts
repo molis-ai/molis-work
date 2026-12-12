@@ -1,7 +1,6 @@
 import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 /** Image generation is personal configuration with project-scoped local jobs. */
 export const IMAGES_PLUGIN_ID = "9be7b865-e8f0-45b5-9a69-56d79237ad94";
-export const IMAGES_PROJECT_PLUGIN_ID = "images";
 export type ImageApiFormat = ImageModelApiFormat;
 export interface ImageConnection {
   id: string;

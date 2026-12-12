@@ -3,7 +3,6 @@ import {
   PPT_ARTIFACT_SCHEMA_VERSION,
   PPT_ARTIFACT_TYPE_ID,
   PPT_PLUGIN_ID,
-  PPT_PROJECT_PLUGIN_ID,
 } from "./contract.js";
 import { PPT_UI_CONTRIBUTION_ID } from "./ui.js";
 import { pptActions, PPT_ACTION_PERMISSIONS } from "./actions.js";
@@ -14,7 +13,7 @@ import { pptSync } from "./replication.js";
 import { PPT_DATABASE } from "./database.js";
 
 
-export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
+export { PPT_PLUGIN_ID };
 
 const PPT_BODY_BYTES = 1_000_000;
 
@@ -23,7 +22,6 @@ export const pptManifest: PluginManifest = {
   sync: pptSync,
   name: "PPT",
   summary: "写大纲，放映或导出 PowerPoint。", summary_text: { key: "ppt.directory.summary" },
-  kind: "native",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(pptActions), ...Object.values(pptContentActions)], ACTION_TEXT),

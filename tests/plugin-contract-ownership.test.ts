@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import * as coding from "@molis-ai/molis-work-plugin-coding/contract";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
@@ -24,7 +24,6 @@ test("RAC-620: Images exposes its own public contract", () => {
   const { IMAGE_JOB_FAILURES, imageJobFailure, ...ids } = images;
   assert.deepEqual(ids, {
     IMAGES_PLUGIN_ID: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
-    IMAGES_PROJECT_PLUGIN_ID: "images",
   });
   // A failed job's reason is a code from the contract's own list, never words; anything else reads as no reason.
   for (const reason of IMAGE_JOB_FAILURES) assert.equal(imageJobFailure(reason), reason);
@@ -34,7 +33,6 @@ test("RAC-620: Images exposes its own public contract", () => {
 test("RAC-621: Jelly exposes its own public contract", () => {
   assert.deepEqual({ ...jelly }, {
     JELLY_PLUGIN_ID: "180d8725-84a4-4575-b313-1b2bc156db5b",
-    JELLY_PROJECT_PLUGIN_ID: "jelly",
   });
 });
 
@@ -49,7 +47,6 @@ test("RAC-622: the platform no longer exports Images or Jelly contracts", async 
 test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public contract (PG-111)", () => {
   assert.deepEqual({ ...form }, {
     FORM_PLUGIN_ID: "320281a5-951e-4d88-8059-982a0578e75e",
-    FORM_PROJECT_PLUGIN_ID: "form",
     FORM_ARTIFACT_TYPE_ID: "io.molis.work.form.questionnaire",
     FORM_ARTIFACT_SCHEMA_VERSION: 1,
     formContent: form.formContent,
@@ -57,13 +54,11 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
   });
   assert.deepEqual({ ...lingguang }, {
     LINGGUANG_PLUGIN_ID: "1664eed4-14e6-4a1d-816d-0583cff24bab",
-    LINGGUANG_PROJECT_PLUGIN_ID: "lingguang",
     LINGGUANG_SUMMARY_CHARS: 200,
     sparkSummaryText: lingguang.sparkSummaryText,
   });
   assert.deepEqual({ ...ppt }, {
     PPT_PLUGIN_ID: "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",
-    PPT_PROJECT_PLUGIN_ID: "ppt",
     PPT_SUBJECT_KIND: "presentation",
     PPT_ARTIFACT_TYPE_ID: "io.molis.work.ppt.deck",
     PPT_ARTIFACT_SCHEMA_VERSION: 1,
@@ -72,7 +67,6 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
   });
   assert.deepEqual({ ...dataset }, {
     DATASET_PLUGIN_ID: "2c190cf4-acdf-4090-b805-ddfbc6327da3",
-    DATASET_PROJECT_PLUGIN_ID: "dataset",
     DATASET_ARTIFACT_TYPE_ID: "io.molis.work.dataset.table",
     DATASET_ARTIFACT_SCHEMA_VERSION: 1,
     DATASET_BODY_BYTES: 1_000_000,
@@ -94,7 +88,6 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
   const { todoSourceRef, ...todoConstants } = todo;
   assert.deepEqual(todoConstants, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
-    TODO_PROJECT_PLUGIN_ID: "todo",
     TODO_SUBJECT_KIND: "todo_item",
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
   });
@@ -103,7 +96,6 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
   });
   assert.deepEqual({ ...pages }, {
     PAGES_PLUGIN_ID: "94020ba8-1177-4976-a21a-f2ee58b702e2",
-    PAGES_PROJECT_PLUGIN_ID: "pages",
     PAGES_ARTIFACT_TYPE_ID: "io.molis.work.pages.document",
     PAGES_ARTIFACT_SCHEMA_VERSION: 1,
     pagesBodyContent: pages.pagesBodyContent,
@@ -213,19 +205,23 @@ function typeErrors(source: string): string[] {
 test("RAC-1752: an integration's adapter and the platform's pull receipt are the platform's: the draft is exactly the six fields an adapter fills", () => {
   assert.deepEqual(typeErrors(`
     import type { ConnectorSignalDraft, RawEventAdapter, RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-    import type { PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
+    import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
     type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
     type Draft = { kind: string; occurred_at: string; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
     type Receipt = { readonly status: number; readonly not_modified: boolean; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly feed_title?: string; readonly home_url?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
     export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
-    export const bound: Exact<ReturnType<PluginIntegrationContribution["bind"]>["signal_adapter"], RawEventAdapter> = true;
+    export const bound: Exact<ReturnType<PluginSource>["signal_adapter"], RawEventAdapter> = true;
     export const receipt: Exact<RssFetchReceipt, Receipt> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
-  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
-  const binding = pollingIntegrationBinding({ manifest, provider: {} as Parameters<typeof pollingIntegrationBinding>[0]["provider"] });
+  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingSource>[0]["manifest"];
+  const source = pollingSource({ manifest, createProvider: () => ({ type: "fixture",
+    async health() { return { ok: true, status: "connected", message: "ok" }; },
+    async sync() { return { ok: true, mode: "live", items: [], cursor: null }; },
+  }) });
+  const binding = source({ source_id: "s", config: {}, has_account: false, connection_id: null, credential_ref: null });
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
     payload: { kind: "mail", title: "t" } } as unknown as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);

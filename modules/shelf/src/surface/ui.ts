@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -39,7 +40,6 @@ export interface ShelfListModel extends ShelfUiModel {
 export const shelfUiDescriptor: UiContributionDeclaration = {
   contribution_id: SHELF_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "shelf",
   label: "Shelf",
   surfaces: [{ surface_id: "side", target_slot_id: "workbench.side", format: "declarative-html" }],
   slots: [],
@@ -55,7 +55,7 @@ export const shelfUiContribution: UiContribution<ShelfUiModel> = {
 
 export function renderShelfWorkbench(model: ShelfListModel): string {
   const { primitives: p } = model;
-  return `<section data-work-surface="shelf" data-work-surface-label="Shelf" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
+  return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="Shelf" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
     <div class="plugin-stage-list" data-shelf="directory">
       <header class="shelf-side-head shelf-stage-chrome">
         <label class="shelf-search shelf-stage-search">${SHELF_GLYPH.search}<input type="search" data-shelf-search placeholder="${uiText("shelf.ui.search-materials")}" aria-label="${uiText("shelf.ui.search-materials")}" autocomplete="off"></label>

@@ -24,7 +24,7 @@ export interface DirectorySource {
  * refuses to run (blocked) are not in it; one that failed to start still is, because its place in the project stays until it is
  * restarted. Read per page, so the next read after any of those has no entry for it.
  *
- * The build's own Manifest keeps its existing project key (S-75). Every plugin's marks come from its
+ * Every plugin's marks come from its
  * declarations and the installed plugins that can supply its ports, including ones not running here.
  * A platform part the Runtime hosts (Shelf, 44B PR2b) is not in it: the shell frames it from its own surface list in every project.
  */
@@ -40,17 +40,17 @@ export function runningPluginDirectory(source: DirectorySource, home?: string): 
     if (!manifest || manifest.plugin_uuid !== pluginId || hostedPart(manifest)) return [];
     const builtin = installation?.source === "builtin" ? buildRegistration(manifest as PluginManifest) : undefined;
     if (installation && (!installation.manifest || installation.source === "builtin" && !builtin)) return [];
-    return [{ manifest, producer, builtin, id: builtin?.project_plugin_id ?? manifest.plugin_uuid }];
+    return [{ manifest, producer, builtin }];
   });
   const catalog = new Map<string, ProjectPluginDeclaration>([...installations].flatMap(([id, entry]) => entry.manifest ? [[id, { manifest: entry.manifest }] as const] : []));
   for (const { manifest } of runningEntries) catalog.set(manifest.plugin_uuid, { manifest });
   const declarations = [...catalog.values()];
   const packages = home ? new PluginPackageStore(home) : undefined;
-  return runningEntries.map(({ manifest, producer, builtin, id }) => {
+  return runningEntries.map(({ manifest, producer, builtin }) => {
     const record = installations.get(manifest.plugin_uuid)?.record;
     const reader = (producer && pluginTextReader(producer.activation)) ?? (builtin ? registeredBuiltinText(builtin.manifest)
       : record && packages?.installedDeclaration(record)?.localePacks);
-    return { id, plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(manifest.plugin_uuid, manifest, declarations),
+    return { plugin_id: manifest.plugin_uuid, chosen: builtin !== undefined, ...pluginDirectoryMarks(manifest.plugin_uuid, manifest, declarations),
       ...projectDirectoryWords(manifest, directoryWordResolver(reader ?? null), source.icons?.(manifest.plugin_uuid)) };
   });
 }
@@ -73,16 +73,16 @@ export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
   const installed = installedProjectPlugins(home);
   const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
   const bundled = new Set(installed.filter(entry => entry.source === "builtin").map(entry => entry.plugin_id));
-  return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => bundled.has(entry.manifest.plugin_uuid)).map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid,
+  return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => bundled.has(entry.manifest.plugin_uuid)).map(entry => ({ plugin_id: entry.manifest.plugin_uuid,
     chosen: true, ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 /** The partition's current declarations, including installed plugins that have no bundle in the shell. */
-export function effectivePageDirectory(projectId: string, home?: string): PluginDirectoryEntry[] {
+export function effectivePageDirectory(projectId: string | undefined, home?: string): PluginDirectoryEntry[] {
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
     const builtin = buildRegistration(manifest);
     const words = builtin ? drawRegisteredText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve)) : projectDirectoryWords(manifest);
-    return { id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, chosen: !!builtin,
+    return { plugin_id: manifest.plugin_uuid, chosen: !!builtin,
       ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...words };
   });
 }

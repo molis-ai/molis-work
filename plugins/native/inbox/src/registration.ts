@@ -1,6 +1,6 @@
 import { INBOX_CLIENT_FACTORY_SCRIPT } from "./client.js";
-import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { INBOX_PROJECT_PLUGIN_ID, INBOX_STYLES, createInboxPlugin, inboxManifest, inboxUiContribution } from "./index.js";
+import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { INBOX_STYLES, createInboxPlugin, inboxManifest, inboxUiContribution } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -13,9 +13,8 @@ export const registration: PluginRegistration = {
   factory_export: "createInboxPlugin",
 };
 
-/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
-export const workbench: BuiltinPluginWorkbench = {
-  project_plugin_id: INBOX_PROJECT_PLUGIN_ID,
+/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+export const workbench: PluginWorkbenchRegistration = {
   clientFactory: INBOX_CLIENT_FACTORY_SCRIPT, clientMounts: "surfaces",
   order: 6,
   contributions: [inboxUiContribution],

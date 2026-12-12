@@ -17,7 +17,7 @@ import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
 const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install",
-  entry_key: "task:t1", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: "todo", id: "t1" }, ...over });
+  entry_key: "task:t1", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: builtinPluginUuid("todo"), id: "t1" }, ...over });
 
 // CQ §8 R4: a rule is told apart by its kind; its words are only how the person put it, shown back, and may be absent.
 test("a rule holds notices by its kind: one with no words is named by kind, and words that read like a kind are only words", () => {
@@ -47,7 +47,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   assert.equal(service.followUps.tellReminder(reminder({})), true);
   let notices = service.notices.notices("pages");
-  assert.deepEqual(notices.map(notice => [notice.kind, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "提醒（待办 · 17:03）：给王总回电话", { surface: "todo", id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
+  assert.deepEqual(notices.map(notice => [notice.kind, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "提醒（待办 · 17:03）：给王总回电话", { surface: builtinPluginUuid("todo"), id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
   // Told once, however often the same occurrence is handed over (a wake retried after a failure, say).
   assert.equal(service.followUps.tellReminder(reminder({})), false);
   assert.equal(service.notices.notices("pages").length, 1);
@@ -66,14 +66,14 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   assert.equal(service.notices.settleNotices({ notice_id: notices[0]!.notice_id }, "seen"), 1);
 
   // The same item at a new time is a new reminder; one reached while the Host was off says it was missed and opens in the personal space.
-  assert.equal(service.followUps.tellReminder(reminder({ partition_id: "personal", entry_key: "task:t2", due_at: "2026-09-29T09:30:00Z", late: true, title: "交报销单", open: { surface: "todo", id: "t2" } })), true);
+  assert.equal(service.followUps.tellReminder(reminder({ partition_id: "personal", entry_key: "task:t2", due_at: "2026-09-29T09:30:00Z", late: true, title: "交报销单", open: { surface: builtinPluginUuid("todo"), id: "t2" } })), true);
   notices = service.notices.notices("goals");
   assert.deepEqual(notices.map(notice => [noticeText(notice), notice.open?.project_id]), [["错过的提醒（待办 · 17:30）：交报销单", "personal"]]);
 
   // B2R-05 / UPP-32. The same saved interruption still has the original subject when the reader changes language.
   for (const late of [false, true]) {
     const entry = reminder({ plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, late,
-      interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: "images", id: "poster" } });
+      interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: builtinPluginUuid("images"), id: "poster" } });
     assert.equal(service.followUps.tellReminder(entry), true);
     assert.equal(service.followUps.tellReminder(entry), false);
     const saved = service.notices.notices("goals").find(n => n.open?.id === "poster");
@@ -94,11 +94,11 @@ test("a reminder title is kept whole in the notice text and the open target, how
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   const title = `${"给王总回电话😀".repeat(200)}结束`;
-  assert.equal(service.followUps.tellReminder(reminder({ entry_key: "task:long", title, open: { surface: "todo", id: "long" } })), true);
+  assert.equal(service.followUps.tellReminder(reminder({ entry_key: "task:long", title, open: { surface: builtinPluginUuid("todo"), id: "long" } })), true);
   const saved = service.notices.notices("goals").find(notice => notice.open?.id === "long");
   assert.ok(saved);
   assert.ok(noticeText(saved, "zh").endsWith(title));
-  assert.deepEqual(saved.open, { surface: "todo", id: "long", title, project_id: "project-a" });
+  assert.deepEqual(saved.open, { surface: builtinPluginUuid("todo"), id: "long", title, project_id: "project-a" });
 });
 
 test("a reminder reaches the Assistant of its own Home only, and is refused while nobody takes reminders so its due entry is tried again", async () => {

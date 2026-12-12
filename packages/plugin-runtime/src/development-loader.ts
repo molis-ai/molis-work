@@ -4,7 +4,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { agentPromptPath, parsePluginManifest, readPackagedPrompts, refuseDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleReader } from "./locale-packs.js";
 import { assertPluginPackagePath } from "./package-verification.js";
@@ -34,7 +34,24 @@ export async function loadDevelopmentPlugin(directory: string): Promise<PluginDe
   if (!definition || typeof definition.start !== "function" || !isDeepStrictEqual(definition.manifest, manifest)) {
     throw pluginErrors.package_invalid("开发入口必须 default export 与 manifest.json 一致的 PluginDefinition");
   }
-  return definition;
+  if (!manifest.agent?.prompts?.length) return definition;
+  const files = new Map<string, Uint8Array>();
+  for (const prompt of manifest.agent.prompts) {
+    for (const locale of [undefined, ...manifest.ui.locales?.available ?? []]) {
+      const path = agentPromptPath(prompt.prompt_id, locale);
+      assertPluginPackagePath(path);
+      const file = await realpath(join(root, path)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (!file) continue;
+      assertInsideProject(root, file, "Prompt");
+      files.set(path, await readFile(file));
+    }
+  }
+  const { prompts, problems } = readPackagedPrompts(manifest, files);
+  if (problems.length) refuseDeclarations(problems);
+  return { ...definition, agent_prompts: prompts };
 }
 
 /**

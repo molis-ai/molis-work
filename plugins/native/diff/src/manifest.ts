@@ -11,8 +11,6 @@ import { DIFF_ACTIONS } from "./actions.js";
 import { DIFF_UI_CONTRIBUTION_ID } from "./ui.js";
 
 export const DIFF_PLUGIN_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
-/** What the project database stores for this Plugin. */
-export const DIFF_PROJECT_PLUGIN_ID = "diff";
 
 export const DIFF_BEFORE_INPUT_PORT = "before";
 export const DIFF_AFTER_INPUT_PORT = "after";
@@ -38,7 +36,6 @@ export const diffManifest: PluginManifest = {
   plugin_uuid: DIFF_PLUGIN_ID,
   name: "Diff",
   summary: "比较固定版本，逐项阅读差异。", summary_text: { key: "diff.directory.summary" },
-  kind: "app",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).

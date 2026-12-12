@@ -24,8 +24,8 @@ test("图片插件通过Manifest进入导航和市场（分区插件），客户
   assert.deepEqual(imagesManifest.ui?.views?.find(view => view.view_id === "directory")?.refresh, { revalidate_on_visible: true }, "SLIM-20: job changes arrive by push");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.surface === "images")?.id, imagesManifest.plugin_uuid);
-    assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === "images")?.label, "图片");
+    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.surface === builtinPluginUuid("images"))?.id, imagesManifest.plugin_uuid);
+    assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === builtinPluginUuid("images"))?.label, "图片");
   });
   assert.equal(imagesUiContribution.descriptor.navigation_id, "images");
   assert.doesNotThrow(() => new Function(`return (${IMAGES_CLIENT_FACTORY_SCRIPT});`));

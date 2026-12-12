@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
 import { errorMessage } from "../dom.js";
@@ -49,7 +50,7 @@ async function navigate(page: Page, id: string, target: BoardTarget) {
     await host.view.openTask({ session: id, run: target.run_id, child: target.child_id });
     return;
   }
-  host.openItem("coding", id, record.title);
+  host.openItem(CODING_PLUGIN_ID, id, record.title);
   await openCodingItem(page, id);
   if (s.current !== id) return;
   host.revealTask?.();

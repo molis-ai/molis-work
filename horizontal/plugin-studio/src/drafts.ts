@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -20,12 +20,17 @@ export const PLUGIN_STUDIO_OWNER = "plugin-studio";
 /** What a new draft starts with: the smallest standard plugin that builds. 114-2 brings real samples. */
 function skeleton(pluginUuid: string, title: string): Record<string, string> {
   return {
-    "manifest.json": JSON.stringify({ plugin_uuid: pluginUuid, name: title, ui: { locales: ["en"] } }, null, 2) + "\n",
+    "manifest.json": JSON.stringify({
+      plugin_uuid: pluginUuid, name: title,
+      entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: pluginUuid } },
+    } satisfies PluginManifest, null, 2) + "\n",
     "package.json": JSON.stringify({ name: "draft-" + pluginUuid.slice(0, 8), private: true, type: "module" }, null, 2) + "\n",
     // The platform loads the default export in its extension process, as it loads every installed plugin's.
     "src/index.ts": "import type { PluginDefinition } from \"@molis-ai/molis-work-contracts/platform/plugin\";\n\n"
-      + "export default {\n  start() {\n    return { kind: \"app\" as const, actions: [], views: [] };\n  },\n} satisfies Pick<PluginDefinition, \"start\">;\n",
-    "locales/en.json": "{}\n",
+      + "export default {\n  async start() {\n    return {};\n  },\n} satisfies Pick<PluginDefinition, \"start\">;\n",
+    "locales/en.json": JSON.stringify({ format_version: 1, owner: pluginUuid, locale: "en", messages: {} }, null, 2) + "\n",
   };
 }
 

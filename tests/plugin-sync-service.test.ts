@@ -6,7 +6,7 @@ import type { SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/pla
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 const manifest: PluginManifest = {
-  plugin_uuid: '275d656c-e3bd-47e0-9c40-d293ac8da8d2', name: 'Sync', kind: 'app',
+  plugin_uuid: '275d656c-e3bd-47e0-9c40-d293ac8da8d2', name: 'Sync',
   publisher: { publisher_id: 'example' },
   entrypoints: [], permissions: [], capabilities: {provides: []},
   artifacts: {produces: [], consumes: []}, ui: {contributions: []},

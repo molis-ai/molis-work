@@ -1,3 +1,4 @@
+import { LINGGUANG_PLUGIN_ID } from "../contract.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, required, textCard } from "./dom.js";
@@ -35,7 +36,7 @@ export function installChat(page: LingguangPage): void {
       });
     }
     window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
-      message_id: crypto.randomUUID(), purpose, source: { surface: "lingguang", title: uiText.text("lingguang.page.title") },
+      message_id: crypto.randomUUID(), purpose, source: { surface: LINGGUANG_PLUGIN_ID, title: uiText.text("lingguang.page.title") },
       object: { kind: "lingguang_spark", id: open.id, title: name, version: open.updated_at + ":" + (open.status || "inbox") },
       text, materials,
     } }));

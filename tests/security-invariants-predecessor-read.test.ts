@@ -34,7 +34,6 @@ const AT = "2026-12-06T00:00:00.000Z";
 
 function baseManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    kind: "app",
     plugin_uuid: SUCCESSOR_UUID,
     name: "Successor Notes",
     summary: "Reads predecessor data",
@@ -110,7 +109,6 @@ test("S-predecessor-read Manifest validation refuses self supersedes, invalid UU
   assert.throws(() => parsePluginManifest(baseManifest({ supersedes: SUCCESSOR_UUID })), /supersedes 必须是另一个插件的 UUID/);
   assert.throws(() => parsePluginManifest(baseManifest({ supersedes: "not-a-uuid" })), /supersedes 必须是另一个插件的 UUID/);
   assert.throws(() => parsePluginManifest(baseManifest({
-    kind: "content",
     entrypoints: [],
     permissions: [],
     supersedes: PREDECESSOR_UUID,

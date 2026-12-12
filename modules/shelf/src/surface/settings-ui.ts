@@ -1,4 +1,4 @@
-import { DEFAULT_SHORTCUT_KINDS } from "../contract.js";
+import { SHELF_PLUGIN_ID, DEFAULT_SHORTCUT_KINDS } from "../contract.js";
 import { renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   SettingsPageModel,
@@ -40,7 +40,6 @@ export interface ShelfSettingsUiModel {
 export const shelfSettingsUiDescriptor: UiContributionDeclaration = {
   contribution_id: SHELF_SETTINGS_UI_CONTRIBUTION_ID,
   kind: "settings-page",
-  navigation_id: "shelf",
   label: "Shelf",
   surfaces: [
     { surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" },
@@ -83,7 +82,7 @@ const KIND_LABELS: readonly { kind: ShelfItemKind; label: string }[] = [
 ];
 
 export function renderShelfSettings(model: ShelfSettingsUiModel): string {
-  return `<section class="settings-document shelf-settings-document" data-shelf="settings" data-shelf-settings data-settings-panel="shelf" aria-labelledby="shelf-settings-title">
+  return `<section class="settings-document shelf-settings-document" data-shelf="settings" data-shelf-settings data-settings-panel="${SHELF_PLUGIN_ID}" aria-labelledby="shelf-settings-title">
     <header class="settings-heading">
       <div class="settings-heading-title">
         <h1 id="shelf-settings-title">Shelf</h1>

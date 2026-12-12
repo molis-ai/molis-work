@@ -1,8 +1,9 @@
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
@@ -16,7 +17,7 @@ import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
+import { runActionTool, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, actionInputSchema, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
@@ -24,7 +25,9 @@ export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability
 /** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
 export function businessChildTools(parentNames: readonly string[], execution: string): string[] {
   const allowed: readonly string[] = execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read];
-  return parentNames.filter(name => allowed.includes(name));
+  const tools = parentNames.filter(name => allowed.includes(name));
+  if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);
+  return tools;
 }
 /** Tools for handing sub-tasks to separate works, present only where the caller offers delegation. */
 export const DELEGATION_TOOLS = { start: "delegate-work", check: "check-delegated-work", follow: "follow-up-delegated-work", stop: "stop-delegated-work" } as const;
@@ -170,7 +173,7 @@ function parseCapability(args: Record<string, unknown>): CapabilityArgs {
  * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
  */
 function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
-  if (args.beside.length) throw new ActionError("actions.input_invalid", `Invalid capability input. ${args.beside.join(", ")} written beside the capability's identity, not inside input`,
+  if (args.beside.length) throw new ActionError("actions.input_invalid", `${args.beside.join(", ")} written beside the capability's identity, not inside input`,
     { text_key: "common.error.invalid" });
   return capabilityInput(view, args.input);
 }
@@ -197,7 +200,7 @@ async function inputRefusal(error: unknown, schema: ActionView["action"]["input_
   // Molis 自己的拒绝都带 `actions.input_invalid` 码，从不按自家中文原句认。
   if (code !== "actions.input_invalid" && !/input schema|does not match/i.test(message)) return error;
   if (error instanceof ActionError && await fits()) {
-    return new ActionError(error.code, `${message} (The input matches this capability's contract. Its owner declined it.)`);
+    return new ActionError(error.code, `${cutCharacters(message, 600)} (The input matches this capability's contract; its owner refused it for this reason.)`);
   }
   // Unknown Host exceptions are clipped to 240 characters by the SDK. Use its declared argument error so the
   // current contract survives into the next model turn; carry no user values or arbitrary exception text.
@@ -223,13 +226,13 @@ function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?
 }
 
 async function invokeGatewayAction(client: AgentActionClient, args: CapabilityArgs, view: ActionView, execution: ActionToolExecution,
-  review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>): Promise<string> {
+  review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>, results?: RoundReadResults): Promise<string> {
   try {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
     const result = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
-    return JSON.stringify(result) ?? "null";
+    return results ? results.encode(result, client, view, input) : JSON.stringify(result) ?? "null";
   } catch (error) {
     throw await inputRefusal(error, view.action.input_schema, fitsContract(client, view, args));
   }
@@ -412,6 +415,7 @@ export function prologueActionGateway(
   reviews?: PrologueActionReviews,
   pinnedRevisions?: ReadonlyMap<string, string>,
   refused?: GatewayRefusalRecorder,
+  results?: RoundReadResults,
 ) {
   // Capability ids this round has seen offered (found or used), which the round's replies do not show the person.
   const reader = globalThis.crypto.randomUUID(); // The gateway and its authenticated client belong to this round.
@@ -476,7 +480,7 @@ export function prologueActionGateway(
     }),
     [GATEWAY_TOOLS.read]: guarded(async (args, execution) => {
       const parsed = parseCapability(args);
-      return invokeGatewayAction(gateway.client, parsed, await current(parsed, false), execution, undefined, pinnedRevisions);
+      return invokeGatewayAction(gateway.client, parsed, await current(parsed, false), execution, undefined, pinnedRevisions, results);
     }),
     // A proposal for the person: recorded by the caller, checked against the capability as it is now; runs nothing.
     [GATEWAY_TOOLS.suggest]: guarded(async (args, { signal, dispatchWrite }) => {
@@ -696,20 +700,25 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
   }
   catch (error) {
-    if (error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
+    if (error instanceof ActionError && error.code !== "actions.input_invalid") {
+      if (["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
+      return refusal(error.code, error.message);
+    }
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
-    const excerpt = JSON.stringify(sent)?.slice(0, 160) ?? "undefined";
-    const message = error instanceof Error ? error.message : String(error);
+    const excerpt = cutCharacters(JSON.stringify(sent) ?? "undefined", 160);
+    // Misplaced fields are not part of input. Reporting the substituted empty object here is misleading.
+    const placement = parsed.beside.length && error instanceof ActionError ? error.message + "." : undefined;
     // The value at the place the contract names: the excerpt alone may stop before it, and the model then blames the transport.
     const at = error instanceof ActionError && error.code === "actions.input_invalid" ? error.details?.instance_path : undefined;
     const found = typeof at === "string" && at.startsWith("/") ? at.split("/").slice(1).reduce<unknown>((inner, segment) => {
       const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
       return inner && typeof inner === "object" && Object.hasOwn(inner, key) ? (inner as Record<string, unknown>)[key] : undefined;
     }, sent) : undefined;
-    const named = at && found !== undefined ? ` At ${at} you sent ${Array.isArray(found) ? "an array" : typeof found === "string" ? "the text" : typeof found} ${JSON.stringify(found)?.slice(0, 120)}.` : "";
-    return refusal(error instanceof ActionError ? error.code : "actions.input_invalid",
-      `${INVALID_INPUT}${message}.${named} (you sent ${kind}: ${excerpt}). The input must be a JSON value matching this schema: ${JSON.stringify(view.action.input_schema).slice(0, 2000)}`);
+    const named = at && found !== undefined ? ` At ${at} you sent ${Array.isArray(found) ? "an array" : typeof found === "string" ? "the text" : typeof found} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
+    const received = placement ?? `(you sent ${kind}: ${excerpt}).${named}`;
+    return refusal("actions.input_invalid",
+      `${INVALID_INPUT}${received} The input must be a JSON value matching this schema: ${JSON.stringify(actionInputSchema(view.action.input_schema))}`);
   }
   return null;
 }

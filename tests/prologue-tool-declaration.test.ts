@@ -9,7 +9,7 @@ import { LOOKUPS as WORDS, externalChecks, toolTitled, type OfferedTool } from "
  * did: the SDK refused a call of a tool the request had not declared, and never declared what find-tools found.
  */
 
-/** The tools a request only lists by name, in find-tools' description: "- <name>: <provider> · <effect> · <title> …". */
+/** The tools a request only lists by name, in find-tools' description: "- <name>: <effect> [<provider id> / <capability id>] <description> …". */
 const listedOnly = (tools: readonly OfferedTool[]) => [...(tools.find(tool => tool.name === "find-tools")?.description ?? "").matchAll(/^- (\S+): /gm)].map(row => row[1]!);
 const TITLES = ["Job status", "Cancel job", "Judge job", "Summarize job"];
 /** The budget these rounds run with, so a fixture of ordinary size passes it. */

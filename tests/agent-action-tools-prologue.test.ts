@@ -1,3 +1,4 @@
+import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { declaredPrompts, agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -419,4 +420,41 @@ test("the SDK gets stable provider ids, English effects and the original schema 
       used.add(tool.name);
     }
   }
+});
+
+test("paged observations recheck authority without running the action or accepting a replacement installation", async () => {
+  const controller = new AbortController();
+  const results = roundReadResults(controller.signal, 400);
+  const view = { provider: { kind: "plugin", provider_id: "notes", plugin_install_id: "original", title: "Notes" },
+    capability_id: "notes.read", operation: "query", availability: { available: true },
+    action: { title: "Read", kind: "query", effect: "read", audiences: ["agent"], input_schema: { type: "object" } } } as const;
+  let available = true, allowed = true, installation = "original", checked = 0;
+  const client = { discover: async () => available ? [{ ...view, provider: { ...view.provider, plugin_install_id: installation } }] : [],
+    check: async (ref: unknown, input: unknown) => {
+      checked++;
+      assert.deepEqual(ref, { provider_id: "notes", capability_id: "notes.read" });
+      assert.deepEqual(input, { note: "exact" });
+      if (!allowed) throw new Error("Grant withdrawn");
+    }, invoke: async () => assert.fail("a range read must never repeat an action") };
+  const original = { text: "🟢全文\\\"\n".repeat(7000) + "last" };
+  const { id } = JSON.parse(results.encode(original, client as never, view as never, { note: "exact" }));
+  assert.equal(await roundReadResults(controller.signal, 400).read(id, 0, 50), undefined);
+  let rest: number | null = 0, whole = "";
+  while (rest !== null) {
+    const part = await results.read(id, rest, 2048);
+    assert.ok(part && part.text.length && Buffer.byteLength(JSON.stringify(part)) <= 400);
+    whole += part.text;
+    rest = part.next;
+  }
+  assert.deepEqual(JSON.parse(whole), original);
+  assert.ok(checked > 1);
+  allowed = false;
+  await assert.rejects(results.read(id, 1, 1), /Grant withdrawn/);
+  allowed = true;
+  installation = "replacement";
+  await assert.rejects(results.read(id, 1, 1), { code: "actions.definition_changed" });
+  available = false;
+  await assert.rejects(results.read(id, 1, 1), { code: "actions.missing" });
+  controller.abort();
+  await assert.rejects(results.read(id, 1, 1), { name: "AbortError" });
 });

@@ -1,4 +1,8 @@
-import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDeepStrictEqual } from "node:util";
+import { randomUUID } from "node:crypto";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { ActionError, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, type ToolRunner } from "@prologue/sdk";
@@ -72,3 +76,48 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     unsubscribe?.();
   }
 }
+
+/** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
+export async function currentAction(client: AgentActionClient, view: ActionView): Promise<ActionView> {
+  const current = await exactBoundActionView(client, { capability_id: view.capability_id, provider_id: view.provider.provider_id });
+  if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", "The original Agent action is no longer accessible");
+  if (!current.availability.available) throw new ActionError(current.availability.code, current.availability.reason);
+  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", "The action contract changed; start a new run with its current version");
+  return current;
+}
+
+/** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
+ * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
+export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes) {
+  const entries = new Map<string, { text: string; check(): Promise<void> }>();
+  signal.addEventListener("abort", () => entries.clear(), { once: true });
+  return {
+    encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown): string {
+      signal.throwIfAborted();
+      const text = JSON.stringify(value) ?? "null";
+      if (Buffer.byteLength(text) <= maxBytes) return text;
+      const id = `result-${randomUUID()}`;
+      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+      entries.set(id, { text, async check() {
+        await currentAction(client, view);
+        await client.check?.(reference, input);
+      } });
+      return JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json" });
+    },
+    async read(id: string, offset: number, length: number) {
+      signal.throwIfAborted();
+      const item = entries.get(id);
+      if (!item) return;
+      await item.check();
+      signal.throwIfAborted();
+      let size = length;
+      for (;;) {
+        const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };
+        if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) return page;
+        if (size <= 1) throw new Error("The observation budget cannot hold a single character and its range.");
+        size = Math.floor(size / 2);
+      }
+    },
+  };
+}
+export type RoundReadResults = ReturnType<typeof roundReadResults>;

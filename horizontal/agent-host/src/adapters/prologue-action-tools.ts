@@ -1,12 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
-import { runActionTool } from "./prologue-action-invocation.js";
+import { currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, actionDescription, actionInputSchema } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
@@ -75,6 +74,7 @@ export function prologueActionTools(
   symbols = false,
   reviews?: PrologueActionReviews,
   pinnedRevisions?: ReadonlyMap<string, string>,
+  results?: RoundReadResults,
 ) {
   const tools = [...(actions?.tools ?? [])].sort((a, b) => compareCodeUnits(JSON.stringify([a.capability_id, a.provider.provider_id]),
     JSON.stringify([b.capability_id, b.provider.provider_id])));
@@ -90,7 +90,7 @@ export function prologueActionTools(
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
     };
   });
-  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, definitions })).digest("hex").slice(0, 24);
+  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
   const contributions = tools.map((view, index) => {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
@@ -99,12 +99,12 @@ export function prologueActionTools(
     executors[name] = call => runActionTool(call, runSignal, async execution => {
       const held = reviews && !actionReads(view) ? reviews.forCall(call.callId, name, call.args) : undefined;
       if (held) { await held.control.beforeEffect(); held.control.assertCurrent(); }
-      await currentAction(actions!, view);
+      await currentAction(actions!.client, view);
       const rawInput = wrapped ? call.args.input : call.args;
       const preparedInput = withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions);
       const result = await execution.invoke(actions!.client, view, preparedInput, held);
       assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
-      return JSON.stringify(result) ?? "null";
+      return results && actionReads(view) ? results.encode(result, actions!.client, view, preparedInput) : JSON.stringify(result) ?? "null";
     }).finally(() => reviews?.release(call.callId));
     return { executor: name, registration: { name, ...definitions[index]! } };
   });
@@ -125,15 +125,6 @@ export function prologueActionTools(
     await reviews.prepare(origin, name, args, view, input, actions!.client);
   };
   return { pack, executors, names, scope, prepareReview, writes };
-}
-
-/** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
-async function currentAction(actions: NonNullable<AgentFrozenRole["actions"]>, view: ActionView): Promise<ActionView> {
-  const current = await exactBoundActionView(actions.client, { capability_id: view.capability_id, provider_id: view.provider.provider_id });
-  if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", "The original Agent action is no longer accessible");
-  if (!current.availability.available) throw new ActionError(current.availability.code, current.availability.reason);
-  if (!isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", "The action contract changed; start a new run with its current version");
-  return current;
 }
 
 /**
@@ -173,7 +164,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     const view = typeof args.action === "string" ? byName.get(args.action) : undefined;
     // Exactly the actions this round was given: a suggestion cannot reach for anything else (specs/ai-interaction-experience D25).
     if (!view) throw new ActionError("actions.forbidden", "Only one of this round's own action tools can be suggested; nothing was suggested.");
-    const current = await currentAction(actions, view);
+    const current = await currentAction(actions.client, view);
     const reference = { capability_id: current.capability_id, provider_id: current.provider.provider_id };
     const input = capabilityInput(current, args.input);
     await actions.client.check?.(reference, input);

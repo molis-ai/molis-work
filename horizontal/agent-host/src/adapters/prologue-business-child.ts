@@ -1,3 +1,5 @@
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import { roundTextReader } from "./prologue-text-reader.js";
 import type { DynamicTool, ExactRef } from "@prologue/sdk";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
@@ -23,7 +25,16 @@ export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "stat
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
   const allowed = [...role.host_tools.map(prologueToolName), ...businessChildTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
   if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("子任务请求了当前未授权的业务工具");
-  const session = await deps.runtime.sessions.open(ref, { tools: [...packToDynamicTools(tools.pack, tools.executors, parts.parameterBranches), ...(promptReader ? [promptReader] : [])] });
+  // Never bind the parent's original-text reader. Each child can only read the results of its own grants.
+  const readers = promptReader ? [promptReader] : [];
+  if (requested.includes(ROUND_TEXT_READER)) readers.push(roundTextReader(async (id, offset, length) => {
+    authority.assertCurrent();
+    const page = await parts.results.read(id, offset, length);
+    authority.assertCurrent();
+    if (!page) throw new Error("This child does not have the requested original.");
+    return page;
+  }, ref.id));
+  const session = await deps.runtime.sessions.open(ref, { tools: [...packToDynamicTools(tools.pack, tools.executors, parts.parameterBranches), ...readers] });
   if (!session) throw agentErrors.session_unknown("业务子会话不存在");
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);

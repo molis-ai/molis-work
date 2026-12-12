@@ -995,8 +995,12 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) return readTextRange(text, offset, length);
+      const page = await gateway.results.read(id, offset, length);
+      runDone.signal.throwIfAborted();
+      fence();
+      if (page) return page;
       if (readObservationText) return { ...await readObservationText(id, offset, length), source: "untrusted-browser-observation" };
-      throw new Error("本轮没有这份原文");
+      throw new Error("This round does not have the requested original.");
     }, index.ref.id) : undefined;
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or

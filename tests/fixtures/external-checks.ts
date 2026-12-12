@@ -26,13 +26,13 @@ export interface ToolUse { readonly name: string; readonly input: unknown }
 /** A tool as the model was offered it: its input schema when the request declared it, none when it is only listed by name. */
 export interface OfferedTool { readonly name: string; readonly description: string; readonly schema?: unknown }
 export function offeredTools(tools: readonly { name: string; description?: string; input_schema?: unknown }[]): OfferedTool[] {
-  // Tools whose shapes were left out are listed by name in find-tools' description: "- <name>: <provider> · <effect> · <title> …".
+  // Tools whose shapes were left out are listed by name in find-tools' description: "- <name>: <effect> [<provider id> / <capability id>] <description> …".
   const deferred = [...(tools.find(tool => tool.name === "find-tools")?.description ?? "").matchAll(/^- (molis-action-[\w-]+): (.*)$/gm)];
   return [...tools.map(tool => ({ name: tool.name, description: tool.description ?? "", schema: tool.input_schema })), ...deferred.map(row => ({ name: row[1]!, description: row[2]! }))];
 }
 
-/** The name of the offered action tool with this title: what the model sees and calls, never a hash built here. */
-export const toolTitled = (tools: readonly OfferedTool[], title: string) => tools.find(tool => tool.name.startsWith("molis-action-") && tool.description.includes(` · ${title}`))?.name ?? `no tool titled ${title}`;
+/** These fixture descriptions use the English job names. Match what the model actually sees, including the deferred roster. */
+export const toolTitled = (tools: readonly OfferedTool[], title: string) => tools.find(tool => tool.name.startsWith("molis-action-") && tool.description.includes("[b3596e29-a4af-47c7-be6f-c26022b0e278 / fixture.jobs.") && tool.description.split("]").at(1)?.trim() === title)?.name ?? `no tool titled ${title}`;
 
 /** What a streamed Anthropic-compatible reply said, as text. */
 const textOf = (stream: string) => stream.split("\n").filter(line => line.startsWith("data:")).map(line => {
@@ -84,7 +84,7 @@ export const until = async (what: string, check: () => Promise<boolean> | boolea
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect: "read" | "local_write" = operation === "query" ? "read" : "local_write", permissions: string[] = []): ActionDefinition => ({
-  capability_id, operation, action: { title, description: title, kind, effect, ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
+  capability_id, operation, action: { title: `显示 · ${title}`, description: title, kind, effect, ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
     input_schema: { type: "object", properties: { job: { type: "string" } }, required: ["job"] },
     output_schema: { type: "object", properties: { state: { type: "string" } }, required: ["state"] } },
 });
@@ -135,7 +135,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     { ...cancel, handle() { calls.cancel++; return { state: "cancelled" }; } },
     { ...judge, handle() { calls.judge++; return { state: "good" }; } },
     { ...summary, handle() { calls.summary++; return { state: "done" }; } },
-    ...lookups.map(one => ({ ...one, handle() { calls.lookups[one.action.title] = (calls.lookups[one.action.title] ?? 0) + 1; return { state: "found" }; } })),
+    ...lookups.map(one => ({ ...one, handle() { calls.lookups[one.action.description] = (calls.lookups[one.action.description] ?? 0) + 1; return { state: "found" }; } })),
   ] });
   const ref = (definition: ActionDefinition): ExactActionReference => ({ capability_id: definition.capability_id, provider_id: provider.provider_id });
   // The round holds model:invoke, so only the checker's own rule keeps the model-backed query out.

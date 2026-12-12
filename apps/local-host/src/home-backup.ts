@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
+  ASSET_BLOBS_DIRECTORY, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
   inspectSealedSecretsSnapshot, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
   snapshotFileDigest, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
@@ -61,6 +61,8 @@ const SKIPPED_PATTERNS = [
   /^agent-runtime\/leases$/u,
   /^agent-image-intake$/u,
   /^(?:cache|search)$/u,
+  // Writes still being staged: each is put in place or removed while a running Home is copied.
+  /^blobs\/\.staging$/u,
   /(?:^|\/)(?:node_modules|\.venv|\.cache)$/u,
 ];
 const fold = (path: string) => path.normalize("NFC").toLowerCase();
@@ -182,10 +184,21 @@ function cloneUnchanged(source: string, target: string, item: string, first: Sta
   throw homeSnapshotErrors.changed(`快照期间这个文件一直在变，没有做快照：${item}`);
 }
 
+/**
+ * A running Home is copied in the reverse of the order a fixed version is written in: its bytes and their row in `home/home.db` are kept before a
+ * library records it, so the libraries are copied first, then `home/`, then `blobs/`. Whatever version a copied library names has its row and its
+ * bytes in the copy; a row or a file no copied library names yet is only spare.
+ */
+const COPIED_LAST: readonly string[] = ["home", ASSET_BLOBS_DIRECTORY];
+const copyOrder = (path: string) => (a: string, b: string) => {
+  const rank = (name: string) => COPIED_LAST.indexOf(within(path ? `${path}/${name}` : name) ?? "");
+  return rank(a) - rank(b) || (a < b ? -1 : Number(a > b));
+};
+
 async function copyHome(home: string, data: string, online: boolean, signal: AbortSignal | undefined, assertCurrent: () => void): Promise<HomeSnapshotEntry[]> {
   const entries: HomeSnapshotEntry[] = [];
   const visit = async (path: string): Promise<void> => {
-    for (const name of readdirSync(path ? join(home, path) : home).sort()) {
+    for (const name of readdirSync(path ? join(home, path) : home).sort(copyOrder(path))) {
       signal?.throwIfAborted();
       assertCurrent();
       const item = path ? path + "/" + name : name;

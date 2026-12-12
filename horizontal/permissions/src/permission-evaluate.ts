@@ -241,6 +241,24 @@ export function canReachPersonalSpaceAsset(
 }
 
 /**
+ * Reading an asset's bytes by its UUID (`asset:read:<asset_uuid>`, batch 111-1, C-11). The partition the bytes belong to is the platform's own
+ * record (`assetPartition`); without it the read is refused. In that partition it is an ordinary read of the space. From another one it passes
+ * on the allow the person's publishing recorded for the reading space as a whole, or where the personal space has ticked the other space;
+ * anything else is refused, not asked: publishing is how an asset is given, and the reader has nothing to agree to.
+ */
+function assetRead(request: PermissionCheckRequest, grants: GrantLookup): PermissionDecision {
+  const here = request.scope.kind === "partition" ? request.scope.partitionId : undefined, home = request.assetPartition;
+  const refused = deny("C-11", "asset_not_published");
+  if (here === undefined || home === undefined || request.effect !== "read" || !inScope(request)) return refused;
+  if (home === here) return { verdict: "allow", via: "scope_default" };
+  const published = grants.find(permissionScopeKey(request.scope), spaceSubjectKey(here), request.capability);
+  if (published.deny) return deny("explicit_deny", "explicit");
+  if (published.allow) return allowed(published.allow);
+  const ticked = here === PERSONAL_SPACE_PROJECT_ID ? personalAllows(home, grants) : home === PERSONAL_SPACE_PROJECT_ID && personalAllows(here, grants);
+  return ticked ? { verdict: "allow", via: "scope_default" } : refused;
+}
+
+/**
  * The one order a permission is decided in (contract `UnifiedPermissionService.check`). Everything it needs is in the request (with its
  * signed caller), the Host's port and the grant index.
  */
@@ -287,6 +305,8 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
   if (person && !localAccess && !predecessorRead && !delegationGrant && !pluginConsent && !pluginDir && !operateComputer && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
+  // An asset's bytes are answered by where they belong and whom they were published to, never by a default below (C-11).
+  if (capability.startsWith("asset:read:")) return assetRead(request, grants);
   // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
   // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
   // for the floors only. Read-write is the person's allow on the space; without it nobody but the person writes or deletes there, and no

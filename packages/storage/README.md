@@ -40,6 +40,7 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 | [src/adapters/local-security-paths.ts](src/adapters/local-security-paths.ts) | Home 作用域 |
 | [src/adapters/file-secret-store.ts](src/adapters/file-secret-store.ts) | 本地凭据适配 |
 | [src/search-store.ts](src/search-store.ts) | `search/search.db` 的公共部分：切分与查询计划、开库与完整性检查（索引本身在 `horizontal/search`，卡片字在 `horizontal/knowledge`） |
+| [src/asset-blobs.ts](src/asset-blobs.ts) | 固定资产的正文存放处：按资产 UUID 只写一次、流式读出并核对摘要、主人释放；谁能读由 Host 先问权限服务 |
 | [src/library-commit.ts](src/library-commit.ts) | 插件库写事务的唯一入口（提交前后的钩子、保存点） |
 | [src/derived-index.ts](src/derived-index.ts) | 派生索引的唯一调度（提交前标脏、首次读时重建、内存退避） |
 

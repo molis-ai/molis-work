@@ -11,6 +11,7 @@ import { readUnpublishedCopyProjectIds } from "./project-copy-journal.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { ProjectRecycleInput } from '@molis-ai/molis-work-module-projects';
 import { PERSONAL_SPACE_PROJECT_ID } from './personal-space.js';
+import { readCatalogAccess } from './team-catalog-access.js';
 
 /** What only the process that runs the project's terminals and runtime can answer or do. */
 export interface ProjectDeletionPorts {
@@ -46,6 +47,14 @@ export class ProjectDeletionService {
     return this.withCatalog({ homeDirectory }, async catalog => {
       beforeEffect();
       const space = readStorageSpace(catalog.homeDirectory);
+      const ability = input.recycled === false ? "restoreProject" : "deleteProject";
+      let access = await readCatalogAccess(catalog.homeDirectory);
+      access.require(ability);
+      const options = ability === "restoreProject" && space?.kind === 'team'
+        ? { plugins: catalog.recycle.hasPortablePlugins(input.project_id) }
+        : undefined;
+      access.require(ability, options);
+      beforeEffect();
       if (
         catalog.recycle.isStagedCopy(input.project_id)
         || (space?.kind === 'personal' && readUnpublishedCopyProjectIds(catalog.homeDirectory, space.spaceId, beforeEffect).has(input.project_id))
@@ -57,6 +66,7 @@ export class ProjectDeletionService {
       const observed = catalog.recycle.inspect(input.project_id);
       const assertReady = () => {
         beforeEffect();
+        access.require(ability, options);
         if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid('项目运行状态尚未接入，原件已保留');
         if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live('项目仍有运行或排队的任务，请结束后重试', {sync_waiting:true});
         if (input.recycled && catalog.terminalPanels.listIds(input.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
@@ -70,7 +80,10 @@ export class ProjectDeletionService {
         if (input.recycled) await this.ports.releaseProject(observed.database_path);
         assertReady();
         // The observed state is checked again under the catalog write lock, after every asynchronous wait.
-        return catalog.commit(() => catalog.recycle.change(input, assertReady));
+        return catalog.commit(() => catalog.recycle.change(input, assertReady), async () => {
+          access = await readCatalogAccess(catalog.homeDirectory);
+          assertReady();
+        });
       });
     });
   }
@@ -83,7 +96,9 @@ export class ProjectDeletionService {
     requiredDeletionIdempotencyKey(input.idempotency_key);
     const deleteOutput = requiredOutputFiles(input.output_files) === "delete";
     return this.withCatalog({ homeDirectory }, async catalog => {
-      if (readStorageSpace(catalog.homeDirectory)?.kind === 'personal') throw catalogErrors.personal_deletion_unavailable('个人项目暂不支持永久删除，请使用项目回收与恢复');
+      const kind = readStorageSpace(catalog.homeDirectory)?.kind;
+      if (kind === 'team') (await readCatalogAccess(catalog.homeDirectory)).require("deleteProject");
+      if (kind === 'personal' || kind === 'team') throw catalogErrors.personal_deletion_unavailable('云空间项目请使用项目回收与恢复');
       // An already deleted project is not in the list: its persisted receipt replays without asking the terminals or the runtime.
       const project = catalog.listPartitions().find(item => item.project_id === input.project_id.trim());
       if (!project) return catalog.deleteProject(input);
@@ -132,8 +147,9 @@ export class ProjectDeletionService {
     requiredDeletionIdempotencyKey(input.idempotency_key);
     return this.withCatalog({ homeDirectory }, async catalog => {
       guards.authorize();
-      if (readStorageSpace(catalog.homeDirectory)?.kind !== 'personal') {
-        throw catalogErrors.project_storage_invalid('仅个人空间项目可按服务端过期凭据最终清理');
+      const kind = readStorageSpace(catalog.homeDirectory)?.kind;
+      if (kind !== 'personal' && kind !== 'team') {
+        throw catalogErrors.project_storage_invalid('仅云空间项目可按服务端过期凭据最终清理');
       }
       const existing = catalog.findProjectDeletion(input.actor_id, input.idempotency_key);
       if (existing) {

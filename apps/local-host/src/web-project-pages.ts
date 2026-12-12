@@ -9,7 +9,7 @@ import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-
 import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
 import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import { ActionError, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type BoundActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { renderProjectArtifactContext } from "./artifact-library-http.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
@@ -23,6 +23,7 @@ import { ensureProjectPlugins } from "./project-plugins.js";
 import { projectHomeStageLocation, renderProjectRuntimeStages, stageErrorsOf, type RuntimeStageOwner, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import { builtinMarketDirectory, mergePluginDirectories } from "./plugin-directory.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 
 const noInstalledStages = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
 
@@ -292,6 +293,8 @@ export function createLocalProjectPagesHttp(ports: {
     if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };
     else if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
     match?.owner.assertCurrent();
+    if (homeDirectory && view.project && view.project.project_id !== PERSONAL_SPACE_PROJECT_ID && readStorageSpace(homeDirectory)?.kind === "team")
+      view = { ...view, team_composer_drafts: true };
     const html = renderMolisWorkWeb(view, controlToken, eventCursor);
     match?.owner.assertCurrent();
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });

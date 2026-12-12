@@ -2,7 +2,7 @@
 
 仓库外的作者可以从完整产品 npm 归档取得公开两包，试跑样例、组包并核对清单与资源。只交技能可直接制作内容包。随产品构建的内置插件另有宿主装配步骤。[安装版作者入门](../../skills/molis-plugin-dev/authoring.md) · [技能内容包](#给-agent-用的技能methods) · [内置插件接线](../../skills/molis-plugin-dev/host.md)
 
-本手册解释动作录取、MCP 和包格式。具体场景的写法由对应章节维护。[界面及输入失败恢复](../../skills/molis-plugin-dev/ui.md) · [按交付物选择开发路径](../../skills/molis-plugin-dev/SKILL.md)
+本手册解释动作录取、MCP 和包格式。[插件开发 Skill](../../skills/molis-plugin-dev/SKILL.md)提供开发路径。[设计指南](../design/DESIGN.md)维护界面与交互决策。[插件视图](../../skills/molis-plugin-dev/ui.md)说明实现与输入恢复。
 
 新的内置插件按仓库 `AGENTS.md` 只走 Plugin Runtime 与统一分区模型：在插件自己 `src/registration.ts` 的 `registration` 上声明 `create`、`package_name`（本包包名）、`factory_export`（与 `manifest` 一起，就是 `PluginRegistration` 的全部四个字段），由 `PartitionPluginHost` 按启用分区（普通项目与个人空间 `projects/personal/` 同构）装配，不再存在旧 Home 级插件或 `runtime.scope: "home"`（写法见 `skills/molis-plugin-dev/host.md`）；不再手接 `ui-composition.ts` → `renderer.ts` → `shell-page-renderer.ts`，也不再新增构建期条目或 `<插件>-native-plugin-http.ts`。Runtime 装配仍有两处接线：一是目录里要有它的条目：写在插件包的 `src/registration.ts`（导出 `registration: PluginRegistration`，只有 Manifest 与工厂；同文件再导出 `workbench: BuiltinPluginWorkbench`：项目内键 `project_plugin_id`、资源次序、贡献、只进自身 `srcdoc` 帧的样式表与页面客户端；其余旧字段的去向见规范「登记钩子去向表」；`package.json` 声明 `exports["./registration"]` 与 `"molis-work": { "registration": "./registration" }`），运行 `node scripts/generate-plugin-registry.mjs` 生成 `apps/workbench/src/builtin-plugins.ts`（不手改，`pnpm health:check` 跑它的 `--check`），它在登记表里的那一条是自己 `package.json` 的 `molis-work` 块，两个应用与根 `package.json` 里对它的依赖也由生成器写，再跑 `pnpm install`（包外不手改一个文件，`tests/builtin-plugin-assembly-gate.test.ts` 从生成的登记读 Runtime 装配的 id，不用改）；二是主区由 Host 经 `plugin_stages` 按插件 Manifest 的 `views` 与 `stage_data` 通用渲染（`apps/local-host/src/project-plugin-stages.ts` 与 `installedPluginStages`）。
 
@@ -17,7 +17,7 @@
 
 插件的 `sync` 集合声明、SDK 快照/增量合同、空间配置身份与未实现边界见 [Sync & Replication](../modules/sync-replication.md)。个人空间 Rust/D1/R2 同步已登记覆盖 Goals、Pages、Artifacts、Form、Dataset、PPT、灵光、Workflows、Jelly、Todo、Issues、Schedule、Characters、Feed、Inbox、Images、Cognia、Shelf、Coding 与创作台等同步方（默认关闭，须显式配置同步地址并由本设备开启，完整项目生命周期与公网生产验收仍按 `apps/sync-worker/README.md` 与 [Sync & Replication](../modules/sync-replication.md) 推进）。新增插件按同一合同提供 owner 适配并由可信 Host 注册，不向 Server 添加业务 payload 分支。
 
-正文在 `skills/molis-plugin-dev/`（`SKILL.md` 加 `elements.md` / `ui.md` / `host.md` / `authoring.md` / `integrations.md` / `examples.md`），随 npm 包和 `molis-work install` 的 Home release 一起发布。它**不会**在「设置 → AI 与执行工具」里自动挂到 Codex / Claude；外部 Runtime 只经 MCP 接入并按动作目录发现能力（原 `goal-advance` Skill 已于第 44 批删除）。
+[插件开发 Skill](../../skills/molis-plugin-dev/SKILL.md)在 `skills/molis-plugin-dev/`，随 npm 包和 `molis-work install` 的 Home release 一起发布。它**不会**在「设置 → AI 与执行工具」里自动挂到 Codex / Claude；外部 Runtime 只经 MCP 接入并按动作目录发现能力（原 `goal-advance` Skill 已于第 44 批删除）。
 
 安装到自己的 Agent 后才能在别的仓库里用；正文在已装 Home 的 `<release>/skills/molis-plugin-dev`（`<release>` 取 `~/.molis-work/config/installation.json` 的 `release_path`），用 npm 包时在 `node_modules/@molis-ai/molis-work/skills/molis-plugin-dev`，把它链接到 Agent 的技能目录即可。Codex / Claude Code / OpenCode 把目标目录改成各自的 `skills/molis-plugin-dev`。本仓库里 `.cursor/skills/molis-plugin-dev` 已指向这份正文。
 
@@ -27,10 +27,10 @@
 
 `skills/molis-plugin-dev` 是做插件的唯一标准：手写插件按它交付，插件创作台（Coding Agent）读同一份 Skill 写标准插件代码。这里不再维护第二份章节清单。分批推出的新合同在首次可用时同步作者章节及 SDK 用例。设计中的分区、总览、依赖和推送能力按[统一分区的交付分工](../../specs/unified-partition-plugins/spec.md#author-delivery)逐批接入。
 
-- 交付流程与每步做完的标准：`process.md`（按模型能力伸缩：能出图就给效果图，能读图就加截图走查）。
-- 质量线（所有插件）：`ui.md`——只用 UI 目录组件、三态、一处主操作、token 配色、不重复插件名大标题。视觉统一按 [DESIGN.md](../../DESIGN.md) 的 Soft Workbench：插件共用连续的工作面，不画自己的外框卡片、不带身份色；主操作用 `--action`，焦点与链接用 `--accent`，随皮肤切换。默认柔雾皮肤的主操作为墨蓝色，焦点与链接为雾蓝色；字重 400/500/600；全局入口在底栏（Dock 与插件切换器），`navigator` Slot id 保留，没有全局侧栏。
-- 插件创作台（`horizontal/plugin-studio`）：复用同一 Prologue Coding Agent 与工作区工具，直接产出与官方/手写插件 100% 同构的标准代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/*.json`、`prompts/*.md`、`skills/*/SKILL.md`），彻底废除旧封闭 JSON 组件树 DSL；开发质量标准收口为可自由调节的软性 Advanced Settings，并在物理隔离的 Isolated Test Sandbox（临时分区独立库 + 按 `local_access` 分档的 `ExtensionHost` + `srcdoc` iframe 预览）中试跑与验收，详见 `generated-code.md`、`generated-design.md` 与 `generated-experience.md`。
-- 能力：`capabilities.md`——统一动作服务是唯一目录；每个动作必写 `effect`，五类之一：`read`、`local_write`、`exec`、`external_send`、`destructive`，不按名字推断。`createActionDefinition(id, shape, …)` 的第二个参数就是它（`"query"` 即只读查询）。带 `agent` 受众、不是 `external_send` / `destructive` 的动作自动对生成插件开放，`plugin: false` 可退出。
+- 创建、调试、打包和独立测试见[作者指南](../../skills/molis-plugin-dev/authoring.md)。
+- 先看人要完成的任务，再按[场景](../design/DESIGN.md#composition)选择部件。插件视图可以为业务设计专用布局。[插件视图指南](../../skills/molis-plugin-dev/ui.md)说明宿主合同与常见接法。
+- 插件创作台（`horizontal/plugin-studio`）：复用同一 Prologue Coding Agent 与工作区工具，直接产出与官方/手写插件 100% 同构的标准代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/*.json`、`prompts/*.md`、`skills/*/SKILL.md`），彻底废除旧封闭 JSON 组件树 DSL；开发质量标准收口为可自由调节的软性 Advanced Settings，并在物理隔离的 Isolated Test Sandbox（临时分区独立库 + 按 `local_access` 分档的 `ExtensionHost` + `srcdoc` iframe 预览）中试跑与验收，详见[创作台](../../horizontal/plugin-studio/README.md)与[设计指南](../design/DESIGN.md#surfaces)。
+- [动作合同](../../specs/action-architecture/spec.md)以统一动作服务为目录；每个动作必写 `effect`，五类之一：`read`、`local_write`、`exec`、`external_send`、`destructive`，不按名字推断。`createActionDefinition(id, shape, …)` 的第二个参数就是它（`"query"` 即只读查询）。带 `agent` 受众、不是 `external_send` / `destructive` 的动作自动对生成插件开放，`plugin: false` 可退出。
 
 插件创作台生成包与手写/外部安装包走完全一致的运行时契约：
 - 安装确认单按统一权限服务展示所需能力，本人确认一次即长期有效（卸载与重装绝不清理已授权限）；动作提供方一律为裸 `plugin_uuid`，全部运行在按 `local_access` 分档的 `ExtensionHost`（至多 4 个进程，A9）的独立 worker 中（`execution: "sandbox"`）。
@@ -70,7 +70,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 插件折叠明细从 `@molis-ai/molis-work-plugin-sdk/ui` 调用 `renderCollapsible({ summary, body })`。标题传纯文本，正文传已渲染的 HTML，默认收起。
 
-平台语言目录由 `apps/workbench/resources/languages.json` 驱动（当前并行支持 `zh` / `en` / `ja` 三语，结构面向 N 语种扩展，禁止在业务或界面代码中写二元 `zh`/`en` 分支）。插件的界面文字写在自己的语言文件里，每种语言一个 `locales/<语言>.json`，在 Manifest 的 `ui.locales` 声明（`{ "default": "en", "available": ["en", "zh", "ja"], "text_prefix": "<键前缀>" }`。声明了 `ui.locales` 就必须写 `text_prefix`，不写会被 Manifest 校验拒绝；前缀只写在 Manifest 这一处，语言文件不写）；代码里用 SDK `/ui` 的 `t("<键前缀>.<位置>.<元素>", 参数)`、`format`、`dateArg`、`numberArg`、`dateTimeLocale()` 与 `htmlLang()`，语言由平台给。五条校准语感标尺（温和友好、克制不聒噪、精准、中性、克制信息暴露）、中/英/日三语写作准则、黑话禁词表、符号与英文 Sentence case / 日语 `です・ます` 规范统一见 [文字与外观](../../skills/molis-plugin-dev/text-and-appearance.md)。`create` 生成的样例已默认带 `en`/`zh`/`ja` 三语词包。
+平台语言目录由 `apps/workbench/resources/languages.json` 驱动（当前并行支持 `zh` / `en` / `ja` 三语，结构面向 N 语种扩展，禁止在业务或界面代码中写二元 `zh`/`en` 分支）。插件的界面文字写在自己的语言文件里，每种语言一个 `locales/<语言>.json`，在 Manifest 的 `ui.locales` 声明（`{ "default": "en", "available": ["en", "zh", "ja"], "text_prefix": "<键前缀>" }`。声明了 `ui.locales` 就必须写 `text_prefix`，不写会被 Manifest 校验拒绝；前缀只写在 Manifest 这一处，语言文件不写）；代码里用 SDK `/ui` 的 `t("<键前缀>.<位置>.<元素>", 参数)`、`format`、`dateArg`、`numberArg`、`dateTimeLocale()` 与 `htmlLang()`，语言由平台给。文案选择见[设计指南](../design/DESIGN.md#copy)，语言文件检查见[本地化指南](../../skills/molis-plugin-dev/text-and-appearance.md)。`create` 生成的样例已默认带 `en`/`zh`/`ja` 三语词包。
 
 **切语言与存盘引用。** 切语言时平台先让每个框存草稿，再整页重新加载，插件按新语言从头渲染，不需要也没有语言变化事件；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（搜索、筛选等瞬时输入不接）；插件自己已在每次输入时存下的字段，在它或容器上写 `data-draft-kept`，切语言就不会为它多问一次；自己停手一会儿才存的输入，在 `document` 上听 `molis-work:draft-flush`，收到就立即存，并把这次保存交给 `event.detail.waitUntil(...)`（`UiDraftFlushDetail`；SDK `/page-drafts` 的 `saveOnDraftFlush(document, save, signal)` 就做这件事），平台等它落定才判断哪些字没保住（截止时间只由顶层页面定，最多等 10 秒，到点按没存下处理：切语言问一次、确定后照常切换，切换账号与退出登录也先问一次「有的字还没存好，离开当前账号后会丢」、取消就留在当前账号，之后再落定的结果不算；自己不必再设计时器）；插件框里的 `host.drafts` 在框回话之前一直开着：监听里发起的写、以及某次草稿调用落定后接着发起的写（先读后写、冲突后重做）都会等它落定，回话之后的写一律拒绝；等计时器或自己另发请求之后才写的看不到，要交给 `waitUntil`；回话前框会逐键读回自己最后写的值，被别的视图改掉就按没保住处理（仍是启发式），写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」；存失败就去掉 `data-draft-kept`（统一输入框已自带）。禁止在闭包里缓存译文字符串，也禁止裸拼接半句（如 `t("prefix") + kind` 须改为带 `{kind}` 的整句键）或写死中文顿号 `.join("、")`、固定区域 `Intl.DateTimeFormat("zh-CN")` / `.toLocaleString("en-US")` 与 `<html lang="zh-CN">`。存下来稍后显示的通知、状态或错误记录使用 `OwnedTextRef`（键 + 参数），不在业务表或逻辑中存储/比较译文。
 
@@ -269,7 +269,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 设置页需要额外地址参数时，在该 view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`。外壳转交地址时只保留默认 `project`/`desktop` 和当前导航声明的参数、片段；query 名为 `[A-Za-z0-9_-]{1,32}`，hash 为 `#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}`，各至多 8 项且不重复。`project`、`desktop`、`settings`、`settingsPath`、`embed` 属于外壳，不能声明；非法声明由 SDK 解析拒绝。`plugin`、`q`、`filter`、`format`、`section` 并非通用设置入口控制名，可由自己的设置页显式声明。
 
-全局设置的贡献发现与这两项声明对内置插件和已安装插件同链兑现（宿主从运行中的 Manifest 读设置页，`apps/local-host/src/web-catalog-settings.ts`）。细则见 [插件界面 Skill](../../skills/molis-plugin-dev/ui.md)。
+全局设置的贡献发现与这两项声明对内置插件和已安装插件同链兑现（宿主从运行中的 Manifest 读设置页，`apps/local-host/src/web-catalog-settings.ts`）。设置页的组织方式见[设计指南](../design/DESIGN.md#surfaces)。
 
 ### 舞台的数据
 
@@ -348,7 +348,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 ## 对象的呈现
 
-对象、字段与四种呈现形态沿用同一份声明。原生插件的读取绑定、手写app 包的固定读取协议和组件板自查，见 [Plugin SDK](../../packages/plugin-sdk/README.md)（智能呈现与 `/presentation` 子路径）与 [插件界面 Skill](../../skills/molis-plugin-dev/ui.md)。
+不同位置共用一份对象声明。读取、动作、挂载位和自查方法见[插件对象呈现](../../skills/molis-plugin-dev/ui.md#object-presentation)与 [Plugin SDK](../../packages/plugin-sdk/README.md)。展示方式见[表格与卡片](../design/DESIGN.md#tables-and-cards)。
 
 ## 系统搜索
 
@@ -712,3 +712,7 @@ A material reference can carry the owner’s complete identifier, revision and a
 Skill body reads and explicit round selections accept every unique exact reference in the request. Each reference keeps its installation scope and manual or automatic provenance. Context tool publications carry all valid groups, actions and labels.
 
 Subject readers accept `{ subject_id, cursor?, page_size? }`. Use the SDK’s `subjectContextPage(snapshot, request, caller)`. A plain read returns the entire text. A paged read counts Unicode code points and returns an opaque continuation bound to the caller, object and revision. Authorize each read and pass its `next_cursor` back unchanged until it is null. The declared schema includes all input fields and guarantees the common output fields. Owners can add fields and choose their own business limits. An owner that cuts its own text sets `truncated` and can count the cut, in code points, as `omitted`.
+
+### Realtime editing
+
+Declare `realtime: { rooms: true }` to open SDK rooms from a team plugin view. The Host scopes the connection to its originating page, project, plugin and tenant. A plugin owns its operation format and decides how to present conflicts. Keep the view’s authored draft separate from received room content.

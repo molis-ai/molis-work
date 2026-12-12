@@ -95,7 +95,9 @@ export class CloudImCache {
       .run(project, room.id, room.tenantId, room.projectId, room.title);
   }
   save(room: string, messages: CloudMessage[], threads: CloudThread[], cursor?: number) {
-    const message = this.db.prepare("INSERT OR REPLACE INTO cloud_im_messages VALUES(?,?,?,?,?)");
+    const message = this.db.prepare(`INSERT INTO cloud_im_messages VALUES(?,?,?,?,?)
+      ON CONFLICT(room,id) DO UPDATE SET thread=excluded.thread,seq=excluded.seq,data=excluded.data
+      WHERE excluded.seq >= cloud_im_messages.seq`);
     const thread = this.db.prepare("INSERT OR REPLACE INTO cloud_im_threads VALUES(?,?,?)");
     for (const m of messages) message.run(room, m.id, m.threadId ?? "", m.sequence, JSON.stringify(m));
     for (const t of threads) thread.run(room, t.id, JSON.stringify(t));
@@ -108,6 +110,14 @@ export class CloudImCache {
     this.db.prepare("DELETE FROM cloud_im_reads WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_links SET title='',cursor=0,revoked=1 WHERE room=?").run(room);
+  }
+  purgeTenant(tenant: string): void {
+    const rooms = this.db.prepare("SELECT DISTINCT room FROM cloud_im_links WHERE tenant=?").all(tenant);
+    for (const row of rooms) {
+      const room = String(row.room);
+      this.revoke(room);
+      this.db.prepare("DELETE FROM cloud_im_outbox WHERE room=?").run(room);
+    }
   }
   messages(room: string, thread: string, before: number) {
     return this.db

@@ -106,6 +106,18 @@ export class ShelfStore {
 
   admitFile(input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitFile(input, control); }
   admit(input: ShelfAdmitInput, preparedPreview?: string | null): Promise<ShelfItemRecord> { return this.admissions.admit(input, preparedPreview); }
+  /** A retry after a crash finds the same verified material before its source is erased. */
+  async recoverDraft(input: { text: string; source: { teamId: string; spaceId: string; userId: string; owner: string; projectId: string | null; key: string; revision: number } }): Promise<ShelfItemRecord> {
+    const bytes = Buffer.from(JSON.stringify(input.source) + "\n\n" + input.text, "utf8");
+    const hash = sha256(bytes);
+    const existing = this.access.read().items.find(item => item.origin_hash === hash && item.copy_hash === hash);
+    if (existing) {
+      const saved = this.readFile(existing.item_id);
+      if (!bytes.equals(saved.bytes)) throw shelfErrors.source_conflict("Recovered draft differs from the pending source");
+      return publicItem(existing);
+    }
+    return this.admit({ filename: "team-draft.txt", bytes, mime: "text/plain" });
+  }
   admitFolder(input: ShelfAdmitFolderInput): Promise<ShelfItemRecord> { return this.admissions.admitFolder(input); }
   admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitText(body, title, capture, control); }
   async admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return (await this.captureUrl(url, control)).item; }

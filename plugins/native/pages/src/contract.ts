@@ -6,6 +6,8 @@ export const PAGES_ARTIFACT_SCHEMA_VERSION = 1;
 /** ProseMirror document JSON. The plugin store does not interpret node types. */
 export interface PagesBody {
   readonly type: "doc";
+  /** Last room operation known to the editor that saved this body. */
+  readonly room_checkpoint?: string;
   readonly content?: readonly unknown[];
 }
 
@@ -21,7 +23,9 @@ export function pagesBodyContent<T>(body: T): T {
     const { id: _id, copy_of: _copy, ...kept } = attrs ?? {};
     return { ...rest, ...(attrs && Object.keys(kept).length ? { attrs: kept } : {}), ...(content === undefined ? {} : { content: strip(content) }) };
   };
-  return strip(body) as T;
+  const content = strip(body);
+  if (content && typeof content === "object" && "room_checkpoint" in content) delete content.room_checkpoint;
+  return content as T;
 }
 
 export interface PagesFolder {

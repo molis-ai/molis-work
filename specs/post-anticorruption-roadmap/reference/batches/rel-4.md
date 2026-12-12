@@ -4,6 +4,8 @@
 
 <a id="rel-4"></a>
 
+**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+
 ## 给人讲清楚
 
 M1 一旦对外发出，后续发 `1.1`、`1.2` 新版时既不能引入沉重的休眠升级连续性／回滚日志引擎（已在 [`113`](113.md) 彻底拆除），也要确保老用户的流程宽容可读、数据库有秒级热备兜底可一键退回。本批在 M1 首发前按[决定 86](../decisions.md#decision-86) 拆为 4 个清晰单职责顺序小 PR（**`REL-4-B`** 紧接 `73-B` 在 `90` 前早启动；**`REL-4-A` → `REL-4-C`** 在 `90` Clean v1 封板后顺次落地；**`REL-4-D`** 最后叠在桌面主线）：
@@ -64,6 +66,8 @@ M1 一旦对外发出，后续发 `1.1`、`1.2` 新版时既不能引入沉重�
 
 本 PR 交付：
 1. `REL-4-A` 轻量合同过渡与极简 C-12 守卫（#rel-4-item-1）：以第 90 批核准的 Clean v1 干净基线为唯一起点（严禁恢复已在 113 拆除的重型休眠升级连续性引擎、插件 SemVer 升级机、host_api_version/output_schema 强校验或 tooling/versions.json 版本门禁），落地工作流、Characters、114-6 Blueprint 场景包、114-4 保存智能操作面、Skill 与 MCP 保存引用的 Postel 宽容读取（按 plugin_uuid 稳定解析、忽略未知新增字段、引用已删动作时原处三语温和重选提示），并核验极简 C-12 底线（单 Home BEGIN EXCLUSIVE 写锁 + CREATE TABLE IF NOT EXISTS 幂等开库 + 高 PRAGMA user_version 拒覆盖保护；线协议整数版本协商统一归 REL-4-C，本步不重复，决定 84）。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `REL-4-B`（pre-`90` 早启动小 PR：轻量 SQLite 热备＋APFS `clonefile` 快照与回退衔接）
@@ -75,6 +79,8 @@ M1 一旦对外发出，后续发 `1.1`、`1.2` 新版时既不能引入沉重�
 
 本 PR 交付：
 1. `REL-4-B` 轻量 SQLite 热备＋APFS clonefile 快照与回退衔接（#rel-4-item-2）：按决定 70（D-57）与决定 84（R-19）直接复用 73-B 唯一快照原语 apps/local-host/src/home-backup.ts（零另造第二套备份器），彻底摆脱已拆除的重型 rollback-journal／home-upgrade 引擎，仅在应用更新或存在实际结构变动时按需触发，经 listPartitions() + partitionRoot() 对齐 113-4 布局（home.db、个人空间 <Home>/projects/personal/［零旧 personal-space/ 与 due-registry.db］、各项目分区主库与全部有状态插件统一的独立分区库 <partition>/libraries/<uuid>.db［WAL + NORMAL，零内置／外部双轨分叉］）与核心配置文件，在 macOS 优先用 SQLite 在线热备＋APFS clonefile 零拷贝创建轻量快照并做单遍流式哈希与 integrity_check 核验（显式跳过 system.artifacts/system.shelf 大附件字节、overview_projections/搜索索引与 <Home>/tools/ 缓存，防占满磁盘）；通过后才允许切换新程序且稳定 7 天自动清理旧快照，失败则留守原版并提供一键重试，无缝衔接 D-40 B 全屏应用更新确认页、桌面二进制「回到上一版」与极简 C-12 单 Home 写锁（过 native-checks.mjs rust，界面复用 runtime-and-recovery 定样与 zh/en/ja 三语）。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `REL-4-C`（post-`90` 小 PR：平台自有库的轻量结构变更步骤与协议版本标记）
@@ -88,6 +94,8 @@ M1 一旦对外发出，后续发 `1.1`、`1.2` 新版时既不能引入沉重�
 
 本 PR 交付：
 1. `REL-4-C`（#rel-4-item-3）：只管平台自有库（Home 级库与各分区平台主库；插件库仍走 S14 可选 supersedes，不碰）。一份按序号排列的结构变更步骤清单（每步一个幂等函数，从 1.0.0 Clean v1 起算，不补 M1 之前的历史），开库时在 C-12 单 Home BEGIN EXCLUSIVE 写锁内按 PRAGMA user_version 接着逐步执行，每步一个事务，执行前先经 REL-4-B 拍快照并校验，失败整步回滚、留守原版并可一键重试；user_version 高于本程序认识的最大步号时拒开不覆盖；一个协议版本标记（一个整数，供 SRV-1-3 跨版本协商）；登记规则「只许往后加步骤，已发出的步骤不改写」。测试：高版本拒开、空清单对 Clean v1 库零改动、步骤中途失败整步回滚。严禁恢复 home-upgrade／rollback-journal 引擎、插件 SemVer 升级机或 tooling/versions.json。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `REL-4-D`（桌面主线压轴小 PR：`arm64` 自动更新、后台秒级副本彩排与防打断回退，原 `SRV-8-A`）
@@ -101,6 +109,8 @@ M1 一旦对外发出，后续发 `1.1`、`1.2` 新版时既不能引入沉重�
 
 本 PR 交付：
 1. `REL-4-D` 自动更新与回退（#rel-4-item-4）：先确认自动更新温和延后提示定样（zh/en/ja 三语，按决定 84 M-10 接入 125-3 notifications.channels 通用通知渠道）；衔接 REL-2-FINAL arm64 签名公证、REL-4-B 按需轻量 SQLite 热备＋APFS clonefile 零拷贝快照校验、REL-4-C 结构变更步骤与 D-40 B 全屏更新确认页接入 Tauri 更新器，后台下载并完成快照核验后才提示可延后重启，存在运行中 Agent／Coding 任务时绝不抢焦点或强行重启打断，支持桌面二进制一键回退上一版（不恢复已拆除的重型升级连续性／回滚日志引擎）；用发行档预发布包演练一次「旧包 → 新包 → 退回」，结果交 REL-5 验收。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 [CC]: ../../../../docs/system/CONTRACT-CHANGES.md

@@ -5,6 +5,8 @@ mod error;
 mod http;
 mod im;
 pub(crate) mod sync;
+mod team_approvals;
+mod team_memory;
 mod validation;
 mod write_mode;
 
@@ -17,6 +19,18 @@ pub async fn fetch(req: Request, env: Env) -> Result<Response> {
         (
             im::handle(req, env, &mut trace).await,
             "im",
+            "private, no-store",
+        )
+    } else if req.path() == "/v1/team-memory" || req.path().starts_with("/v1/team-memory/") {
+        (
+            team_memory::handle(req, env, &mut trace).await,
+            "team-memory",
+            "private, no-store",
+        )
+    } else if req.path() == "/v1/team/approvals/vote" {
+        (
+            team_approvals::handle(req, env).await,
+            "team-approval",
             "private, no-store",
         )
     } else {

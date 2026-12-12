@@ -15,7 +15,7 @@ Local-first Agent OS, collaborative workbench, and multi-plugin platform (`docs/
 - **T1 (pre-PR)**: `pnpm t1` (`build`, `affected-tests`, `health:check`, `boundary:check`, `lint:ci`, `secrets:check`). Never run the full 14-shard `T2` suite locally.
 - **Isolation**: Always work in a dedicated git worktree (`pnpm worktree:new <lane>`) unless already inside one; never edit the main checkout directly; stop processes by `pid` only (never `pkill` / `killall`).
 - **Source of truth**: Read TypeScript contracts, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci`, `docs/SSOT-MATRIX.md`, `docs/system/SECURITY-INVARIANTS.md`, and neighboring files in the package you are editing.
-- **Where to read**: `docs/README.md` routes by task: commands and dev setup in `docs/cli-and-development.md`; plugins in `skills/molis-plugin-dev/SKILL.md` and `docs/platform/PLUGIN-DEVELOPMENT.md`; model calls and Agents in `skills/molis-prologue-ai/SKILL.md`; interfaces in `DESIGN.md`; tasks and next steps in `specs/README.md` and `specs/BACKLOG.md`.
+- **Where to read**: `docs/README.md` routes by task: commands and dev setup in `docs/cli-and-development.md`; plugins in `skills/molis-plugin-dev/SKILL.md` and `docs/platform/PLUGIN-DEVELOPMENT.md`; model calls and Agents in `skills/molis-prologue-ai/SKILL.md`; UI, components and interactions in `docs/design/DESIGN.md` (task guidance in `skills/molis-design-ui/SKILL.md`); tasks and next steps in `specs/README.md` and `specs/BACKLOG.md`.
 
 ## Product Rules (User Decisions)
 

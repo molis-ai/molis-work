@@ -7,7 +7,7 @@ import {
   type UpdateProjectGuidanceInput, type UpdateProjectGuidanceResult, type WithdrawProjectGuidanceProposalInput,
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { booleanInt, numeric, text, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
-import { PROJECT_GUIDANCE_REPLICA_SQL } from "./project-guidance-replica.js";
+import { PROJECT_GUIDANCE_REPLICA_SQL, recordTeamGuidanceRevision } from "./project-guidance-replica.js";
 
 /*
  * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9): its tables in the project library, beside
@@ -92,6 +92,8 @@ export interface ProjectGuidancePorts {
   /** The hash a request is remembered by (canonical JSON). */
   requestHash(value: unknown): string;
   now?(): Date;
+  /** Supplied only for a project database bound to a team Home. */
+  trackTeamDrafts?:boolean;
 }
 
 /** Guidance is kept as the person wrote it (决定 91): only invisible leading and trailing whitespace goes. */
@@ -167,6 +169,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       active, changed_by, change_kind, confirmation_summary, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(revisionId, entry.guidance_id, projectId, entry.revision, entry.kind, entry.content, entry.content_hash, JSON.stringify(entry.source_refs),
         entry.active ? 1 : 0, actorId, entry.change_kind, entry.confirmation_summary, entry.reason, at);
+    if(ports.trackTeamDrafts)recordTeamGuidanceRevision(db,revisionId,projectId,actorId);
     const cursor = journal.appendEvent({ eventId: randomUUID(), projectId, actorId, type: eventType, objectType: PROJECT_GUIDANCE_OBJECT_TYPE,
       objectId: entry.guidance_id, reason: entry.reason, payload, at });
     return { revisionId, cursor };

@@ -39,6 +39,35 @@ test('namespaced current replicas keep independent receipts and cursors',t=>{
   assert.throws(()=>namespacedReplicaDatabase(db,'unsafe;DROP'),/INVALID/);
 });
 
+test('T2-03 a verified refusal preserves a newer edit and an unrelated stream event',t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);
+  const values=new Map<string,unknown>();
+  let deleteReceipts=0;
+  const replica=createSqliteReplica(db,{authorize(){},read:key=>values.get(key)??null,apply(key,value){values.set(key,value);},
+    onDeleteSettled(){deleteReceipts++;}});
+  const original={key:'project',operationId:'owner:1',base:0,revision:1,value:'Original'};
+  replica.receive(original);
+  values.set('project','refused');queueReplicaChange(db,'project');
+  const frozen=replica.next()!;
+  values.set('project','newer');queueReplicaChange(db,'project');
+  values.set('unrelated','pending');queueReplicaChange(db,'unrelated');
+  assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,original),false);
+  assert.equal(values.get('project'),'newer');
+  assert.equal(replica.counts().pending,2);
+  const newer=replica.next()!;
+  assert.notEqual(newer.operationId,frozen.operationId);
+  assert.equal(newer.value,'newer');
+  assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,original),false);
+
+  const archived={...original,operationId:'owner:3',base:1,revision:3,value:null};
+  assert.equal(replica.reconcileRejectedUpload('project',newer.operationId,archived),true);
+  assert.equal(replica.cursor(),1,'a point read does not consume revisions of other keys');
+  assert.equal(replica.next()?.value,'pending');
+  const [recovery]=replica.recoveries!();
+  assert.equal(replica.inspectRecovery!(recovery!.id)?.local,'newer');
+  assert.equal(deleteReceipts,0,'a rollback is not an acknowledged local deletion');
+});
+
 test('partition receipt survives a crash before shared cursor advancement without applying twice',t=>{
   const home=mkdtempSync(join(tmpdir(),'partition-sync-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);let applied=0,fail=false;

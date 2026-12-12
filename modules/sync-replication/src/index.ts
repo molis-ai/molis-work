@@ -40,6 +40,10 @@ export interface SyncRegistration {
   prepare(event:SyncEvent,options?:{retry?:boolean}):Promise<void>;
   /** Hold owner lifecycle admission across asynchronous waits; invoke commit exactly once under that reservation. */
   withMutation?<T>(scope:SyncMutationScope,commit:()=>T):Promise<T>;
+  /** Trusted opt-in for inline team collections whose local owner can reconcile a refused upload. */
+  reconcileRejectedUpload?(key:string,operationId:string,current:SyncEvent|null,check:()=>void):Promise<boolean>;
+  /** Conflict-held operations are eligible only for cloud policy inspection, never for ordinary uploads. */
+  nextConflictedUpload?(excludeKeys:readonly string[]):SyncMutation|null;
 }
 export interface SyncAuthority {
   signal:AbortSignal;
@@ -73,7 +77,8 @@ export {parseSyncRound} from './round.js';
 import {conflictPage, syncProgress} from './progress.js';
 import {syncScheduler} from './scheduler.js';
 import {isTransportBackoff,syncTransportBackoff} from './transport-backoff.js';
-import {RejectedChangeBatch,syncTransport} from './transport.js';
+import {RejectedChangeBatch,TeamPolicyDenied,syncTransport} from './transport.js';
+import {parseCurrentChange} from './current-change.js';
 export { resolveSyncEndpoint } from './endpoint.js';
 
 type ChangePage = {events:SyncEvent[];more:boolean};
@@ -110,6 +115,7 @@ function inspectWire(replica:SyncReplicaAdapter & Partial<Pick<SqliteReplica,'in
 
 export class PersonalSync {
   private running:Promise<void>|null=null;
+  private hintLifetime?:AbortSignal;
   private opChain:Promise<void>=Promise.resolve();
   private controller=new AbortController();
   private error:SyncProblem[]|null=null;
@@ -142,7 +148,7 @@ export class PersonalSync {
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
   /** `onTransfer`: bytes of a cycle or a conflict moved, or a transfer began or ended; the indicator's status changed with them. */
-  constructor(private options:{home:string;spaceId:string;endpoint:string;localOrigin?:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;follows?:(selection:SyncSelection)=>SyncSelection|null;fetch?:typeof fetch;onTransfer?:()=>void}) {
+  constructor(private options:{home:string;spaceId:string;endpoint:string;localOrigin?:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;follows?:(selection:SyncSelection)=>SyncSelection|null;fetch?:typeof fetch;onTransfer?:()=>void;subscribeChanges?(signal:AbortSignal,wake:()=>void):void}) {
     validateSyncEndpoint(options.endpoint, options.localOrigin);
     this.db(()=>{});
     this.device=syncDevicePreference(options.home,options.spaceId);
@@ -258,7 +264,13 @@ export class PersonalSync {
   async refreshCatalog(){await this.registry.refresh();this.assert();}
   start(){
     this.assert();
-    if(this.device.read().automatic===true&&!this.changingDevice)this.scheduler.start();
+    if(this.device.read().automatic!==true||this.changingDevice)return;
+    this.scheduler.start();
+    if(this.options.subscribeChanges&&(!this.hintLifetime||this.hintLifetime.aborted)){
+      const signal=AbortSignal.any([this.options.authority.signal,this.controller.signal]);
+      this.hintLifetime=signal;
+      this.options.subscribeChanges(signal,()=>{if(!signal.aborted)this.scheduler.notifyLocalChange(250);});
+    }
   }
   notifyLocalChange(){
     try{this.assert();}catch{return;}
@@ -384,6 +396,21 @@ export class PersonalSync {
       let prefetched:WriteReceipt['followup'];
       let pulls=40,pushes=summary.readOnly?0:40,first=true,more=false;
       let singleWrites=false;
+      const {reconcileRejectedUpload,nextConflictedUpload}=registration;
+      const reconcileDenied=team&&!registration.content&&reconcileRejectedUpload&& (async(key:string,operationId:string)=>{
+        try{
+          const params=new URLSearchParams({namespace,key});
+          const response=await this.request(`/v1/changes?${params}`,undefined,'GET',check);
+          const current=parseCurrentChange(response,this.options.spaceId,namespace,key);
+          if(await reconcileRejectedUpload(key,operationId,current,check))received=true;
+          check();
+        }catch(error){
+          check();
+          if(isTransportBackoff(error))throw error;
+          transientKeys.add(key);
+          errors.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
+        }
+      });
       const handleUploadError=(key:string,error:unknown)=>{
         check();
         if(isTransportBackoff(error))throw error;
@@ -496,6 +523,10 @@ export class PersonalSync {
             continue;
           }
           if(batch.length!==1)throw error;
+          if(error instanceof TeamPolicyDenied&&reconcileDenied){
+            await reconcileDenied(firstChange.key,firstChange.operationId);
+            continue;
+          }
           handleUploadError(firstChange.key,error);
           continue;
         }
@@ -519,6 +550,25 @@ export class PersonalSync {
           }
         }
         // Receipts settle frozen prefixes, but every remote event is still consumed in log order.
+      }
+      if(reconcileDenied&&nextConflictedUpload){
+        const checked=new Set([...transientKeys,...failures.keys(namespace)]);
+        while(pushes>0){
+          check();
+          const mutation=nextConflictedUpload([...checked]);
+          if(!mutation)break;
+          checked.add(mutation.key);pushes--;
+          try{
+            const result=await this.transport.checkChangePolicy({namespace,policyRevision:policy.revision,mutation,attachments:[]},check);
+            if(result.allowed!==true)throw syncError('invalid','sync.response_invalid');
+          }catch(error){
+            check();
+            if(isTransportBackoff(error))throw error;
+            if(error instanceof TeamPolicyDenied)await reconcileDenied(mutation.key,mutation.operationId);
+            else if(!(error instanceof ActionError&&error.details?.status===409&&error.details?.server_code==='SYNC_CONFLICT'))
+              errors.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
+          }
+        }
       }
       check();registration.withReplica(r=>r.maintain?.());check();
       if(!drained)errors.push({collection:registration.title,namespace,code:'sync.round_incomplete'});
@@ -645,7 +695,7 @@ export class PersonalSync {
     await this.run();
   }
 
-  async trash(before?:number){this.assert();return this.request('/v1/trash'+(before===undefined?'':'?before='+encodeURIComponent(String(before))));}
+  async trash(before?:number){this.assert();return this.request<{items: {namespace: string; key: string; revision: number; deletedAt: number; expiresAt: number}[]; more: boolean; next: number | null}>('/v1/trash'+(before===undefined?'':'?before='+encodeURIComponent(String(before))));}
   quotaBreakdown=()=>this.request('/v1/quota/breakdown');
   async restoreTrash(namespace:string,key:string,revision:number,operationId:string){
     await this.exclusive(async()=>{

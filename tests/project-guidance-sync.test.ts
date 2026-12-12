@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { createProjectGuidance, projectGuidanceReplica, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { createProjectGuidance, pendingTeamGuidanceRevisions, projectGuidanceReplica, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 
@@ -16,12 +16,12 @@ import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 const at = "2026-11-18T09:00:00.000Z";
 const write = { reason: "项目边界", confirmation_summary: "用户确认" };
 
-function library(t: TestContext) {
+function library(t: TestContext, trackTeamDrafts=false) {
   const directory = mkdtempSync(join(tmpdir(), "guidance-sync-"));
   const store = new LocalProjectDatabase(join(directory, "molis-work.db"));
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   writeProjectRoot(store.db, "p1", at);
-  const guidance = createProjectGuidance({ db: store.db, journal: new LocalSqliteJournal(store.db), now: () => new Date(at),
+  const guidance = createProjectGuidance({ db: store.db, journal: new LocalSqliteJournal(store.db), now: () => new Date(at), trackTeamDrafts,
     requestHash: value => createHash("sha256").update(canonicalJsonText(value)!).digest("hex") });
   return { db: store.db, guidance };
 }
@@ -62,4 +62,74 @@ test("PEQ-01 the guidance collection carries entries and revisions, refuses a re
   receiver.receive({ ...second, base: 2, revision: 3, operationId: "changed", value: altered });
   assert.equal(receiver.conflicts().length, 1);
   assert.deepEqual(to.guidance.read("p1").revisions.find(revision => revision.revision === 2)?.content, "保留源文件和备份。");
+});
+
+test('T2-02 neither a foreign team copy nor a different project is retained as a guidance branch',t=>{
+  const writer=library(t), target=library(t);
+  const sender=projectGuidanceReplica(writer.db,'p1','other-team',()=>{});
+  const receiver=projectGuidanceReplica(target.db,'p1','my-team',()=>{});
+  writer.guidance.add('p1','member',{...write,kind:'constraint',content:'Other team guidance',idempotency_key:'team-guidance'});
+  const sent=sender.next()!;
+  assert.throws(()=>receiver.receive({...sent,revision:1}),{code:'actions.input_invalid'});
+  assert.throws(()=>receiver.receive({...sent,key:JSON.stringify(['p2','project_guidance','p2']),revision:1}),{code:'actions.input_invalid'});
+  assert.equal(receiver.cursor(),0);
+  assert.deepEqual(receiver.counts(),{pending:0,conflicts:0});
+  assert.deepEqual(receiver.recoveries!(),[]);
+  assert.deepEqual(target.guidance.read('p1').entries,[]);
+});
+
+test('T2-02 accepting a compared same-revision guidance conflict keeps the losing branch for review', t => {
+  const owner = library(t, true), member = library(t, true);
+  const sender = projectGuidanceReplica(owner.db, 'p1', 'tenant', () => {});
+  const receiver = projectGuidanceReplica(member.db, 'p1', 'tenant', () => {});
+  const { entry } = owner.guidance.add('p1', LOCAL_PERSON_ACTOR_ID, { ...write, kind: 'constraint', content: 'Shared original', idempotency_key: 'create' });
+  const baseline = sender.next()!;
+  receiver.receive({ ...baseline, revision: 1 });
+  sender.acknowledge(baseline.key, baseline.operationId, 1);
+
+  for (const [copy, content] of [[owner, 'Owner chosen branch'], [member, 'Member retained branch']] as const) {
+    const edited = copy.guidance.update('p1', LOCAL_PERSON_ACTOR_ID, { ...write, guidance_id: entry.guidance_id, action: 'edit',
+      kind: 'constraint', content, idempotency_key: 'concurrent-edit' });
+    assert.equal(edited.entry.revision, 2);
+  }
+  const published = sender.next()!;
+  const event = { ...published, revision: 2 };
+  sender.acknowledge(published.key, published.operationId, 2);
+  receiver.receive(event);
+  const comparison = receiver.inspectConflict!(event.key)!;
+  assert.equal(comparison.revision, 2);
+  assert.equal(member.guidance.read('p1').entries[0]?.content, 'Member retained branch');
+  assert.deepEqual(pendingTeamGuidanceRevisions(member.db).map(row => row.content), ['Member retained branch']);
+  assert.throws(() => receiver.resolve(event.key, 'remote', comparison.revision, '0'.repeat(64)), { code: 'sync_journal.sync_conflict', message: 'sync.comparison_changed' });
+  assert.deepEqual(receiver.counts(), {pending: 1, conflicts: 1});
+
+  receiver.resolve(event.key, 'remote', comparison.revision, comparison.state);
+  assert.deepEqual(receiver.counts(), {pending: 0, conflicts: 0});
+  assert.deepEqual(pendingTeamGuidanceRevisions(member.db), []);
+  assert.deepEqual(member.guidance.read('p1'), owner.guidance.read('p1'));
+  const [recovery] = receiver.recoveries!();
+  const retained = receiver.inspectRecovery!(recovery!.id);
+  assert.deepEqual(retained?.local, comparison.local);
+  assert.deepEqual(retained?.remote, comparison.remote);
+  receiver.receive(event, { retry: true });
+  assert.deepEqual(member.guidance.read('p1'), owner.guidance.read('p1'));
+});
+
+test('T7 a team guidance receipt removes only its local draft prefix and received entries are never rescued as drafts',t=>{
+  const writer=library(t,true),target=library(t,true);
+  const sender=projectGuidanceReplica(writer.db,'p1','tenant',()=>{});
+  const receiver=projectGuidanceReplica(target.db,'p1','tenant',()=>{});
+  const first=writer.guidance.add('p1',LOCAL_PERSON_ACTOR_ID,{...write,kind:'constraint',content:'Local draft',idempotency_key:'first'});
+  const frozen=sender.next()!;
+  writer.guidance.update('p1',LOCAL_PERSON_ACTOR_ID,{...write,guidance_id:first.entry.guidance_id,action:'edit',kind:'constraint',
+    content:'Local draft plus an edit',idempotency_key:'second'});
+  assert.deepEqual(pendingTeamGuidanceRevisions(writer.db).map(row=>[row.revision,row.content]),[[1,'Local draft'],[2,'Local draft plus an edit']]);
+
+  receiver.receive({...frozen,revision:1});
+  sender.acknowledge(frozen.key,frozen.operationId,1);
+  assert.deepEqual(pendingTeamGuidanceRevisions(target.db),[]);
+  assert.deepEqual(pendingTeamGuidanceRevisions(writer.db).map(row=>[row.revision,row.previous,row.content]),[[2,'Local draft','Local draft plus an edit']]);
+  const later=sender.next()!;
+  sender.acknowledge(later.key,later.operationId,2);
+  assert.deepEqual(pendingTeamGuidanceRevisions(writer.db),[]);
 });

@@ -27,7 +27,9 @@ export async function promotePagesDocument(stores: PagesStores, fixed: PluginFix
   const current = goal !== undefined && stores.read(store => store.get(id)).goal_id !== goal
     ? await stores.write(caller, store => store.update(id, { goal_id: goal }))
     : stores.read(store => store.get(id));
-  const content: PagesFixedContent = { title: current.title, body: current.body };
+  // Where this device stands in a shared room is not what the document says: kept, the same text would pin again each time someone typed.
+  const { room_checkpoint: _room, ...body } = current.body;
+  const content: PagesFixedContent = { title: current.title, body };
   const pinned = await fixed.fix({ object_kind: PAGES_SUBJECT_KIND, object_id: id, artifact_type_id: PAGES_ARTIFACT_TYPE_ID,
     schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: pagesDisplayTitle(current), content: { json: content }, source_revision: String(current.version) });
   return { document: { ...current, fixed_ordinal: pinned.version.ordinal }, artifact: { version_uuid: pinned.version.version_uuid },

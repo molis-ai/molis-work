@@ -8,6 +8,15 @@ use worker::{Env, Method, js_sys::Promise, wasm_bindgen_futures::JsFuture};
 
 const AUTH_ERROR: Failure = Failure(503, "TEAM_AUTH_UNAVAILABLE");
 
+pub(crate) fn team_space_id(auth: &Credentials, tenant: &str) -> ApiResult<String> {
+    let tuple =
+        serde_json::to_string(&[auth.origin.as_str(), &auth.application, "TENANT", tenant])?;
+    Ok(format!(
+        "space_{}",
+        hex::encode(Sha256::digest(tuple.as_bytes()))
+    ))
+}
+
 #[wasm_bindgen(module = "/src/sync/team-auth.js")]
 extern "C" {
     #[wasm_bindgen(js_name = teamAuthDocument)]
@@ -114,12 +123,7 @@ impl Team {
     }
 
     pub fn space_id(&self, auth: &Credentials) -> ApiResult<String> {
-        let tuple =
-            serde_json::to_string(&[auth.origin.as_str(), &auth.application, "TENANT", &self.id])?;
-        Ok(format!(
-            "space_{}",
-            hex::encode(Sha256::digest(tuple.as_bytes()))
-        ))
+        team_space_id(auth, &self.id)
     }
 
     fn allows(&self, capability: &str) -> bool {

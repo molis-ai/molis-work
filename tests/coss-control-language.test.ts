@@ -231,7 +231,7 @@ test("touch sizing goes by the input: 44px targets for phones and coarse pointer
   assert.doesNotMatch(css, /@media \(max-width: 600px\) \{\s*:is\(body\.immersive-workbench[^{]*\) \{[^}]*--dock-btn: 44px;/, "the phone layout block no longer owns the 44px sizing");
   assert.match(css, /@media \(max-width: 760px\), \(pointer: coarse\) \{[^}]*\.tab-view-chip \{ height: 44px; \}/, "the cover chip is 44px where the tabs are");
   assert.match(css, /@media \(max-width: 760px\), \(pointer: coarse\) \{\s*body\.immersive-workbench \.tab-view-chip-close \{ width: 44px; height: 44px; \}/, "and so is its close mark");
-  const design = readFileSync(join(process.cwd(), "DESIGN.md"), "utf8");
+  const design = readFileSync(join(process.cwd(), "docs", "design", "DESIGN.md"), "utf8");
   assert.match(design, /\*\*Exception: the desktop window's chrome\.\*\*[^\n]*fine-pointer window[^\n]*touch sizing goes by the input, not by the width/, "DESIGN.md writes the exception for fine-pointer windows only");
   assert.match(design, /fold behind 更多 when the composer is narrower than 480px/, "and says what a narrow composer does");
   assert.match(design, /\*\*Touch windows\.\*\*[^\n]*44px target[^\n]*\n\nIn a touch window the Assistant's composer[^\n]*holds on the line from 320px/, "and where the touch rules hold");

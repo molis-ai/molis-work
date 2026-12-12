@@ -11,6 +11,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import { projectPluginMembershipForPage } from "./web-owner-unavailable.js";
+import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
@@ -27,6 +28,13 @@ export type SetProjectPluginFromWeb = (projectId: string, input: SetProjectPlugi
 const acceptsSetProjectPlugin = compileActionSchema(projectPluginActions.set.action.input_schema);
 const isSetProjectPluginInput = (value: unknown): value is SetProjectPluginInput => acceptsSetProjectPlugin(value);
 
+function projectSettingsFailure(error: unknown) {
+  const failure = localizeActionErrorResponse(error);
+  return failure.body.code === "host.team_sync_read_only"
+    ? { ...failure, body: { ...failure.body, code: "TEAM_SYNC_READ_ONLY" } }
+    : failure;
+}
+
 async function renameProjectFromHttp(request: IncomingMessage, response: ServerResponse, projectId: string, homeDirectory: string | undefined, withCatalog: LocalWebCatalogRunner): Promise<void> {
   const body = await readBody(request);
   const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
@@ -35,13 +43,25 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     return;
   }
   try {
+    const sessionCurrent = captureWebSessionAuthority();
     const expectedName = typeof body.expected_display_name === "string" ? body.expected_display_name : undefined;
     await withCatalog({ homeDirectory }, async catalog => {
-      const project = await catalog.commit(() => catalog.renameProject(decodeURIComponent(projectId), displayName, LOCAL_PERSON_ACTOR_ID, expectedName));
+      const id = decodeURIComponent(projectId);
+      let access: CatalogAccess;
+      const project = await catalog.commit(() => {
+        sessionCurrent();
+        access.requireWritable();
+        return catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
+          { principal: {kind: "human", entry: "workbench"}, project_id: id });
+      }, async () => {
+        sessionCurrent();
+        access = await readCatalogAccess(catalog.homeDirectory);
+        access.requireWritable();
+      });
       sendJson(response, 200, { project: settingsProject(project) });
     });
   } catch (error) {
-    const failure = localizeActionErrorResponse(error);
+    const failure = projectSettingsFailure(error);
     sendJson(response, failure.status, failure.body);
   }
 }
@@ -50,11 +70,11 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   const handleProjectDeletion = createProjectDeletionHttp(withMolisWorkProjectCatalog);
   /** Every partition, the personal space first: what a settings or 能力 page resolves a `?project=` it was given against. */
   async function settingsProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => catalog.listPartitions().map(settingsProject));
+    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listPartitions().map(settingsProject));
   }
   /** The person's projects, the list settings shows: the personal space cannot be renamed or deleted and is not among them. */
   async function personProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => catalog.listProjects().map(settingsProject));
+    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listProjects().map(settingsProject));
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
@@ -65,6 +85,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       return true;
     }
     if (request.method === "POST" && url.pathname === "/api/settings/projects") {
+      const sessionCurrent = captureWebSessionAuthority();
       const body = await readBody(request);
       const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
       if (!displayName) {
@@ -73,14 +94,17 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       }
       try {
         await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
-          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID });
+          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, sessionCurrent,
+            { principal: {kind: "human", entry: "workbench"}, project_id: null });
           sendJson(response, 201, {
             project: settingsProject(project),
             project_path: `/projects/${encodeURIComponent(project.project_id)}/`,
           });
         });
       } catch (error) {
-        sendJson(response, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
+        const failure = error instanceof ActionError ? projectSettingsFailure(error)
+          : { status: 400, body: { error: localizeWebErrorMessage(error, "common.error.invalid") } };
+        sendJson(response, failure.status, failure.body);
       }
       return true;
     }
@@ -101,10 +125,14 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
 
 async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalogRunner, request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, setProjectPlugin: SetProjectPluginFromWeb): Promise<boolean> {
   if (request.method === "GET" && url.pathname === "/api/settings/project-plugins") {
-    const projects = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listPartitions().map(project => ({
-      project_id: project.project_id, display_name: project.display_name,
-      ...projectPluginMembershipForPage(catalog, project.project_id),
-    })));
+    const projects = await withMolisWorkProjectCatalog({ homeDirectory }, async catalog => {
+      const access = await readCatalogAccess(catalog.homeDirectory);
+      return catalog.listPartitions().map(project => ({
+        project_id: project.project_id, display_name: project.display_name,
+        ...projectPluginMembershipForPage(catalog, project.project_id),
+        canManagePlugins: access.allows("manageProjectPlugins"),
+      }));
+    });
     const unavailable = projects.find(project => "unavailable" in project)?.unavailable;
     const failure = unavailable ? actionErrorResponse(new ActionError("actions.execution_failed", unavailable, { kind: "unavailable" })) : null;
     sendJson(response, failure?.status ?? 200, { projects, ...failure?.body });

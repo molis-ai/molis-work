@@ -10306,6 +10306,63 @@
     "workbench.model-settings-http.operation-unsupported": "Model settings can’t do that.",
     "workbench.settings-models.test-result": "{model}: {message}",
     "workbench.settings-web-service.preview-title": "{operation} · Service preview",
-    "workbench.settings-web-service.confirm-operation": "Confirm: {operation}"
+    "workbench.settings-web-service.confirm-operation": "Confirm: {operation}",
+    "workbench.team-memory.title": "Team memory",
+    "workbench.team-memory.reviewed": "Reviewed by {name}",
+    "workbench.team-memory.retract": "Withdraw",
+    "workbench.team-memory.review": "Mark reviewed",
+    "workbench.team-memory.unpublish": "Take down",
+    "workbench.team-memory.publish": "Publish",
+    "workbench.team-memory.confirm": "Publish to {name}?",
+    "workbench.spaces.switch": "Switch space",
+    "workbench.spaces.space": "Work space",
+    "workbench.spaces.team": "Team space",
+    "workbench.spaces.unavailable": "Some team information is unavailable.",
+    "workbench.spaces.unknown": "Unavailable",
+    "workbench.spaces.role": "Role",
+    "workbench.spaces.owner": "Owner",
+    "workbench.spaces.admin": "Administrator",
+    "workbench.spaces.member": "Member",
+    "workbench.spaces.plan": "Plan",
+    "workbench.spaces.active": "Active",
+    "workbench.spaces.expired": "Expired",
+    "workbench.spaces.storage": "Storage",
+    "workbench.spaces.bytes": "{used} of {limit} bytes",
+    "workbench.spaces.credits": "Credits",
+    "workbench.agent-team-ai.source-title": "Team AI",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title": "Team AI reply",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose": "Answer a request in a team space using the member’s selected personal model",
+    "workbench.team-ai.title": "Team AI",
+    "workbench.team-ai.track": "Inference mode",
+    "workbench.team-ai.managed": "Team credits",
+    "workbench.team-ai.byok": "My key on this device",
+    "workbench.team-ai.prompt": "Enter a question",
+    "workbench.team-ai.invoke": "Send",
+    "workbench.team-ai.running": "Generating…",
+    "workbench.spaces.read-only": "Sync is read-only.",
+    "workbench.spaces.auth-console": "Members, invitations and roles ↗",
+    "workbench.spaces.billing-console": "Seats, renewal and credit history ↗",
+    "workbench.settings-sync.batch-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Resolve {count} conflict in “{collection}”? Changed versions will be skipped. Items waiting for related content are unaffected.",
+        "other": "Resolve {count} conflicts in “{collection}”? Changed versions will be skipped. Items waiting for related content are unaffected."
+      }
+    },
+    "workbench.settings-sync.copy-owner": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{title} · {count} item · {bytes} B including {attachments} B of attachments",
+        "other": "{title} · {count} items · {bytes} B including {attachments} B of attachments"
+      }
+    },
+    "workbench.settings-sync.purge-held": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Local cleanup is pending for {count} project. Check unsynced changes, tasks and terminals, then retry.",
+        "other": "Local cleanup is pending for {count} projects. Check unsynced changes, tasks and terminals, then retry."
+      }
+    },
+    "common.error.team-policy-denied": "Your team permissions don’t allow this action."
   }
 }

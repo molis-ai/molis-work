@@ -7,6 +7,13 @@ import { NOTE_STYLES } from "./note.js";
 import { ON_DEMAND_HELP_PLUGIN_STYLES } from "./on-demand-help.js";
 import { BUTTON_STYLES } from "./buttons.js";
 
+const CHEVRON_STROKE = { light: "#6d6d76", dark: "#94949c", mask: "black" };
+
+/** Shared chevron geometry with the original select colours and the black disclosure mask. */
+export function selectChevronSvg(variant: keyof typeof CHEVRON_STROKE): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${CHEVRON_STROKE[variant]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`;
+}
+
 const CONTAINED_FOCUS_COMPACT = "outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none";
 const CONTAINED_FOCUS_DANGER = "outline: 2px solid var(--red); outline-offset: 1px; box-shadow: none";
 const FIELD_FOCUS = "outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); background-color: var(--popover)";
@@ -31,12 +38,12 @@ ${BUTTON_STYLES}
   .mw-textarea { min-height: 72px; padding: 8px 12px; resize: vertical; height: auto; }
   .mw-select {
     padding-right: 32px;
-    background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236d6d76' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 8px center/14px no-repeat;
+    background: var(--paper) url("/assets/mw-chevron.svg") right 8px center/14px no-repeat;
   }
   /* Dark theme's generic select rule resets repeat, position and size with its background shorthand. */
   html[data-resolved-theme="dark"] .mw-select {
     background-repeat: no-repeat; background-position: right 8px center; background-size: 14px 14px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394949c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("/assets/mw-chevron-dark.svg");
   }
   :is(.mw-input, .mw-textarea)::placeholder { color: var(--muted); }
   ${SELECT_MENU_STYLES}
@@ -302,7 +309,7 @@ export const PRIMITIVE_PLUGIN_CONTROLS = `
       &::-webkit-details-marker { display: none; }
       &::before {
         content: ""; flex: none; width: 12px; height: 12px; background-color: currentColor; opacity: .72;
-        --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / 12px 12px no-repeat; -webkit-mask: var(--chevron); mask: var(--chevron);
+        --chevron: url("/assets/mw-chevron-mask.svg") center / 12px 12px no-repeat; -webkit-mask: var(--chevron); mask: var(--chevron);
         transform: rotate(-90deg); transition: transform var(--dur-move) var(--ease-quint);
       }
     }

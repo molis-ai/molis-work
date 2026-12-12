@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
+import {discussionAuthority} from './fixtures/team-im.mjs';
 import {cloudFixture} from './testing.mjs';
 
 test('project discussions authenticate each operation and atomically replay sends across Homes', async t => {
@@ -71,6 +73,35 @@ test('project discussions authenticate each operation and atomically replay send
   assert.equal((await f.call('/v1/im/shares/revoke','alice',{tenantId:tenant,projectId})).status,204);
   assert.equal((await f.call(base+'bootstrap','alice')).status,403);
   assert.equal(await f.db.prepare('SELECT COUNT(*) n FROM im_messages').first('n'),6);
+});
+
+test('T4 a catalog discussion can be opened with read permission, and only a writer can create it', async t => {
+  const {state,teamAuth} = discussionAuthority();
+  const cloud = await cloudFixture(t, {teamAuth});
+  const tenantId = 'team1';
+  const spaceId = 'space_' + createHash('sha256').update(JSON.stringify(['https://auth.example.test','work','TENANT',tenantId])).digest('hex');
+  const selection = {plugin_uuid:'io.molis.work.module.projects.v1',collection_id:'projects'};
+  const projectId = 'shared';
+  const post = (path,user,body,method='POST') => cloud.transport('https://sync.example.test' + path, {method,
+    headers:{Authorization:'Bearer ' + user,'X-Molis-Team-Id':tenantId,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await post('/v1/policy','alice',{spaceId,revision:0,selections:[selection]},'PUT')).status,200);
+  assert.equal((await post('/v1/changes','alice',{namespace:JSON.stringify([selection.plugin_uuid,selection.collection_id]),policyRevision:1,
+    attachments:[],mutation:{key:projectId,operationId:'create',base:0,value:{format:1,spaceId,
+      project:{id:projectId,title:'Shared',created_at:'now',updated_at:'now'},plugins:[]}}})).status,200);
+  const ensure = user => post('/v1/im/rooms/ensure',user,{tenantId,projectId});
+  const count = () => cloud.db.prepare('SELECT COUNT(*) AS n FROM im_rooms').first('n');
+  state.grants['work.im.post'].MEMBER = 'NONE';
+  const denied = await ensure('bob');
+  assert.deepEqual([denied.status,await denied.json()],[403,{error:'TEAM_POLICY_DENIED'}]);
+  assert.equal(await count(),0);
+
+  const created = await ensure('alice');
+  assert.equal(created.status,200);
+  const room = await created.json();
+  const opened = await ensure('bob');
+  assert.equal(opened.status,200);
+  assert.deepEqual(await opened.json(),room);
+  assert.equal(await count(),1);
 });
 
 test('BLIND-12 discussion writes are bounded at 2 MiB before buffering and refuse with a stable code', async t => {

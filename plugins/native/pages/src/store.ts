@@ -214,7 +214,8 @@ export class PagesStore extends PagesGenerationStore {
     const next: PagesRecord = {
       ...current,
       title: patch.title !== undefined ? patch.title.trim() : current.title,
-      body: body.body,
+      body: !body.body.room_checkpoint && current.body.room_checkpoint
+        ? { ...body.body, room_checkpoint: current.body.room_checkpoint } : body.body,
       folder_id: patch.folder_id !== undefined
         ? normalizeFolderId(patch.folder_id, this)
         : current.folder_id,

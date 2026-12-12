@@ -5,6 +5,10 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 
 export interface WebServerOptions {
   cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
+  /** Current entitlement for a team replica, bound by the installation surface. */
+  teamReadOnly?: () => boolean;
+  /** Realtime rooms for this exact live tenant surface. */
+  teamRealtime?: import("./plugin-realtime.js").PluginRealtimeRooms;
   /** Installation-owned transport sessions, shared with the selected business core. */
   webSessions?: import("./web-sessions.js").WebSessions;
   /** Trusted Host-only account configuration/credential ports. Never populated from an HTTP request. */

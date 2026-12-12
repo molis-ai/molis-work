@@ -9,6 +9,7 @@ import type { EditorPopup } from "./editor-popup.js";
 import type { PagesCommandPreset, PagesEditorMountOptions } from "./editor-types.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { editorRoom } from "./realtime-room.js";
 import { t, actions } from "./editor-view-ui.js";
 
 function replaceSelectionText(view: EditorView, text: string): void {
@@ -61,7 +62,12 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     };
     const dismiss = () => { if (token) releasePagesFrozen(view, token); hidePop(); };
     const controls = actions(options.translate, async () => {
+      const session = editorRoom(view);
       if (!current() || saving) return;
+      if (session && !session.canUseAi) {
+        lead.textContent = t(options.translate, "pages.realtime.ai-unavailable");
+        return;
+      }
       if (command === "translate_new") {
         if (!options.onCreateFromAi) return;
         submission ??= { input: { title: t(options.translate, "pages.editor.translation"), text: area.value, request_id: crypto.randomUUID() }, uncertain: false };
@@ -85,28 +91,38 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
           if (current()) { save.disabled = false; area.readOnly = Boolean(submission); }
         }
         return;
-      } else if (!token) {
-        replaceSelectionText(view, area.value);
-      } else if (command === "proofread") {
-        const at = resolvePagesFrozen(view, token);
-        if (!at?.intact) { refuse(); return; }
-        const next = nodeFromUnknown({
-          type: "doc",
-          content: area.value.split(/\n{2,}/).map((part) => paragraphNode(part.trim()).toJSON()),
-        });
-        releasePagesFrozen(view, token);
-        view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content));
-      } else if (command === "actions") {
-        if (!applyPagesActions(view, token, area.value, mode)) { refuse(); return; }
-      } else {
-        const applied = applyToPagesFrozen(view, token, area.value, mode);
-        if (!applied.ok) { refuse(); return; }
-        // The caret goes to the end of what was written, with nothing selected: the format bar does not come back
-        // where the popup was, so a second click (a double click, say) cannot land on it.
-        const end = Math.min(applied.to, view.state.doc.content.size);
-        view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(end), -1)));
       }
-      hidePop();
+      const applyCandidate = () => {
+        if (!token) {
+          replaceSelectionText(view, area.value);
+        } else if (command === "proofread") {
+          const at = resolvePagesFrozen(view, token);
+          if (!at?.intact) { refuse(); return; }
+          const next = nodeFromUnknown({
+            type: "doc",
+            content: area.value.split(/\n{2,}/).map((part) => paragraphNode(part.trim()).toJSON()),
+          });
+          releasePagesFrozen(view, token);
+          view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content));
+        } else if (command === "actions") {
+          if (!applyPagesActions(view, token, area.value, mode)) { refuse(); return; }
+        } else {
+          const applied = applyToPagesFrozen(view, token, area.value, mode);
+          if (!applied.ok) { refuse(); return; }
+          // The caret goes to the end of what was written, with nothing selected: the format bar does not come back
+          // where the popup was, so a second click (a double click, say) cannot land on it.
+          const end = Math.min(applied.to, view.state.doc.content.size);
+          view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(end), -1)));
+        }
+        hidePop();
+      };
+      if (!session) applyCandidate();
+      else {
+        session.aiWriting = true;
+        session.aiPresence(true);
+        try { applyCandidate(); }
+        finally { session.aiWriting = false; session.aiPresence(false); }
+      }
     }, dismiss, command === "translate_new" ? "pages.editor.save-as-a-new-page" : okLabel);
     const save = controls.querySelector<HTMLButtonElement>(".mw-btn--primary")!;
     pop.append(controls);
@@ -114,7 +130,14 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
   };
 
   const runAiCommand = async (view: EditorView, command: string, style?: string, preset?: PagesCommandPreset) => {
+    const session = editorRoom(view);
     if (!options.runAi) return;
+    if (session && !session.canUseAi) {
+      showPop();
+      pop.textContent = t(options.translate, "pages.realtime.ai-unavailable");
+      placePop(view.coordsAtPos(view.state.selection.from), "below", t(options.translate, "pages.editor.write"));
+      return;
+    }
     // From the bar: the range is what the reported focus covered, and only while that is still the focus.
     let range: { from: number; to: number } | undefined;
     // A whole-document action (整篇) acts on all of the current text, whatever is selected; nothing to have changed.
@@ -153,7 +176,10 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
       // The exact command may come from the offer the Host prepared for this very selection.
       const actual: { command: string; style?: string; text?: string } = preset?.prepare ? await preset.prepare() : { command, style };
       if (request !== state.request) return;
-      const result = await options.runAi({ command: actual.command, text: wholeDoc ? text : actual.text ?? text, style: actual.style });
+      if (session && !session.canUseAi) throw new Error(t(options.translate, "pages.realtime.ai-unavailable"));
+      session?.aiPresence(true);
+      const result = await options.runAi({ command: actual.command, text: wholeDoc ? text : actual.text ?? text, style: actual.style })
+        .finally(() => session?.aiPresence(false));
       // Closed or replaced while the model worked: this result is no longer wanted.
       if (request !== state.request) return;
       showCandidate(view, actual.command, result, token, mode, preset?.okLabel);

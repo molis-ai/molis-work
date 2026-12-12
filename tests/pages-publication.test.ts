@@ -275,3 +275,23 @@ test("a version this project did not hear of is found by its UUID and by search,
   const { entries } = await f.bound.invoke(artifactsActions.searchEntries, { cursor: null, limit: 50 });
   assert.ok(entries.some(entry => entry.subject.id === artifact.version_uuid));
 });
+
+test("where a device stands in a shared room is left out of a fixed version, so the same text is still the same version", async t => {
+  const f = await fixture(t);
+  const id = (await f.bound.invoke(pagesActions.create, { title: "Shared room", body: body("Same words") })).document.id;
+  // Only a change of the text is saved, with where the room was then.
+  // As the editor sends it: the block keeps its identity through both edits.
+  const save = async (text: string, room_checkpoint: string) => {
+    const [block] = (await f.bound.invoke(pagesActions.get, { id })).document.body.content as { attrs?: object }[];
+    const { document } = await f.bound.invoke(pagesActions.update, { id, body: { type: "doc", content: [{ ...block, content: [{ type: "text", text }] }], room_checkpoint } });
+    assert.equal(document.body.room_checkpoint, room_checkpoint);
+  };
+  await save("Typed together", "op-1");
+  const first = await f.bound.invoke(pagesActions.promote, { id });
+  await save("Typed further", "op-2");
+  await save("Typed together", "op-3");
+  const again = await f.bound.invoke(pagesActions.promote, { id });
+  assert.deepEqual([again.artifact, again.recovered], [first.artifact, true]);
+  const { selected } = await f.bound.invoke(artifactsActions.read, { reference: first.artifact, with_content: true });
+  assert.equal(Object.hasOwn((selected!.payload as unknown as { body: object }).body, "room_checkpoint"), false);
+});

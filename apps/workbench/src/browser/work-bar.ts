@@ -537,7 +537,15 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     const direct = directOf(qs);
     return direct ? { decision: { task: direct.task, id: direct.id, busy: direct.busy || line.hasAttribute("data-checking"), answers: direct.answers as ("approve" | "reject")[] } } : {};
   };
-  const waitingEvents = () => [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank);
+  const waitingEvents = () => {
+    const ranked = [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank);
+    const bySubject = new Map<string, WorkLineEvent>();
+    for (const event of ranked) {
+      const key = keyOf(event.subject);
+      if (!bySubject.has(key)) bySubject.set(key, event);
+    }
+    return [...bySubject.values()];
+  };
   // What wants a look and is not already a card here: one object is never two cards. (An event about another object — an
   // Inbox entry about a source — does not cover that object: its row in the list is where it is corrected or put away.)
   const covered = (subject: ActionSubject) => waitingEvents().some(event => keyOf(event.subject) === keyOf(subject)) || tasks.loose().some(task => keyOf(task.subject) === keyOf(subject));

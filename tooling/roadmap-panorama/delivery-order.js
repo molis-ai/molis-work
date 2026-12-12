@@ -117,7 +117,8 @@ function deliveryLinks(r){
 // batch's instructions or treats the website snapshot as permission to start.
 function itemGoal(r){
   if(r.closed)return '';
-  const file='specs/post-anticorruption-roadmap/reference/batches/'+r.b.id.toLowerCase()+'.md';
+  const reference='specs/post-anticorruption-roadmap/reference/';
+  const file=reference+'batches/'+r.b.id.toLowerCase()+'.md';
   const lines=[
     '本次只处理 Molis Work 的 '+r.code+'「'+r.title+'」。',
     '先读 '+file+'#'+r.i.anchor+' 的产出与前置、批次共同要求、#goal-prompt 中适用的约束，以及该项引用的需求书与验收标准。',
@@ -135,6 +136,13 @@ function itemGoal(r){
   if(r.i.kind==='只读核查')lines.push('仅做只读核查，记录证据与差距。');
   if(r.i.kind==='验收运维'||r.i.kind==='验收')lines.push('按本项原定范围验收，分别记录工程结果、实操结果和本人验收。');
   if(r.b.stage==='S')lines.push('保留原有启动条件与授权要求。未经明确授权，不启动发行、正式服务或外部变更。');
+  const record=reference+'delivery-status.json 中的 `'+r.i.anchor+'`';
+  if(r.i.kind==='只读核查'||r.group==='check'||r.group==='paused'){
+    lines.push('收尾只核对 '+record+'，报告现状、证据和待办，不改表。');
+  }else{
+    lines.push('收尾按 batch-runbook.md#delivery-status 同步交付状态。取得 PR 号后、合入前，在同一 PR 中更新 '+record+'。保留已有记录，在 prs 中追加本次编号，不重复登记。尚未开 PR 或未获写入授权时，只列出待登记内容。');
+    lines.push('只交付一部分时，s 填「部分合入」，note 写清已做和剩余工作。整项满足交付要求才填「已合入」。待本人验收的另记 BACKLOG。合入后核对 main 和全景图，确认本项及下游状态与实际一致。');
+  }
   lines.push('遵守仓库授权边界。仅完成本项已获授权的范围，按原标准验证并列明证据、未完部分与交接条件。到此停止，不顺带执行同批其他项或后续批次。');
   return lines.join('\n\n');
 }

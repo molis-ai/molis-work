@@ -1,4 +1,4 @@
-import type { FormQuestionType } from "./contract.js";
+import type { FormQuestion, FormQuestionType } from "./contract.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { finishCursorPage, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 
@@ -28,6 +28,11 @@ export function pageWindow(request: PageRequest, invalid: (message: string) => E
 
 export function finishPage<T>(items: T[], size: number, key: (item: T) => readonly [string, string]): Page<T> {
   return finishCursorPage(items, size, last => JSON.stringify(key(last)));
+}
+
+/** An answer belongs to the question as asked. Moving it within the form keeps its answers together. */
+export function answerColumn(question: Pick<FormQuestion, "id" | "type" | "title">): string {
+  return JSON.stringify([question.id, question.type, question.title]);
 }
 
 export interface ResultAnalysis {

@@ -1,5 +1,6 @@
 import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { answerColumn, questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
+import { answerColumn } from "./pagination.js";
+import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
 function localized(key: string, fallback: string): string {
   return tryUiText(key) ?? fallback;

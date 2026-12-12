@@ -1,8 +1,8 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
+import { answerColumn, DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
 import { pagePath } from "./directory.js";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { answerColumn, type FormQuestion, type FormSubmissionRecord } from "../contract.js";
+import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
 import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
 import type { FormAnswer, FormPage } from "./page.js";

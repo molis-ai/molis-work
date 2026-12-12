@@ -102,9 +102,10 @@ export interface FunctionsActionPorts {
   /**
    * Whether this caller may change or delete the saved rule `id` (its content or samples). Answered by the Host's one permission
    * service (`asset:edit:judgment-rule:<id>`), never decided here: the person may, anyone else only on a grant. A rule is created
-   * under `functions:manage` alone; trying a rule out changes nothing in it and is not asked.
+   * under `functions:manage` alone; trying a rule out changes nothing in it and is not asked. The answer is a check the request holds
+   * until its write: it is false from the moment the permission is withdrawn, and granting it again serves only a new request (C-09).
    */
-  mayEdit(id: string, caller: ActionCallContext): boolean;
+  holdEdit(id: string, caller: ActionCallContext): () => boolean;
   read<T>(operation: (service: FunctionsService) => T): T;
   run<T>(operation: (service: FunctionsService) => Promise<T>): Promise<T>;
 }

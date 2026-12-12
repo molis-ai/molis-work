@@ -33,7 +33,7 @@ test("a rule changed while its save was being checked does not save the unchecke
   } satisfies TypeSafeProvider };
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({ read: operation => withFunctionsService(home, operation, options),
-    run: operation => withFunctionsServiceAsync(home, operation, options), credentialAvailable: () => true, mayEdit: () => true,
+    run: operation => withFunctionsServiceAsync(home, operation, options), credentialAvailable: () => true, holdEdit: () => () => true,
     checkSave: async () => { if (!held) return {}; held = false; enter(); await released; return {}; },
   }));
   const actions = bindActionClient(service, () => owner);
@@ -74,7 +74,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
   const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
-    mayEdit: hostJudgmentRuleEditPermission(permissions) }));
+    holdEdit: hostJudgmentRuleEditPermission(permissions) }));
   const as = (caller: ActionCallContext) => bindActionClient(service, () => caller);
   const granted = { ...owner, actor_id: "caller" };
   const others: Record<string, ActionCallContext> = {
@@ -134,9 +134,62 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   await assert.rejects(managing.invoke(authoring.update, { id: rule.id, patch: { name: "Disabled manager" } }), { code: "actions.plugin_permission" });
   assert.equal(rules.get(rule.id).name, "Managed");
   // A Host without a permission service refuses everyone, the person included.
-  assert.equal(hostJudgmentRuleEditPermission(undefined)(rule.id, owner), false);
+  assert.equal(hostJudgmentRuleEditPermission(undefined)(rule.id, owner)(), false);
   assert.equal((await person.invoke(authoring.delete, { id: rule.id })).function.id, rule.id);
 });
+
+// C-09: the permission to change a rule is held until the save commits. Wherever the save waits, a cancelled call or a withdrawn permission
+// writes nothing, and the person granting the permission again serves only the next request.
+for (const stage of ["while the save is checked", "in the last check before the write", "right after that check"] as const) {
+  for (const change of ["cancelled", "withdrawn", "withdrawn and granted again"] as const) {
+    test(`C-09 a save ${change} ${stage} writes nothing to the rule`, async t => {
+      const home = await mkdtemp(join(tmpdir(), "rule-edit-held-")), plugin = "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11";
+      const supervisor = { enabledPluginIds: () => [plugin], grantsOf: () => ["functions:invoke"],
+        manifest: () => ({ permissions: [{ permission: "functions:manage", reason: "" }, { permission: "functions:invoke", reason: "" }] }) };
+      const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
+        shelf: () => undefined, beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
+      const rules = createFunctionsService({ home, credential: () => "fixture-only" });
+      t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
+      const me: PermissionCaller = { principal: owner.principal, project_id: null }, cancel = new AbortController();
+      let grantId = "", waiting: typeof stage | null = null, ruleId = "";
+      const allow = async () => {
+        ({ grantId } = await permissions.recordGrant(me, { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `plugin:${plugin}`,
+          capability: capability.assetEdit("judgment-rule", ruleId), origin: "explicit_grant" }));
+      };
+      const reach = async (point: typeof stage) => {
+        if (waiting !== point) return;
+        waiting = null;
+        if (change === "cancelled") { cancel.abort(); return; }
+        await permissions.revoke(me, grantId);
+        if (change === "withdrawn and granted again") await allow();
+      };
+      const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
+      let checked = false;
+      service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
+        holdEdit: hostJudgmentRuleEditPermission(permissions), checkSave: async () => { checked = true; await reach("while the save is checked"); return {}; } }));
+      const person = bindActionClient(service, () => owner);
+      const saving = (signal?: AbortSignal) => bindActionClient(service, () => ({ ...owner, actor_id: "caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin",
+        principal: { kind: "plugin", plugin_uuid: plugin }, ...(signal ? { signal } : {}),
+        validate_authority: async () => { if (checked) await reach("in the last check before the write"); },
+        // The final synchronous check passes, and the change lands before the handler goes on to its write.
+        assert_authority_current: () => { if (checked) queueMicrotask(() => void reach("right after that check")); } }));
+      const { function: rule } = await person.invoke(authoring.create, { primitive: "noul" });
+      ruleId = rule.id;
+      await allow();
+      const written = () => Number(rules["store"]["db"].prepare("SELECT total_changes() AS n").get()!.n);
+      const before = written();
+      checked = false; waiting = stage;
+      await assert.rejects(saving(cancel.signal).invoke(authoring.update, { id: rule.id, patch: { name: "Late" } }),
+        change === "cancelled" ? { name: "AbortError" } : { code: "functions.edit_not_allowed" });
+      assert.equal(waiting, null, "the change happened while the save waited");
+      assert.equal(written(), before, "no row was written");
+      assert.deepEqual(rules.get(rule.id), rule);
+      if (change === "withdrawn") await allow();
+      assert.equal((await saving().invoke(authoring.update, { id: rule.id, patch: { name: "New request" } })).function.name, "New request");
+      assert.equal(written(), before + 1);
+    });
+  }
+}
 
 // M0 with the Host's real supervisor: what a plugin holds is the grants the supervisor keeps in memory from its running installation, so
 // switching the plugin off, or moving it to a version that no longer declares `functions:manage`, refuses its very next save with nothing
@@ -161,7 +214,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
   const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
-    mayEdit: hostJudgmentRuleEditPermission(permissions) }));
+    holdEdit: hostJudgmentRuleEditPermission(permissions) }));
   const { function: rule } = await bindActionClient(service, () => owner).invoke(authoring.create, { primitive: "noul" });
   const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
   const save = (name: string) => managing.invoke(authoring.update, { id: rule.id, patch: { name } });
@@ -406,7 +459,7 @@ test("D0289 one fresh Host snapshot serves zero, one or many published usage row
   let snapshots = 0, available = true;
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({
-    read: operation => operation(rules), run: operation => operation(rules), mayEdit: () => true,
+    read: operation => operation(rules), run: operation => operation(rules), holdEdit: () => () => true,
     credentialAvailable: () => { assert.fail("a usage row must reuse the Host snapshot"); },
     connectionStatus: () => { snapshots++; return { connection_id: "account-a", available }; },
   }));

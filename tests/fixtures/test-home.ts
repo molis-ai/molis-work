@@ -117,7 +117,7 @@ export async function serveTestHost(t: TestContext | null, options: { home: stri
   }
 
   return {
-    home, origin, controlToken, web, close, inspect,
+    home, server, origin, controlToken, web, close, inspect,
     /** Create a project in the catalog as the person does, then install the bundled plugins it needs. */
     async createProject(displayName: string, plugins: readonly string[] = []): Promise<TestProject> {
       const created = await createProject(web, displayName);

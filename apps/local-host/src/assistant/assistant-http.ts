@@ -45,6 +45,7 @@ import { RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings } from "./assistant-surroundings.js";
+import { saveRuleInput } from "./assistant-action-schema.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
@@ -332,6 +333,7 @@ const door = webEntryDoor<AssistantPageEntry>("assistant:panel", () => uiText.te
 const pageBody = <T>(body: Readonly<Record<string, unknown>>): T => body as unknown as T;
 const pageId = { type: "string", minLength: 1, maxLength: 200 } as const, body = { type: "object", additionalProperties: true } as const;
 const ofPanel = { type: "object", properties: { body }, required: ["body"] } as const;
+const ofRule = { type: "object", properties: { rule_id: pageId }, required: ["rule_id"] } as const;
 const ofWork = { type: "object", properties: { work_id: pageId, body }, required: ["work_id", "body"] } as const;
 const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, body }, required: ["work_id", "item", "body"] } as const;
 const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"] } as const;
@@ -398,6 +400,9 @@ export const assistantPanelActions = {
     { ...(typeof body.notice_id === "string" ? { notice_id: body.notice_id } : {}), ...(typeof body.work_id === "string" ? { work_id: body.work_id } : {}) }, body.state === "dismissed" ? "dismissed" : "seen") })),
   followupRemove: panel("followups.remove", "local_write", "移除一项跟进", ofPanel,
     async (entry, { body }) => ({ removed: await of(entry).service.followUps.remove(String(body.followup_id ?? "")) })),
+  saveRule: panel("rules.save", "local_write", "添加或修改提醒规则", saveRuleInput, async (entry, { rule, rule_id }, caller) => ({
+    rules: await of(entry).service.followUps.addRule({ ...rule, surfaces: rule.surfaces ?? [], except: rule.except ?? [] }, assistantPermissionCaller(caller, entry.page), rule_id) })),
+  removeRule: panel("rules.remove", "local_write", "删除提醒规则", ofRule, (entry, { rule_id }) => ({ rules: of(entry).service.followUps.removeRule(rule_id) })),
   control: panel("works.control", "local_write", "暂停、继续、停止或撤回", ofWork,
     (entry, input, caller) => of(entry).service.control(input.work_id, pageBody<AssistantControl>(input.body), assistantPermissionCaller(caller, entry.page))),
   draft: panel("works.draft", "local_write", "保存输入草稿", ofWork,
@@ -468,6 +473,9 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
     const top = named<Panel<typeof ofPanel>>({ send: a.send, cards: a.cards, attachments: a.attachments, notices: a.notices }, parts[0]);
     return top && run(top.definition, { body });
   }
+  // A rule's own fields are its whole input, checked by the action's schema: whatever else a page sends is refused or dropped there.
+  if (parts[0] === "rules" && parts.length === 1) return run(a.saveRule.definition, pageBody<InferActionInput<typeof saveRuleInput>>(body));
+  if (parts[0] === "rules" && parts.length === 2 && parts[1] === "remove") return run(a.removeRule.definition, pageBody<InferActionInput<typeof ofRule>>(body));
   if (parts.length === 2 && parts[0] === "followups" && parts[1] === "remove") return run(a.followupRemove.definition, { body });
   if (parts[0] !== "works" || !parts[1]) return undefined;
   const work_id = parts[1];
@@ -614,8 +622,6 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         return { status: 200, body: await settleMemoryCandidate(ports, parts[1]!, parts[2], body, responseAbortSignal(response)) };
       }
       if (method === "GET" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: service.followUps.rules(), pages: pageChoices(await ports.pages(), ports.homeDirectory) } };
-      if (method === "POST" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: await service.followUps.addRule(body.rule as never, typeof body.rule_id === "string" ? body.rule_id : undefined) } };
-      if (method === "POST" && parts.length === 2 && parts[0] === "rules" && parts[1] === "remove") return { status: 200, body: { rules: service.followUps.removeRule(String(body.rule_id ?? "")) } };
       if (parts[0] !== "works" || !parts[1]) return null;
       const workId = parts[1];
       if (method === "GET" && parts.length === 2) return { status: 200, body: await service.read(workId) };

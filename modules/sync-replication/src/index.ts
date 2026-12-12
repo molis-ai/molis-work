@@ -239,7 +239,12 @@ export class PersonalSync {
   }
   private cache(policy:SpaceSyncPolicy,wire?:Record<string,unknown>):SpaceSyncPolicy {
     this.assert();
-    this.db(db=>db.prepare('INSERT INTO sync_policy VALUES (1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json WHERE json<>excluded.json').run(JSON.stringify(wire??policy)));return policy;
+    const saved = this.db(db => db.prepare('INSERT INTO sync_policy VALUES (1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json WHERE json<>excluded.json').run(JSON.stringify(wire ?? policy)));
+    if (saved.changes) {
+      this.lastSuccess = null;
+      this.indicatorDirty = true;
+    }
+    return policy;
   }
   async save(policy:unknown){
     const result=await this.exclusive(async()=>{
@@ -290,12 +295,14 @@ export class PersonalSync {
       await this.exclusive(async()=>{
         this.options.authority.assertCurrent();
         if(this.closed)throw syncError('scope','sync.stopped');
-        this.device.write(automatic);
         this.controller=new AbortController();
-        this.error=null;
+        this.device.write(automatic);
       });
-    }finally{this.changingDevice=false;}
-    if(automatic)this.start();
+    }finally{
+      this.changingDevice=false;
+      // The saved preference still governs scheduling if the replacement failed.
+      if(!this.controller.signal.aborted && !this.options.authority.signal.aborted)this.start();
+    }
   }
   run():Promise<void>{
     if(this.running)return this.running;
@@ -321,7 +328,7 @@ export class PersonalSync {
         this.error=null;this.lastSuccess=new Date().toISOString();
       }catch(error){
         this.scheduler.completed(true);
-        this.error=[syncProblem(error,'sync.unavailable')];
+        if (!this.controller.signal.aborted) this.error=[syncProblem(error,'sync.unavailable')];
       }finally{
         if(this.running===self)this.running=null;
       }

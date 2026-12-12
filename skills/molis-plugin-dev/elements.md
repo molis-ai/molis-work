@@ -16,3 +16,17 @@ Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` a
   - **Lazy frame mounting (`#127`/`D17`)**: each plugin view renders in its own isolated `srcdoc` frame (`C-10`, no cross-plugin embedding); no per-page pane ceiling — only visible frames mount.
 - **Public web access (`materials:fetch`, `#90`)**: Once the user consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
 - **Read groups & database (D11)**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
+
+## Publishing a fixed version to a project
+
+Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each object `kind` once and name three of your own actions by `capability_id`.
+
+| Field | Action | Purpose |
+| --- | --- | --- |
+| `pin_action` | `defineArtifactPinAction` | Fix the current version. Include the object `kind` in `subject_kinds`. |
+| `preview_action` | `defineArtifactPreviewAction` | Open that version read-only. |
+| `continue_action` | `defineArtifactContinueAction` | Start a new object from that version. |
+
+Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` to drop a local reference or `"remap"` to point it at a target in the project. Unknown fields are refused.
+
+For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.

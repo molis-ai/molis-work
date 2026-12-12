@@ -4,7 +4,7 @@ import type { PartitionId } from "./partition-scope.js";
 /**
  * Push as publish + reference (batch 111-1, decision 72). The owner plugin fixes an object of the personal space as one published version
  * with its own asset UUID, in its own library and one commit; a target project only registers a reference to it and reads that version
- * through the platform. These are the shapes 111-1 implements; `push.kinds` and the export/put push actions retire with 111-2.
+ * through the platform.
  */
 export interface PushPublication {
   readonly asset_uuid: string;
@@ -43,16 +43,9 @@ export interface PushLocalRefDeclaration {
   readonly path: string;
   readonly on_push: "strip" | "remap";
 }
-/** One kind a plugin can publish, in its Manifest. */
-export interface PushPublishableKind {
-  readonly kind: string;
-  readonly local_refs?: readonly PushLocalRefDeclaration[];
-}
 
 export const PUSH_PUBLISH_INPUT_TYPE = "molis.push.publish.input.v1";
 export const PUSH_PUBLISH_OUTPUT_TYPE = "molis.push.publish.output.v1";
-export const PUSH_SAVE_COPY_INPUT_TYPE = "molis.push.save-copy.input.v1";
-export const PUSH_SAVE_COPY_OUTPUT_TYPE = "molis.push.save-copy.output.v1";
 
 /** Publish the object's current content once and reference it in each target; each target settles on its own (R7). */
 export interface PushPublishInput {
@@ -63,15 +56,4 @@ export interface PushPublishInput {
 export interface PushPublishResult {
   readonly publication: PushPublication;
   readonly targets: readonly { readonly partition_id: PartitionId; readonly reference_id: string | null; readonly error_code: string | null }[];
-}
-
-/** Save a referenced version as the target plugin's own object here; the new object records `derived_from` the reference. */
-export interface PushSaveCopyInput {
-  readonly reference_id: string;
-  readonly asset_uuid: string;
-  readonly request_id: string;
-}
-export interface PushSaveCopyResult {
-  readonly subject: ActionSubject;
-  readonly derived_from: { readonly reference_id: string; readonly asset_uuid: string };
 }

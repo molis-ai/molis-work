@@ -985,12 +985,15 @@ test("remember keeps what the person wrote and nothing the model changed: a supe
       const all = await entries(), automatic = all.find(item => item.memory_id === made.memory!.memory_id)!, theirs = all.find(item => item.memory_id === result.memory_id)!;
       assert.deepEqual([automatic.text, automatic.source, theirs.text, theirs.source], [gate, "auto", typed, "said"]);
     }
-    // The same words, apart from what does not count, are the person's saying it again: the automatic memory is theirs now.
+    // The same words with only a final full stop added are a new version of the automatic memory (12-11 ruling): it is theirs now and says exactly what they typed.
+    // Only an exact repeat counts as already kept, so the tool does not say so here.
     const again = await gateKept(memory, adapter, store, "先写风险再写进展");
     const sameWordsAgain = await (await toolsFor(service, await start("再说", "先写风险再写进展。")))!.remember!({ text: "先写风险再写进展。", scope: "personal", said: "先写风险再写进展。" }, memoryToolControl());
     assert.equal(sameWordsAgain.memory_id, again.memory!.memory_id);
-    assert.match(sameWordsAgain.note ?? "", /已经记着/);
-    assert.equal((await entries()).find(item => item.memory_id === again.memory!.memory_id)!.source, "said");
+    assert.equal(sameWordsAgain.note, undefined, "a restatement is a new version, not 'already kept'");
+    const adopted = (await entries()).find(item => item.memory_id === again.memory!.memory_id)!;
+    assert.deepEqual([adopted.text, adopted.source], ["先写风险再写进展。", "said"]);
+    assert.deepEqual((await memory.history(person, again.memory!.memory_id)).revisions.map(item => item.text), ["先写风险再写进展", "先写风险再写进展。"]);
 
     // What is kept is the message as they wrote it, whatever case, width, quotation marks and spacing the model's text has.
     const wrote = "Reply in “Chinese”！";

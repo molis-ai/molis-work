@@ -17,7 +17,7 @@
 - **安装、替换与个人空间开放**：安装与修复经 `apps/local-host/src/plugin-install-service.ts`。外壳展示权限、范围及将要替换的包，并把选择交给常驻 Host。带代码的外部包同样支持装入个人空间（`projects/personal/`，与普通项目同构），个人空间安装确认单显式提示「会在你所有项目里运行」。
 - **统一 `ExtensionHost` 沙箱执行（macOS + Linux）**：官方内置插件、自造插件、创作台生成包与外部代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/`、`prompts/`、`skills/`）全部运行在唯一的 `ExtensionHost` 进程中，采用统一 `execution: "sandbox"`、每个插件一个 worker（`apps/local-host/src/extension-host/`）：
   - **macOS (`darwin`)**：Seatbelt `sandbox-exec` + Node `--permission` + `--no-addons` + 空环境（双重隔离）。
-  - **Linux (`linux`)**：外层隔离（`bwrap --unshare-net` 或 `unshare -rn`；`local:files` 档强制要求 `bwrap` 遮罩凭据目录、Home 与具体真实 `.env`）+ Node `--permission` + `--no-addons` + 空环境，缺隔离工具一律 fail-closed（`extension_host.runtime_unavailable`）。
+  - **Linux (`linux`)**：外层隔离（每一档都用 `bwrap --unshare-net`，2026-12-12 起不再接受 `unshare -rn`；`local:files` 档强制要求 `bwrap` 遮罩凭据目录、Home 与具体真实 `.env`）+ Node `--permission` + `--no-addons` + 空环境，缺隔离工具一律 fail-closed（`extension_host.runtime_unavailable`）。
   - **其他平台（如 `win32`）**：fail-closed 拒绝启动（`extension_host.unsupported_platform`）。
   - 页面经 `srcdoc` iframe 载入插件自己的 `client.mjs`，CSP 仅放行该插件脚本；存储统一经 `databases.partition` 落 `<partition>/libraries/<plugin_uuid>.db`（WAL），跨宿主服务调用经隔离通道并守 `beforeEffect()`（`C-09`）。
 - **单次确认、长期有效授权（#9）**：外部插件与内置插件执行同一套规则，零按来源或官方标识的权限特权分支。需要直接使用本机文件/网络（`local_access`）、终端（`terminal:run` / `local-tools:read`）、Git（`vcs:run`）、装入个人空间或端口默认接线（`ports.inputs[].default_source` / `ports.input_groups[].default`）时，均在安装确认单以白话单行说明并征得本人一次同意；同意后默认长期有效（跨会话、重启、升级与同 UUID 重装均不失效），随时可在设置页手动撤销并即时止写（`C-09`）；`C-03`/`C-04`/`C-06`/`C-08` 永不放松。
@@ -75,7 +75,7 @@ Manifest 中会改变跨插件默认接线的两类声明，在安装预览里�
 
 - **统一 `execution: "sandbox"`**：官方内置、创作台生成与外部代码包全部跑在唯一的 `ExtensionHost` 进程（`apps/local-host/src/extension-host/`），每个插件独立 worker，不再保留「内置跑宿主进程内、外装跑沙箱」的双轨分支。
 - **进程与页面边界（`S-extension-host-isolation`）**：`index.mjs` 在 `ExtensionHost` 的 worker 里启动，按 Manifest 登记动作、视图与声明；`client.mjs` 在 `srcdoc` iframe 内载入。存储、网络、模型与跨插件动作全部经由宿主隔离通道，每次调用复核调用方、统一权限服务与 `beforeEffect()`（`C-09`）。插件代码不得在宿主主进程执行、不得私自写盘或越权读代码根之外的文件、不得绕过 `services.connections` 触发 SSRF（`C-04`）、不得在 `srcdoc` 帧内载入他插件代码或任意内联脚本（`C-05`）。
-- **平台支持**：macOS（Seatbelt `sandbox-exec` + Node `--permission`）与 Linux（`bwrap`/`unshare` 外层隔离 + Node `--permission`，缺工具 fail-closed `extension_host.runtime_unavailable`）均运行同一单 `ExtensionHost` 进程；其他未支持平台（如 Windows）按 `extension_host.unsupported_platform` 拒绝启动。
+- **平台支持**：macOS（Seatbelt `sandbox-exec` + Node `--permission`）与 Linux（`bwrap` 外层隔离 + Node `--permission`，缺工具 fail-closed `extension_host.runtime_unavailable`）均运行同一单 `ExtensionHost` 进程；其他未支持平台（如 Windows）按 `extension_host.unsupported_platform` 拒绝启动。
 - **`methods`（技能）与 `agent` 提示词**：外部包声明的 `methods`（`skills/<id>/SKILL.md`）与内置插件走同一条注册、冻结与撤销路径，彻底去除技能版本号与业务条数硬顶（仅保留 `[L5]` 物理/DoS 防护）。
 - **`kind: "integration"`**：与内置集成共享同一套 Manifest 声明；自定义 `service_id` 接入 Feed 见 V-BASE-01。
 

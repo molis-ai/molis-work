@@ -3,7 +3,6 @@ import { TEAM_PAGE_DRAFT_TABLES } from "./team-page-drafts.js";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
-import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
@@ -14,7 +13,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
 import {
-  EVIDENCE_HOME_TABLES, HOME_BLOCKS, OWNER_FILES_DIRECTORY, homeStoreRegistry,
+  ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, EVIDENCE_HOME_TABLES, HOME_BLOCKS, OWNER_FILES_DIRECTORY, homeStoreRegistry,
   registerHomeTables, type HomeStoreDeclaration, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 import { MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-service-memory";
@@ -53,6 +52,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   PLUGIN_STUDIO_HOME_TABLES,
   KNOWLEDGE_HOME_TABLES,
   EVIDENCE_HOME_TABLES,
+  ASSET_BLOBS_HOME_TABLES,
   CLOUD_IM_TABLES,
   APPEARANCE_HOME_TABLES,
   CONTEXT_LEDGER_HOME_TABLES,
@@ -97,7 +97,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host", CONTEXT_ONBOARDING_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
-    ...owned("packages/storage", ...at(...HOME_BLOCKS)),
+    ...owned("packages/storage", ...at(...HOME_BLOCKS, ASSET_BLOBS_DIRECTORY)),
     ...owned("horizontal/memory", MEMORY_FORGETTING_HOME_STORE),
     ...owned("packages/storage", ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
@@ -106,7 +106,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
-    ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),
   ]);
   if (homeDirectory === undefined) return registered;

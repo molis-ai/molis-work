@@ -27,7 +27,7 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
     return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
       && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
   };
-  return registry.descriptors(listed, registrations).map(definition => ({ capability_id: definition.capability_id,
+  return registry.descriptors(listed, registrations, context.project_id).map(definition => ({ capability_id: definition.capability_id,
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
 }
 

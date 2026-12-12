@@ -181,7 +181,7 @@ export function partitionChanged(home: string, partitionId: string, installId?: 
 export function partitionPluginMembershipChanged(home: string, pluginId: string, partitionId: string, enabled: boolean): void {
   const host = existingPartitionPluginHost(home);
   const entry = pluginReachDirectory(home).get(pluginId);
-  const manifest = entry ? entry.manifest : host?.fixtureManifest(pluginId);
+  const manifest = entry?.manifest ?? host?.fixtureManifest(pluginId);
   if (!manifest) return;
   const installId = entry?.record?.install_id ?? installIdentity(manifest);
   if (enabled) {

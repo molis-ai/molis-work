@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import { codePackageDefinition, confinedNodeArgs, createHostPermissions, EXTENSION_HOST_DIRECTORY, ExtensionHost, type LocalAccessPolicy } from "@molis-ai/molis-work-app-local-host";
+import { codePackageDefinition, confinedNodeArgs, createHostPermissions, EXTENSION_HOST_DIRECTORY, ExtensionHost, type ExtensionHostOptions, type LocalAccessPolicy } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type PluginContribution, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -94,4 +94,52 @@ export function readFromContribution(contribution: PluginContribution) {
   const action = contribution.actions?.find(candidate => candidate.capability_id === "probe.read");
   assert.ok(action);
   return () => action.handle(undefined as never, undefined);
+}
+
+// Real worker, loader and UPS. Only issue/revoke are replaced, so the test can hold back a specific acknowledgement.
+export async function networkRevocationFixture(t: TestContext, forwarder: ExtensionHostOptions["forwarder"]) {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "network-worker-")));
+  const networkManifest = { ...manifest, local_access: { network: true, files: true, reason_text: { literal: "Test worker revocation" } } };
+  const directory = join(home, "plugin-packages", pluginId);
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, "index.mjs"), `export default {
+    start() { return { kind: "app", actions: [{ capability_id: "probe.env", handle(_ctx, expected) {
+      if (expected === "exit") process.exit(1);
+      if (expected === null) return Object.keys(process.env).length === 0;
+      return Object.keys(process.env).length === 2 && process.env.HTTP_PROXY === expected && process.env.HTTPS_PROXY === expected;
+    } }] }; }
+  };`);
+  const launch = (network: boolean) => ({ command: process.execPath, cwd: EXTENSION_HOST_DIRECTORY,
+    args: confinedNodeArgs([EXTENSION_HOST_DIRECTORY, directory], EXTENSION_HOST_DIRECTORY, { network }) });
+  const confined = new ExtensionHost({ launch: launch(false) });
+  const network = new ExtensionHost({ launch: launch(true), forwarder });
+  const loads = t.mock.method(network, "load");
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  t.after(async () => {
+    await Promise.all([confined.stop(), network.stop()]);
+    permissions.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  const definitionAt = (dir: string) => codePackageDefinition({
+    pluginId, directory: dir, digest: "fixture", publishedAt: "2026-12-11T00:00:00Z",
+    packaged: { manifest: networkManifest, code: { entrySha256: "fixture" } },
+  }, {
+    host: async policy => policy?.network ? network : confined,
+    localAccess: (value, partition, revoke) => installedLocalAccess(home, partition, value, revoke),
+  });
+  return {
+    context: (project_id: string): PluginStartContext => ({
+      project_id, install_id: "probe", installation_generation: "1", plugin_id: pluginId, provider_id: pluginId,
+      deployment: "local", grants: [], requireGrant() {},
+    }),
+    definition: definitionAt(directory), broken: definitionAt(join(directory, "missing")), network, loads,
+    grant: (cap: string) => permissions.service.recordGrant(person, { scope: { kind: "home" }, subjectKey, capability: cap, origin: "explicit_grant" }),
+    withdraw: (id: string) => permissions.service.revoke(person, id),
+  };
+}
+
+export async function probeWorkerEnv(contribution: PluginContribution, expected: string | null) {
+  const action = contribution.actions?.find(item => item.capability_id === "probe.env");
+  assert.ok(action);
+  return action.handle(undefined as never, expected);
 }

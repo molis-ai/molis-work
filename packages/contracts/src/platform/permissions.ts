@@ -132,6 +132,11 @@ export interface PermissionCheckRequest {
    * content pulled from the person's external private accounts).
    */
   readonly requiredPermissions?: readonly string[];
+  /**
+   * Only with `asset:read:<asset_uuid>`: the partition the asset's bytes belong to, from the platform's own record, never from input. Without
+   * it the read is refused, so a caller that forgot to say where an asset lives cannot fall through to the scope's default (C-11).
+   */
+  readonly assetPartition?: string;
   readonly effect: EffectClass;
   readonly metadata?: {
     readonly commandPrefix?: string;
@@ -292,7 +297,7 @@ export interface UnifiedPermissionService {
  * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
+  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -359,6 +364,12 @@ export const capability = {
   clientUse: "client:use",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:${kind}:${assetId}` as const,
+  /**
+   * Reading the bytes of one asset by its UUID. Inside the partition the asset belongs to it is an ordinary read; from any other partition it
+   * passes only on the lasting allow its publishing recorded for that whole space (`space:<partition>` as subject), or where the personal
+   * space has ticked the other one. Knowing the UUID is never enough (C-11).
+   */
+  assetRead: (assetUuid: string) => `asset:read:${assetUuid}` as const,
   /** Lasting OS-picker consent for a plugin to read one local directory at its canonical path (`plugin:<uuid>` + scope + path; no install_id or inode). */
   pluginDir: (root: string) => `plugin:dir:${root}` as const,
   /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */

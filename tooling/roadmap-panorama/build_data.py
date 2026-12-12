@@ -22,7 +22,7 @@ def note(n, reason):
 # External conditions apply only while the delivery still names that prerequisite.
 # The 113.3 closeout is distinct from delivery 113-3 in the numbered graph.
 receipts = external_receipts(R, sha)
-direct_contracts = {'W0-P'} | {contract for _, contract in receipts if contract != '113.3'}
+direct_contracts = {'W0-P', '任务准备声明'} | {contract for _, contract in receipts if contract != '113.3'}
 
 def attach_receipt(node, item, contract, fallback):
     receipt = receipts.get((item['anchor'], contract))
@@ -39,7 +39,8 @@ for n in nodes.values():
         if ext114 and item['anchor'] == 'batch-114-item-8':
             attach_receipt(n, item, '113.3', '批次清单要求整项验收前核实 '+clean(ext114).replace('`',''))
         for part in independent_parts(item.get('prereq', '')):
-            contract = part.partition('（')[0].strip()
+            # A table cell can append review notes after a Markdown line break.
+            contract = part.partition('<br>')[0].partition('（')[0].strip()
             if contract in direct_contracts:
                 attach_receipt(n, item, contract, contract+' 尚缺对应本项的核对记录')
 

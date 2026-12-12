@@ -67,13 +67,17 @@ test("S-12 RAC-104: an existing empty Runtime configuration survives restart wit
   await writeFile(restored, recovered.contents, { mode: recovered.mode, flag: "wx" }); await chmod(restored, recovered.mode);
   assert.deepEqual(await readFile(restored), Buffer.alloc(0)); assert.equal((await stat(restored)).mode & 0o777, 0o640);
   assert.equal(readExistingSecret(f.home, "unrelated-owner"), f.secret);
-  assert.equal(Object.keys(JSON.parse(await readFile(vault, "utf8")).entries).length, 2);
+  // The unrelated secret, the sealed config backup and, since 129-3, the client's sealed MCP connection credential.
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(vault, "utf8")).entries).sort(),
+    ["mcp-client-credential:runtime:codex", "runtime-config-backup:codex:" + plan.plan_id, "unrelated-owner"]);
   const configured = await readFile(f.config, "utf8"), remove = await runtime.prepare("codex", "remove");
   const removed = await runtime.confirm({ runtime_id: "codex", plan_id: remove.plan_id, decision: "confirmed" });
   assert.equal(removed.status, "removed", removed.message);
   assert.deepEqual(await reader()(f.home, "codex", remove.plan_id), { contents: configured, mode: 0o640 });
   assert.equal(readExistingSecret(f.home, "unrelated-owner"), f.secret);
-  assert.equal(Object.keys(JSON.parse(await readFile(vault, "utf8")).entries).length, 3);
+  // Removal revokes the credential entry and seals a second backup; the other entries stay.
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(vault, "utf8")).entries).sort(),
+    ["runtime-config-backup:codex:" + plan.plan_id, "runtime-config-backup:codex:" + remove.plan_id, "unrelated-owner"].sort());
   assert.deepEqual(await readFile(key), originalKey);
 });
 

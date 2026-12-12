@@ -7,6 +7,7 @@ import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, know
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
 registerHomeTables(KNOWLEDGE_HOME_TABLES);

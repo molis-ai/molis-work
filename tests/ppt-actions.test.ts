@@ -8,7 +8,9 @@ import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
+import { PPT_SUBJECT_KIND, slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -65,7 +67,12 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   const exported=await f.bound.invoke(actions.export,{id});
   assert.equal(exported.filename,'季度演示.json');assert.equal(exported.mime_type,'application/json');assert.deepEqual(JSON.parse(exported.content),{...presentation,slides});
   const published=await invoke("promote",{id});
-  await f.host.withProject(f.ref,runtime=>assert.deepEqual((runtime.artifacts.query.getArtifactVersion(f.ref.project_id,published.artifact)!.payload as any).slides,slides));
+  const stored = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(published.artifact.version_uuid)));
+  assert.deepEqual(stored, { title: "季度演示", description: "", color_primary: "#b34d32", color_background: "#fcfcfb", color_text: "#292a2e",
+    slides: slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })) });
+  assert.deepEqual(published.presentation, presentation);
+  assert.equal((await invoke("get", { id })).fixed_ordinal, 1);
+  assert.equal((await invoke("list")).items.find((item: PptRecord) => item.id === id).fixed_ordinal, 1);
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
   for(const action of [actions.get,actions.export,actions.delete] as const)await assert.rejects(f.bound.invoke(action as never,{id:foreign}),{code:'ppt.not_found'});
@@ -91,55 +98,58 @@ test("a slide list saved with the version it read keeps what another writer adde
   assert.equal(saved.title, "别处的标题");
   assert.deepEqual(saved.slides.map(s => [s.title, s.copy_of ?? null, s.order]),
     [["甲（别处）", null, 1], ["乙（本人）", null, 2], ["丁", null, 3], ["丙（本人）", null, 4], ["丙（别处）", "c", 5]]);
-  // A save without the read version is taken as written.
-  assert.deepEqual((await invoke("update", { id, slides: [page("只留这一页", "a")] })).presentation.slides.map((s: { title: string }) => s.title), ["只留这一页"]);
-  // A pinned version holds the slides without the store's stamps, and compares the same as the deck it came from.
+  // The kept copy is a separate slide, without its local identity or the id of the slide it once referred to.
   const pinned = await invoke("promote", { id });
   const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
-  assert.deepEqual(Object.keys((artifact.payload as { slides: object[] }).slides[0]!).sort(), ["bullets", "id", "notes", "order", "title"]);
+  assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", pinned.artifact.version_uuid, null]);
+  const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid)));
+  assert.deepEqual(snapshot.slides, saved.slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })));
   assert.equal((await invoke("artifactCompare", { artifact })).state, "same");
+  // A save without the read version is taken as written.
+  assert.deepEqual((await invoke("update", { id, slides: [page("只留这一页", "a")] })).presentation.slides.map((s: { title: string }) => s.title), ["只留这一页"]);
+  assert.equal((await invoke("artifactCompare", { artifact })).state, "changed");
 });
 
-test("PPT reads a stored presentation without rewriting slides, colors or artifact references",async t=>{
+test("PPT reads a stored presentation without rewriting slides or colors",async t=>{
   const f=await fixture(t);
   await f.bound.invoke(actions.list,{});
   const db=openPartitionLibraryDatabase(f.home,f.ref.project_id, PPT_PLUGIN_ID);
   try{
-    db.prepare(`INSERT INTO presentations (id,title,description,color_primary,color_background,color_text,slides_json,created_at,updated_at,version,artifact_id,artifact_version)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run('old','旧演示','旧说明','#123456','#FFFFFF','#000000',JSON.stringify(slides),'2025-01-01','2025-01-02',8,'ppt-old',3);
+    db.prepare(`INSERT INTO presentations (id,title,description,color_primary,color_background,color_text,slides_json,created_at,updated_at,version)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run('old','旧演示','旧说明','#123456','#FFFFFF','#000000',JSON.stringify(slides),'2025-01-01','2025-01-02',8);
     const record=(await f.bound.invoke(actions.get,{id:'old'})).presentation;
-    assert.deepEqual(record.slides,slides);assert.equal(record.color_background,'#FFFFFF');assert.equal(record.version,8);assert.equal(record.artifact_version,3);
-    assert.equal(record.created_at,'2025-01-01');assert.equal(record.publication_pending,undefined);
+    assert.deepEqual(record.slides,slides);assert.equal(record.color_background,'#FFFFFF');assert.equal(record.version,8);
+    assert.equal(record.created_at,'2025-01-01');
     assert.deepEqual(JSON.parse((await f.bound.invoke(actions.export,{id:'old'})).content),record);
     const changed=(await f.bound.invoke(actions.update,{id:'old',description:'新说明'})).presentation;
-    assert.deepEqual(changed.slides,slides);assert.equal(changed.artifact_id,'ppt-old');assert.equal(changed.artifact_version,3);
+    assert.deepEqual(changed.slides,slides);assert.equal(changed.color_background, '#FFFFFF');
   }finally{db.close();}
 });
 
-test("BSH-03 PPT refuses the joined row write and the next pin uses the edited draft", async t => {
+test("PPT rolls back a failed fixed version and the next pin uses the edited draft", async t => {
   const { bound, home, host, ref } = await fixture(t);
   const { presentation } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = presentation.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).presentation;
   await bound.invoke(actions.promote, { id: sentinel.id });
   const db = openPartitionLibraryDatabase(home, ref.project_id, PPT_PLUGIN_ID);
   try {
-    db.exec("CREATE UNIQUE INDEX fail_publication ON presentations ((1)) WHERE artifact_version > 0");
+    db.exec("CREATE UNIQUE INDEX fail_publication ON molis_fixed_versions ((1))");
     await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
     assert.deepEqual((await bound.invoke(actions.get, { id })).presentation, presentation);
-    assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "ppt-" + id)), null);
+    assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, ownerLineId(PPT_PLUGIN_ID, PPT_SUBJECT_KIND, id))), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
   await bound.invoke(actions.update, { id, title: "Later edit", slides });
   await host.closeProject(ref);
   const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);
-  assert.equal(pinned.artifact.version, 1);
+  assert.equal(pinned.ordinal, 1);
   assert.equal(pinned.presentation.title, "Later edit");
-  assert.equal(pinned.presentation.publication_pending, undefined);
   assert.deepEqual(pinned.presentation.slides.map(slideContent), slides);
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
   assert.equal(first?.title, "Later edit");
-  assert.equal((await bound.invoke(actions.promote, { id })).artifact.version, 2);
+  const replay = await bound.invoke(actions.promote, { id });
+  assert.deepEqual([replay.artifact, replay.ordinal, replay.recovered], [pinned.artifact, 1, true]);
 });
 
 test("PPT outline: pasted Markdown becomes slides locally; the model path needs a text model", async t => {
@@ -590,6 +600,9 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     if (method === "GET" && parts.length === 1) {
       return f.bound.invoke(actions.get, { id: decodeURIComponent(parts[0]!) });
     }
+    if (method === "POST" && parts.length === 2 && parts[1] === "promote") {
+      return f.bound.invoke(actions.promote, { id: decodeURIComponent(parts[0]!) });
+    }
     if (method === "POST" && parts.length === 1) {
       const id = decodeURIComponent(parts[0]!);
       const { project_id: _projectId, ...patch } = body as Record<string, unknown>;
@@ -675,6 +688,19 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   assert.ok(rowB, "deck B remains listed");
   rowB.dispatchEvent(new Event("click", { bubbles: true }));
   await waitUntil(() => titleInput.value === "演示 B", "deck B opened cleanly");
+  // Pinning from the editor must now fix B, even while A's old row is gone.
+  const pinned: string[] = [];
+  win.addEventListener("molis:placement-result", event => { pinned.push((event as CustomEvent).detail.artifact.version_uuid); });
+  const idle = () => docRoot.querySelector("[data-ppt=workbench]")!.getAttribute("aria-busy") === "false";
+  for (const attempt of [1, 2]) {
+    await waitUntil(idle, "editor ready");
+    docRoot.querySelector("[data-ppt-artifact-bar]")!.dispatchEvent(new Event("click", { bubbles: true }));
+    await waitUntil(() => pinned.length === attempt && idle(), "fixed version reached the editor");
+  }
+  assert.ok(docRoot.querySelector(`[data-ppt-id="${deckB.id}"] [data-mw-state="saved"]`)?.textContent);
+  assert.deepEqual(await f.bound.invoke(actions.get, { id: deckB.id }), { presentation: deckB, fixed_ordinal: 1 });
+  assert.equal(pinned[1], pinned[0]);
+  assert.equal(openAssetBlobStore(f.home).record(pinned[0]!)?.partition_id, f.ref.project_id);
 });
 
 test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT start and serve list/create/update while refusing model-backed outline_ai", async t => {

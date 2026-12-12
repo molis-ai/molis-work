@@ -3,8 +3,8 @@ import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plu
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, pageWindow } from "./pagination.js";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
-import { PPT_SUBJECT_KIND, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
+import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { PPT_SUBJECT_KIND, type PptOutline, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 import { pptErrors } from "./error.js";
 import { PPT_DATABASE } from "./database.js";
 export { PPT_DATABASE };
@@ -22,9 +22,6 @@ type PptRow = {
   created_at: string;
   updated_at: string;
   version: number;
-  artifact_id?: string;
-  artifact_version?: number;
-  publication_pending_json?: string | null;
 };
 
 const DEFAULT_PRIMARY = "#5e6ad2";
@@ -94,8 +91,6 @@ export class PptStore {
       created_at: now,
       updated_at: now,
       version: 1,
-      artifact_id: "",
-      artifact_version: 0,
     };
     this.write(record, true);
     return record;
@@ -106,10 +101,10 @@ export class PptStore {
     const version = current.version + 1;
     const next: PptRecord = {
       ...current, title: patch.title?.trim() ?? current.title,
-      description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
-      color_primary: patch.color_primary !== undefined ? normalizeColor(patch.color_primary) : current.color_primary,
-      color_background: patch.color_background !== undefined ? normalizeColor(patch.color_background) : current.color_background,
-      color_text: patch.color_text !== undefined ? normalizeColor(patch.color_text) : current.color_text,
+      description: patch.description ?? current.description,
+      color_primary: patch.color_primary !== undefined ? checkedColor(patch.color_primary).toLowerCase() : current.color_primary,
+      color_background: patch.color_background !== undefined ? checkedColor(patch.color_background).toLowerCase() : current.color_background,
+      color_text: patch.color_text !== undefined ? checkedColor(patch.color_text).toLowerCase() : current.color_text,
       slides: patch.slides !== undefined ? mergeSlides(current.slides, patch.slides, patch.read_version, patch.edited, version) : current.slides,
       updated_at: new Date().toISOString(),
       version,
@@ -126,14 +121,13 @@ export class PptStore {
 
   delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id);
-      if (current.publication_pending) throw pptErrors.publication_pending("请先恢复上次成果发布，再删除演示稿");
+      this.get(id);
       this.db.run("DELETE FROM presentations WHERE id = ?", [id]);
       this.changed?.(id);
     });
   }
 
-  /** One deck as the record placement carries to another partition (`placement.export`); its pinned versions stay with this place's results. */
+  /** One deck as the record placement carries to another partition (`placement.export`); the platform carries fixed versions separately. */
   exportRecord(id: string): PlacementExport {
     const current = this.get(id);
     const { title, description, color_primary, color_background, color_text, slides, created_at, updated_at, version } = current;
@@ -144,22 +138,11 @@ export class PptStore {
   /**
    * Writes a carried deck here (`placement.put`). With `targetId` (a move) it keeps its id and version, so links and recorded versions still
    * find it, replacing what an earlier attempt of the same move put; without (a copy) it is a new deck, and the same request makes the same one.
-   * Pinned versions belonged to where it came from, so the numbering starts again here.
    */
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): PptRecord {
     const carried = carriedDeck(record);
+    if (targetId === undefined) return this.copyDeck(fixedDeckContent(carried), requestId);
     return this.atomically(() => {
-      if (targetId === undefined) {
-        const prior = this.db.get("SELECT target_id FROM presentation_copies WHERE request_id = ?", ["copy:" + requestId]);
-        if (prior) return this.get(String(prior.target_id));
-        const now = new Date().toISOString();
-        const copy: PptRecord = { ...carried, id: crypto.randomUUID(), project_id: this.partition, created_at: now, updated_at: now, version: 1,
-          artifact_id: "", artifact_version: 0,
-          slides: stampItems([], carried.slides.map(slide => ({ ...slide, id: crypto.randomUUID() })), 1, sameSlide) };
-        this.write(copy, true);
-        this.db.run("INSERT INTO presentation_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["copy:" + requestId, "", copy.id, now]);
-        return copy;
-      }
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM presentations WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
@@ -168,7 +151,7 @@ export class PptStore {
         if (sameCarriedRecord(this.exportRecord(targetId).record, written)) return this.get(targetId);
         throw pptErrors.conflict("目标位置已经有这份演示稿，而且内容不同；没有覆盖它");
       }
-      this.write({ ...carried, id: targetId, project_id: this.partition, artifact_id: "", artifact_version: 0 }, true);
+      this.write({ ...carried, id: targetId, project_id: this.partition }, true);
       return this.get(targetId);
     });
   }
@@ -176,9 +159,8 @@ export class PptStore {
   /** Lets a deck that went to another partition go from here (`placement.remove`), only while it is still the version carried. */
   removeCarried(id: string, revision: string): boolean {
     return this.atomically(() => {
-      const row = this.db.get("SELECT version, publication_pending_json FROM presentations WHERE id = ?", [id]);
+      const row = this.db.get("SELECT version FROM presentations WHERE id = ?", [id]);
       if (!row) return false;
-      if (row.publication_pending_json) throw pptErrors.publication_pending("上次固定版本还没存完，请先在原位置恢复，再移动");
       if (String(row.version) !== revision) throw pptErrors.conflict("演示稿刚被修改，请重新读取后再移动");
       const removed = this.db.run("DELETE FROM presentations WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.(id);
@@ -186,15 +168,35 @@ export class PptStore {
     });
   }
 
+  /** Placement and fixed-version copies get their own slide identities and one receipt per request. */
+  copyDeck(content: FixedDeck, requestId?: string, versionUuid: string | null = null): PptRecord {
+    const key = requestId && (versionUuid ? "continue:" : "copy:") + requestId;
+    return this.once(key, versionUuid, () => {
+      const now = new Date().toISOString();
+      const slides = content.slides.map(({ title, bullets, notes }, i) => ({ id: crypto.randomUUID(), title, bullets, notes, order: i + 1 }));
+      const copy: PptRecord = { ...content, id: crypto.randomUUID(), project_id: this.partition, created_at: now, updated_at: now, version: 1,
+        slides: stampItems([], slides, 1, sameSlide) };
+      this.write(copy, true);
+      return copy;
+    });
+  }
+
   /** A deck made from an outline another plugin hands over; one delivery makes one deck. */
   receive(requestId: string, title: string, slides: readonly PptSlideInput[]): PptRecord {
+    return this.once("receive:" + requestId, null, () => this.update(this.create({ title }).id, { slides }));
+  }
+
+  private once(key: string | undefined, versionUuid: string | null, create: () => PptRecord): PptRecord {
     return this.atomically(() => {
-      const prior = this.db.get("SELECT target_id FROM presentation_copies WHERE request_id = ?", ["receive:" + requestId]);
-      if (prior) return this.get(String(prior.target_id));
-      const created = this.create({ title });
-      const filled = this.update(created.id, { slides });
-      this.db.run("INSERT INTO presentation_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
-      return filled;
+      if (!key) return create();
+      const prior = this.db.get("SELECT target_id, version_uuid FROM presentation_copies WHERE request_id = ?", [key]);
+      if (prior) {
+        if (prior.version_uuid !== versionUuid) throw pptErrors.conflict("这次另存请求已经用于其他版本");
+        return this.get(String(prior.target_id));
+      }
+      const copy = create();
+      this.db.run("INSERT INTO presentation_copies (request_id, version_uuid, target_id, created_at) VALUES (?, ?, ?, ?)", [key, versionUuid, copy.id, copy.updated_at]);
+      return copy;
     });
   }
 
@@ -236,8 +238,23 @@ function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput
   return stampItems(current, merged.map((slide, index) => ({ ...slide, order: index + 1 })), version, sameSlide);
 }
 
-export function fromRow(row: PptRow, partition: string): PptRecord {
-  const pending = row.publication_pending_json ? JSON.parse(row.publication_pending_json) as NonNullable<PptRecord["publication_pending"]> : null;
+type FixedDeck = PptOutline & Pick<PptRecord, "description" | "color_primary" | "color_background" | "color_text">;
+
+/** The same projection in both directions. Only slide order and authored content cross the partition boundary. */
+export function fixedDeckContent(deck: unknown): FixedDeck {
+  const invalid = () => pptErrors.invalid("这一版演示稿的内容不完整");
+  if (!isRecord(deck) || typeof deck.title !== "string" || typeof deck.description !== "string" ||
+    !Array.isArray(deck.slides) || !deck.slides.length) throw invalid();
+  const slides = deck.slides.map(slide => {
+    if (!isRecord(slide) || typeof slide.title !== "string" || typeof slide.notes !== "string" ||
+      !Array.isArray(slide.bullets) || !slide.bullets.every(b => typeof b === "string")) throw invalid();
+    return { title: slide.title, bullets: slide.bullets, notes: slide.notes };
+  });
+  return { title: deck.title, description: deck.description, slides, color_primary: checkedColor(deck.color_primary),
+    color_background: checkedColor(deck.color_background), color_text: checkedColor(deck.color_text) };
+}
+
+function fromRow(row: PptRow, partition: string): PptRecord {
   return {
     id: row.id,
     project_id: partition,
@@ -250,9 +267,6 @@ export function fromRow(row: PptRow, partition: string): PptRecord {
     created_at: row.created_at,
     updated_at: row.updated_at,
     version: row.version,
-    artifact_id: row.artifact_id ?? "",
-    artifact_version: Number(row.artifact_version) || 0,
-    ...(pending ? { publication_pending: { version: pending.version, source_version: pending.source_version } } : {}),
   };
 }
 
@@ -261,13 +275,9 @@ function blankSlide(order: number): PptSlide {
 }
 
 
-function normalizeDescription(value: string): string {
+function checkedColor(value: unknown): string {
+  if (typeof value !== "string" || !/^#[0-9A-Fa-f]{6}$/u.test(value)) throw pptErrors.invalid("颜色须为 #RRGGBB");
   return value;
-}
-
-function normalizeColor(value: string): string {
-  if (!/^#[0-9A-Fa-f]{6}$/u.test(value)) throw pptErrors.invalid("颜色须为 #RRGGBB");
-  return value.toLowerCase();
 }
 
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
@@ -296,19 +306,14 @@ function normalizeBullets(value: unknown): string[] {
 }
 
 /** A carried deck's record, as `exportRecord` wrote it; checked by the same rules an edit is, before a row is written. */
-function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_id" | "artifact_id" | "artifact_version"> {
+function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_id"> {
   const { title, description, color_primary, color_background, color_text, slides_json, created_at, updated_at, version } = record;
   if (typeof title !== "string" || typeof description !== "string" || typeof color_primary !== "string" || typeof color_background !== "string"
     || typeof color_text !== "string" || typeof slides_json !== "string" || typeof created_at !== "string" || typeof updated_at !== "string"
     || !Number.isSafeInteger(version) || (version as number) < 1) throw pptErrors.invalid("带来的演示稿内容不完整");
   let slides: unknown;
   try { slides = JSON.parse(slides_json); } catch { throw pptErrors.invalid("带来的演示稿内容不完整"); }
-  // A carried colour is checked by the edit rule but kept as written: a deck moves as it is (the defaults are upper case, an edit lower case).
-  const color = (value: string) => {
-    normalizeColor(value);
-    return value;
-  };
-  return { title: title.trim(), description: normalizeDescription(description), color_primary: color(color_primary),
-    color_background: color(color_background), color_text: color(color_text), slides: normalizeSlides(slides as PptSlideInput[]),
+  return { title: title.trim(), description, color_primary: checkedColor(color_primary),
+    color_background: checkedColor(color_background), color_text: checkedColor(color_text), slides: normalizeSlides(slides as PptSlideInput[]),
     created_at, updated_at, version: version as number };
 }

@@ -12,17 +12,14 @@ const PPT_SCHEMA = `
     slides_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    version INTEGER NOT NULL,
-    artifact_id TEXT NOT NULL DEFAULT '',
-    artifact_version INTEGER NOT NULL DEFAULT 0,
-    publication_pending_json TEXT
+    version INTEGER NOT NULL
   );
   CREATE INDEX presentations_page ON presentations (updated_at DESC, id DESC);
-  CREATE TABLE presentation_copies (request_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE presentation_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 /**
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row names
- * its project; deleting a project takes its whole library. A pinned version is recorded on the deck it came from.
+ * its project; deleting a project takes its whole library. The platform keeps fixed versions separately.
  */
 export const PPT_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "ppt.project-deletion.data" }, order: 40 }, version: 1,
   read_permission: "ppt:read", write_permission: "ppt:write", schema: PPT_SCHEMA };

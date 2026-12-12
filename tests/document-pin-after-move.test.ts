@@ -29,15 +29,13 @@ interface Kind {
   seed: (title: string) => object;
   edit: (title: string) => object;
 }
-/** Pages and Dataset keep their own versions, which move with the document (batch 111). */
+const ppt = { pluginId: PPT_PLUGIN_ID, subject: PPT_SUBJECT_KIND, permissions: PPT_ACTION_PERMISSIONS };
 const dataset = { pluginId: DATASET_PLUGIN_ID, subject: "dataset", permissions: DATASET_ACTION_PERMISSIONS };
 const pages: Kind = { name: "Pages", pluginId: PAGES_PLUGIN_ID, subject: PAGES_SUBJECT_KIND, prefix: "pages-", permissions: PAGES_ACTION_PERMISSIONS, record: "document", seed: title => ({ title, body: body("first") }),
     edit: title => ({ title, body: body(title) }), create: pagesActions.create, update: pagesActions.update, get: pagesActions.get, promote: pagesActions.promote };
 const kinds: Kind[] = [
   { name: "Form", pluginId: FORM_PLUGIN_ID, subject: "form", prefix: "form-", permissions: FORM_ACTION_PERMISSIONS, record: "form", seed: title => ({ title }),
     edit: title => ({ title }), create: formActions.create, update: formActions.update, get: formActions.get, promote: formActions.promote },
-  { name: "PPT", pluginId: PPT_PLUGIN_ID, subject: PPT_SUBJECT_KIND, prefix: "ppt-", permissions: PPT_ACTION_PERMISSIONS, record: "presentation", seed: title => ({ title }),
-    edit: title => ({ title }), create: pptActions.create, update: pptActions.update, get: pptActions.get, promote: pptActions.promote },
 ];
 
 async function fixture(t: test.TestContext, kind: Pick<Kind, "pluginId" | "subject" | "permissions">) {
@@ -254,4 +252,74 @@ test("Dataset: a project can read and save a published table after its original 
   await assert.rejects(mover.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
   await assert.rejects(save(), { code: "placement.publish_withdrawn" });
   assert.equal((await read()).title, "项目里的预算");
+});
+
+test("PPT: versions, numbering and actor history move with the deck", async t => {
+  const f = await fixture(t, ppt);
+  const { id } = (await f.a.invoke(pptActions.create, { title: "First" })).presentation;
+  const first = await f.as(f.refA, "agent-x", "agent").invoke(pptActions.promote, { id });
+  await f.move(f.refA, id, f.refB);
+  assert.equal(openAssetBlobStore(f.home).record(first.artifact.version_uuid)?.partition_id, f.refB.project_id);
+  assert.equal((await f.b.invoke(pptActions.get, { id })).fixed_ordinal, 1);
+  const replay = await f.b.invoke(pptActions.promote, { id });
+  assert.deepEqual([replay.artifact, replay.ordinal, replay.recovered], [first.artifact, 1, true]);
+  await f.move(f.refB, id, f.personalRef);
+  await f.move(f.personalRef, id, f.refA);
+  for (const [actor, audience, title] of [["owner", "user", "Second"], ["client", "mcp", "Third"], ["run", "workflow", "Fourth"]] as const) {
+    await f.a.invoke(pptActions.update, { id, title });
+    const next = await f.as(f.refA, actor, audience).invoke(pptActions.promote, { id });
+    assert.equal(next.recovered, false);
+  }
+  await f.a.invoke(artifactsActions.browser, { reference: null, supported_types: [] });
+  const line = ownerLineId(PPT_PLUGIN_ID, PPT_SUBJECT_KIND, id);
+  assert.deepEqual((await f.versions(f.refA, line)).map(v => [v.version, v.title, v.created_by, v.owner_actor_id]), [
+    [1, "First", "agent-x", LOCAL_PERSON_ACTOR_ID], [2, "Second", "owner", LOCAL_PERSON_ACTOR_ID],
+    [3, "Third", "client", LOCAL_PERSON_ACTOR_ID], [4, "Fourth", "run", LOCAL_PERSON_ACTOR_ID],
+  ]);
+});
+
+test("PPT: the project reads a fixed outline after source deletion, saves independent slides and respects withdrawal", async t => {
+  const { a, personal, mover, refA, host } = await fixture(t, ppt);
+  const { id } = (await personal.invoke(pptActions.create, { title: "季度回顾" })).presentation;
+  const subject = { kind: PPT_SUBJECT_KIND, id };
+  const notes = "讲者备注\n" + "字".repeat(95_000);
+  const slides = [{ id: "private-opening", title: "开场", bullets: ["收入", "进展"], notes },
+    { id: "private-plan", title: "计划", bullets: ["下月目标"], notes: "" }];
+  const { presentation } = await personal.invoke(pptActions.update, { id, description: "  现状与计划  ", slides,
+    color_primary: "#44aa55", color_background: "#fffeff", color_text: "#001122" });
+  const publish = () => mover.invoke(publishingActions.publish, { subject, to_partition_ids: [refA.project_id] });
+  const first = await publish();
+  assert.equal(first.targets[0]!.error_code, null);
+  const here = { project_id: refA.project_id, reference_id: first.targets[0]!.reference_id! };
+  const version_uuid = first.publication.version.asset_uuid;
+  const replay = await publish();
+  assert.deepEqual([replay.publication.version.asset_uuid, replay.targets[0]!.reference_id], [version_uuid, here.reference_id]);
+  assert.deepEqual((await personal.invoke(pptActions.get, { id })).presentation, presentation);
+  assert.equal((await mover.invoke(publishingActions.targets, { subject })).changed, false);
+  await personal.invoke(pptActions.update, { id, color_text: "#111111" });
+  assert.equal((await mover.invoke(publishingActions.targets, { subject })).changed, true);
+  await personal.invoke(pptActions.delete, { id });
+  const opened = await mover.invoke(publishingActions.open, here);
+  assert.equal(opened.generic, false);
+  assert.equal(opened.file.data, "# 季度回顾\n\n  现状与计划  \n\n## 开场\n- 收入\n- 进展\n\n> 讲者备注\n> " + "字".repeat(95_000) + "\n\n## 计划\n- 下月目标\n");
+  assert.ok(!JSON.stringify(opened).includes(id));
+  assert.deepEqual((await a.invoke(pptActions.list, {})).items, []);
+  const save = () => mover.invoke(publishingActions.saveCopy, { ...here, request_id: "save-deck" });
+  const copyId = (await save()).object.id;
+  const read = async () => (await a.invoke(pptActions.get, { id: copyId })).presentation;
+  const copy = await read();
+  assert.notEqual(copyId, id);
+  assert.deepEqual([copy.project_id, copy.title, copy.description, copy.color_primary, copy.color_background, copy.color_text],
+    [refA.project_id, "季度回顾", "  现状与计划  ", "#44aa55", "#fffeff", "#001122"]);
+  assert.deepEqual(copy.slides.map(s => [s.order, s.title, s.bullets, s.notes]),
+    [[1, "开场", ["收入", "进展"], notes], [2, "计划", ["下月目标"], ""]]);
+  assert.ok(!JSON.stringify(copy).includes("private-"));
+  await a.invoke(pptActions.update, { id: copyId, title: "项目复盘" });
+  await host.closeProject(refA);
+  assert.equal((await save()).object.id, copyId);
+  assert.deepEqual((await a.invoke(pptActions.list, {})).items.map(item => item.title), ["项目复盘"]);
+  await mover.invoke(publishingActions.withdraw, { version_uuid });
+  await assert.rejects(mover.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
+  await assert.rejects(save(), { code: "placement.publish_withdrawn" });
+  assert.equal((await read()).title, "项目复盘");
 });

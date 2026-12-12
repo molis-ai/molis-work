@@ -67,12 +67,15 @@ test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑�
   assert.deepEqual(await actions.invoke(datasetActions.artifactCompare, { artifact: table! }), { state: "same" });
 
   const { presentation } = await actions.invoke(pptActions.create, { title: "发布会" });
-  assert.equal((await actions.invoke(pptActions.promote, { id: presentation.id })).artifact.version, 1);
+  const firstDeck = await actions.invoke(pptActions.promote, { id: presentation.id });
+  assert.deepEqual([firstDeck.ordinal, firstDeck.presentation], [1, presentation]);
   const fixedPpt = await actions.invoke(pptActions.artifactPin, { subject_id: presentation.id });
+  assert.deepEqual(fixedPpt, { artifact: firstDeck.artifact, recovered: true });
   const deck = await read(fixedPpt.artifact);
-  assert.equal(deck?.version, 2);
-  assert.equal(deck?.title, "发布会");
-  assert.ok((deck?.payload as unknown as { slides: readonly unknown[] }).slides.length > 0);
+  assert.deepEqual([deck?.version, deck?.title, deck?.content_ref], [1, "发布会", firstDeck.artifact.version_uuid]);
+  const preview = await actions.invoke(pptActions.artifactPreview, { artifact: deck! });
+  assert.ok(preview.data.includes("发布会"));
+  assert.equal((await actions.invoke(pptActions.artifactCompare, { artifact: deck! })).state, "same");
 
   const { document } = await actions.invoke(pagesActions.create, { title: "发布记录", markdown: "原始正文" });
   const fixedPage = await actions.invoke(pagesActions.promote, { id: document.id, goal_id: "goal-shipping" });

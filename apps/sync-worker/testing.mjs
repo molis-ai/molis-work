@@ -39,7 +39,7 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   if(teamAuth){
     options.modulesRoot=fileURLToPath(new URL('../../',import.meta.url));
     options.modules.unshift(...[
-      './dist/index.js','./src/realtime-worker.mjs','../../server/src/realtime/protocol.mjs','../../server/src/realtime/room.mjs',
+      './dist/index.js','./src/realtime-worker.mjs','../../server/src/team-content.mjs','../../server/src/realtime/operations.mjs','../../server/src/realtime/protocol.mjs','../../server/src/realtime/room.mjs',
       '../../server/src/team-ai/gateway.mjs','../../server/src/team-ai/bindings.mjs','../../server/src/team-ai/invocation.mjs',
     ].map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})));
     options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true}};

@@ -109,7 +109,7 @@ test('a room stream owns its page grant, fences writes on downgrade, and ends on
   const socket = roomSocket(data => sent.push(JSON.parse(data)));
   const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'https://fixture.test', lease, teamId: 'tenant' }), () => readOnly,
     async (_access, channel, signal) => {
-      assert.deepEqual(channel, { channel: 'room', room: roomNamespace(page.project_id, page.plugin_id, 'doc'), after: 7 });
+      assert.deepEqual(channel, { channel: 'room', project: page.project_id, plugin: page.plugin_id, room: roomNamespace(page.project_id, page.plugin_id, 'doc'), after: 7 });
       signal.addEventListener('abort', () => socket.terminate(), { once: true });
       return socket;
     });

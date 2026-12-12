@@ -9,11 +9,11 @@ export interface TeamRealtimeAccess {
   teamId: string;
   lease: Pick<PersonalAccountLease, 'signal' | 'assertCurrent' | 'accessToken'>;
 }
-type Channel = { channel: 'room'; room: string; after: number } | { channel: 'hints' };
+type Channel = { channel: 'room'; project: string; plugin: string; room: string; after: number } | { channel: 'hints' };
 
 const teamChanges = new Set(['TEAM_MEMBERSHIP_REVOKED', 'TEAM_SEAT_REVOKED', 'TEAM_SYNC_READ_ONLY', 'SYNC_READ_ONLY']);
 const credentials = new WeakMap<WebSocket, string>();
-const refusals = new Set(['TEAM_MEMBERSHIP_REVOKED', 'TEAM_SEAT_REVOKED', 'TEAM_ACCESS_DENIED',
+const refusals = new Set(['TEAM_ACCESS_CHANGED', 'TEAM_PROJECT_DENIED', 'TEAM_MEMBERSHIP_REVOKED', 'TEAM_SEAT_REVOKED', 'TEAM_ACCESS_DENIED',
   'TEAM_POLICY_DENIED', 'TENANT_DISABLED', 'TEAM_SEAT_UNCONFIRMED', 'TEAM_SYNC_READ_ONLY', 'SYNC_READ_ONLY', 'UNAUTHORIZED']);
 export class TeamRealtimeRefusal extends Error {
   constructor(readonly code: string) { super(code); }
@@ -65,6 +65,8 @@ export async function teamRealtimeSocket(access: TeamRealtimeAccess, channel: Ch
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('channel', channel.channel);
   if (channel.channel === 'room') {
+    url.searchParams.set('project', channel.project);
+    url.searchParams.set('plugin', channel.plugin);
     url.searchParams.set('room', channel.room);
     url.searchParams.set('after', String(channel.after));
   }

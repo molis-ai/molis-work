@@ -41,7 +41,7 @@ pub(super) fn project(id: &str) -> bool {
 }
 
 // Match the platform's lowercase UUID spelling and reject aliases in a team catalog.
-fn plugin_uuid(id: &str) -> bool {
+pub(super) fn plugin_uuid(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => byte == b'-',

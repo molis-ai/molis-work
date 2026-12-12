@@ -2,7 +2,7 @@ use super::team::Team;
 use crate::auth::{self, Credentials};
 use crate::error::{ApiResult, Failure, require};
 use crate::{admission, http::query, write_mode};
-use serde_json::json;
+use serde_json::{Value, json};
 use worker::{Env, Method, Request, Response, Url};
 
 /// Realtime gateway/DO admission. The gateway alone constructs this internal request.
@@ -38,10 +38,45 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
     }
     let writable = write_mode::writable(env)?;
     require(method == Method::Get || writable, 503, "SYNC_READ_ONLY")?;
-    team.access.verify(&env.d1("DB")?).await?;
-    Ok(Response::from_json(&json!({
-        "userId": user.id, "readOnly": !writable || team.read_only(), "aiAllowed": ai_allowed
-    }))?)
+    let db = env.d1("DB")?;
+    let mut admission = json!({
+        "userId": user.id, "readOnly": !writable || team.read_only(), "aiAllowed": ai_allowed,
+        "proof":team.access.proof()
+    });
+    match query(url, "channel").as_str() {
+        "hints" => require(method == Method::Get, 403, "TEAM_PROJECT_DENIED")?,
+        "room" => {
+            let project = query(url, "project");
+            let plugin = query(url, "plugin");
+            let room = query(url, "room");
+            require(
+                !room.is_empty()
+                    && super::team_assets::project(&project)
+                    && super::team_assets::plugin_uuid(&plugin),
+                403,
+                "TEAM_PROJECT_DENIED",
+            )?;
+            let epoch = db
+                .prepare(
+                    "SELECT epoch FROM team_live_rooms WHERE space=? AND project=? AND plugin=?",
+                )
+                .bind(&[
+                    team.access.space.as_str().into(),
+                    project.as_str().into(),
+                    plugin.as_str().into(),
+                ])?
+                .first::<i64>(Some("epoch"))
+                .await?
+                .ok_or(Failure(403, "TEAM_PROJECT_DENIED"))?;
+            admission["project"] = Value::String(project);
+            admission["plugin"] = Value::String(plugin);
+            admission["room"] = Value::String(room);
+            admission["epoch"] = json!(epoch);
+        }
+        _ => return Err(Failure(400, "INVALID_REALTIME_CHANNEL")),
+    }
+    team.access.verify(&db).await?;
+    Ok(Response::from_json(&admission)?)
 }
 
 /// Both inference tracks use a fresh subject, role policy and tenant seat.

@@ -29,7 +29,7 @@ With no explicit endpoint or local flag the client stays disconnected. A new dev
 
 Use a fresh test D1 with the current baseline files (`0001_sync.sql` through `0004_team_approvals.sql`) before switching to the merged team Worker. From `examples/personal-sync-tools`, use the locked tooling with `npx wrangler deploy --cwd ../../apps/sync-worker --config wrangler.test.jsonc`. The deployment does not apply the D1 baseline. Cron starts disabled. Use the test accounts in separate Work Homes to validate replication after deployment.
 
-The Worker exposes an authenticated WebSocket for team realtime rooms and payload-free change hints. Realtime and the AI invocation state each use their own SQLite Durable Object class. The realtime authority checks the live Auth role policy and Billing seat at join, before writes and before delivery. The public Worker only exposes the product routes.
+The Worker exposes an authenticated WebSocket for team realtime rooms and payload-free change hints. Durable Objects coordinate connections and AI invocations. Replayable room operations live in D1 alongside the authorization checks. The realtime authority checks the live Auth role policy and Billing seat at join, before writes and before delivery. The public Worker only exposes the product routes.
 
 The team BYOK path uses the Worker to check access, then calls the selected local provider from Work. The managed path also needs a private `ManagedInference` binding and the managed `BILLING_INTERNAL_SECRET` shared with Billing's hold endpoint. A missing inference binding makes managed requests unavailable before a hold is created.
 

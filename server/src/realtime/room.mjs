@@ -1,3 +1,5 @@
+import {AccessChanged} from '../team-content.mjs';
+import {commitOperation, prepareOperation, replayPage, roomHead} from './operations.mjs';
 import {accessRequest, participant} from './protocol.mjs';
 
 const idleCheckMs = 30_000;
@@ -7,24 +9,16 @@ const maxFrameBytes = 2 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-async function storeFrame(frame) {
-  if (frame.length < 1024) return frame;
-  const bytes = encoder.encode(frame);
-  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
-  const packed = await new Response(stream).arrayBuffer();
-  return packed.byteLength < bytes.byteLength ? packed : frame;
-}
-
-async function loadOp(row) {
-  const frame = typeof row.frame === 'string' ? row.frame : await new Response(
-    new Blob([row.frame]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  return {...JSON.parse(frame), seq:row.seq};
+function binding(permit) {
+  const {membership,'work.sync.use':sync} = permit.proof.versions;
+  return JSON.stringify([permit.userId,membership,sync,permit.epoch,permit.project,permit.plugin,permit.room]);
 }
 
 export class RealtimeRoom {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    this.room = ctx.id.toString();
     this.peers = new Map();
     this.tail = Promise.resolve();
     for (const socket of ctx.getWebSockets()) {
@@ -55,7 +49,7 @@ export class RealtimeRoom {
 
   credentialScope(peer, iv) {
     return {name:'AES-GCM', iv, additionalData:encoder.encode(JSON.stringify([
-      this.ctx.id.toString(), peer.id, peer.userId, peer.channel, peer.tenant,
+      this.ctx.id.toString(), peer.id, peer.userId, peer.channel, peer.tenant,peer.binding,
     ]))};
   }
 
@@ -71,7 +65,7 @@ export class RealtimeRoom {
     const value = await crypto.subtle.decrypt(this.credentialScope(peer, iv), await this.credentialKey(), data);
     return accessRequest(new Request('https://realtime.internal', {headers:{
       Authorization:decoder.decode(value), 'X-Molis-Team-Id':peer.tenant,
-    }}), flags);
+    }}), {...flags,target:peer.target});
   }
 
   async access(request) {
@@ -85,7 +79,7 @@ export class RealtimeRoom {
 
   save(peer) {
     const {id, userId, channel, tenant, credential, readOnly, aiAllowed, ready, aiPresent} = peer;
-    peer.socket.serializeAttachment({id, userId, channel, tenant, credential, readOnly, aiAllowed, ready, aiPresent});
+    peer.socket.serializeAttachment({target:peer.target,binding:peer.binding,id, userId, channel, tenant, credential, readOnly, aiAllowed, ready, aiPresent});
   }
 
   send(peer, frame) {
@@ -111,6 +105,10 @@ export class RealtimeRoom {
   async checked(peer, flags, id) {
     const result = await this.access(() => this.peerRequest(peer, flags));
     if (!this.peers.has(peer.socket)) return false;
+    if (result.status === 200 && binding(result)!==peer.binding) {
+      result.status=403;
+      result.error='TEAM_ACCESS_CHANGED';
+    }
     if (result.status !== 200 || result.userId !== peer.userId) {
       const code = result.error ?? 'TEAM_ACCESS_DENIED';
       this.send(peer, {type:'error', code, id});
@@ -128,7 +126,7 @@ export class RealtimeRoom {
     }
     this.permission(peer, result.readOnly, result.aiAllowed);
     if (result.readOnly || !result.aiAllowed) this.clearAI(peer);
-    return true;
+    return result;
   }
 
   permission(peer, readOnly, aiAllowed) {
@@ -178,13 +176,17 @@ export class RealtimeRoom {
       const access = await this.access(() => accessRequest(request));
       if (access.status !== 200) return {response:Response.json({error:access.error}, {status:access.status})};
       const channel = url.searchParams.get('channel');
-      const peer = {id:crypto.randomUUID(), userId:access.userId, channel,
+      const expected = request.headers.get('X-Molis-Admission');
+      if (expected && expected !== JSON.stringify([access.proof.versions,access.epoch,access.userId])) {
+        return {response:Response.json({error:'TEAM_ACCESS_CHANGED'}, {status:403})};
+      }
+      const target = {channel,project:access.project,plugin:access.plugin,room:access.room};
+      const peer = {id:crypto.randomUUID(), userId:access.userId, channel, target, binding:binding(access),
         tenant:request.headers.get('X-Molis-Team-Id'), readOnly:access.readOnly,
         aiAllowed:!access.readOnly && access.aiAllowed === true, ready:channel === 'hints',
         aiPresent:false, presence:new Map()};
       if (channel === 'room') {
-        this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS ops(seq INTEGER PRIMARY KEY, actor TEXT NOT NULL, id TEXT NOT NULL, frame TEXT NOT NULL, UNIQUE(actor,id))');
-        const [{head}] = this.ctx.storage.sql.exec('SELECT COALESCE(MAX(seq),0) AS head FROM ops').toArray();
+        const head = await roomHead(this.env.DB,this.room);
         if (after > head) return {response:Response.json({error:'INVALID_CURSOR'}, {status:400})};
       }
       try { peer.credential = await this.sealCredential(peer, request.headers.get('Authorization')); }
@@ -208,13 +210,11 @@ export class RealtimeRoom {
     while (this.peers.has(peer.socket) && !peer.ready) {
       const next = await this.enqueue(async () => {
         if (!this.peers.has(peer.socket)) return;
-        const rows = this.ctx.storage.sql.exec(
-          'SELECT seq,frame FROM ops WHERE seq>? ORDER BY seq LIMIT 16', cursor).toArray();
-        if (rows.length) {
-          const frames = await Promise.all(rows.map(loadOp));
+        const frames = await replayPage(this.env.DB,this.room,cursor);
+        if (frames.length) {
           if (!await this.checked(peer)) return;
           for (const frame of frames) this.send(peer, frame);
-          return rows.at(-1).seq;
+          return frames.at(-1).seq;
         }
         const present = [...this.peers.values()].filter(current => current.presence.size);
         await Promise.all(present.map(current => this.checked(current)));
@@ -297,19 +297,17 @@ export class RealtimeRoom {
       return;
     }
     const frame = {type:'op', id:msg.id, value:msg.value, participant:author};
-    const body = await storeFrame(JSON.stringify(frame));
-    if (!await this.checked(peer, {write, ai}, msg.id)) return;
-    const sql = this.ctx.storage.sql;
-    const stored = sql.exec('INSERT INTO ops(actor,id,frame) VALUES(?,?,?) ON CONFLICT(actor,id) DO NOTHING RETURNING seq',
-      peer.userId, msg.id, body).toArray();
-    if (stored.length) {
-      const event = {...frame, seq:stored[0].seq};
-      this.send(peer, event);
-      await this.broadcast([event], peer);
-    } else {
-      const [original] = sql.exec('SELECT seq,frame FROM ops WHERE actor=? AND id=?', peer.userId, msg.id).toArray();
-      const event = await loadOp(original);
-      if (await this.checked(peer)) this.send(peer, event);
+    const operation = await prepareOperation(frame);
+    const permit = await this.checked(peer, {write, ai}, msg.id);
+    if (!permit) return;
+    try {
+      const {event,replay} = await commitOperation(this.env.DB,this.room,permit,frame,operation);
+      if (this.peers.has(peer.socket)) this.send(peer,event);
+      if (!replay) await this.broadcast([event],peer);
+    } catch (error) {
+      if (!(error instanceof AccessChanged)) throw error;
+      this.send(peer,{type:'error',code:error.message,id:msg.id});
+      this.close(peer,4403,error.message);
     }
   }
 }

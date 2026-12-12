@@ -23,3 +23,9 @@ A project in a team catalog can open its own room using the same room endpoint a
 Discussion write bodies are read through the same streaming bound as sync batches: above 2 MiB they are refused with 413 `ITEM_TOO_LARGE` before being buffered. Both APIs return failures through `src/http.rs` as an HTTP status and a stable code in `{"error":code}`. The desktop Host presents the message in the current language.
 
 Under `/v1/im/rooms/{roomId}/`, use `bootstrap` to open, `changes?afterSequence=…` with `If-None-Match` to catch up, and `messages`, `threads`, `read` and `search` for discussion operations. `messages` and `search` read newest first a page at a time (`limit`, at most 100 a page) and continue from `beforeSequence`; `search` names where the next page starts as `nextBeforeSequence`, null on the last page. Messages and topic creation use a stable client ID per author and room. A client advances its cursor only through the messages it has consumed.
+
+### Live collaboration
+
+The Host supplies the installed plugin UUID, actual project and opaque room key. The Worker checks the authenticated space's live catalog and derives the routing identity. Retiring a project or removing a plugin changes its room epoch in the catalog transaction. A restored project needs a fresh connection. A rename preserves that epoch.
+
+The room Durable Object orders work, holds sockets and emits change hints. Only D1 stores operations and their replay bodies. The same batch checks membership, capabilities and room epoch, then assigns the sequence, deduplicates the operation and commits the payload. The 2 MiB frame envelope is unchanged. Frames can be compressed, and 256 KiB binary parts avoid one oversized row. Replay reads at most 16 operations per page and checks the recipient again before delivery. These records are separate from replicated catalog quota accounting.

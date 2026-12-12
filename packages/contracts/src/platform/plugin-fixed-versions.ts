@@ -26,6 +26,8 @@ export interface PluginFixedVersion {
   readonly fixed_by: string;
   /** When the version was withdrawn (batch 111 PR 3); its bytes stay readable only where a grant is left. */
   readonly withdrawn_at: string | null;
+  /** Private correspondence for remapped subjects. Never put the original ids in an AssetRef. */
+  readonly local_refs_json: string | null;
 }
 
 /** What a plugin fixes: one of its objects as it reads it now. The type must be in the Manifest's `artifacts.produces`. */

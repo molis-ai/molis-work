@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS ${FIXED_VERSIONS_TABLE} (
   size INTEGER NOT NULL CHECK (size >= 0),
   fixed_at TEXT NOT NULL,
   fixed_by TEXT NOT NULL,
-  withdrawn_at TEXT
+  withdrawn_at TEXT,
+  local_refs_json TEXT
 );
 CREATE INDEX IF NOT EXISTS ${FIXED_VERSIONS_TABLE}_object ON ${FIXED_VERSIONS_TABLE}(object_kind, object_id, ordinal DESC, version_uuid);
 `;
@@ -37,7 +38,7 @@ export interface FixedVersionsDatabase {
   };
 }
 
-const COLUMNS = "version_uuid, object_kind, object_id, ordinal, source_revision, artifact_type_id, schema_version, title, media_type, sha256, size, fixed_at, fixed_by, withdrawn_at";
+const COLUMNS = "version_uuid, object_kind, object_id, ordinal, source_revision, artifact_type_id, schema_version, title, media_type, sha256, size, fixed_at, fixed_by, withdrawn_at, local_refs_json";
 
 export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion {
   return {
@@ -45,6 +46,7 @@ export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion
     source_revision: row.source_revision === null || row.source_revision === undefined ? null : String(row.source_revision),
     artifact_type_id: String(row.artifact_type_id), schema_version: Number(row.schema_version), title: String(row.title),
     media_type: String(row.media_type), sha256: String(row.sha256), size: Number(row.size), fixed_at: String(row.fixed_at), fixed_by: String(row.fixed_by),
+    local_refs_json: row.local_refs_json == null ? null : String(row.local_refs_json),
     withdrawn_at: row.withdrawn_at === null || row.withdrawn_at === undefined ? null : String(row.withdrawn_at),
   };
 }
@@ -70,9 +72,9 @@ export function fixedVersionRows(db: FixedVersionsDatabase) {
       return Number(row?.ordinal ?? 0) + 1;
     },
     insert(version: PluginFixedVersion): void {
-      db.prepare(`INSERT INTO ${FIXED_VERSIONS_TABLE} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      db.prepare(`INSERT INTO ${FIXED_VERSIONS_TABLE} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         version.version_uuid, version.object_kind, version.object_id, version.ordinal, version.source_revision, version.artifact_type_id,
-        version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.fixed_by, version.withdrawn_at);
+        version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.fixed_by, version.withdrawn_at, version.local_refs_json);
     },
     /**
      * Numbers an object's versions by when they were fixed, then by UUID, after versions fixed apart came together (another device's, or ones

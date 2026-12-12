@@ -27,6 +27,6 @@ Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each ob
 | `preview_action` | `defineArtifactPreviewAction` | Open that version read-only. |
 | `continue_action` | `defineArtifactContinueAction` | Start a new object from that version. |
 
-Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` for a field that only means something in the personal space: the platform leaves it out when the version is fixed, so fix JSON content. `strip` is the only choice. Unknown fields are refused.
+Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` for a field that only means something in the personal space: the platform leaves it out when the version is fixed, so fix JSON content. For a list of related objects, declare `{ path: "/links", on_push: "remap" }` and supply an array of `{ kind, id }` subjects. The personal version keeps the original ids privately. The published bytes contain only opaque lineage ids. Opening the publication returns `related` in the same order, with a project reference or `null` for each subject not published here. Opening a related reference goes through the same read check. Unknown fields are refused.
 
 For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.

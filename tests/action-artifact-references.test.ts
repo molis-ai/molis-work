@@ -66,7 +66,7 @@ const publishNote = { kind: "note", pin_action: ref(pin), preview_action: ref(pr
 const publishing = (...kinds: unknown[]) => ({ ...producing(noteType()), push: { kinds } });
 
 test("push accepts a producer's three artifact roles with or without local references", () => {
-  const local_refs = [{ path: "/folder_id", on_push: "strip" }, { path: "/source/goal_id", on_push: "strip" }];
+  const local_refs = [{ path: "/folder_id", on_push: "strip" }, { path: "/source/goal_id", on_push: "strip" }, { path: "/links", on_push: "remap" }];
   for (const entry of [publishNote, { ...publishNote, local_refs }]) {
     assert.deepEqual(parsePluginManifest(publishing(entry)).push?.kinds, [entry]);
   }
@@ -104,7 +104,7 @@ test("push requires each role to name the plugin's own action of the right shape
 
 test("push rejects malformed local references", () => {
   const valid = { path: "/folder_id", on_push: "strip" };
-  for (const local_refs of [valid, [null], [{ ...valid, path: "folder_id" }], [{ ...valid, on_push: "keep" }], [{ ...valid, on_push: "remap" }], [{ ...valid, extra: true }]]) {
+  for (const local_refs of [valid, [null], [{ ...valid, path: "folder_id" }], [{ ...valid, on_push: "keep" }], [{ ...valid, on_push: ["remap"] }], [{ ...valid, extra: true }]]) {
     assert.match(manifestProblems(publishing({ ...publishNote, local_refs })), /local_refs/u);
   }
 });

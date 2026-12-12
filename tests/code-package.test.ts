@@ -28,7 +28,7 @@ const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-0
 type Release = Parameters<typeof codePackageDefinition>[0];
 
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
-  return { plugin_uuid: PLUGIN, name: "Counter", kind: "app",
+  return { plugin_uuid: PLUGIN, name: "Counter",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
 }
@@ -90,7 +90,7 @@ const COUNTER = `let starts = 0, calls = 0;
 export default {
   start(context) {
     starts += 1;
-    return { kind: "app", views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
+    return { views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
       { capability_id: "counter.hang", handle() { for (;;) {} } }] };
   },
   stop() { starts = -1; },
@@ -162,7 +162,7 @@ test("a stopped instance of a code package is not started again by a call it han
 const SLOW = `export default {
   async start() {
     await new Promise(resolve => setTimeout(resolve, 300));
-    return { kind: "app", views: [], actions: [{ capability_id: "slow.ok", handle() { return "ok"; } }, { capability_id: "slow.hang", handle() { for (;;) {} } }] };
+    return { views: [], actions: [{ capability_id: "slow.ok", handle() { return "ok"; } }, { capability_id: "slow.hang", handle() { for (;;) {} } }] };
   },
   stop() { return new Promise(() => {}); },
 };\n`;

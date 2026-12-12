@@ -50,12 +50,12 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];
   let stopWait: Promise<void> | undefined, stopEntered = () => {};
   const make = (plugin_id: string) => {
-    const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, name: "Unknown agent", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, name: "Unknown agent",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: []}, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       agent: { roles: [{ role_id: "private-reader", name: "Private Reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] } },
       agent_prompts: [{ prompt_id: "reader", version: 1, body: "Answer from supplied context only.", layer: "role" }],
-      async start(context) { contexts.push(context); return { kind: "app" }; },
+      async start(context) { contexts.push(context); return {}; },
       async stop() { if (plugin_id === "a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a") { stopEntered(); await stopWait; } } };
     definitions.push(definition); return definition;
   };

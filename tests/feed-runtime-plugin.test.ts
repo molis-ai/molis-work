@@ -107,14 +107,14 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   const create = answering(goalEntryActions.create, { type: "object", required: ["goal", "replayed"] });
   const confirm = answering(goalEntryActions.inputsConfirm, { type: "object", required: ["binding", "replayed"] });
   const goals = new Set(known);
-  return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)", kind: "app",
+  return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },
   async start() {
     const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, 
       handle: (_caller: ActionExecutionContext, input: unknown) => handle(input as Record<string, unknown>) });
-    return { kind: "app", actions: [
+    return { actions: [
       bind(contract, input => {
         const goalId = input.goal_id as string;
         if (!goals.has(goalId)) throw new ActionError("goals.not_found", `no goal ${goalId}`);

@@ -533,7 +533,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     },
   } as unknown as PluginStartContext);
 
-  assert.equal(started.kind, "app");
+  assert.ok(started);
   riskActionsMap = new Map(started.actions!.map(binding => [`${binding.capability_id}`, binding.handle]));
   assert.equal(riskReviewActions.cancel.action.effect, "destructive");
   assert.equal(riskActions.setStatus.action.effect, "destructive");

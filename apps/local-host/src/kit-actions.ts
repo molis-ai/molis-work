@@ -1,3 +1,4 @@
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { hasStoredPackage } from "./installed-release.js";
 import { gatherKit, type KitClient } from "@molis-ai/molis-work-service-kit";
@@ -86,7 +87,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
     const { record, manifest } = row, { name, summary } = kitPluginWords(row, caller.locale);
     return { source: kitPluginSource(record, manifest, name), description: summary ?? "",
       status: row.kitEnabled ? "enabled" as const : "disabled" as const,
-      ...(hasStoredPackage(record) && manifest?.kind === "content" ? { exportable: true as const } : {}) };
+      ...(hasStoredPackage(record) && manifest && declaresOnly(manifest) ? { exportable: true as const } : {}) };
   });
   const store = new PluginPackageStore(home);
   const gone = (await keptUninstalled(source, reference)).filter(record => !live.some(pack => pack.source.install_id === record.install_id))

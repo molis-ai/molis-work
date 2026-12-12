@@ -130,7 +130,7 @@ function routeProbe() {
     title: "Record the person's operation", description: "R7 route probe", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { reference: { type: "object" } } } } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "r7route", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "r7route",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Run its own action" },
       { permission: "actions:delegate", reason: "Call a target as the person" }],
@@ -138,7 +138,7 @@ function routeProbe() {
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "storage:private" }],
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
+    return { actions: [{ ...action, async handle(caller, raw) {
       const input = raw as { reference?: ActionReference };
       seen.push(caller.user_action);
       return input.reference ? context.services!.actions!.directory!.invoke(input.reference, {}) : null;

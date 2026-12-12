@@ -64,12 +64,12 @@ test("a plugin with a declared library input is offered a report's version, read
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
   const report = { artifact_type_id: "coding.report.v1", schema_version: 1 }, PROBE = "23eb7bdc-d09a-4483-8776-0ebd78b99cb1";
-  const manifest: PluginManifest = { plugin_uuid: PROBE, name: "报告输入", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: PROBE, name: "报告输入",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "读取固定的执行报告" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [report] }, process_items: { produces: [], consumes: [report] }, ui: { contributions: [], views: [] },
     ports: { inputs: [{ port: "report", ...report, optional: true }], outputs: [] } };
-  const started = await platform.start([{ definition: { manifest, async start() { return { kind: "app", views: [], onUpstreamReady: () => {} }; } }, grants: ["artifact:read"] }]);
+  const started = await platform.start([{ definition: { manifest, async start() { return { views: [], onUpstreamReady: () => {} }; } }, grants: ["artifact:read"] }]);
   assert.deepEqual(started.failed, []); assert.deepEqual(started.blocked, []);
   const register = (version: number) => artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: DEMO_PROJECT_ID, actor_id: "web-user",
     artifact_id: "coding-report:session:run", version, ...report, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },

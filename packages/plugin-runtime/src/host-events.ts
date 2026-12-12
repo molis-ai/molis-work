@@ -8,7 +8,6 @@ import {
   hostEventType,
   type HostEventType,
   PluginEventError,
-  type PluginAppContribution,
   type PluginContribution,
   type PluginEventDeliveryContext,
   type PluginEventDeliveryFailure,
@@ -39,7 +38,7 @@ interface Delivery {
   recipient: HostEventRecipient;
   generation: number;
   installation_generation: string;
-  contribution: PluginAppContribution;
+  contribution: PluginContribution;
   /** How many times the recipient's activation had been withdrawn when the event was sent (`revoke`). */
   revocation: number;
   /** What a broadcast's recipient must hold, declared and held in the permission service, from the type table. */
@@ -176,7 +175,7 @@ export class PluginHostEvents {
     const generation = this.#lifecycle.generation(pluginId);
     const installation = this.#lifecycle.installation(pluginId);
     const contribution = this.#lifecycle.contribution(pluginId);
-    if (generation === undefined || installation === undefined || contribution?.kind !== "app") return undefined;
+    if (generation === undefined || installation === undefined || !contribution) return undefined;
     return {
       recipient: { plugin_id: pluginId, install_id: installId ?? installation.install_id },
       generation,

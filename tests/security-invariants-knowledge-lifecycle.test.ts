@@ -141,10 +141,10 @@ for (const stoppedBeforeOrganize of [false, true]) test(stoppedBeforeOrganize
   const id = "3d105d49-8061-4aa5-a6d0-2aefecbe9c03", permission = "quality:read";
   const entries = defineSearchEntriesAction("quality.entries", [{ kind: "quality_piece", title: "资料", surface: "quality" }], "资料", [permission]);
   const reader = defineSubjectContextAction("quality.read", "quality_piece", "资料", [permission]);
-  const definition = definePlugin({ manifest: { plugin_uuid: id, name: "来源探针", kind: "app",
+  const definition = definePlugin({ manifest: { plugin_uuid: id, name: "来源探针",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-    async start() { return { kind: "app", actions: [
+    async start() { return { actions: [
       { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", summary: "", updated_at: null, content: "context", open: null }]) },
       { ...reader, handle: () => subjectContext({ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", content: "只有当前来源获准时才交模型。" }) },
     ] }; } });

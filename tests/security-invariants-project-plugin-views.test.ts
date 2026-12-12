@@ -31,7 +31,7 @@ test("S-47 package page, fragment and side tab resolve in the running partition 
     ] };
     const list = manifest.actions![0]!;
     manifest.actions = [{ ...list, action: { ...list.action, input_schema: { type: "object", properties: { note: { type: "string" } } } } }];
-    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { kind: "app", actions: [
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { actions: [
       { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1, handle: (_, input) => [{ id: input.note, text: "owner-read" }] }
     ], views: [
       { descriptor: ${JSON.stringify(view(stage, ["workbench", "detail", "refresh"].map(id => surface(id, "workbench.main"))))},
@@ -92,7 +92,7 @@ test("S-47 a cold project link reads its noncatalog owner and only its declared 
       { route_id: "overlap", kind: "fragment", path: "/api/board", query: ["item"] }] };
   const inputs: string[] = [];
   const fixture: PluginDefinition = { manifest, start() {
-    return { kind: "app", actions: [{ capability_id: read.capability_id, version: 1, handle(_caller, input: { item: string }) {
+    return { actions: [{ capability_id: read.capability_id, version: 1, handle(_caller, input: { item: string }) {
       inputs.push(input.item);
       return [{ id: input.item, text: "owner" }];
     } }], views: [{
@@ -138,7 +138,7 @@ test("S-47 a side-only view grants its own live contribution and loses it when t
   manifest.permissions = [];
   manifest.ui = { contributions: [contribution], views: [{ view_id: "beside", slot: "side", title: "Notes", contribution_id: contribution }] };
   const fixture: PluginDefinition = { manifest, start() {
-    return { kind: "app", views: [{ descriptor: { contribution_id: contribution, kind: "primary-page", label: "Notes", slots: [],
+    return { views: [{ descriptor: { contribution_id: contribution, kind: "primary-page", label: "Notes", slots: [],
       surfaces: [{ surface_id: "capture", target_slot_id: "workbench.side", format: "declarative-html" }] }, render: () => "" }] };
   } };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });

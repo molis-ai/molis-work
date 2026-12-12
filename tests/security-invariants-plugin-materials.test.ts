@@ -293,7 +293,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
     manifest: {
       plugin_uuid: "9e0fa057-a300-4365-8807-cdc33c0be60e",
       name: "materialsqueryprobe",
-      kind: "app",
       publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: permissions.map(permission => ({ permission, reason: "query guard test" })),
@@ -304,7 +303,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
     },
     async start(context) {
       return {
-        kind: "app",
         actions: [{
           ...queryAction,
           handle: async () => {

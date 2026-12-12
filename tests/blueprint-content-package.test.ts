@@ -88,7 +88,7 @@ test("SPC-C04: content Manifest limits Blueprint locales to non-default declared
     ["blueprint.locales", { blueprint: { locales: ["en", "en"] } }],
     ["blueprint", { blueprint: { locales: [], file: "blueprint.json" } as PluginManifest["blueprint"] }],
     ["blueprint", { ui: { contributions: [] } }],
-    ["blueprint", { kind: "app", entrypoints: [{ deployment: "local", entrypoint: "app.js" }] }],
+    ["blueprint", { entrypoints: [{ deployment: "local", entrypoint: "app.js" }] }],
   ];
   for (const [prefix, change] of variants) {
     assert.ok(readProblems(() => parsePluginManifest({ ...manifest, ...change })).some(problem => problem.path?.startsWith(prefix)), prefix);

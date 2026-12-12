@@ -205,8 +205,6 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
   let enabled = !!options.project;
   if (id) {
     const directory = pluginReachDirectory(home);
-    const manifest = directory.get(id)?.manifest;
-    if (manifest && manifest.kind !== "app" && !manifest.routes?.length) return false;
     if (options.project) enabled = await composition.withCatalog({ homeDirectory: home }, catalog =>
       projectReachState(catalog, options.project!.project_id, home, directory)(id) !== "outside");
   }

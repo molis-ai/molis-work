@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginManifest,
   PluginEventsClient,
@@ -54,7 +54,6 @@ function manifestFor(input: {
   return {
     plugin_uuid: input.id,
     name: input.id,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
@@ -116,8 +115,7 @@ function definitionFor(
       : {}),
     async start(context) {
       onStart?.(context.services);
-      const contribution: PluginAppContribution = {
-        kind: "app",
+      const contribution: PluginContribution = {
         views: [view(manifest.plugin_uuid)],
         ...((manifest.events?.subscribes ?? []).length > 0
           ? { onEvent: (event) => { recorder.received.push(event.payload); } }
@@ -172,7 +170,7 @@ test('stopped activation event clients remain revoked after restart and bus clos
   const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(); let writes = 0;
   const producer = definitionFor(manifestFor({ id: PRODUCER, publishes: true }), recorder, services => clients.push((services as { events: PluginEventsClient }).events));
   const base = definitionFor(manifestFor({ id: CONSUMER, subscribes: true }), recorder);
-  const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context) as PluginAppContribution,
+  const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context),
     onEvent: async (_event, delivery) => { entered.resolve(); await finish.promise; delivery.beforeEffect(); writes++; } }; } };
   try {
     await platform.start([{ definition: producer }, { definition: consumer }]);
@@ -334,7 +332,7 @@ test('committed changes to a port\'s process item refresh existing inputs across
   let unavailable = 0;
   let onUnavailable = Promise.withResolvers<void>();
   const base = definitionFor(manifestFor({ id: CONSUMER, inputs: ['payload'] }), recorder);
-  const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context) as PluginAppContribution,
+  const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context),
     onUpstreamReady: (_inputs, delivery) => { delivery.beforeEffect(); contexts.push(delivery); },
     onUpstreamUnavailable: () => { unavailable++; onUnavailable.resolve(); } }; } };
   const afterWatcher = () => new Promise<void>(resolve => afterTransaction(store.db, resolve));

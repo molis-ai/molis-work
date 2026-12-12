@@ -31,8 +31,7 @@ const ROLE_BY_KIND = {
   foundation: "平台包",
   module: "Module",
   horizontal: "横向服务",
-  "native-plugin": "内置插件",
-  "integration-plugin": "官方集成",
+  plugin: "插件",
   tooling: "工具",
 };
 

@@ -1,6 +1,6 @@
 # 随安装包带上的内容包
 
-这里放 Molis Work 随安装包带上、还没装的官方「只有声明的插件」（`kind: "content"`）的源：只有 Skill 与发布选择，没有代码，不是 workspace 包，也没有内置 `registration`。规则见[技能包合同稿](../../specs/skill-packs/contract-design.md)第 3 节，做法见[技能包需求](../../specs/skill-packs/spec.md)第 11 节「08-10 的做法」。
+这里放 Molis Work 随安装包带上、还没装的官方「只有声明的插件」（`entrypoints: []`）的源：只有 Skill 与发布选择，没有代码，不是 workspace 包，也没有内置 `registration`。规则见[技能包合同稿](../../specs/skill-packs/contract-design.md)第 3 节，做法见[技能包需求](../../specs/skill-packs/spec.md)第 11 节「08-10 的做法」。
 
 | 目录 | 内容 |
 | --- | --- |

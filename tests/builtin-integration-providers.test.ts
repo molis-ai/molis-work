@@ -23,7 +23,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURE = "dummy-fixture-token";
 const BUILTIN_IDS = ["github", "gmail", ...catalogConnectorIds()];
 
-/** The ids the Host's registry serves: a catalog connector with no feed has no integration plugin. */
+/** The source ids the Host serves. A service may register without offering a feed. */
 const served = (registry: { integration(id: string): unknown }) => BUILTIN_IDS.filter(id => registry.integration(id));
 
 const binding = (extra: Partial<IntegrationSourceBinding> = {}): IntegrationSourceBinding => ({ source_id: "source-1", connection_id: null, credential_ref: null, config: {}, ...extra });
@@ -414,7 +414,6 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
     manifest: {
       plugin_uuid: pluginId,
       name: pluginId,
-      kind: "integration",
       publisher: { publisher_id: "test" },
       entrypoints: [{ deployment: "local", entrypoint: "./e.mjs" }],
       permissions: [],
@@ -423,12 +422,7 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
       ui: { contributions: [] },
       integrations: [{ integration_id: source, kind: "document_import", service_id: source, document_source: source }],
     },
-    start: async () => ({
-      kind: "integration",
-      bind: () => {
-        throw new Error("not started");
-      },
-    }),
+    start: async () => ({}),
   });
   const docA: DocumentDriver = { read: async () => { throw new Error("a"); }, refused: () => false };
   const docB: DocumentDriver = { read: async () => { throw new Error("b"); }, refused: () => false };
@@ -463,8 +457,8 @@ test("44C-2 PSD-08 retries only the failed built-in driver and releases its fail
         starts.push(id);
         if (starts.length === 2) { interrupted = id; throw new Error("temporary device failure"); }
         return {
-          kind: "integration",
-          bind: () => { throw new Error("unused"); },
+          sources: Object.fromEntries((driver.manifest.integrations ?? []).filter(i => i.kind === "source").map(i => [i.integration_id, () => { throw new Error("unused"); }])),
+          web_search: Object.fromEntries((driver.manifest.integrations ?? []).filter(i => i.kind === "web_search").map(i => [i.integration_id, { search() { throw new Error("unused"); } }])),
           ...(driver.manifest.source_presentations?.length ? { presentSource: () => ({}) } : {}),
         };
       },

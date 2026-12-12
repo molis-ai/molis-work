@@ -14,7 +14,7 @@ import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-k
 import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
   IntegrationProviderPort,
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginManifest,
   PluginStartContext,
@@ -62,7 +62,7 @@ function saveSource(db: SqliteDatabase): void {
     definition_id: "github",
     sync_kind: "github",
     name: "GitHub",
-    description: "Official Integration Plugin lifecycle fixture",
+    description: "Source lifecycle fixture",
     status: "active",
     enabled: true,
     origin: "molis_work",
@@ -140,10 +140,9 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       await runtime.start(installId);
 
       const firstContribution = runtime.contribution(installId);
-      assert.equal(firstContribution?.kind, "integration");
-      if (!firstContribution || firstContribution.kind !== "integration") return;
+      assert.ok(firstContribution?.sources?.github);
       const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, has_account: true, config: {} };
-      const firstBound = firstContribution.bind(binding);
+      const firstBound = firstContribution.sources.github(binding);
       const signals = new SignalsModule(fromProjectConnection(feedDb));
       const firstListener = new ListenerHost(
         fromProjectConnection(feedDb),
@@ -173,11 +172,10 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       }
 
       const recoveredContribution = runtime.contribution(installId);
-      assert.equal(recoveredContribution?.kind, "integration");
-      if (!recoveredContribution || recoveredContribution.kind !== "integration") return;
+      assert.ok(recoveredContribution?.sources?.github);
       const recoveredListener = new ListenerHost(
         fromProjectConnection(feedDb),
-        connectorFor(recoveredContribution.bind(binding).connector_driver),
+        connectorFor(recoveredContribution.sources.github(binding).connector_driver),
         signals.commands,
       );
       await recoveredListener.run({
@@ -185,7 +183,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
         source_id: SOURCE_ID,
         connection_id: CONNECTION_ID,
         operation_id: "fd3-recovered-sync",
-        adapter: recoveredContribution.bind(binding).signal_adapter,
+        adapter: recoveredContribution.sources.github(binding).signal_adapter,
       });
       const revisedSignal = signals.query.list(DEMO_PROJECT_ID, SOURCE_ID)[0]!;
       assert.equal(revisedSignal.signal_id, initialSignal.signal_id);
@@ -278,7 +276,6 @@ function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): P
   return {
     plugin_uuid: pluginId,
     name: pluginId,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: PROBE_PERMISSION, reason: "探针" }],
@@ -292,8 +289,8 @@ function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): P
   };
 }
 
-function probeContribution(pluginId: string, extra: Partial<PluginAppContribution> = {}): PluginAppContribution {
-  return { kind: "app", views: [probeView(pluginId)], ...extra };
+function probeContribution(pluginId: string, extra: Partial<PluginContribution> = {}): PluginContribution {
+  return { views: [probeView(pluginId)], ...extra };
 }
 
 function openRuntimeDatabase(directory: string, name: string): SqliteDatabase {
@@ -416,7 +413,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
       assert.deepEqual(runtimeB.get(crashedInstall).grants, healthyGrants);
       assert.equal(runtimeB.get(quarantinedInstall).state, "quarantined");
       assert.equal(runtimeB.get(quarantinedInstall).recovery_count, 1);
-      assert.equal(supervisorB.contribution(healthyId)?.kind, "app");
+      assert.ok(supervisorB.contribution(healthyId));
       assert.equal(supervisorB.contribution(crashedId), null);
       const instance = await supervisorB.ensureStarted(healthyId);
       assert.equal(instance?.active(), true);

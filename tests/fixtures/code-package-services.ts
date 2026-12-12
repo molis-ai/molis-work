@@ -23,7 +23,7 @@ const handlers = {\n${entries}\n};
 export default {
   start(context) {
     const services = context.services;
-    return { kind: "app", views: [], actions: Object.entries(handlers).map(([capability_id, handle]) =>
+    return { views: [], actions: Object.entries(handlers).map(([capability_id, handle]) =>
       ({ capability_id, version: 1, handle: (caller, input) => handle(caller, input, services, context) })) };
   },
   stop() {},

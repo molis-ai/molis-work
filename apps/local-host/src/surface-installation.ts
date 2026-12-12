@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, type ActionReference, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixtureDeclarationsFor } from "./home-side.js";
@@ -66,7 +66,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     const storedPackage = hasStoredPackage(record);
     const followed = !storedPackage && shippedPartByManifestId(record.plugin_id) ? planned : undefined;
     const source = followed ?? (archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined);
-    if (source && (source.kind !== "app" || source.actions?.length || !storedPackage)) {
+    if (source && (declaresOnly(source) || source.actions?.length || !storedPackage)) {
       return (source.actions ?? []).filter(action => action.action.scope === scope);
     }
     // A retained installation may precede its declaration reader during restart, and a stored package may not be on disk.

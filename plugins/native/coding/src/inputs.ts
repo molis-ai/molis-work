@@ -26,12 +26,11 @@ export function validateCodingInputs(draft:unknown,questions:unknown):{draft:str
  return {draft,question_drafts:questions as Record<string,unknown>};
 }
 
-/** Validate the draft patch before any other settings in the request are written; expected_input_revision is optional observation only. */
-export function codingInputPatch(current:CodingInputs,body:Record<string,unknown>){
- if(body.draft===undefined&&body.question_drafts===undefined)return null;
- if(body.expected_input_revision!==undefined&&(!Number.isSafeInteger(body.expected_input_revision)||(body.expected_input_revision as number)<0))
-  throw errors.inputs_invalid('草稿编辑版本无效');
- return {expected:body.expected_input_revision as number|undefined,value:validateCodingInputs(body.draft===undefined?current.draft:body.draft,body.question_drafts===undefined?current.question_drafts:body.question_drafts)};
+/** Missing fields stay absent until the transaction sees the latest inputs from every window. */
+export function codingInputPatch(body: Record<string, unknown>) {
+  const { draft, question_drafts, expected_input_revision } = body;
+  if (draft === undefined && question_drafts === undefined) return null;
+  return { expected: expected_input_revision, value: { draft, question_drafts } };
 }
 
 /** Saved user input has one owner and one atomic editing clock, independent of Runtime execution. */
@@ -46,10 +45,10 @@ export class CodingInputStore {
  constructor(private readonly db:PluginDatabase){}
  read(sessionId:string):CodingInputs{return readInputs(this.db,sessionId);}
  /** Last-write-wins for local draft saves (D6 / S-117): advances the monotonic clock and returns the overwritten state for one-click undo. */
- async write(beforeEffect:()=>Promise<void>,sessionId:string,expected:number|undefined,patch:Partial<Pick<CodingInputs,'draft'|'question_drafts'>>):Promise<CodingInputsWriteResult>{
+ async write(beforeEffect:()=>Promise<void>,sessionId:string,expected:unknown,patch:{ draft?:unknown; question_drafts?:unknown }):Promise<CodingInputsWriteResult>{
   return this.db.transaction(beforeEffect,tx=>{
    const current=readInputs(tx,sessionId);
-   if(expected!==undefined&&(!Number.isSafeInteger(expected)||expected<0))throw errors.inputs_invalid('草稿编辑版本无效');
+   if(expected!==undefined&&(typeof expected!=="number"||!Number.isSafeInteger(expected)||expected<0))throw errors.inputs_invalid('草稿编辑版本无效');
    const next=validateCodingInputs(patch.draft===undefined?current.draft:patch.draft,patch.question_drafts===undefined?current.question_drafts:patch.question_drafts);
    if(isDeepStrictEqual(next,{draft:current.draft,question_drafts:current.question_drafts}))return current;
    const nextRevision=current.revision+1;

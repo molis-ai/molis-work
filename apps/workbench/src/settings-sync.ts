@@ -74,6 +74,15 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       const dialog=sheet("workbench.settings-sync.permanent-cleanup",notice,[["workbench.settings-sync.confirm-cleanup",async()=>{await run();confirmed=true;}]]);
       dialog.addEventListener('close',()=>resolve(confirmed),{once:true});
     });
+    // Keep the first paint small. Expansion uses the exact version already inspected, without another request.
+    const appendVersion=(body,text,previewLabel)=>{
+      const limit=20000,pre=node('pre','settings-connection-output',text.length>limit?text.slice(0,limit)+'\n… '+readText(previewLabel):text);
+      body.append(pre);
+      if(text.length>limit){
+        const expand=button("workbench.settings-sync-comparison.expand-full-content",()=>{pre.textContent=text;expand.remove();});
+        body.append(expand);
+      }
+    };
     ${SYNC_COMPARISON_SCRIPT}
     const withConflictProgress=async(progress,spaceId,work)=>{
       const control=new AbortController(),dialog=progress.closest('dialog');

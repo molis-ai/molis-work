@@ -262,3 +262,16 @@ test("QEA-69: a committed publication with a lost HTTP reply reads back the actu
   const versionsAfterEdit = await listed(f, doc.id);
   assert.equal(versionsAfterEdit.length, 1, "no duplicate fixed version was created");
 });
+
+test("a version this project did not hear of is found by its UUID and by search, without the library being opened first", async t => {
+  const f = await fixture(t);
+  const id = (await f.bound.invoke(pagesActions.create, { title: "Arrived elsewhere", body: body("Kept words") })).document.id;
+  // Nothing tells the index, as when the record comes from another device or with a document that moved here.
+  await f.host.withProject(f.ref, ({ store }) => store.db.exec("CREATE TRIGGER fail_index BEFORE INSERT ON artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture index write interrupted'); END"));
+  const { artifact } = await f.bound.invoke(pagesActions.promote, { id });
+  await f.host.withProject(f.ref, ({ store }) => store.db.exec("DROP TRIGGER fail_index"));
+  const subject = await f.bound.invoke(artifactsActions.subject, { subject_id: artifact.version_uuid });
+  assert.equal(subject.title, "Arrived elsewhere");
+  const { entries } = await f.bound.invoke(artifactsActions.searchEntries, { cursor: null, limit: 50 });
+  assert.ok(entries.some(entry => entry.subject.id === artifact.version_uuid));
+});

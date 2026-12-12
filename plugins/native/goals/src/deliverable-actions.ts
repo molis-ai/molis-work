@@ -16,7 +16,8 @@ export interface GoalDeliverable {
   goal_id: string;
   reference: ArtifactReference;
   version: number | null;
-  title: string;
+  /** As the 成果库 lists it; null when the version is not in this project's 成果库 now. */
+  title: string | null;
   artifact_type_id: string;
   recorded_at: string;
   proposed: boolean;
@@ -39,7 +40,7 @@ const pinning = <Input, Output>(definition: ActionDefinition<Input, Output>): Ac
   linking({ ...definition, action: { ...definition.action, delegation: "confirmation-only" } });
 const reading = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   usingServices(definition, [ARTIFACTS_READ_PERMISSION]);
-const deliverable = object({ goal_id: text, reference, version: nullable({ type: "integer", minimum: 1 }), title: text, artifact_type_id: text, recorded_at: text, proposed: boolean, reason: nullable(text) });
+const deliverable = object({ goal_id: text, reference, version: nullable({ type: "integer", minimum: 1 }), title: nullable(text), artifact_type_id: text, recorded_at: text, proposed: boolean, reason: nullable(text) });
 type GoalPageRequest = PageRequest & { goal_id: string };
 type PinCandidate = { subject: { kind: string; id: string }; title: string };
 const goalPage = object({ goal_id: identifier, ...pageFields }, ["goal_id"]);
@@ -123,7 +124,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     const view = (edge: ContextEdge, headers: Headers): GoalDeliverable | null => {
       if (!shown(edge)) return null;
       const ref = refOf(edge), artifact = headers.get(artifactSubjectId(ref)) ?? null, proposed = edge.type === role.proposal;
-      return { goal_id: edge.source.id, reference: ref, version: artifact?.version ?? null, title: artifact?.title ?? edge.target.id, artifact_type_id: artifact?.artifact_type_id ?? "", recorded_at: edge.recorded_at,
+      return { goal_id: edge.source.id, reference: ref, version: artifact?.version ?? null, title: artifact?.title ?? null, artifact_type_id: artifact?.artifact_type_id ?? "", recorded_at: edge.recorded_at,
         proposed, reason: proposed && edge.cause !== `${role.code}_proposed` ? edge.cause : null };
     };
     const record = (caller: ActionCallContext, goalId: string, ref: ArtifactReference, reason: string | undefined, headers: Headers) => {

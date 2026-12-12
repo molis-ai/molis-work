@@ -4,15 +4,15 @@
 
 **定位：** 两套固定版本库的唯一 owner：成果库（人要留存、引用的结果）与过程项（插件之间交接的数据），及其内容引用。两者使用同一套版本规则，各自的表、事件和可见位置分开。
 
-**拥有：** `artifact_id + version`、Artifact Type、schema version、content/blob references、metadata、producer provenance、scope、可用性、生命周期和 supersession。
+**拥有：** 每一版的 `version_uuid`、所在成果线与版号（`artifact_id`、`version`，只用于显示和分组）、Artifact Type、schema version、content/blob references、metadata、producer provenance、scope、可用性、生命周期和 supersession。
 
-**公开面：** 按精确 `artifact_id + version` 查询/读取、列出 lineage 和类型；注册 Plugin 明确提供的新版本、标记内容不可用、归档精确版本、判断 consumer 是否兼容；发布 Artifact 生命周期事件。
+**公开面：** 按 `version_uuid` 查询/读取、列出 lineage 和类型；注册 Plugin 明确提供的新版本、标记内容不可用、归档精确版本、判断 consumer 是否兼容；发布 Artifact 生命周期事件。
 
 **不负责：** 不依赖生产或消费它的 Plugin implementation；不把 producer identity 当消费依赖；不拥有跨对象关系、传输 ACK/Cursor 或 Plugin 私有草稿。
 
-**特殊边界：** 成果库的界面与入口属于平台，在 `apps/workbench/src/artifacts/` 经 UiHost 挂载；Host 登记平台动作，Module 保存唯一事实与原件。界面只接收投影，不打开 Store。消费兼容性由 `artifact_type_id + schema_version` 判断，来源由 `producer_plugin_id + version` 审计。
+**特殊边界：** 成果库的界面与入口属于平台，在 `apps/workbench/src/artifacts/` 经 UiHost 挂载；Host 登记平台动作，Module 保存唯一事实与原件。界面只接收投影，不打开 Store。消费兼容性由 `artifact_type_id + schema_version` 判断，来源由 `producer_plugin_id` 和版本编号审计。插件自己存的固定版本（`molis_fixed_versions`）在这里只有索引行：列出时、或按编号找不到时从主人重建，正文始终从主人读。
 
-**版本规则：** 平台不再区分“可变/不可变 Artifact”，也不维护 canonical head。生产 Plugin 自己提供严格递增的整数 version；同一 `artifact_id + version` 的相同重放是幂等，不同 envelope 不能覆盖。精确引用永远使用 ID 和 version 两个值。
+**版本规则：** 平台不再区分“可变/不可变 Artifact”，也不维护 canonical head。生产 Plugin 自己提供严格递增的整数 version；同一成果线、同一版号的相同重放是幂等，不同 envelope 不能覆盖。引用永远只用 `version_uuid`，不写成果线加版号。
 
 **内容规则：** 小内容可以是任意可往返 JSON，平台只做规范化、摘要和保存，不解释字段。大内容保存 Storage/Blob reference、摘要和大小。没有安装兼容 consumer 时仍能保存、同步和重放，只是不能在本地解释。
 

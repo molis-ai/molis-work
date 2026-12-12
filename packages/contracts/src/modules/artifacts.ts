@@ -271,11 +271,14 @@ export type KeptVersionsAnswer =
   | { readonly unavailable: true; readonly reason: string }
   | { readonly versions: readonly import("../platform/plugin-fixed-versions.js").PluginFixedVersion[] };
 
+/** What one answer changed: versions listed, taken off, and left out because the library cannot list their record. */
+export interface KeptVersionsReconciled { readonly added: number; readonly removed: number; readonly skipped: number }
+
 /** The 成果库's index of versions their owners keep (batch 111): rebuilt from each owner, never replicated. */
 export interface KeptVersionIndexApi {
   /** The owners whose kept versions this project indexes now. */
   keptVersionOwners(projectId: string): string[];
-  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): { added: number; removed: number };
+  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): KeptVersionsReconciled;
 }
 
 export type ArtifactsQueryApi = FixedVersionQueryApi<ArtifactVersionRecord>;

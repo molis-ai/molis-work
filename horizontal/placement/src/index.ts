@@ -242,14 +242,15 @@ export class PlacementService {
     const from = object.project_id;
     const carried = await carryTools(this.ports, object, from, to);
     if (carried) {
-      await carryMove(this.ports, object, from, to, carried, text => placementText(this.ports, text));
+      const complete = await carryMove(this.ports, object, from, to, carried, text => placementText(this.ports, text));
       await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to),
         async () => {
           const back = await carryTools(this.ports, object, to, from, true);
           if (!back) throw notMovable(this.ports);
           await carryMove(this.ports, object, to, from, back, text => placementText(this.ports, text), true);
         });
-      this.ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried");
+      // Its versions still to follow: the record stays, and the next pass (or the next move of it) brings them.
+      if (complete) this.ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried");
       const moved = { ...object, project_id: to };
       return { object: moved, location: placementLocation(this.ports, to, spaces), open: await this.openOf(moved) };
     }
@@ -424,9 +425,10 @@ async function carryExport(tools: CarryTools, object: PlacedObject, t: (zh: stri
 /**
  * Export where it is, put it at the target under the same id, then remove it where it was while it is still the exported revision. A remove
  * that is refused (it changed meanwhile) takes back what was put, so the object is in exactly one partition either way. The same request
- * (object, revision, target) puts the same thing again, so a retry after a cut finds it rather than making a second one.
+ * (object, revision, target) puts the same thing again, so a retry after a cut finds it rather than making a second one. Answers whether
+ * everything came along: false when the object moved but the versions its owner keeps did not yet, and the carry record is left to bring them.
  */
-async function carryMove(ports: PlacementPorts, object: PlacedObject, from: string, to: string, tools: CarryTools, t: (zh: string) => string, back = false): Promise<void> {
+async function carryMove(ports: PlacementPorts, object: PlacedObject, from: string, to: string, tools: CarryTools, t: (zh: string) => string, back = false): Promise<boolean> {
   if (!tools.remover) throw notMovable(ports);
   const exported = await carryExport(tools, object, t);
   const request = "move:" + createHash("sha256").update(JSON.stringify([object.kind, object.id, exported.revision, from, to])).digest("hex");
@@ -453,8 +455,6 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
   try {
     const removed = await tools.source.client.invoke(tools.source.caller, tools.remover, { subject: { kind: object.kind, id: object.id }, revision: exported.revision }) as PlacementRemoved;
     if (!removed.removed) throw new ActionError("placement.result_mismatch", t("workbench.index.plugin-s-move-result-doesn-t-match-request"));
-    // The object is only at `to` now: the versions its owner keeps go with it (a move taken back brings them back the same way).
-    if (tools.putter.provider_id) await ports.carryKeptVersions?.(object, tools.putter.provider_id, from, to);
   } catch (error) {
     const undo = await carryTools(ports, object, to, from, true).catch(() => null);
     const remover = undo?.remover ?? null;
@@ -466,8 +466,12 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
     } catch (failure) { if (error instanceof Error && error.cause === undefined) error.cause = failure; }
     throw error;
   }
+  // The object is only at `to` now, so nothing from here on may take it back. The versions its owner keeps go with it (a move taken back
+  // brings them back the same way); when they cannot now (a library busy or not readable), the record stays and `settleCarry` brings them.
+  try { if (tools.putter.provider_id) await ports.carryKeptVersions?.(object, tools.putter.provider_id, from, to); } catch { return false; }
   // Carried back after its location was refused: no location is written for it, so it is settled here.
   if (back) ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried_back");
+  return true;
 }
 
 const carryingKey = (kind: string, id: string) => key("carrying", kind, id);

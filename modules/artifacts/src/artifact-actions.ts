@@ -233,6 +233,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return artifactAnalysisContext(artifact, attached, { request: input, caller }, kept);
     }),
     bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
+      ports.refreshKeptVersions?.();
       const latest = new Map<string, ArtifactVersionRecord>();
       for (const record of ports.artifacts.query.listArtifacts(ports.projectId)) {
         if (record.lifecycle_state !== "active" || record.availability !== "available") continue;
@@ -252,6 +253,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       }));
     }),
     bindFileEntriesHandler(artifactsActions.fileEntries, () => {
+      ports.refreshKeptVersions?.();
       const latest = new Map<string, ArtifactVersionRecord>();
       for (const record of ports.artifacts.query.listArtifacts(ports.projectId)) {
         if (record.lifecycle_state !== "active" || record.availability !== "available") continue;
@@ -267,7 +269,6 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);
     }),
     bind(artifactsActions.read, async (input, caller) => {
-      if (input.reference && !ports.artifacts.query.getArtifactVersion(ports.projectId, input.reference)) ports.refreshKeptVersions?.();
       const selection = readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types);
       return input.with_content && selection.selected ? { ...selection, selected: await withKeptContent(ports, selection.selected, caller) } : selection;
     }),
@@ -290,8 +291,11 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return { plugins: await referringPlugins(ports, references, caller as ActionExecutionContext), other: edges.length - references.length } satisfies ArtifactReferences;
     }),
     ...bindWorkflowContentHandlers(artifactsContentActions, {
-      list: (request, caller) => workflowStartPage(ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
-        .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })), request, 100, caller),
+      list: (request, caller) => {
+        ports.refreshKeptVersions?.();
+        return workflowStartPage(ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
+          .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })), request, 100, caller);
+      },
       read: async ({ item_id }, caller) => {
         const reference = parseArtifactSubjectId(item_id);
         const record = reference ? ports.artifacts.query.getArtifactVersion(ports.projectId, reference) : null;

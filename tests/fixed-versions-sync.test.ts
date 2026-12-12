@@ -12,7 +12,7 @@ import type { PluginFixedVersion } from '@molis-ai/molis-work-contracts/platform
 import { artifactsActions } from '@molis-ai/molis-work-module-artifacts';
 import { runInPluginAction } from '@molis-ai/molis-work-plugin-runtime';
 import { pagesActions, pagesManifest, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from '@molis-ai/molis-work-plugin-pages';
-import { FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore } from '@molis-ai/molis-work-storage';
+import { ASSET_BLOBS_HOME_TABLES, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, withHomeTransaction } from '@molis-ai/molis-work-storage';
 import { person } from './fixtures/home-runtime.js';
 import { openPartitionLibraryDatabase } from './fixtures/plugin-home-stores.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
@@ -104,6 +104,22 @@ test('S-fixed-versions FXV-02 a live plugin can read its version through the ser
       tx.run('UPDATE molis_fixed_versions SET ordinal = 99 WHERE version_uuid = ?', [version.version_uuid])), denied);
     assert.deepEqual(fixed.get(version.version_uuid), version);
   });
+});
+
+test('what the library could not list is refused before anything is kept', async t => {
+  const { source } = await devices(t);
+  const type = pagesManifest.artifacts!.produces[0]!;
+  const base = { object_kind: PAGES_SUBJECT_KIND, object_id: 'page-1', title: 'Refused', artifact_type_id: type.artifact_type_id, schema_version: type.schema_version };
+  const bytes = (content: Uint8Array, media_type: string) => ({ ...base, content: { bytes: content, media_type } });
+  await inPages(source, async (_library, fixed) => {
+    const some = new TextEncoder().encode('text');
+    for (const input of [bytes(some, 'text/plain; charset=utf-8'), bytes(some, ''), bytes(new Uint8Array(), 'text/plain'),
+      { ...base, source_revision: 'r'.repeat(201), content: { json: {} } }, { ...base, object_id: ' ', content: { json: {} } }]) {
+      await assert.rejects(fixed.fix(input), (error: { code?: string }) => /^artifacts\.artifact\.(input|content)_invalid$/u.test(error.code ?? ''));
+    }
+    assert.deepEqual(fixed.list(PAGES_SUBJECT_KIND, 'page-1'), []);
+  });
+  assert.equal(existsSync(join(source.home, 'blobs')), false);
 });
 
 test('a pin travels by digest, opens on the other device and rebuilds the local library by UUID', async t => {
@@ -345,7 +361,7 @@ test('a version that moved with its object leaves the old project and arrives in
   assert.equal(sent().filter(row => row.url.endsWith('/v1/changes') && row.body).length, count, 'a settled move is not sent again');
 });
 
-test('S-fixed-versions FXV-06 an arrival that comes before the departure waits and takes nothing from the old project', async t => {
+test('S-fixed-versions FXV-06 an arrival brings the bytes along whether the old project heard of the move or not, and its late departure or deletion loses nothing', async t => {
   const { source, target, from, to, version, at } = await moved(t);
   const upload = await source.bind(PAGES_PLUGIN_ID, selection.collection_id), download = await target.bind(PAGES_PLUGIN_ID, selection.collection_id);
   const [arrival, departure] = [to, from].map(partition => JSON.stringify([partition, version.version_uuid])) as [string, string];
@@ -355,16 +371,21 @@ test('S-fixed-versions FXV-06 an arrival that comes before the departure waits a
   const encoded = await upload.content!.encodeAsync!(arrival, changes.find(row => row.key === arrival)!.value);
   const value = await download.content!.decode(arrival, encoded.value, async () => assert.fail('the bytes are already on this device'));
   const revision = download.withReplica(replica => replica.cursor());
-  const arrives = { key: arrival, value, operationId: 'arrives', base: 0, revision: revision + 1 };
   download.withReplica(replica => {
-    replica.receive(arrives);
-    assert.equal(replica.conflicts().find(row => row.key === arrival)?.waiting, true);
-  });
-  assert.deepEqual(at(), { from: [version], to: [], bytes: from });
-  download.withReplica(replica => {
-    replica.receive({ key: departure, value: null, operationId: 'departs', base: revision, revision: revision + 2 });
-    replica.receive(arrives, { retry: true });
+    replica.receive({ key: arrival, value, operationId: 'arrives', base: 0, revision: revision + 1 });
     assert.deepEqual(replica.conflicts(), []);
   });
+  assert.deepEqual(at(), { from: [version], to: [version], bytes: to });
+  const access = { homeDirectory: target.home, permissions: () => target.host.permissions?.service };
+  // The project it left can no longer open it, though its record is still there.
+  const left = { ...person([], from), principal: { kind: 'assistant' as const } };
+  assert.throws(() => openAssetBlob(access, left, version.version_uuid), { code: 'actions.forbidden' });
+  download.withReplica(replica => {
+    replica.receive({ key: departure, value: null, operationId: 'departs', base: revision, revision: revision + 2 });
+    assert.deepEqual(replica.conflicts(), []);
+  });
+  assert.deepEqual(at(), { from: [], to: [version], bytes: to });
+  // The old project's deletion takes what is counted as its own, which this no longer is.
+  withHomeTransaction(target.home, ASSET_BLOBS_HOME_TABLES, db => ASSET_BLOBS_HOME_TABLES.forgetProject!.forget(db, from, target.home));
   assert.deepEqual(at(), { from: [], to: [version], bytes: to });
 });

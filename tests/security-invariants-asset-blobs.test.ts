@@ -182,6 +182,18 @@ test("S-asset-bytes AST-06 deleting a project takes its own assets and leaves th
   assert.equal(store.record(V1)?.local, true);
 });
 
+test("S-asset-bytes AST-09 a plugin taken off with its data takes its own assets in every partition and leaves other plugins' alone", async t => {
+  const { home, keep, store, fileOf } = await rig(t);
+  const V3 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  await keep(V1, "个人的");
+  await keep(V2, "项目里的", { partition_id: "project-a", object_id: "page-2" });
+  await keep(V3, "别的插件的", { owner: OTHER });
+  assert.equal(store.releaseOwner(PAGES), 2);
+  assert.deepEqual([V1, V2].map(id => [store.record(id), existsSync(fileOf(id))]), [[null, false], [null, false]]);
+  assert.equal(openAssetBlobStore(home).record(V3)?.local, true);
+  assert.equal(store.releaseOwner(PAGES), 0);
+});
+
 test("S-asset-bytes AST-07 a project the personal space ticked reads across as that switch already allows, and stops when it is turned off", async t => {
   const { keep, read, permissions } = await rig(t), person = inSpace(PERSONAL_SPACE_PROJECT_ID, HUMAN);
   await keep(V1, "项目里的版本", { partition_id: "project-a" });

@@ -4,7 +4,7 @@ import type { AssetRef, AssetUuid, BlobHandle } from "@molis-ai/molis-work-contr
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
+import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { fixedVersionRows, openAssetBlobStore, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { openAssetBlob } from "./asset-reader.js";
 import { gateFor } from "./plugin-attention-service.js";
@@ -88,16 +88,19 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       const declared = produces.find(type => type.artifact_type_id === input.artifact_type_id && type.schema_version === input.schema_version);
       if (!declared) throw new ActionError("actions.forbidden", "这个类型不在插件申报的成果类型里");
       if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "要说明固定的是哪个对象");
-      const json = "json" in input.content;
       const bytes = "json" in input.content ? canonicalJsonBytes(input.content.json) : input.content.bytes;
       const mediaType = "json" in input.content ? JSON_MEDIA_TYPE : input.content.media_type;
-      if (!json && !mediaType) throw new ActionError("actions.input_invalid", "要说明内容的类型");
       const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const draft = { object_kind: input.object_kind, object_id: input.object_id, source_revision: input.source_revision ?? null,
+        artifact_type_id: input.artifact_type_id, schema_version: input.schema_version, title: input.title, media_type: mediaType,
+        sha256, size: bytes.byteLength, fixed_by: caller.audit_actor_id ?? caller.actor_id, withdrawn_at: null };
+      const versionUuid = randomUUID();
+      // What the 成果库 could not list is refused here, before anything is kept, rather than kept where nobody would find it.
+      assertOwnerVersionListable({ ...draft, version_uuid: versionUuid, ordinal: 1, fixed_at: new Date().toISOString() }, owner);
       const unchanged = (newest: PluginFixedVersion | null) => newest && newest.sha256 === sha256 && newest.media_type === mediaType
         && newest.artifact_type_id === input.artifact_type_id && newest.schema_version === input.schema_version ? newest : null;
       const already = unchanged(reader.newestOpen(input.object_kind, input.object_id));
       if (already) return { version: already, ref: assetRefOf(owner, already), created: false };
-      const versionUuid = randomUUID();
       await blobs.put({ asset_uuid: versionUuid, owner, object_id: input.object_id, partition_id: partition, media_type: mediaType, content: bytes },
         { ...(scope.signal ? { signal: scope.signal } : {}), beforeEffect });
       const outcome = await ports.database.transaction(beforeEffect, tx => joinPluginTransaction(ports.database, tx, (_afterCommit, check) => {
@@ -106,10 +109,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
         // Another pin of the same content may have committed while these bytes were being kept.
         const raced = unchanged(writer.newestOpen(input.object_kind, input.object_id));
         if (raced) return { version: raced, created: false };
-        const version: PluginFixedVersion = { version_uuid: versionUuid, object_kind: input.object_kind, object_id: input.object_id,
-          ordinal: writer.nextOrdinal(input.object_kind, input.object_id), source_revision: input.source_revision ?? null,
-          artifact_type_id: input.artifact_type_id, schema_version: input.schema_version, title: input.title, media_type: mediaType,
-          sha256, size: bytes.byteLength, fixed_at: new Date().toISOString(), fixed_by: caller.audit_actor_id ?? caller.actor_id, withdrawn_at: null };
+        const version: PluginFixedVersion = { ...draft, version_uuid: versionUuid, ordinal: writer.nextOrdinal(input.object_kind, input.object_id), fixed_at: new Date().toISOString() };
         writer.insert(version);
         return { version, created: true };
       })).catch((error: unknown) => {

@@ -2,6 +2,7 @@ import { normalizeArtifactMetadata, projectVersionStores, restoreVersionStores }
 import type { ArtifactVersionResult, ArtifactsApplicationApi, ProcessItemsApplicationApi, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectTypeDeclared } from "./declared-types.js";
+import { refreshMissedKeptVersion } from "./kept-version-index.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /** A project library's two version stores. */
@@ -56,8 +57,9 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
 /**
  * The 成果库 and the process items of one open project library. The project's runtime opens them once, and the Host's actions and
  * the plugin platform both write through that pair (D3). Each refuses an undeclared type of a producer the Host holds a Manifest for, and any write by a plugin that is no longer in effect (A7, S-69.1, S-70.4).
+ * `home`: where the owners that keep their own versions are asked when one is not found by its UUID.
  */
-export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string) => void): ProjectVersionStores {
+export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string) => void, home?: string): ProjectVersionStores {
   const appendEvent: typeof store.appendEvent = event => {
     const cursor = store.appendEvent(event);
     // Publication, archive and availability share this journal. Refresh after the synchronous transaction unwinds.
@@ -65,6 +67,7 @@ export function openProjectVersionStores(store: LocalProjectDatabase, clock: () 
     return cursor;
   };
   const journal = { now: () => clock().toISOString(), appendEvent, eventCursor: store.eventCursor.bind(store), declared: projectTypeDeclared(store.db) };
-  const { artifacts, processItems } = projectVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal });
+  const { artifacts, processItems } = projectVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal,
+    ...(home ? { versionMissed: (projectId: string): boolean => refreshMissedKeptVersion(home, projectId, artifacts.commands) } : {}) });
   return { artifacts: { query: artifacts.query, commands: artifacts.commands }, processItems: { query: processItems.query, commands: processItems.commands } };
 }

@@ -1,4 +1,5 @@
 import { versionConsumptionCompatibility } from "./compatibility.js";
+import { isOwnerKeptVersion } from "./owner-versions.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi, ProcessItemRecord, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactLineHeadOf, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginArtifactWriter, PluginConsumableFilter, PluginProcessItemClient, PluginManifest, PluginConsumableVersion } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -174,6 +175,11 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
   // Personal 成果 belongs to the Home's person; personal process items still belong to the recording actor.
   if (kind === "process_item" && value.scope === "personal" && value.owner_actor_id !== input.actor_id) {
     return { kind: "denied" as const, message: "不能读取其他用户的个人过程项" };
+  }
+  // `services.artifacts.read` answers from the library's record, which holds no content for a version its owner keeps: handing that over as
+  // an input would look like an empty one. A plugin takes such a version once reading another owner's content is open to it (batch 111 PR 3).
+  if (kind === "artifact" && isOwnerKeptVersion(value)) {
+    return { kind: "incompatible" as const, reason: "content_kept_by_owner", message: "这一版由生成它的插件自己保存，还不能作为别的插件的输入" };
   }
   const compatibility = versionConsumptionCompatibility(value, kind === "artifact" ? manifest.artifacts.consumes : manifest.process_items?.consumes ?? []);
   return compatibility.consumable ? null : { kind: "incompatible" as const, reason: compatibility.reason,

@@ -63,6 +63,8 @@ export interface AssetBlobStore {
    * a release that fails may already have removed some bytes, and is finished by asking again.
    */
   release(owner: AssetOwner, assetUuids: readonly AssetUuid[]): number;
+  /** Lets go of everything the owner keeps, in every partition: it was taken off this Home with its data. Finished by asking again, as above. */
+  releaseOwner(owner: AssetOwner): number;
   /**
    * The owner's object moved to another partition and its assets with it (batch 111): they count as that partition's from now on, for who may
    * read them and for that partition's deletion. Another owner's are left. Asking again changes nothing.
@@ -247,6 +249,10 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
         }
       } finally { await handle.close(); }
       verify(hash.digest("hex"));
+    },
+    releaseOwner(owner) {
+      const kept = withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES, ({ reader }) => reader.prepare("SELECT asset_uuid FROM asset_blobs WHERE owner = ?").all(owner) as Array<{ asset_uuid: string }>);
+      return this.release(owner, kept.map(row => row.asset_uuid));
     },
     release(owner, assetUuids) {
       const asked = [...new Set(assetUuids)].filter(isAssetUuid);

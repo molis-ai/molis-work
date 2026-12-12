@@ -1,3 +1,5 @@
+import { keptVersionsChanged } from "./plugin-refresh.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ledgerDatabase } from "./context-ledger-database.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -93,7 +95,11 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       },
     },
     text: (zh, vars) => uiText.text(zh, vars),
-    carryKeptVersions: async (object, ownerPluginId, from, to) => { assertOpen(); carryKeptVersions(ports.homeDirectory, object, ownerPluginId, from, to); },
+    carryKeptVersions: async (object, ownerPluginId, from, to) => {
+      assertOpen();
+      if (!carryKeptVersions(ports.homeDirectory, object, ownerPluginId, from, to)) return;
+      for (const partitionId of [from, to]) keptVersionsChanged(pluginPagesFor(ports.homeDirectory), partitionId);
+    },
   };
   const service = new PlacementService(servicePorts);
   // A move the Host stopped in the middle of (between its put and its remove) is settled once the Host answers placement calls again, as

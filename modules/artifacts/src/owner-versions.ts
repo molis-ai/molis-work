@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { ArtifactVersionRecord, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { artifactErrors } from "./errors.js";
+import { normalizeRegistration } from "./registration.js";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 /**
@@ -35,6 +37,16 @@ export function ownerVersionRegistration(input: OwnerVersionIndexInput): Registe
     // The 成果库 lists by title and refuses none; an owner that gave none is listed by its object.
     title: version.title.trim() || version.object_id, media_type: version.media_type, supersedes_version: null,
   };
+}
+
+/**
+ * Refuses a record the 成果库 could not list, with its own rule and reason. Asked before a version is fixed or taken from another device, so
+ * what an owner holds is always something the library shows.
+ */
+export function assertOwnerVersionListable(version: PluginFixedVersion, owner: string): void {
+  if (version.size < 1) throw artifactErrors["artifacts.artifact.content_invalid"]("没有内容可以固定");
+  normalizeRegistration<ArtifactVersionRecord>(ownerVersionRegistration({ project_id: "check", owner_plugin_id: owner, owner_binding_signature: owner, version }),
+    { library: true, readOwner: stored => stored });
 }
 
 /** Whether a 成果库 version is an owner-kept one, read by its UUID from the owner rather than from the row. */

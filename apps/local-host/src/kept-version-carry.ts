@@ -9,21 +9,21 @@ import { partitionPluginScope } from "./partition-plugin-assembly.js";
  * library where the object was to its library where it is now, and their bytes count as that partition's, for who may read them and for
  * that partition's deletion. Run once the object is only at `to`. Each step can be asked again: records already there are kept, bytes
  * already counted there are left, and records left behind by a cut are removed on the next call. The 成果库 of each project picks the change
- * up when it next rebuilds its index.
+ * up when it next rebuilds its index. Says whether there was anything to carry.
  */
-export function carryKeptVersions(home: string, object: { readonly kind: string; readonly id: string }, ownerPluginId: string, from: string, to: string): void {
-  if (from === to) return;
+export function carryKeptVersions(home: string, object: { readonly kind: string; readonly id: string }, ownerPluginId: string, from: string, to: string): boolean {
+  if (from === to) return false;
   const source = libraryFile(home, from, ownerPluginId);
-  if (!source) return;
-  const sourceDb = openHomeSqliteFile(source, {});
+  if (!source) return false;
+  const sourceDb = openHomeSqliteFile(source, { waitForLock: true });
   try {
-    if (!hasTable(sourceDb)) return;
+    if (!hasTable(sourceDb)) return false;
     const versions = fixedVersionRows(sourceDb as unknown as FixedVersionsDatabase).list(object.kind, object.id);
-    if (!versions.length) return;
+    if (!versions.length) return false;
     const target = libraryFile(home, to, ownerPluginId);
     // The owner put the object there, so its library there exists; one that does not leaves the versions where they are, for the next call.
     if (!target) throw new ActionError("placement.target_unavailable", "目标项目里还没有这个插件的库，固定版本留在原处");
-    const targetDb = openHomeSqliteFile(target, {});
+    const targetDb = openHomeSqliteFile(target, { waitForLock: true });
     try {
       if (!hasTable(targetDb)) throw new ActionError("placement.target_unavailable", "目标项目里这个插件的库还不能记固定版本");
       const rows = fixedVersionRows(targetDb as unknown as FixedVersionsDatabase);
@@ -35,6 +35,7 @@ export function carryKeptVersions(home: string, object: { readonly kind: string;
     } finally { targetDb.close(); }
     openAssetBlobStore(home).relocate(ownerPluginId, versions.map(version => version.version_uuid), to);
     sourceDb.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ?`).run(object.kind, object.id);
+    return true;
   } finally { sourceDb.close(); }
 }
 

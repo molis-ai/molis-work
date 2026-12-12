@@ -16,13 +16,15 @@ import type {
   RegisterArtifactVersionInput,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactErrors } from "./errors.js";
 import { ArtifactsRepository } from "./repository.js";
 import { normalizeRegistration } from "./registration.js";
 import { requiredText } from "./validation.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isOwnerKeptVersion, ownerLineId, ownerVersionRegistration } from "./owner-versions.js";
-import type { KeptVersionsAnswer } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { KeptVersionsAnswer, KeptVersionsReconciled } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 export interface ArtifactEventInput {
@@ -58,6 +60,8 @@ export interface ArtifactsServiceOptions {
    * with, or null. The host answers from the Manifests it knows; without it every declared-or-not type is written.
    */
   declared?: (producer: { plugin_id: string }, type: { artifact_type_id: string; schema_version: number }, kind: VersionStoreKind) => string | null;
+  /** Asked when a version is not found by its UUID: brings the index of owner-kept versions up to date, and says whether that may have added one. */
+  versionMissed?: (projectId: string) => boolean;
 }
 
 /** A write the host's Manifest check refuses never reaches the store (specs/artifact-positioning A7). */
@@ -97,62 +101,82 @@ export class ArtifactsService<
 
   /** One version of the project by its UUID (batch 111): what every reference outside the 成果库 reads back by. */
   getVersionByUuid(projectId: string, versionUuid: string): R | null {
-    return typeof versionUuid === "string" && versionUuid ? this.#repository.getVersionByUuid(projectId, versionUuid) : null;
+    if (typeof versionUuid !== "string" || !versionUuid) return null;
+    const found = this.#repository.getVersionByUuid(projectId, versionUuid);
+    // One its owner keeps may have come since the index was last brought up to date (another device, a move into this project).
+    return found ?? (isUuid(versionUuid) && this.options.versionMissed?.(projectId) ? this.#repository.getVersionByUuid(projectId, versionUuid) : null);
   }
 
   /**
    * Brings the project's index of one owner's kept versions in line with what the owner answers (batch 111). An answer adds what is
    * missing, moves a version whose ordinal changed (two devices fixed the same object offline) and drops only what the owner said it no
-   * longer has; what the person did here (archiving) stays on a row that is kept. An owner that cannot answer (turned off, uninstalled
-   * with its data kept, not readable now) removes nothing: its versions stay listed as they were, marked unavailable.
+   * longer has; what the person did here (archiving) stays with the version's UUID, renumbered or not. An owner that cannot answer (turned
+   * off, uninstalled with its data kept, not readable now) removes nothing: its versions stay listed as they were, marked unavailable. A
+   * record the library cannot list is left out and counted, and the owner's others are listed all the same.
    */
   keptVersionOwners(projectId: string): string[] {
     return this.#repository.keptVersionOwners(projectId);
   }
 
-  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): { added: number; removed: number } {
-    return this.#repository.immediate(() => {
-      const indexed = new Map(this.#repository.listOwnerKept(projectId, owner.plugin_id).map(row => [row.version_uuid, row] as const));
-      if ("unavailable" in answer) {
-        for (const row of indexed.values()) this.#repository.setAvailability(row.artifact_id, row.version, false, answer.reason);
-        return { added: 0, removed: 0 };
+  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): KeptVersionsReconciled {
+    const indexed = this.#repository.listOwnerKept(projectId, owner.plugin_id), writes: (() => void)[] = [];
+    const availability = (row: R, available: boolean, reason: string | null) => writes.push(() => this.#repository.setAvailability(row.artifact_id, row.version, available, reason));
+    // Nothing is written, and nobody is told, when the answer is what the index already says.
+    const write = (counts: KeptVersionsReconciled) => {
+      if (writes.length) this.#repository.immediate(() => { for (const run of writes) run(); });
+      return counts;
+    };
+    if ("unavailable" in answer) {
+      for (const row of indexed) if (row.availability !== "unavailable" || row.unavailable_reason !== answer.reason) availability(row, false, answer.reason);
+      return write({ added: 0, removed: 0, skipped: 0 });
+    }
+    // Each line is numbered in the owner's order (number, then when, then UUID): two devices that fixed the same object offline gave two
+    // versions one number, and the index still shows each once, the same way on every device, until the owner numbers them apart.
+    const wanted = new Map<string, { version: PluginFixedVersion; line: string; rank: number }>(), lines = new Map<string, PluginFixedVersion[]>();
+    for (const version of answer.versions) {
+      const line = ownerLineId(owner.plugin_id, version.object_kind, version.object_id);
+      lines.set(line, [...(lines.get(line) ?? []), version]);
+    }
+    for (const [line, versions] of lines) {
+      // Versions the library stores itself on this line (a restored bundle's) keep their numbers; the owner's take the ones left.
+      const stored = this.#repository.listVersions(projectId, line).filter(row => !isOwnerKeptVersion(row));
+      const numbers = new Set(stored.map(row => row.version)), held = new Set(stored.map(row => row.version_uuid));
+      let rank = 0;
+      for (const version of versions.sort((a, b) => a.ordinal - b.ordinal || compareCodeUnits(a.fixed_at, b.fixed_at) || compareCodeUnits(a.version_uuid, b.version_uuid))) {
+        if (held.has(version.version_uuid)) continue;
+        do rank += 1; while (numbers.has(rank));
+        wanted.set(version.version_uuid, { version, line, rank });
       }
-      // Each line is numbered in the owner's order (number, then when, then UUID): two devices that fixed the same object offline gave two
-      // versions one number, and the index still shows each once, the same way on every device, until the owner numbers them apart.
-      const wanted = new Map<string, { version: PluginFixedVersion; line: string; rank: number }>();
-      const lines = new Map<string, PluginFixedVersion[]>();
-      for (const version of answer.versions) {
-        const line = ownerLineId(owner.plugin_id, version.object_kind, version.object_id);
-        lines.set(line, [...(lines.get(line) ?? []), version]);
-      }
-      for (const [line, versions] of lines) {
-        versions.sort((a, b) => a.ordinal - b.ordinal || a.fixed_at.localeCompare(b.fixed_at) || a.version_uuid.localeCompare(b.version_uuid))
-          .forEach((version, index) => wanted.set(version.version_uuid, { version, line, rank: index + 1 }));
-      }
-      let added = 0, removed = 0;
-      for (const row of indexed.values()) {
-        const entry = wanted.get(row.version_uuid);
-        if (!entry || entry.line !== row.artifact_id || entry.rank !== row.version) { this.#repository.removeIndexed(row.artifact_id, row.version); removed += 1; continue; }
-        if (row.availability !== "available") this.#repository.setAvailability(row.artifact_id, row.version, true, null);
-      }
-      const kept = new Set(this.#repository.listOwnerKept(projectId, owner.plugin_id).map(row => row.version_uuid));
-      for (const { version, rank } of [...wanted.values()].sort((a, b) => a.rank - b.rank)) {
-        if (kept.has(version.version_uuid)) continue;
-        const registration = { ...ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature, version }), version: rank };
-        const normalized = declaredOnly(normalizeRegistration<R>(registration as unknown as Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0],
-          { library: this.#repository.tables.library, readOwner: (stored, scope) => this.#repository.readOwner(stored, scope) }), this.options.declared, this.kind);
-        // Another version already holds this ordinal on the line (it moved there, or the owner renumbered): it goes, the owner's answer stands.
-        const taken = this.#repository.getVersion(projectId, normalized.artifact_id, normalized.version);
-        if (taken) { this.#repository.removeIndexed(taken.artifact_id, taken.version); removed += 1; }
+    }
+    let added = 0, removed = 0, skipped = 0;
+    const kept = new Set<string>(), before = new Map(indexed.map(row => [row.version_uuid, row] as const));
+    for (const row of indexed) {
+      const entry = wanted.get(row.version_uuid);
+      if (!entry || entry.line !== row.artifact_id || entry.rank !== row.version) { writes.push(() => this.#repository.removeIndexed(row.artifact_id, row.version)); removed += 1; continue; }
+      kept.add(row.version_uuid);
+      if (row.availability !== "available") availability(row, true, null);
+    }
+    for (const { version, rank } of [...wanted.values()].sort((a, b) => a.rank - b.rank)) {
+      if (kept.has(version.version_uuid)) continue;
+      const registration = { ...ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature, version }), version: rank };
+      let normalized: Omit<R, "created_at">;
+      // The owner fixed it while it declared the type (the platform checked then), so a type it has dropped since is still listed.
+      try {
+        normalized = normalizeRegistration<R>(registration as unknown as Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0],
+          { library: this.#repository.tables.library, readOwner: (stored, scope) => this.#repository.readOwner(stored, scope) });
+      } catch (error) { if (!(error instanceof ActionError)) throw error; skipped += 1; continue; }
+      const was = before.get(version.version_uuid);
+      writes.push(() => {
         if (!this.#repository.getIdentity(projectId, normalized.artifact_id)) {
           this.#repository.insertIdentity({ project_id: projectId, artifact_id: normalized.artifact_id, owner_actor_id: normalized.owner_actor_id,
             producer_plugin_id: normalized.producer_plugin_id, producer_binding_signature: normalized.producer_binding_signature, created_at: version.fixed_at }, true);
         }
-        this.#repository.insertVersion({ ...normalized, created_at: version.fixed_at } as R);
-        added += 1;
-      }
-      return { added, removed };
-    });
+        this.#repository.insertVersion({ ...normalized, created_at: version.fixed_at,
+          ...(was ? { lifecycle_state: was.lifecycle_state, archived_at: was.archived_at, archived_by: was.archived_by } : {}) } as R);
+      });
+      added += 1;
+    }
+    return write({ added, removed, skipped });
   }
 
   listArtifactVersions(projectId: string, artifactId: string): R[] {
@@ -256,7 +280,7 @@ export class ArtifactsService<
       const record = { ...normalized, created_at: at } as R;
       this.#repository.insertVersion(record);
       const observedEventCursor = this.options.appendEvent({
-        eventId: `event:${this.kind}:${record.artifact_id}:${record.version}:registered`,
+        eventId: `event:${this.kind}:${record.version_uuid}:registered`,
         projectId: record.project_id,
         actorId: record.created_by,
         type: latest ? `${this.kind}.version_registered` : `${this.kind}.published`,
@@ -292,7 +316,7 @@ export class ArtifactsService<
       this.#repository.markUnavailable(artifact.artifact_id, artifact.version, reason);
       const at = this.now();
       const observedEventCursor = this.options.appendEvent({
-        eventId: `event:${this.kind}:${artifact.artifact_id}:${artifact.version}:unavailable`,
+        eventId: `event:${this.kind}:${artifact.version_uuid}:unavailable`,
         projectId: input.project_id,
         actorId: input.actor_id,
         type: `${this.kind}.unavailable`,
@@ -323,7 +347,7 @@ export class ArtifactsService<
       const at = this.now();
       this.#repository.archiveVersion(artifact.artifact_id, artifact.version, input.actor_id, at);
       const observedEventCursor = this.options.appendEvent({
-        eventId: `event:${this.kind}:${artifact.artifact_id}:${artifact.version}:archived`,
+        eventId: `event:${this.kind}:${artifact.version_uuid}:archived`,
         projectId: input.project_id,
         actorId: input.actor_id,
         type: `${this.kind}.archived`,

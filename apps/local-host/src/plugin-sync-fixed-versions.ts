@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { isAssetUuid } from '@molis-ai/molis-work-contracts/platform/asset-ref';
 import type { PluginManifest, PluginSyncBinding } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginFixedVersion } from '@molis-ai/molis-work-contracts/platform/plugin-fixed-versions';
+import { assertOwnerVersionListable } from '@molis-ai/molis-work-module-artifacts';
 import { blobReference } from '@molis-ai/molis-work-module-sync-replication';
 import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, readDatabaseSpace, type FixedVersionsDatabase } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, queueReplicaChange, syncError, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type { PartitionPluginScope } from './partition-plugin-assembly.js';
 import { FIXED_VERSION_WRITE_PERMISSION } from './plugin-fixed-versions.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
-import { keptVersionRecorded } from './kept-version-index.js';
 import { fixedVersionsCollection, fixedVersionsNamespace, pluginSyncDatabase } from './plugin-sync-database.js';
 import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
 
@@ -34,8 +34,9 @@ function versionOf(manifest: PluginManifest, key: string, value: unknown): Plugi
   if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).length !== columns.length
     || !columns.every(column => Object.hasOwn(row, column) && fields[column](Reflect.get(row, column)))) throw invalid();
   const version = row as PluginFixedVersion;
-  if (key !== version.version_uuid || !manifest.artifacts?.produces?.some(type =>
-    type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version)) throw foreign();
+  // Any schema version of a type it produces: one fixed before the plugin moved on to a newer one still travels.
+  if (key !== version.version_uuid || !manifest.artifacts?.produces?.some(type => type.artifact_type_id === version.artifact_type_id)) throw foreign();
+  try { assertOwnerVersionListable(version, manifest.plugin_uuid); } catch { throw invalid(); }
   return version;
 }
 
@@ -95,14 +96,14 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
     return at === 'here';
   };
   /**
-   * The object moved here on another device and its version came along. The bytes are taken over only once the partition it left no longer
-   * records the version; until that deletion has arrived this one waits, so nothing is ever taken from a partition that still holds it.
+   * The object moved here on another device and its version came along: a version is fixed once, so the same one recorded here is the same
+   * object somewhere else now. The bytes are taken over at once, whether the project it left has heard of the move yet or never will (the
+   * plugin is off there, or the project is gone by then); what is still recorded there goes when that project's own change arrives.
    */
   const arrive = (version: PluginFixedVersion) => {
     const at = bytesAt(version);
     if (at === 'here') return;
     if (at === 'none') throw syncError('unavailable', 'sync.asset_unavailable');
-    if (keptVersionRecorded(home, at.partition, owner, version.version_uuid) !== false) throw syncError('dependencies', 'sync.dependency_pending');
     blobs.relocate(owner, [version.version_uuid], partition);
   };
   const replica = createSqliteReplica(db, {
@@ -122,7 +123,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
       write();
       if (value === null) {
         // A version only ever leaves a partition by moving with its object. Its bytes stay until the partition it went to takes them over
-        // (`arrive`), or go with this partition: letting go of them here could lose the only copy on this device.
+        // (`arrive`): letting go of them here could lose the only copy on this device.
         db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`).run(key);
         return;
       }

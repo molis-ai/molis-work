@@ -1,7 +1,7 @@
 import { assertWorkEventWindow, bindActionHandler, defineWorkEventsAction, type ActionHandlerBinding, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { TODO_PROJECT_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
+import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
 import { localDate } from "./dates.js";
 import type { TodoAccess, TodoStore } from "./store.js";
 import { fromRow, itemRows } from "./store-support.js";
@@ -13,7 +13,7 @@ import { todoFlags } from "./views.js";
  */
 export const todoWorkEventsAction = defineWorkEventsAction("todo.events", [TODO_SUBJECT_KIND], "待办事件", ["todo:read"], ["todo-changed"]);
 
-const open = (item: TodoItem) => ({ kind: "item" as const, surface: TODO_PROJECT_PLUGIN_ID, id: item.id, title: item.title, label: uiText.text("todo.work-event.open") });
+const open = (item: TodoItem) => ({ kind: "item" as const, surface: TODO_PLUGIN_ID, id: item.id, title: item.title, label: uiText.text("todo.work-event.open") });
 /** A due date with its time when it has one: a local wall time, shown in the person's own language. */
 const dueText = (date: string, time: string | null | undefined) => time ? format.date(date + "T" + time, "datetime") : format.date(date, "date");
 
@@ -66,6 +66,6 @@ export function createTodoWorkEventsHandler(read: <T>(run: (store: TodoStore) =>
   return bindActionHandler(todoWorkEventsAction, (window, caller) => {
     assertWorkEventWindow(window);
     const access: TodoAccess = { actor: "other", actorId: caller.actor_id };
-    return { source: { surface: TODO_PROJECT_PLUGIN_ID, title: uiText.text("todo.page.title"), icon: "list" }, events: read(store => todoWorkEvents(store, access, now())) };
+    return { source: { surface: TODO_PLUGIN_ID, title: uiText.text("todo.page.title"), icon: "list" }, events: read(store => todoWorkEvents(store, access, now())) };
   });
 }

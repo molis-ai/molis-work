@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -25,7 +26,7 @@ const ADDS: Readonly<Record<string, string>> = { material: "materials", method: 
 export async function openCoding(t: TestContext, before = "", prepareHome?: (homeDirectory: string) => void | Promise<void>) {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, prepareHome ? { prepareHome } : {}); if (!browser) return null;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
-  const frame = await pluginFrameBrowser(t, browser, "coding");
+  const frame = await pluginFrameBrowser(t, browser, builtinPluginUuid("coding"));
   const { evaluate, waitFor, click } = frame;
   // The page's own frame and the workbench around it: since one input (§10.3) the box Coding writes into is the bar's.
   if (before) { await pluginFrameInitScript(t, browser, before); await command("Page.addScriptToEvaluateOnNewDocument", { source: before }, sessionId); }
@@ -61,9 +62,9 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   await browser.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-first-read')");
   await browser.click("[data-directories-list] [data-directory-row]:has([title$='/coding-first-read']) [data-act=set-default]");
   await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-first-read')");
-  await browser.click('[data-plugin-strip] [data-work-surface-open="coding"]');
-  await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
-  await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`);
+  await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("coding")}"]`);
+  await browser.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.getBoundingClientRect().width > 100`);
+  await browser.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.dataset.uiClientState === 'ready'`);
   await evaluate(interceptRequests);
   // The box is the workbench bar's (one input): what touches it runs in the top document; the page's own parts run in the frame.
   const box = `document.querySelector('${CODING_BOX}')`;
@@ -132,7 +133,7 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   const openItem = (itemId: string) => evaluate(`document.querySelector('${coding}').dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{itemId:${JSON.stringify(itemId)}}}))`);
   /** Puts the request hooks back into Coding's page after the page loaded again (a language change, rule 93): they start empty. */
   const intercept = async () => {
-    await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`, 30_000);
+    await browser.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.dataset.uiClientState === 'ready'`, 30_000);
     await evaluate(interceptRequests);
   };
   return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, sentWith, start, comeBack, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };

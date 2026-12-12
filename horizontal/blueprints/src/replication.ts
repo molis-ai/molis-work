@@ -18,7 +18,6 @@ function portable(value: unknown) {
 
 export function blueprintConfigReplica(db: ReplicaDatabase, actor: string, spaceId: string, authorize: () => void) {
   return personalConfigReplica(db, namespace, { spaceId, authorize }, {
-    maximumBytes: 256 * 1024,
     key(id) { if (!validId(id)) throw invalid(); },
     read(id) {
       const row = db.prepare('SELECT locale,blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL').get(id, actor);

@@ -25,7 +25,8 @@ export function localDate(at: Date = new Date(), timeZone?: string): string {
 export function addLocalDays(date: string, days: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(date);
   if (match === null || !Number.isInteger(days)) throw new RangeError("addLocalDays needs a YYYY-MM-DD date and a whole number of days");
-  const next = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days));
+  const next = new Date(0);
+  next.setUTCFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days);
   return `${pad(next.getUTCFullYear(), 4)}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
 }
 

@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID, FEED_PLUGIN_ID } from "../identity.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
 import type { FeedPage } from "./factory.js";
@@ -189,13 +190,13 @@ export function feedStage(page: FeedPage) {
     const action = target.closest<HTMLButtonElement>("[data-feed-action]");
     if (action) {
       event.preventDefault(); if (action.disabled) return; const check = page.guard(); action.disabled = true; const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
-      try { const result = await page.api<{ goal_id?: string }>("/items/" + encodeURIComponent(action.dataset.feedItemId!) + "/" + action.dataset.feedAction, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) }); check(); if (result.goal_id) { host.openItem("goals", result.goal_id); void page.refreshSubject("feed_item", action.dataset.feedItemId!).catch(page.error); } else await page.refreshSubject("feed_item", action.dataset.feedItemId!); }
+      try { const result = await page.api<{ goal_id?: string }>("/items/" + encodeURIComponent(action.dataset.feedItemId!) + "/" + action.dataset.feedAction, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) }); check(); if (result.goal_id) { host.openItem(GOALS_PLUGIN_ID, result.goal_id); void page.refreshSubject("feed_item", action.dataset.feedItemId!).catch(page.error); } else await page.refreshSubject("feed_item", action.dataset.feedItemId!); }
       catch (error) { try { check(); page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root)); } catch { /* Old selection. */ } }
       finally { try { check(); release(); } catch { /* Old selection. */ } } return;
     }
     const row = target.closest<HTMLElement>(ENTRY); if (!row) return;
     const id = row.dataset.feedEntryId!;
-    if (host.mount?.target_slot_id === "workbench.directory") host.openItem("feed", id, row.querySelector("strong")?.textContent || undefined);
+    if (host.mount?.target_slot_id === "workbench.directory") host.openItem(FEED_PLUGIN_ID, id, row.querySelector("strong")?.textContent || undefined);
     else await select(id, true);
   };
   page.listen("keydown", event => {

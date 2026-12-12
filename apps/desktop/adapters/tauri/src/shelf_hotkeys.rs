@@ -506,11 +506,6 @@ pub(crate) fn capture_failure(
     }
 }
 
-#[cfg(test)]
-pub fn occupied_message(label: &str) -> String {
-    text_with(words::SHELF_SHORTCUT_IN_USE, &[("shortcut", label)])
-}
-
 pub fn document_title(html: &str) -> Option<String> {
     let start = find_tag_open(html, "title")?;
     let after = html[start..].find('>')? + start + 1;
@@ -1203,13 +1198,6 @@ mod tests {
         assert!(paths_from_text("vscode-remote://host/file.rs").is_empty());
         assert!(paths_from_text("/definitely-not-a-molis-shelf-file").is_empty());
         let _ = fs::remove_file(&file);
-    }
-
-    #[test]
-    fn occupied_copy_does_not_pretend_the_chord_registered() {
-        let message = occupied_message("⌃⌥D");
-        assert!(message.contains("⌃⌥D"));
-        assert!(message.contains("占用") || message.contains("in use"));
     }
 
     #[test]

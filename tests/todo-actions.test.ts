@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -338,7 +339,7 @@ test("links: todo relations read from both ends; unreachable todos cannot be lin
   // A todo of another partition is not here to link to.
   const other = (await f.inA.invoke(actions.create, { title: "A 的事" })).item;
   await assert.rejects(f.agent.invoke(actions.link, { id: send.id, add: { kind: "todo", subject: { kind: "todo_item", id: other.id }, title: "A 的事", relation: "related", open: null, outcome: null } }), { code: "todo.not_found" });
-  const outcome = await f.me.invoke(actions.link, { id: send.id, add: { kind: "outcome", subject: { kind: "page", id: "doc-1" }, title: "回复张总的草稿", outcome: "draft", open: { surface: "pages", id: "doc-1" } } as never });
+  const outcome = await f.me.invoke(actions.link, { id: send.id, add: { kind: "outcome", subject: { kind: "page", id: "doc-1" }, title: "回复张总的草稿", outcome: "draft", open: { surface: builtinPluginUuid("pages"), id: "doc-1" } } as never });
   assert.equal(outcome.item.links.length, 2);
   const undone = await f.me.invoke(actions.revert, { change_id: outcome.change_id });
   assert.equal(undone.items[0]!.links.length, 1);
@@ -389,7 +390,7 @@ test("search entries and the object reader read this partition's todos", async t
   assert.equal(context.subject.kind, "todo_item");
   assert.equal(context.revision, "1");
   assert.match(context.content, /状态：待处理/u);
-  assert.deepEqual(context.open, { surface: "todo", id: mine.id });
+  assert.deepEqual(context.open, { surface: builtinPluginUuid("todo"), id: mine.id });
   await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: inA.id }), { code: "todo.not_found" });
   assert.equal((await f.agentA.invoke(todoSearchActions.subject, { subject_id: inA.id })).title, "A 项目的事");
   // What the person changed is said in the page's words, not as stored field names (search shows this text).
@@ -540,7 +541,7 @@ test("work events: due reminders and overdue need attention; due, planned and fo
   await f.me.invoke(actions.create, { title: "完成了的", due_date: "2026-09-20", status: "done" });
   const window = { from: local(0).toISOString(), to: new Date(2026, 8, 29).toISOString(), now: local(10, 30).toISOString() };
   const collection = await f.agent.invoke(actions.workEvents, window);
-  assert.equal(collection.source.surface, "todo");
+  assert.equal(collection.source.surface, builtinPluginUuid("todo"));
   assert.deepEqual(collection.events.map(event => [event.title, event.placement, event.needs_attention, event.summary]), [
     ["提醒到了", "today", true, "提醒 · 10:15"],
     ["逾期的", "today", true, "已逾期，截止 2026年9月26日"],
@@ -548,7 +549,7 @@ test("work events: due reminders and overdue need attention; due, planned and fo
     ["计划今天", "today", false, "计划今天做"],
     ["约好今天问", "today", false, "约定今天跟进 王总"],
   ]);
-  assert.deepEqual(collection.events[0]!.open, { kind: "item", surface: "todo", id: collection.events[0]!.subject.id, title: "提醒到了", label: "打开待办" });
+  assert.deepEqual(collection.events[0]!.open, { kind: "item", surface: builtinPluginUuid("todo"), id: collection.events[0]!.subject.id, title: "提醒到了", label: "打开待办" });
 });
 
 test("113-B2 mainline includes every due reminder and the planned item after them", async t => {
@@ -617,7 +618,7 @@ test("UPP-31 a todo's reminder is its overview row: the platform reads it into t
   const find = (id: string) => f.store.find(id);
   const item = (await f.me.invoke(actions.create, { title: "交电费", remind_at: "2026-09-28T02:00:00.000Z", important: true })).item;
   assert.deepEqual(overview().map(row => [row.row_id, row.remind_at]), [[item.id, item.remind_at]]);
-  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, find), { reminder: { title: "交电费", open: { surface: "todo", id: item.id } } });
+  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, find), { reminder: { title: "交电费", open: { surface: builtinPluginUuid("todo"), id: item.id } } });
   // A time that has changed since, a reminder seen, a todo done: nothing rings, and done todos leave the overview.
   assert.deepEqual(todoDue(`task:${item.id}`, "2026-09-28T01:00:00.000Z", find), { reminder: null });
   await f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at: item.remind_at! });

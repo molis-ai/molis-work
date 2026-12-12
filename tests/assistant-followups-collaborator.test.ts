@@ -1,3 +1,4 @@
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -159,8 +160,8 @@ test("W4-05-02 due reminders are told once each occurrence; the same item at a n
 test("W4-05-02 attention rules are checked strictly and kept through the rules port", () => {
   const h = harness();
   assert.throws(() => h.followUps.saveRule({ kind: "pause", label: "开会" } as never), /暂停提醒要有结束时间/);
-  const [rule] = h.followUps.saveRule({ kind: "quiet", surfaces: ["pages", "Bad Id"], label: "写作时不打扰" } as never);
-  assert.deepEqual(rule?.surfaces, ["pages"]);
+  const [rule] = h.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID, "Bad Id"], label: "写作时不打扰" } as never);
+  assert.deepEqual(rule?.surfaces, [PAGES_PLUGIN_ID]);
   assert.equal(h.followUps.rules().length, 1);
   assert.deepEqual(h.followUps.removeRule(rule!.rule_id), []);
 });

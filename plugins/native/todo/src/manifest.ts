@@ -1,7 +1,7 @@
 import { todoPrompts } from "./prompts.js";
 import { todoSync } from "./replication.js";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID } from "./contract.js";
+import { TODO_PLUGIN_ID } from "./contract.js";
 import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
@@ -9,7 +9,7 @@ import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
 import { todoAgentManifest, todoSkills } from "./roles.js";
 import { TODO_DATABASE } from "./database.js";
 
-export { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID };
+export { TODO_PLUGIN_ID };
 
 /** The most one request may carry, as on the Host's native path before W5-01. */
 const TODO_BODY_BYTES = 1_000_000;

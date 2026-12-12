@@ -254,7 +254,7 @@ test("ROLE-13: one roles.list read holds everything the picker and both settings
   assert.deepEqual([personal.in_project, personal.members, personal.defaults.project], [true, [], null]);
 });
 
-test("ROLE-15: the kit catalog reads originals Home-wide with how many projects use them, and this project's members with the sections they changed", async t => {
+test("ROLE-15: the kit catalog reads originals Home-wide and this project's members, with no description line of their own", async t => {
   const service = space(t), action = { capability_id: "io.molis.work.goals.list", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } as const;
   const mine = service.create({ ...content, action_tools: [action] } as never), other = service.create({ ...content, title: "写作者" });
   const member = service.roles.addMember(PROJECT, mine.character_id);
@@ -268,8 +268,8 @@ test("ROLE-15: the kit catalog reads originals Home-wide with how many projects 
   const mineRef = { kind: "personal", character_id: mine.character_id };
   const personalSource = original.source, memberSource = inProject.source;
   assert.ok(personalSource?.kind === "character"); assert.ok(memberSource?.kind === "character");
-  assert.deepEqual([original.scope, original.description, personalSource.role], ["home", "1 个项目在用", mineRef]);
-  assert.deepEqual([inProject.scope, inProject.description, memberSource.role], ["project", "本项目改过：做事方式", { kind: "project", member_id: member.current.member_id }]);
+  assert.deepEqual([original.scope, original.description, personalSource.role], ["home", "", mineRef]);
+  assert.deepEqual([inProject.scope, inProject.description, memberSource.role], ["project", "", { kind: "project", member_id: member.current.member_id }]);
   assert.equal(report.entries.length, 4);
   // `usages` reports by what each role can call: the original and its member, not the other role.
   const usages = handlers.usages({ action } as never).usages.map(usage => usage.usage_id);

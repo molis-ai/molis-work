@@ -129,11 +129,11 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   let lastOwnHash = currentHash();
   const navigate = (url: string) => {
     if (host.navigateOwn) host.navigateOwn(url);
-    else host.openPlugin("goals");
+    else host.openPlugin(GOALS_PLUGIN_ID);
   };
   const replaceLocation = (url: string) => {
     if (host.navigateOwn) host.navigateOwn(url, { replace: true });
-    else host.openPlugin("goals");
+    else host.openPlugin(GOALS_PLUGIN_ID);
   };
   const replaceHash = (hash: string) => {
     const path = route(localPathname());
@@ -434,7 +434,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     search: host.search,
     visible: () => scope.visible,
     visibleGoals: () => visibleGoals(),
-    getSurface: () => "goals",
+    getSurface: () => GOALS_PLUGIN_ID,
     setWorkSurface: () => { /* already inside the Goals frame */ },
     setDirectory: () => { /* directory stays shell-owned */ },
     setWorkspaceMode,
@@ -444,9 +444,9 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     getProjectId: () => projectId,
     route,
     pluginTitle: host.pluginTitle,
-    openGoalTab: (id) => host.openItem("goals", id, titleForGoal(id), "frame"),
+    openGoalTab: (id) => host.openItem(GOALS_PLUGIN_ID, id, titleForGoal(id), "frame"),
     activateGoalsMother: () => {
-      if (activeTabItemId) host.openPlugin("goals");
+      if (activeTabItemId) host.openPlugin(GOALS_PLUGIN_ID);
     },
   });
 
@@ -611,7 +611,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     const surfaceLink = target.closest<HTMLElement>("[data-work-surface-link]");
     if (surfaceLink) {
       event.preventDefault();
-      const surface = surfaceLink.dataset.workSurfaceLink;
+      const surface = host.surfaceFor(surfaceLink.dataset.workSurfaceLink!);
       if (surface) host.openPlugin(surface);
       return;
     }
@@ -645,8 +645,8 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
         return;
       }
       const title = goalLink.textContent?.trim() || titleForGoal(goalId);
-      if (event.metaKey || event.ctrlKey) host.openBeside("goals", goalId, title);
-      else host.openItem("goals", goalId, title);
+      if (event.metaKey || event.ctrlKey) host.openBeside(GOALS_PLUGIN_ID, goalId, title);
+      else host.openItem(GOALS_PLUGIN_ID, goalId, title);
       return;
     }
     if (dialogs.handleGoalDialogClick(target)) return;

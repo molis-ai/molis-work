@@ -7,10 +7,8 @@ import type {
   IntegrationDriverDefinition,
   IntegrationDrivers,
   IntegrationHostPorts,
-  LocalMcpServerDeclaration,
   MailboxDriver,
   MaterialSiteDriver,
-  OAuthCallbackAlias,
   RepositoryDriver,
 } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
@@ -55,14 +53,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
       return found[0]!;
     };
   }
-  function callbackAliases(): readonly OAuthCallbackAlias[] {
-    const aliases = declared.flatMap(drivers => drivers.oauth_callback_aliases ?? []), paths = new Set<string>();
-    for (const alias of aliases) {
-      if (paths.has(alias.path)) throw new Error(`two integrations declare the OAuth return address ${alias.path}`);
-      paths.add(alias.path);
-    }
-    return Object.freeze(aliases);
-  }
   const declarationPorts: IntegrationHostPorts = {
     provider: () => () => { throw new Error("integration provider is not bound while reading declarations"); },
   };
@@ -101,8 +91,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     };
   }
   const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account");
-  const marks = merged<string>(drivers => drivers.marks, "mark"), oauthCallbackAliases = callbackAliases();
-  const localMcpServers = merged<LocalMcpServerDeclaration>(drivers => drivers.local_mcp_servers, "local MCP server");
   const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI")), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
   const documents = collectDocuments();
   const materialSites = Object.values(merged<MaterialSiteDriver>(drivers => drivers.material_sites, "material site reader"));
@@ -133,16 +121,10 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     /** How an external document is read, by declared `document_source`. */
     documentDriver: (source: string): DocumentDriver | undefined => Object.hasOwn(documents.bySource, source) ? documents.bySource[source] : documents.fallback,
     documentsBySource: documents.bySource,
-    /** The services' brand marks. */
-    marks,
     /** The official CLI drivers, by service: the Host runs only their fixed commands. */
     cli: () => cli,
     /** The public-feed driver: the platform's source pull asks it, never a package. Its transport and routes are the search layer's types. */
     publicFeed: once((): PublicFeedDriver => publicFeed()() as PublicFeedDriver),
-    /** The OAuth return addresses the integrations' services were registered under; every one leads to the same callback handler. */
-    oauthCallbackAliases: () => oauthCallbackAliases,
-    /** The MCP servers the integrations declare run on this machine (started over stdio, or a desktop app's loopback address). */
-    localMcpServers: () => localMcpServers,
     /** The repository driver: reads one source of a published research library at a pinned revision (`services.sourcePull.repository`). */
     repository: single<RepositoryDriver>(drivers => drivers.repository, "repository driver"),
     /** The mailbox drivers onboarding reads recent mail through, in declared order. */
@@ -174,30 +156,9 @@ export const materialSiteFor = (url: URL): MaterialSiteDriver | undefined => loa
 export const builtinDocumentDriverFor = (source: string): DocumentDriver | undefined => loadDirectory().documentDriver(source);
 export const builtinCliDrivers = (): Readonly<Record<string, CliDriver>> => loadDirectory().cli();
 export const builtinPublicFeedDriver = (): PublicFeedDriver => loadDirectory().publicFeed();
-export const builtinOAuthCallbackAliases = (): readonly OAuthCallbackAlias[] => loadDirectory().oauthCallbackAliases();
-export const builtinLocalMcpServers = (): Readonly<Record<string, LocalMcpServerDeclaration>> => loadDirectory().localMcpServers();
 export const builtinRepositoryReader = (): RepositoryDriver["read"] => loadDirectory().repository().read;
 export const builtinMailboxDrivers = (): readonly MailboxDriver[] => loadDirectory().mailboxes();
 export const mailboxDriver = (service: string): MailboxDriver | undefined => loadDirectory().mailboxDriver(service);
-
-/** Lazily resolved read-only brand marks map (`Record<string, string>`), loaded on first property access. */
-export const builtinConnectorMarks: Readonly<Record<string, string>> = new Proxy<Record<string, string>>({}, {
-  get(_target, property) {
-    const marks = loadDirectory().marks;
-    return typeof property === "string" && Object.hasOwn(marks, property) ? marks[property] : undefined;
-  },
-  has(_target, property) {
-    return typeof property === "string" && Object.hasOwn(loadDirectory().marks, property);
-  },
-  ownKeys() {
-    return Reflect.ownKeys(loadDirectory().marks);
-  },
-  getOwnPropertyDescriptor(_target, property) {
-    const marks = loadDirectory().marks;
-    if (typeof property !== "string" || !Object.hasOwn(marks, property)) return undefined;
-    return { enumerable: true, configurable: true, writable: false, value: marks[property] };
-  },
-});
 
 const own = <T>(table: Readonly<Record<string, T>>, service: string): T | undefined => Object.hasOwn(table, service) ? table[service] : undefined;
 /** How a service's account is read, if an integration declares it. */

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { SchedulePluginRouteTable } from "./schedule-direct-actions.js";
 import assert from 'node:assert/strict';
@@ -68,7 +69,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
 test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the reviewed run on the installation current at submit', { timeout: 60_000 }, async t => {
   const owner = scheduledOwnerPlugin(); owner.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
-  const child = await pluginFrameBrowser(t, b, "schedule");
+  const child = await pluginFrameBrowser(t, b, builtinPluginUuid("schedule"));
   const projectId = b.projectId!;
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   const store = await b.localHost!.withProject(ref, runtime => runtime.store);
@@ -80,8 +81,8 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   const id = await makeUnknown(owner.actions(projectId), at => fireScheduleDue(b.homeDirectory!, projectId, new Date(Date.parse(at) + 1000)));
   await b.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/` }, b.sessionId));
-  await b.click('[data-plugin-strip] [data-work-surface-open=schedule]');
-  await b.surfaceReady('schedule');
+  await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("schedule")}"]`);
+  await b.surfaceReady(builtinPluginUuid("schedule"));
   await child.click(`[data-schedule-row][data-schedule-job-id="operation:${id}"]`);
   assert.match(await child.evaluate<string>("document.querySelector('[data-schedule-detail]:not([hidden])').textContent"), /结果待核对/);
   await child.click('[data-schedule-operation-decision=retry]');

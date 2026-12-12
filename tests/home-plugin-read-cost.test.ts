@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { openHomePluginStore, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, pluginInstallRecords, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
+import { inListingPass } from "@molis-ai/molis-work-kernel";
 import { pluginManifestDigest, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { codeBundle } from "./fixtures/code-package.js";
@@ -89,6 +90,46 @@ test("MEM-42 ASR-12 the next read-only read sees a Home's own installation and i
   write(a, "uninstalled");
   assert.deepEqual(seen(a), [], "the removal is read at once");
   assert.deepEqual(seen(b), []);
+});
+
+test("install reads see other connections and transaction-local changes without retaining a rollback", async t => {
+  const home = await mkdtemp(join(tmpdir(), "home-plugin-transactions-"));
+  const { db } = openHomePluginStore(home);
+  const other = new DatabaseSync(db.location()!);
+  t.after(async () => { other.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const rows = pluginInstallRecords(db);
+  const { manifest } = readKeptPackage(codeBundle().payload);
+  const { install } = new PluginRuntime(rows, undefined, { owners: ISOLATED_OWNERS }).install({
+    definition: { manifest, execution: "sandbox", start() { assert.fail("reading records must not start the plugin"); } },
+    deployment: "local", grants: ["storage:private"],
+  });
+  const get = () => rows.get(install.install_id)?.grants;
+  const list = () => rows.list().find(row => row.install_id === install.install_id)?.grants;
+  const revoke = other.prepare("UPDATE plugin_runtime_installs SET record_json = ? WHERE install_id = ?");
+  const revoked = { ...install, grants: [] };
+  inListingPass(() => {
+    assert.deepEqual(get(), install.grants);
+    assert.deepEqual(list(), install.grants);
+    revoke.run(JSON.stringify(revoked), install.install_id);
+    assert.deepEqual(get(), []);
+    assert.deepEqual(list(), []);
+    rows.save(install);
+    assert.deepEqual(list(), install.grants);
+    revoke.run(JSON.stringify(revoked), install.install_id);
+    assert.deepEqual(list(), []);
+  });
+  db.exec("BEGIN");
+  rows.save(install);
+  assert.deepEqual(get(), install.grants);
+  assert.deepEqual(list(), install.grants);
+  db.exec("SAVEPOINT nested");
+  rows.save(revoked);
+  assert.deepEqual(list(), []);
+  db.exec("ROLLBACK TO nested");
+  assert.deepEqual(get(), install.grants);
+  db.exec("ROLLBACK");
+  assert.deepEqual(list(), []);
+  assert.deepEqual(get(), []);
 });
 
 test("BLIND-28 reads a package's installed action declarations with no running project", async t => {

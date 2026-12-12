@@ -40,7 +40,7 @@ export function runtimeSessionHostSignalsFromEnvironment(
   const molisWorkSessionId = readProductEnv("SESSION_ID", environment) || null;
   const hostWorkContextId = readProductEnv("WORK_CONTEXT_ID", environment) || null;
   const nativeRuntimeSessionId = stableRuntimeSessionId(runtimeId, environment);
-  const workspace = environment.PWD?.trim() || currentWorkingDirectory.trim();
+  const workspace = environment.PWD || currentWorkingDirectory;
   return {
     runtime_id: runtimeId,
     molis_work_session_id: molisWorkSessionId,

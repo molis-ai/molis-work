@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { elementOf } from "./dom.js";
 import {
@@ -77,8 +78,8 @@ export function frameContainerClient(host: FrameContainerHost) {
   let dragAsset: FrameAsset | null = null;
   const boundSurfaces = new WeakSet<HTMLElement>();
   const enabled = () => document.body.dataset.boardView === "current";
-  const isFrameTabActive = () => enabled() && getSurface() === "goals" && !boardTab(curTab);
-  const isKanbanTabActive = () => enabled() && getSurface() === "goals" && curTab === KANBAN_TAB;
+  const isFrameTabActive = () => enabled() && getSurface() === GOALS_PLUGIN_ID && !boardTab(curTab);
+  const isKanbanTabActive = () => enabled() && getSurface() === GOALS_PLUGIN_ID && curTab === KANBAN_TAB;
   const knownIds = () => new Set(visibleGoals().map((item) => item.goal.goal_id));
   const goalTitle = (goalId: string) => visibleGoals().find((item) => item.goal.goal_id === goalId)?.goal.title || goalId;
   const loadedFrames = new Set<string>();
@@ -179,7 +180,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     queueMicrotask(() => { void host.frameAssets().catch(() => { /* The explicit picker can retry the shared bridge. */ }); });
   };
   const applySurface = () => {
-    const onGoal = getSurface() === "goals";
+    const onGoal = getSurface() === GOALS_PLUGIN_ID;
     const showFrame = onGoal && !boardTab(curTab);
     const receiving = showFrame ? curTab : "";
     if (receivingKey !== receiving) {
@@ -227,7 +228,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   };
   const showBoard = (view: string) => {
     if (!enabled() || !boardTab(view)) return;
-    const already = curTab === view && getSurface() === "goals";
+    const already = curTab === view && getSurface() === GOALS_PLUGIN_ID;
     lastBoard = view;
     curTab = view;
     setWorkSurface("goals");
@@ -291,7 +292,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     lastBoard = CANVAS_TAB;
     curTab = CANVAS_TAB;
     host.activateGoalsMother?.();
-    setDirectory("goals", true, false);
+    setDirectory(GOALS_PLUGIN_ID, true, false);
     setWorkSurface("goals");
     setWorkspaceMode("graph");
     applySelection(goalId);
@@ -466,7 +467,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     // A split pane's Goals page has no item in its URL. The project-level Frame selection
     // may be a Goal open in another pane; its saved board view is the page's view.
     const paneParams = new URLSearchParams(host.search ?? "");
-    if (paneParams.has("paneClone") && paneParams.get("panePlugin") === "goals" && !paneParams.has("paneItem")) curTab = lastBoard;
+    if (paneParams.has("paneClone") && paneParams.get("panePlugin") === GOALS_PLUGIN_ID && !paneParams.has("paneItem")) curTab = lastBoard;
     prune();
     ready = true;
     sync();

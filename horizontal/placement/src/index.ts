@@ -251,12 +251,12 @@ export class PlacementService {
     const from = object.project_id;
     const carried = await carryTools(this.ports, object, from, to);
     if (carried) {
-      const complete = await carryMove(this.ports, object, from, to, carried, text => placementText(this.ports, text));
+      const complete = await carryMove(this.ports, object, from, to, carried, placementText.bind(null, this.ports));
       await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to),
         async () => {
           const back = await carryTools(this.ports, object, to, from, true);
           if (!back) throw notMovable(this.ports);
-          await carryMove(this.ports, object, to, from, back, text => placementText(this.ports, text), true);
+          await carryMove(this.ports, object, to, from, back, placementText.bind(null, this.ports), true);
         });
       // Its versions still to follow: the record stays, and the next pass (or the next move of it) brings them.
       if (complete) this.ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried");
@@ -270,7 +270,7 @@ export class PlacementService {
     if (result.subject.kind !== object.kind || result.subject.id !== object.id || result.project_id !== to) {
       throw new ActionError("placement.result_mismatch", placementText(this.ports, "workbench.index.plugin-s-move-result-doesn-t-match-request"));
     }
-    await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to), () => moveBack(this.ports, object, to, from, text => placementText(this.ports, text)));
+    await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to), () => moveBack(this.ports, object, to, from, placementText.bind(null, this.ports)));
     const moved = { ...object, project_id: to };
     return { object: moved, location: placementLocation(this.ports, to, spaces), open: await this.openOf(moved) };
   }
@@ -317,7 +317,7 @@ export class PlacementService {
 
   /** Read one object from its owner in its own partition. Deleted and unreadable stay distinct. */
   private read(object: PlacedObject): Promise<Read> {
-    return readPlacementIn(this.ports, object, object.project_id, zh => placementText(this.ports, zh));
+    return readPlacementIn(this.ports, object, object.project_id, placementText.bind(null, this.ports));
   }
 
   private async openOf(object: PlacedObject): Promise<PlacementOpen | null> {

@@ -1,6 +1,7 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ServerResponse } from "node:http";
 import type { ServerDatabase } from "./database.js";
+import { ImError } from "./errors.js";
 const streamErrors = defineErrorCodes("im", { stream_limit: "rate_limited" });
 interface Change { scopeKind: "project" | "room"; scopeId: string; kind: string; entityId: string; threadId?: string | null }
 /** Appends in the caller's transaction; notify only after commit. */
@@ -40,9 +41,12 @@ export class ServerEvents {
       try {
         authorize();
         for (const change of this.list(scopeKind, scopeId, cursor)) { response.write(`id: ${change.cursor}\nevent: change\ndata: ${JSON.stringify({...change,...(scopeKind === "room" ? {room_id:scopeId} : {})})}\n\n`); cursor = change.cursor; }
-      } catch {
-        try { if (!response.destroyed) response.write("event: revoked\ndata: {}\n\n"); }
-        catch { /* A disconnected client has no channel left for the revocation notice. */ }
+      } catch (error) {
+        // A revocation clears pending edits on the device. Other failures only close the stream for reconnect.
+        if (error instanceof ImError && (error.status === 401 || error.status === 403) && !response.destroyed) {
+          try { response.write("event: revoked\ndata: {}\n\n"); }
+          catch { /* The client disconnected before the notice. */ }
+        }
         close();
       }
     };

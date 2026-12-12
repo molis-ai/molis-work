@@ -1,5 +1,5 @@
-import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createGitPlugin, GIT_CLIENT_FACTORY_SCRIPT, GIT_PROJECT_PLUGIN_ID, GIT_STYLES, gitManifest, gitUiContribution } from "./index.js";
+import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { createGitPlugin, GIT_CLIENT_FACTORY_SCRIPT, GIT_STYLES, gitManifest, gitUiContribution } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -12,9 +12,8 @@ export const registration: PluginRegistration = {
   factory_export: "createGitPlugin",
 };
 
-/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
-export const workbench: BuiltinPluginWorkbench = {
-  project_plugin_id: GIT_PROJECT_PLUGIN_ID,
+/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+export const workbench: PluginWorkbenchRegistration = {
   order: 22,
   contributions: [gitUiContribution],
   clientFactory: GIT_CLIENT_FACTORY_SCRIPT,

@@ -1,3 +1,4 @@
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ActionError, assertRunsWindow, bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction, withinRunsWindow,
@@ -15,7 +16,6 @@ import type { FeedApplication } from "./application.js";
  * from the person's 跳过, and it is counted in `expired` instead of listed.
  */
 export const missedPullRunId = (sourceId: string, plannedAt: string) => `pull:${sourceId}:${plannedAt}`;
-const FEED_SURFACE = "feed";
 
 export const feedRunsActions = {
   overview: defineRunsOverviewAction("feed.runs.overview", "Feed 来源的拉取概况", ["feed:read"], "project"),
@@ -28,7 +28,7 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
     .flatMap(source => source.enabled && source.status !== "paused" && source.status !== "disconnected" && source.schedule.mode === "interval"
       && source.schedule.enabled && source.schedule.next_pull_at && withinRunsWindow(source.schedule.next_pull_at, window)
       ? [{ run_id: missedPullRunId(source.source_id, source.schedule.next_pull_at), title: source.name || source.source_id,
-        due_at: source.schedule.next_pull_at, project_id: projectId, open: { surface: FEED_SURFACE, id: source.source_id }, needs: ["network" as const] }] : [])
+        due_at: source.schedule.next_pull_at, project_id: projectId, open: { surface: FEED_PLUGIN_ID, id: source.source_id }, needs: ["network" as const] }] : [])
     .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
   // User 12-06 §5.3 ("错过的定时任务不补"): missed pulls are skipped immediately on schedule advance, never queued for catch-up.
   const missed: RunsOverview["missed"] = [];
@@ -37,7 +37,7 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
   // direct calls that install no text context.
   let title = "Feed 来源";
   try { const word = uiText.text("feed.runs.source-title"); if (word !== "feed.runs.source-title") title = word; } catch { /* direct call has no text context */ }
-  return { source: { surface: FEED_SURFACE, title }, upcoming, missed, expired };
+  return { source: { surface: FEED_PLUGIN_ID, title }, upcoming, missed, expired };
 }
 
 /**
@@ -65,7 +65,7 @@ const OPEN_PART = /^[A-Za-z0-9._:-]+$/;
 export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication, projectId: string, now: number): void {
   rows.removePrefix("scheduled_run", "pull:");
   const at = new Date(now).toISOString(), title = (name: string, fallback: string) => name.trim() || fallback;
-  const open = (sourceId: string) => OPEN_PART.test(sourceId) ? { open: { surface: FEED_SURFACE, id: sourceId } } : {};
+  const open = (sourceId: string) => OPEN_PART.test(sourceId) ? { open: { surface: FEED_PLUGIN_ID, id: sourceId } } : {};
   const upcoming = feed.sources.stored(projectId).flatMap(source => {
     const due = source.schedule.mode === "interval" && source.schedule.enabled && source.schedule.next_pull_at;
     return source.enabled && source.status !== "paused" && source.status !== "disconnected" && due && Date.parse(due) > now

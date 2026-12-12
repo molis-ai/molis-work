@@ -21,10 +21,10 @@
 
 ## 验证
 
-CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）、shell 与 Python 检查、护栏（`pnpm health:check` 8 项护栏：安全不变量记录、表的主人、平台不点名插件、测试双加载、拒绝断言 `F-TEST-03`、插件登记表、vendor 来源记录、界面词；只看当前工作树，见 `tooling/gates/README.md`）、包边界（`pnpm boundary:check`）、启动器类型检查、Goal 边界与存储基线、单一外壳与成果声明用例、动作与插件合同（`pnpm test:contracts`），以及改动碰到时护栏与 CI 脚本的自测；Rust（fmt、clippy、test）与 Swift 检查在 macOS 跑；安全不变量（`pnpm test:security`，Linux 安全分片含 Chrome 硬预检与 `--fail-on-all-skipped`）与精简产品子集（`tests/ci-product-subset.txt`，≤80 个高信号用例含黄金浏览器冒烟与 `tests/i18n.test.ts`，不稳定的文件记在 `tests/quarantine.json`，见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）也挡合并：PR 与 `merge_group` 均尊重 `test-selection`（`some` 跑命中分片，`whole` 或选择器故障仍 fail-closed 跑完整分片，仅选择器成功且明确 `none` 时跳过）；Linux 探针不挡合并，只记录哪些非浏览器测试文件在 Linux 上通过；重命名或删除清单里的用例要同步改 `tests/ci-product-subset.txt`。按决定 85 三档验证纪律：编码循环走 **T0**（单包 build/`tsc --noEmit` + 单文件 `node --test`，2–10s，免全局机器槽；新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness` 零内置插件物理隔离）；定稿提交前仅跑 1 次 **T1**（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`）；**T2 全量 `full-suite.yml`（14 分片）不再用于日常 PR**，仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，详见 `docs/system/PARALLEL-DEVELOPMENT.md` §5–§7：
+CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）、shell 与 Python 检查、护栏（`pnpm health:check` 8 项护栏：安全不变量记录、表的主人、平台不点名插件、测试双加载、拒绝断言 `F-TEST-03`、插件登记表、vendor 来源记录、界面词；只看当前工作树，见 `tooling/gates/README.md`）、包边界（`pnpm boundary:check`）、启动器类型检查、Goal 边界与存储基线、单一外壳与成果声明用例、动作与插件合同（`pnpm test:contracts`），以及改动碰到时护栏与 CI 脚本的自测；Rust（fmt、clippy、test）与 Swift 检查在 macOS 跑；安全不变量（`pnpm test:security`，Linux 安全分片含 Chrome 硬预检与 `--fail-on-all-skipped`）与精简产品子集（`tests/ci-product-subset.txt`，≤80 个高信号用例含黄金浏览器冒烟与 `tests/i18n.test.ts`，不稳定的文件记在 `tests/quarantine.json`，见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）也挡合并：PR 与 `merge_group` 均尊重 `test-selection`（`some` 跑命中分片，`whole` 或选择器故障仍 fail-closed 跑完整分片，仅选择器成功且明确 `none` 时跳过）；Linux 探针不挡合并，只记录哪些非浏览器测试文件在 Linux 上通过；重命名或删除清单里的用例要同步改 `tests/ci-product-subset.txt`。按决定 85 三档验证纪律：编码循环走 **T0**（单包 build/`tsc --noEmit` + 单文件 `node --test`，2–10s，免全局机器槽；新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness` 零内置插件物理隔离）；定稿提交前仅跑 1 次 **T1**（`pnpm t1`，具体步骤见根目录 `package.json` 的 `t1:steps`）；**T2 全量 `full-suite.yml`（14 分片）不再用于日常 PR**，仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，详见 `docs/system/PARALLEL-DEVELOPMENT.md` §5–§7：
 
 - [ ] T0/T1 验证：编码期单包构建 + 单测（新插件/模块单测默认使用 `createIsolatedPluginHarness` 零内置插件物理隔离，无跨插件或脆性文案/总数断言）；改过 `*/src`、`scripts` 或 `package.json` 后在定稿前已执行 1 次 `pnpm build`
-- [ ] 护栏通过：`pnpm health:check`、`pnpm boundary:check` 与 `pnpm secrets:check`
+- [ ] 护栏通过：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci` 与 `pnpm secrets:check`
 - [ ] 公开 API（contracts 各 subpath、插件 SDK、包的 `./contract`）有变化时：在「做了什么」写明对插件和调用方的影响
 - [ ] 动作或消费场景（Manifest 声明的，或宿主登记的）的身份、权限、受众、输入输出有变化时：写明对仓库内固定引用的影响并同 PR 改完（开发前阶段原地修改，不升版本、不留旧形状）
 - [ ] 改过样式、客户端脚本、`/desktop/pty-client.js` 或字体（按需）：可用 `node scripts/gates/page-assets.mjs --base origin/main` 对照 `tooling/gates/page-asset-budgets.json`；体积明显变大或调高预算时在「做了什么」写明原因与字节数
@@ -66,7 +66,7 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 - [ ] 单轮聚焦评审的[七类硬阻断线](../specs/post-anticorruption-roadmap/reference/batch-runbook.md#六单轮聚焦评审与合入1-次定生死)已全部落实，或被评审明确豁免；评论里贴出对应提交/验证
 - [ ] 共享核心（`packages/contracts`、`packages/kernel`、`plugin-sdk`、`plugin-runtime`、`horizontal/agent-host`、`modules`）在最终 head 上已完成 T1 精准受影响测试与护栏；仅核心引擎换包（`packages/storage`、`packages/kernel`、`@prologue/sdk`）或阶段关口（`57`/`76`/`90`）跑完 `full-suite` 并贴运行链接（无取消分片，红的文件只限「main 的夜间全量红了」issue 与 `tests/quarantine.json` 已有项）；日常 PR 写明「不涉及全量」
 - [ ] 路线书泳道/批次：清理、需求映射与依赖图更新（适用时）已在本 PR 里做完（[批次执行手册](../specs/post-anticorruption-roadmap/reference/batch-runbook.md)）
-- [ ] 在最终 head 上跑过 `pnpm health:check`、`pnpm boundary:check` 与 `pnpm secrets:check`（页面资源按需）
+- [ ] 在最终 head 上跑过 `pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci` 与 `pnpm secrets:check`（页面资源按需）
 - [ ] 栈式分支（stacked PR）写明父 PR；父 PR 合入后已 `git merge origin/main` 同步一次并确认目标分支
 - [ ] 合并队列通过后回读 main 上的合并提交，确认文件树与验证过的 head 一致
 

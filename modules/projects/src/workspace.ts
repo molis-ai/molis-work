@@ -37,7 +37,7 @@ export function normalizeProjectWorkspace(
   input: { canonical_path: string; realpath_verified: boolean } | null | undefined,
 ): { canonical_path: string; realpath_verified: boolean; display_name: string } | undefined {
   if (!input || typeof input.canonical_path !== "string") return undefined;
-  const suppliedPath = input.canonical_path.trim();
+  const suppliedPath = input.canonical_path;
   if (!suppliedPath || !path.isAbsolute(suppliedPath)) return undefined;
   let canonicalPath = path.resolve(suppliedPath);
   let realpathVerified = false;
@@ -202,9 +202,9 @@ export class ProjectWorkspaceService {
    * project's default location itself has a row, so anywhere else there is refused (`projects.directory_duplicate`).
    */
   private link(projectId: string, actorId: string, candidate: string, intent: "explicit" | "session"): { workspace_id: string; created: boolean } | null {
-    if (typeof candidate !== "string" || !path.isAbsolute(candidate.trim())) throw catalogErrors.workspace_required("工作目录必须是绝对路径");
+    if (typeof candidate !== "string" || !path.isAbsolute(candidate)) throw catalogErrors.workspace_required("工作目录必须是绝对路径");
     const boundBy = intent === "session" ? toolBoundBy(actorId) : actorId;
-    const place = this.repository.workspaces.placeOf(candidate.trim());
+    const place = this.repository.workspaces.placeOf(candidate);
     if (place.kind === "inside-outputs") {
       if (intent === "explicit") throw projectDirectoryErrors.directory_duplicate("这个位置在 Molis Work 存放默认位置的文件夹里，只能关联某个项目的默认位置本身");
       return null;
@@ -309,8 +309,8 @@ export class ProjectWorkspaceService {
     const directory = current.directories.find(item => item.workspace_id === workspaceId);
     if (!directory) throw catalogErrors.workspace_membership_not_found("这个文件夹不是当前项目的目录");
     if (directory.state !== "missing") throw new ActionError("actions.input_invalid", "这个文件夹还在原处，不用修复；要换成别的文件夹，先移除再添加");
-    if (typeof workspacePath !== "string" || !path.isAbsolute(workspacePath.trim())) throw catalogErrors.workspace_required("新的工作目录必须是绝对路径");
-    const place = this.repository.workspaces.placeOf(workspacePath.trim());
+    if (typeof workspacePath !== "string" || !path.isAbsolute(workspacePath)) throw catalogErrors.workspace_required("新的工作目录必须是绝对路径");
+    const place = this.repository.workspaces.placeOf(workspacePath);
     if (place.kind !== "folder") throw projectDirectoryErrors.directory_duplicate("不能把文件夹修到 Molis Work 存放默认位置的文件夹里");
     let isDir = false;
     try { isDir = statSync(realpathSync.native(place.canonical_path)).isDirectory(); } catch { isDir = false; }
@@ -327,7 +327,7 @@ export class ProjectWorkspaceService {
   private mapSource(current: ProjectDirectories, sourceWorkspaceId: string, target: DirectoryTarget, projectId: string, actorId: string): void {
     if (current.directories.some(item => item.workspace_id === sourceWorkspaceId)) throw projectDirectoryErrors.directory_duplicate("这个目录已经是当前项目的文件夹，不需要指定");
     if ("workspace_path" in target) {
-      const place = this.repository.workspaces.placeOf(target.workspace_path.trim());
+      const place = this.repository.workspaces.placeOf(target.workspace_path);
       if (place.kind === "folder") {
         try {
           const resolved = realpathSync.native(place.canonical_path);

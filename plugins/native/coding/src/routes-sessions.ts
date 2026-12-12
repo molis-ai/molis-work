@@ -17,8 +17,9 @@ import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
 import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
-import { configurationIn, nextUpdatedAt, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
-import { sessionState, type CodingSessionState } from "./projection.js";
+import { codingStoreErrors } from "./store-errors.js";
+import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
+import { stateFromStatus, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
 import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -35,7 +36,6 @@ const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found",
 
 /** What this file refuses about a session that is archived, busy, or not waiting: each code says what sort of refusal it is (W3-02). */
 const codingSessionErrors = defineErrorCodes("coding", {
-  session_busy: "conflict",
   archived_edit: "conflict",
   archived_run: "conflict",
   waiting: "conflict",
@@ -228,13 +228,13 @@ const ROUTES: RouteMaker[] = [
     });
   },
   (a) => {
-    const { context, projectId, busy, route } = a;
+    const { context, busy, route } = a;
     return route("coding.update-session", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       const body = bodyOf(request);
       if (typeof body.archive === "boolean") return { session: await changeCodingSessionLifecycle(a, execution, record, body.archive, beforeWrite) };
       if (record.archived) throw codingError(codingSessionErrors.archived_edit, "coding.server.archived-edit");
-      const inputPatch=codingInputPatch(execution.sessions.inputs.read(record.session_id),body);
+      const inputPatch=codingInputPatch(body);
       const materials = body.materials === undefined ? undefined : materialSelection(body.materials);
       if (materials && busy.has(record.session_id)) throw codingError(codingSessionErrors.materials_busy, "coding.server.materials-busy");
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
@@ -248,7 +248,7 @@ const ROUTES: RouteMaker[] = [
       const skills = body.skills === undefined ? undefined : skillSelection(body.skills);
       const budget = body.budget === undefined ? undefined : codingBudgetSelection(body.budget);
       const title = body.title === undefined ? undefined : filled(body.title, "coding.field.session-title");
-      const savedInputs=inputPatch?await execution.sessions.inputs.write(beforeWrite,record.session_id,inputPatch.expected,inputPatch.value):null;
+      const { session, savedInputs } = await execution.sessions.saveEdit(beforeWrite, record, { inputs: inputPatch, configuration, title });
       if (actionTools !== undefined) context.services!.storage!.set(`actions:${record.session_id}`, JSON.stringify(actionTools));
       if (sources !== undefined) context.services!.storage!.set(`mcp-sources:${record.session_id}`,JSON.stringify(sources));
       if (tools !== undefined) context.services!.storage!.set(`mcp:${record.session_id}`, JSON.stringify(tools));
@@ -259,23 +259,8 @@ const ROUTES: RouteMaker[] = [
       if (budget === null) context.services!.storage!.delete(`budget:${record.session_id}`);
       else if (budget !== undefined) context.services!.storage!.set(`budget:${record.session_id}`, JSON.stringify(budget));
       if (materials) context.services!.storage!.set(`materials:${record.session_id}`, JSON.stringify(materials));
-      let current = record;
-      if (configuration) {
-        const previous = execution.sessions.configuration(record.session_id);
-        const oldIntent = previous === null ? undefined : (JSON.parse(previous) as { intent?: string }).intent;
-        if (oldIntent !== configuration.intent) {
-          // The settings are a table of Coding's own library: written after beforeWrite and the original record guard, in the same
-          // transaction as the session's new timestamp that invalidates its source, so both land or neither does.
-          current = await execution.sessions.setState(beforeWrite, projectId, record.session_id, record.state, new Date(Math.max(Date.now(), Date.parse(record.updated_at) + 1)).toISOString(), tx => {
-            const now = execution.sessions.get(projectId, record.session_id);
-            if (now.archived || now.updated_at !== record.updated_at || now.runtime_id !== record.runtime_id
-              || now.runtime_session_id !== record.runtime_session_id || configurationIn(tx, record.session_id) !== previous) throw codingSessionErrors.session_busy("会话在保存下一轮方式时发生变化，请重试");
-            writeConfigurationIn(tx, record.session_id, JSON.stringify(configuration));
-          });
-        } else await execution.sessions.saveConfiguration(beforeWrite, record.session_id, JSON.stringify(configuration));
-      }
       return {
-        session: title === undefined ? current : await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()),
+        session,
         input_revision: savedInputs?.revision ?? execution.sessions.inputs.read(record.session_id).revision,
         ...(savedInputs?.previous ? { previous_inputs: savedInputs.previous } : {}),
       };
@@ -286,7 +271,7 @@ const ROUTES: RouteMaker[] = [
     return route("coding.start-run", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       if (record.archived) throw codingError(codingSessionErrors.archived_run, "coding.server.archived-run");
-      if (busy.has(record.session_id)) throw codingError(codingSessionErrors.session_busy, "coding.server.busy");
+      if (busy.has(record.session_id)) throw codingError(codingStoreErrors.session_busy, "coding.server.busy");
       busy.add(record.session_id);
       try {
         const body = bodyOf(request);
@@ -378,20 +363,14 @@ const ROUTES: RouteMaker[] = [
           const status = await codingActions(a.context, beforeWrite)
             .invoke(agent.readSessionStatuses, [record.runtime_id, [record.runtime_session_id]])
             .then(list => list[0], () => undefined);
-          nextState = !status || "error" in status
-            ? "done"
-            : status.recovery
-              ? "reconcile-required"
-              : status.latest_phase
-                ? sessionState({ phase: status.latest_phase })
-                : "idle";
+          nextState = stateFromStatus(status);
         }
         const latest = execution.sessions.get(projectId, record.session_id);
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
         return { cancelled: true };
       }
       if (action !== "start") throw codingError(codingSessionErrors.wait_choose, "coding.server.wait-choose");
-      if (busy.has(record.session_id)) throw codingError(codingSessionErrors.session_busy, "coding.server.busy");
+      if (busy.has(record.session_id)) throw codingError(codingStoreErrors.session_busy, "coding.server.busy");
       busy.add(record.session_id);
       try {
         return await a.waits.goOn(api, execution, record, wait, beforeWrite);

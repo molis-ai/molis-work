@@ -1,7 +1,7 @@
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerPickInput, type ComposerPickItem, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
-import { TODO_PROJECT_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoEditableField, type TodoItem } from "./contract.js";
+import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoEditableField, type TodoItem } from "./contract.js";
 import type { TodoAccess, TodoStore } from "./store.js";
 import { todoErrors } from "./error.js";
 
@@ -15,7 +15,7 @@ const composerPick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = {
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
 
-const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PROJECT_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
 /** The source and its refresh policy are declared on the listing action (`search_source`). */
 const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } };
 
@@ -49,7 +49,7 @@ export function todoText(item: TodoItem): string {
   return lines.filter(Boolean).join("\n");
 }
 
-const open = (id: string) => ({ surface: TODO_PROJECT_PLUGIN_ID, id });
+const open = (id: string) => ({ surface: TODO_PLUGIN_ID, id });
 const entry = (item: TodoItem): SearchEntry => ({
   subject: { kind: TODO_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title,
   summary: searchText(item.notes, 1000), updated_at: item.updated_at, content: "context", open: open(item.id),

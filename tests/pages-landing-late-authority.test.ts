@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PROJECT_PLUGIN_ID, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
@@ -67,7 +67,7 @@ for (const withdrawn of ["revoked", "cancelled", null] as const) test(withdrawn 
     },
   } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
-  const project = await home.createProject("Late Pages landing", [builtinPluginUuid(PAGES_PROJECT_PLUGIN_ID)]);
+  const project = await home.createProject("Late Pages landing", [PAGES_PLUGIN_ID]);
   const owner: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
   const pages = bindActionClient(home.host.actionClient(project.reference), () => owner);
   const { document } = await pages.invoke(pagesActions.create, { title: "Notes", body: { type: "doc", content: [paragraph("Hello world")] } });

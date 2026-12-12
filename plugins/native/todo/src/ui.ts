@@ -1,3 +1,4 @@
+import { TODO_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiContribution, UiContributionDeclaration, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { calendarFirstDay, calendarWeekdays, icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -18,7 +19,6 @@ export interface TodoUiModel {
 export const todoUiDescriptor: UiContributionDeclaration = {
   contribution_id: TODO_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "todo",
   label: "待办",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -64,7 +64,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
   const toggle = (attribute: string, [value, label]: readonly [string, string], current: boolean, extra = "") =>
     `<button class="mw-toggle${current ? " is-current" : ""}" type="button" ${attribute}="${value}" aria-pressed="${current}"${extra}>${uiText(label)}</button>`;
   return renderPluginStageShell({
-    surface: "todo",
+    surface: TODO_PLUGIN_ID,
     label: uiText.text("todo.directory.view-todo"),
     dataset: "todo",
     body: `

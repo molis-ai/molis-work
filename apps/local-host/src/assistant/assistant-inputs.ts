@@ -16,11 +16,11 @@ type RoundInputOutcome = "answered" | "steered" | "queued";
 /**
  * One press of Send as the round under way sees it. `id`: the page's id for it, which the supplement carries as its key,
  * so a Send repeated after a lost answer is the same supplement to the runtime, even when the Host crashed before it
- * recorded the outcome. `target`: what the person chose while a question waits (§4.1, D14). `byHost`: the words are not
+ * recorded the outcome. `answer_to`: the exact question chosen while a question waits (§4.1, D14). `byHost`: the words are not
  * the person's (a page or the Host wrote them), so the runtime records them as the Host's. `about`: the earlier input
  * these words correct (D34); the runtime keeps the link, the words say what changes.
  */
-export interface SendIntent { id?: string; target?: AssistantSendInput["target"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
+export interface SendIntent { id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
   /** Only categories from Skill bodies the original Assistant read as the person. */
@@ -141,9 +141,13 @@ export class AssistantInputs {
         ? "这一轮刚结束，留给下一轮的话不能带外部会话内容：直接再发一次，就会在只限本轮的新一轮里带上"
         : "这一轮还在进行，外部会话内容只在单独的新一轮里可见（不会留在后续轮次历史里）：请等这一轮结束后再发，或先停止这一轮");
     }
-    if (intent.target === "answer") {
+    const to = intent.answer_to;
+    if (to) {
       const found = composerQuestion(round.awaiting_input), question = found && !found.field ? found.question : undefined;
-      if (round.phase !== "awaiting-input" || !question) throw assistantErrors.stale("这一轮已经不在等你回答问题；这句话没有发送");
+      if (round.phase !== "awaiting-input" || !question || to.run_id !== round.ref.run_id
+        || to.pending_id !== question.pending_id || to.pending_revision !== question.pending_revision) {
+        throw assistantErrors.stale("原来的问题已经变化或结束，这句话没有发送");
+      }
       if (materials.length) throw assistantErrors.invalid("回答不能带材料；要带上材料，请改选「补充这一轮」");
       const words = question.questions?.length ? { answers: [{ question: question.questions[0]!.index, value: text }] } : { text };
       await port.answer({ kind: "answer", pending_id: question.pending_id, pending_revision: exactRevision(question.pending_revision), ...words });
@@ -170,20 +174,26 @@ export class AssistantInputs {
   }
 }
 
+type RoundTarget = Pick<SendIntent, "answer_to" | "delivery">;
+
 /**
- * 打断并改向 and 下一轮再做 speak to the round under way (specs/unified-input-voice §4, UIV-17; specs/ai-input-receipts §4.1) and
+ * Answers, 打断并改向 and 下一轮再做 speak to the round under way (specs/unified-input-voice §4, UIV-17; specs/ai-input-receipts §4.1) and
  * never start one. A round that has ended still takes them: the runtime keeps them in its session for the next round the
  * person starts and says so (`queued`), just as when the round ends while they are on their way. 补充 (`next-boundary`, or
  * none) goes on as before: it starts a round when none is under way.
  */
-export function addressesRound(delivery?: AgentSteerMode): boolean { return delivery === "interrupt" || delivery === "after-run"; }
+export function addressesRound(intent?: RoundTarget): boolean {
+  return !!intent?.answer_to || intent?.delivery === "interrupt" || intent?.delivery === "after-run";
+}
 
 /**
  * A work that never had a round has none to interrupt or wait behind, and is refused, never turned into a start. The Send
  * checks a work with no session yet before it writes anything; the dispatch checks a session that has no round.
  */
-export function assertRoundToAddress(hasRound: boolean, delivery?: AgentSteerMode): void {
-  if (!hasRound && addressesRound(delivery)) throw assistantErrors.state("这项工作还没有开始过一轮，没有可以打断或排在后面的；这句话没有发送，可以直接发出开始第一轮");
+export function assertRoundToAddress(hasRound: boolean, intent?: RoundTarget): void {
+  if (hasRound) return;
+  if (intent?.answer_to) throw assistantErrors.stale("原来的问题已经结束，这句话没有发送");
+  if (addressesRound(intent)) throw assistantErrors.state("这项工作还没有开始过一轮，没有可以打断或排在后面的；这句话没有发送，可以直接发出开始第一轮");
 }
 
 /**

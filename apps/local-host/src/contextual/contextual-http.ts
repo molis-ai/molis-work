@@ -14,6 +14,9 @@ import { draftPorts } from "../drafting/draft-wiring.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { modelRoundLocale } from "../reply-language.js";
 import { typeSafeSource } from "../typesafe-connection.js";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { resolveActionLibraryWords } from "../web-capabilities.js";
+import { activeLocale } from "../web-locale.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey } from "./contextual-choice.js";
@@ -47,6 +50,8 @@ export interface ContextualHttpPorts {
   readonly undoLifetime?: AbortSignal;
   /** The local person's authority in this project, bound for this request. */
   actions(): ContextualActions;
+  /** The words of the plugins installed in this project, so their buttons and names read in the page's language; built-in ones need none. */
+  readonly textReaders?: () => Promise<ReadonlyMap<string, PluginTextReader | null>>;
   /** Whether each object is still one the person may use in this project, read from its owner now (H3); absent refuses 「放进左边」. */
   readonly confirmReferences?: ConfirmReferences;
 }
@@ -67,6 +72,34 @@ const directory = (caller: Caller): Promise<readonly ActionView[]> => {
   views.catch(() => { if (directories.get(caller.directory)?.views === views) directories.delete(caller.directory); });
   return views;
 };
+
+/**
+ * The directory in the page's language (decision 97): a destination's button (`verb_text`) and its provider's name (`title_text`) are read from
+ * their owners' words, so everything built from it — candidates, drafts, created things — says them as the page does. Identity is untouched.
+ */
+function wordedActions(ports: ContextualHttpPorts): ContextualActions {
+  const actions = ports.actions();
+  let readers: Promise<ReadonlyMap<string, PluginTextReader | null>> | undefined;
+  return {
+    invoke: (reference, input, signal) => actions.invoke(reference, input, signal),
+    discover: async select => {
+      const views = await actions.discover(select);
+      readers ??= ports.textReaders?.() ?? Promise.resolve(new Map());
+      const words = resolveActionLibraryWords(views, { projectReaders: await readers, libraryKeyTitles: false });
+      // Nothing to say in other words: the directory itself, as discovered.
+      if (words.verbs.size === 0 && words.providers.size === 0) return views;
+      return views.map(view => {
+        const verb = words.verbs.get(view), provider = words.providers.get(view);
+        if (verb === undefined && provider === undefined) return view;
+        const { intake, attach } = view.action;
+        return { ...view, ...(provider === undefined ? {} : { provider: { ...view.provider, title: provider } }),
+          ...(verb === undefined ? {} : { action: { ...view.action,
+            ...(verb.intake !== undefined && intake ? { intake: { ...intake, verb: verb.intake } } : {}),
+            ...(verb.attach !== undefined && attach ? { attach: { ...attach, verb: verb.attach } } : {}) } }) };
+      });
+    },
+  };
+}
 
 /** The platform memory's capability when this directory has it; absent means no memory here, and nothing changes. */
 const memoryAction = (views: readonly ActionView[], capabilityId: "memory.recall" | "memory.signals.report") =>
@@ -208,7 +241,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     const body = await readBody(request);
     // A draft is asked by a pane that has something in hand, or by a plugin's own page with a sentence: it needs no pane of its own.
     if (route === "draft") {
-      const actions = ports.actions();
+      const actions = wordedActions(ports);
       sendJson(response, 200, await whileWaited(response, async signal => {
         const views = await actions.discover();
         return draftRequest(body, views, { actions, ports: draftPorts(ports.homeDirectory), signal }, kindOwners(views));
@@ -217,7 +250,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     }
     // A creation entry chosen on the bar: created at once when its owner declared how it is undone, else drafted for a card.
     if (route === "create") {
-      const actions = ports.actions();
+      const actions = wordedActions(ports);
       const ownerOf = needsOwnerPlugin(body) ? kindOwners(await actions.discover()) : undefined;
       const { focus, landing } = readJudgeRequest(body, ownerOf);
       // A page that names the entry by the id its owner declared (`intake_id`) instead of a key it never saw listed.
@@ -241,7 +274,8 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     }
     const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id")}`;
     if (route === "cancel") { service.cancel(pane); sendJson(response, 200, { ok: true }); return true; }
-    const caller: Caller = { directory: JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id]), actions: ports.actions() };
+    // The directory is kept per page language too: it carries the words of that language.
+    const caller: Caller = { directory: JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id, activeLocale()]), actions: wordedActions(ports) };
     const ownerOf = needsOwnerPlugin(body) ? kindOwners(await caller.actions.discover()) : undefined;
     const judgeRequest: ContextualJudgeRequest = { ...readJudgeRequest(body, ownerOf), pane_id: pane };
     if (route === "candidates") { sendJson(response, 200, await service.candidates(judgeRequest, caller)); return true; }

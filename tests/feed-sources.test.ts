@@ -653,7 +653,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.doesNotMatch(page, /data-source-config-field="connection_id"/);
     assert.ok([...page.matchAll(/data-plugin-record-slot="([^"]*)"/g)].every(([, slot]) => !slot!.includes("install_id") && !slot!.includes("connection_id")));
     assert.match(page, /<form class="feed-account-source" data-feed-add-account="github">/);
-    const client = await fetch(`${origin}/assets/molis-work-plugins/feed.js`);
+    const client = await fetch(`${origin}/assets/molis-work-plugins/${builtinPluginUuid("feed")}.js`);
     assert.equal(client.status, 200);
     const script = await client.text();
     assert.ok(script.includes("connectionSlot") && script.includes("[data-plugin-record-slot-account]"), "the actual Feed owner reads and chooses through the Host's record-slot port");
@@ -722,7 +722,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     };
     assert.equal(feed.connector_auth.github.bound, true);
     // Feed's own stage reads the instance vocabulary (S-97); the page carries that owner result.
-    assert.ok(((await (await fetch(`${origin}${prefix}/api/board`)).json()) as { stage_data: { feed: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0);
+    assert.ok(((await (await fetch(`${origin}${prefix}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0);
     assert.equal(feed.sources.some((source) => source.kind === "github"), false, "a connection alone adds no Feed source");
     assert.equal(JSON.stringify(feed).includes("github-test-token-12345"), false);
 

@@ -1,3 +1,4 @@
+import type { HostPluginDefinition } from "./installed-code-definition.js";
 import { refreshOnDelivery } from "./plugin-refresh.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -180,11 +181,12 @@ export class PluginHostExecutor implements PluginExecutor {
     check(); return result as Output;
   }
 
-  async start(definition: PluginDefinition, context: PluginStartContext) {
+  async start(definition: HostPluginDefinition, context: PluginStartContext, openingPartition?: boolean) {
     const execution = definition.execution;
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
     try {
-      const started = await runWithPluginText(context, () => session.starting(() => definition.start(session.context)));
+      const started = await runWithPluginText(context, () => session.starting(() =>
+        openingPartition && definition.startOnFirstUse ? definition.startOnFirstUse(session.context) : definition.start(session.context)));
       const contribution = declaredActivationSync(definition, session.context, started, session.syncLibrary);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);

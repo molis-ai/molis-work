@@ -11,7 +11,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionService, CapabilityRegistry, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import { ActionError, requireSynchronous, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
+import { ActionError, requireSynchronous, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
 import { dependencyCaller, verifiedCaller } from "./plugin-callers.js";
@@ -126,7 +126,9 @@ export class LocalHost<Runtime> {
         for (const definition of registration.definitions) this.catalogProjectActions.add(this.capabilities.descriptor({ ...definition, provider_id: bound.provider_id })!);
       }
       const owner = entry?.actionDisposers ?? this.globalActionDisposers;
-      const announce = (scenes?: readonly ActionSceneDefinition[]) => { try { this.options.actionProvidersChanged?.(bound, scenes); } catch { /* An observer never changes registration. */ } };
+      const offersChanged = registration.definitions.some(({ action }) =>
+        action.input_type === SUBJECT_OFFERS_INPUT_TYPE && action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE);
+      const announce = (scenes?: readonly ActionSceneDefinition[]) => { try { this.options.actionProvidersChanged?.(bound, scenes, offersChanged); } catch { /* An observer never changes registration. */ } };
       const dispose = () => { remove(); owner.delete(dispose); announce(); };
       owner.add(dispose); announce(registration.scenes);
       return dispose;

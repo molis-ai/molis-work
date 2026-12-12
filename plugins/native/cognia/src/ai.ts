@@ -46,10 +46,13 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   const reply = await ports.complete(prompt, { output: ANSWER_OUTPUT, signal: ports.signal });
   requireCognia(!ports.signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   // Keep an invalid paid answer verbatim in the review draft. Only the checked source labels can create references.
-  const answer: Answer = reply.json_invalid ? { title: "", body: reply.text, cited: [] } : reply.value as Answer;
+  let answer = reply.value as Answer | undefined;
+  if (!answer?.body.trim()) {
+    if (!reply.text.trim()) throw cogniaErrors.model_invalid(`模型没有返回正文，未保存草稿；请重试。\n${reply.text}`);
+    answer = { title: "", body: reply.text, cited: [] };
+  }
   const title = answer.title.trim() || question || materials.map(m => m.title).join(" / ");
   const body = answer.body;
-  if (!body.trim()) throw cogniaErrors.model_invalid(`模型没有返回正文，未保存草稿；请重试。\n${body}`);
   const cited = new Set(answer.cited);
   const references = sources.filter(source => cited.has(source.label));
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;

@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 // W5-02 (PG-053): the platform's terminal program (`dist/web/pty-client.js`) is the renderer and the platform's own terminals. It does
 // not import a plugin package. Shelf has no terminal of its own any more: it stages materials and runs recipes through the AI model.
 // The terminal that stays with Goals is named in slices/pg053-terminal-clients.md §3.
@@ -23,7 +24,7 @@ test("RAC-715 the platform's terminal entry takes in no plugin package, and Shel
 });
 
 test("RAC-716 Shelf mounts no terminal: its bundle has no terminal well and its frame preloads no terminal renderer", () => {
-  const shelf = pluginSurfaceClients().find(entry => entry.id === "shelf");
+  const shelf = pluginSurfaceClients().find(entry => entry.id === SHELF_PLUGIN_ID);
   assert.ok(shelf);
   assert.ok(!shelf.assets.includes("/desktop/pty-client.js"));
   const own = bundle("modules/shelf/src/surface/browser/factory.ts").outputFiles[0]!.text;

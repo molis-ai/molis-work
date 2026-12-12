@@ -101,7 +101,7 @@ test("RAC-433 C-10 Coding's stage draws only its own isolated page and never spl
     const { html, surfaces, unavailable } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
     assert.deepEqual(unavailable, []);
     assert.equal(new Set(surfaces.map(item => item.contribution_id)).size, 3, "one stage for each of the three plugins");
-    const coding = stageOf(html, "coding");
+    const coding = stageOf(html, builtinPluginUuid("coding"));
     assert.match(coding, /data-coding-workbench/);
     assert.match(coding, /data-coding-directory/);
     assert.match(coding, /data-coding-files-face/, "Coding's own files face draws in Coding's stage");
@@ -115,23 +115,24 @@ test("RAC-433 C-10 Coding's stage draws only its own isolated page and never spl
 test("RAC-434 each companion's own stage keeps the markup the Coding client fills, built from stable keys of the plugin's own words", async () => {
   await withProject(async (store, state) => {
     const { html } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
-    for (const [surface, label] of Object.entries({ git: "查看工作区的改动", diff: "打开资料" })) {
+    for (const [name, label] of Object.entries({ git: "查看工作区的改动", diff: "打开资料" })) {
+      const surface = builtinPluginUuid(name);
       const stage = stageOf(html, surface);
-      assert.match(stage, /data-plugin-document/, `${surface} renders inside an opaque plugin frame`);
+      assert.match(stage, /data-plugin-document/, `${name} renders inside an opaque plugin frame`);
       const doc = stageDocumentOf(stage);
-      assert.match(doc, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${surface} keeps its companion hooks`);
-      assert.match(stage, /hidden/, `${surface} starts hidden until the client shows it`);
-      assert.ok(doc.includes(label), `${surface} draws its own stage words: ${label}`);
-      assert.doesNotMatch(doc, new RegExp(`>${surface}\\.stage\\.`));
+      assert.match(doc, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${name} keeps its companion hooks`);
+      assert.match(stage, /hidden/, `${name} starts hidden until the client shows it`);
+      assert.ok(doc.includes(label), `${name} draws its own stage words: ${label}`);
+      assert.doesNotMatch(doc, new RegExp(`>${name}\\.stage\\.`));
     }
-    const git = stageDocumentOf(stageOf(html, "git"));
+    const git = stageDocumentOf(stageOf(html, builtinPluginUuid("git")));
     assert.match(git, /data-git-browser/); assert.match(git, /data-git-results/);
     // A list companion reaches the files it compares through the platform's 资料, which every project page has, so the
     // way is the same whichever plugins the project shows (Files, the plugin it used to name, retired in batch 06).
-    assert.match(stageDocumentOf(stageOf(html, "diff")), /data-companion-open="materials"/);
+    assert.match(stageDocumentOf(stageOf(html, builtinPluginUuid("diff"))), /data-companion-open="materials"/);
     const without = renderProjectRuntimeStages(state, store, { shown: ["coding", "diff"].map(builtinPluginUuid), drawn: [], model: model(["coding", "diff"].map(builtinPluginUuid)) }).html;
-    assert.match(stageDocumentOf(stageOf(without, "diff")), /data-companion-open="materials"/);
-    assert.equal(stageOf(without, "git"), "", "a plugin the project does not show draws no stage");
+    assert.match(stageDocumentOf(stageOf(without, builtinPluginUuid("diff"))), /data-companion-open="materials"/);
+    assert.equal(stageOf(without, builtinPluginUuid("git")), "", "a plugin the project does not show draws no stage");
   });
 });
 
@@ -139,7 +140,7 @@ test("RAC-435 an embedded plugin that is not running leaves its place in Coding'
   await withProject(async (store, state) => {
     const stopped = withContribution(state, (pluginId, real) => pluginId === "920e5488-c8d1-41dc-a336-5bcfd3581a69" ? undefined : real);
     const { html } = renderProjectRuntimeStages(stopped, store, { shown: SHOWN, drawn: [], model: model() });
-    const coding = stageOf(html, "coding");
+    const coding = stageOf(html, builtinPluginUuid("coding"));
     assert.match(coding, /data-coding-workbench/);
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
@@ -154,12 +155,12 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
       return { ...contribution, views: (contribution.views ?? []).map(view => ({ descriptor: view.descriptor, render: () => { throw new Error("the surface failed"); } })) };
     });
     const { html, unavailable } = renderProjectRuntimeStages(failing, store, { shown: SHOWN, drawn: [], model: model() });
-    const coding = stageOf(html, "coding");
+    const coding = stageOf(html, builtinPluginUuid("coding"));
     assert.match(coding, /data-coding-workbench/);
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
-    assert.ok(unavailable.some(stage => stage.surface === "git"), "Git's own stage, which fails the same way, is the unavailable shell");
-    assert.ok(!unavailable.some(stage => stage.surface === "coding"));
+    assert.ok(unavailable.some(stage => stage.surface === builtinPluginUuid("git")), "Git's own stage, which fails the same way, is the unavailable shell");
+    assert.ok(!unavailable.some(stage => stage.surface === builtinPluginUuid("coding")));
   });
 });
 
@@ -167,11 +168,11 @@ test("RAC-437 a companion whose page is not there gets the unavailable shell wit
   await withProject(async (store, state) => {
     const missing = withContribution(state, (pluginId, real) => pluginId === "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb" ? undefined : real);
     const { html, unavailable, surfaces } = renderProjectRuntimeStages(missing, store, { shown: SHOWN, drawn: [], model: model() });
-    assert.equal(stageOf(html, "diff"), "");
-    assert.deepEqual(unavailable.map(stage => stage.surface), ["diff"]);
+    assert.equal(stageOf(html, builtinPluginUuid("diff")), "");
+    assert.deepEqual(unavailable.map(stage => stage.surface), [builtinPluginUuid("diff")]);
     assert.ok(unavailable[0]!.reason.length > 0);
     assert.ok(!surfaces.some(item => item.contribution_id === "io.molis.work.native.diff.ui.v1"), "a missing view has no rendered pair; the unavailable stage prevents catalog recovery");
-    assert.match(stageOf(html, "coding"), /data-coding-workbench/);
+    assert.match(stageOf(html, builtinPluginUuid("coding")), /data-coding-workbench/);
   });
 });
 
@@ -272,7 +273,7 @@ test("RAC-2682 only the actual page owner publishes and a failed main render ado
       assert.ok(seen.filter(entry => entry.pluginId !== codingManifest.plugin_uuid).every(entry => !entry.page), "no foreign plugin stage receives the publisher");
       if (fail) {
         assert.equal(result.page, undefined);
-        assert.ok(result.unavailable.some(entry => entry.surface === "coding"));
+        assert.ok(result.unavailable.some(entry => entry.surface === builtinPluginUuid("coding")));
       } else {
         assert.equal(result.page?.parts.title, "Actual owner");
         assert.match(result.page!.html, /data-coding-workbench/);

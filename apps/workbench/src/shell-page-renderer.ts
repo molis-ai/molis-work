@@ -29,9 +29,9 @@ import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 function projectSideTabs(enabled: readonly string[], routePrefix: string, directory: PluginDirectory) {
   const home = homePluginSideTabs(routePrefix, directory);
-  return [...home, ...sideEntries(enabled, directory).filter(side => !home.some(tab => tab.key === `${side.project_plugin_id}/${side.view_id}`))
-    .map(side => ({ key: `${side.project_plugin_id}/${side.view_id}`, title: side.title, ...(side.context_binding ? { contextOwner: side.plugin_id, contextSurface: side.project_plugin_id } : {}), icon: (side.icon ?? "package") as PageIcon, order: side.order,
-      src: `${routePrefix}/side/${encodeURIComponent(side.project_plugin_id)}/${encodeURIComponent(side.view_id)}` }))];
+  return [...home, ...sideEntries(enabled, directory).filter(side => !home.some(tab => tab.key === `${side.plugin_id}/${side.view_id}`))
+    .map(side => ({ key: `${side.plugin_id}/${side.view_id}`, title: side.title, ...(side.context_binding ? { contextOwner: side.plugin_id, contextSurface: side.plugin_id } : {}), icon: (side.icon ?? "package") as PageIcon, order: side.order,
+      src: `${routePrefix}/side/${encodeURIComponent(side.plugin_id)}/${encodeURIComponent(side.view_id)}` }))];
 }
 function stagedFrameSource(view: WorkbenchShellPageView, id: string) {
   const drawn = view.plugin_stage_views?.[`project:${id}`];
@@ -65,9 +65,9 @@ function deferredSurfaces(enabledPlugins: readonly string[], view: WorkbenchShel
     if (!match || !deferredIds.has(match[3]!)) return html;
     if (view.pane_plugin && view.pane_plugin !== match[3]) return match[1]!.replace(/>$/, ' data-pane-placeholder>') + match[5];
     if (!isolatedIds.has(match[3]!)) return match[1]!.replace(/>$/, ' data-deferred-surface>') + '<template data-deferred-content>' + match[4] + '</template>' + match[5];
-    const id = match[3]!, entry = WORKBENCH_SURFACE_CATALOG.find(plugin => plugin.project_plugin_id === id);
+    const id = match[3]!, entry = WORKBENCH_SURFACE_CATALOG.find(plugin => plugin.manifest.plugin_uuid === id);
     const source = entry && stagedFrameSource(view, entry.manifest.plugin_uuid), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
-    return renderPluginFrameSurface(html, id, (titles[id] ?? entry?.manifest.name ?? id), true, settings, id, source?.mount, entry?.manifest.plugin_uuid, source?.producer, Boolean(source));
+    return renderPluginFrameSurface(html, id, (titles[id] ?? entry?.manifest.name ?? uiText.text("workbench.immersive-shell.plugin")), true, settings, id, source?.mount, entry?.manifest.plugin_uuid, source?.producer, Boolean(source));
   };
   return (html: string): string => defer(html).replace(/^(\s*<[a-z][^>]*\bdata-work-surface="([^"]+)"[^>]*)(>)/u,
     (tag, start: string, id: string, close: string) => Object.hasOwn(summaries, id) ? `${start} data-work-surface-description="${escapeHtml(summaries[id]!.summary)}"${close}` : tag);
@@ -95,7 +95,7 @@ export interface WorkbenchShellPageView {
   team_composer_drafts?: true;
   /**
    * Directory panels rendered by Plugins the Host is actually running, keyed by
-   * project plugin id.
+   * plugin UUID.
    *
    * This is the seam between a Plugin composed at build time and one started by
    * Plugin Runtime: a Plugin that is running supplies its own panel here, and
@@ -142,7 +142,7 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   /** The top strip's first place, 「项目 › 项目主页」, and its list of projects and pages. */
   renderProjectCorner(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string): string;
   /** The model a plugin's declared stage is drawn with, from this page's view. */
-  stageModel(projectPluginId: string, view: TView, owner: string): unknown;
+  stageModel(projectPluginId: string, view: TView): unknown;
   appearance?: WorkbenchAppearancePorts;
   projectDeletionLabels?(projectId: string): readonly string[];
 }
@@ -180,13 +180,12 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
   const offered = [
     ...railEntries(enabledPlugins, directory),
     ...islandEntries(enabledPlugins, directory),
-    ...HOST_FRAMED_SURFACES.map(surface => ({ surface: surface.project_plugin_id })),
+    ...HOST_FRAMED_SURFACES.map(surface => ({ surface: surface.manifest.plugin_uuid })),
   ];
-  const requestedId = directory.find(entry => entry.id === requested)?.plugin_id;
   const contributions = requested
     ? [
-        view.plugin_stage_views?.[`project:${requestedId}`],
-        ...(view.plugin_stage_views ? HOST_FRAMED_SURFACES : WORKBENCH_SURFACE_CATALOG).filter(entry => entry.project_plugin_id === requested).flatMap(entry => entry.workbench.contributions),
+        view.plugin_stage_views?.[`project:${requested}`],
+        ...(view.plugin_stage_views ? HOST_FRAMED_SURFACES : WORKBENCH_SURFACE_CATALOG).filter(entry => entry.manifest.plugin_uuid === requested).flatMap(entry => entry.workbench.contributions),
       ]
     : [];
   const requestedMain = Boolean(
@@ -246,7 +245,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   const bootstrap = parts?.bootstrap;
   return `
   ${renderIconSprite()}
-  ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id))], offered.map(entry => entry.surface), places)}
+  ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.plugin_id === surface.plugin_id))], offered.map(entry => entry.surface), places)}
   ${renderPluginTabTitlesData(pluginTabTitles(directory))}
   <div class="app">
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
@@ -317,7 +316,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       rendered: view.plugin_stage_surfaces ?? [],
       unavailable: (view.unavailable_plugin_stages ?? []).map(stage => stage.surface),
       page_owner: view.page_owner,
-      model: (key, owner) => stageModel(key, view, owner),
+      model: key => stageModel(key, view),
     });
     // What the Runtimes run in this project, as their Manifests declare it; a page drawn with no Runtime reads the built-in catalog.
     const directory = pluginDirectoryFor(view.plugin_directory);

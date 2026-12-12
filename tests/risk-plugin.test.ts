@@ -250,7 +250,7 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   const context = await call<{ title: string; content: string; open: { surface: string; id: string } }>(riskSearchActions.subject, { subject_id: risk.risk_id }, reader);
   assert.equal(context.title, "上线延期");
   assert.match(context.content, /依赖的接口未就绪/);
-  assert.deepEqual(context.open, { surface: "risk", id: risk.risk_id });
+  assert.deepEqual(context.open, { surface: RISK_PLUGIN_ID, id: risk.risk_id });
   type Body = { content: string; next_cursor: string | null; truncated: boolean };
   const subject_id = risk.risk_id;
   const first = await call<Body>(riskSearchActions.subject, { subject_id, page_size: 1 }, reader);

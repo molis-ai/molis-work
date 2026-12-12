@@ -66,7 +66,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   assert.throws(() => { (platform.permissions as unknown[]).push({ permission: "storage:private", reason: "late" }); }, TypeError);
   assert.equal(seen.self, definition, "the plugin's method ran with `this` as its own object");
 
-  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { project_plugin_id: "frozen-probe", manifest })!;
+  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { manifest })!;
   assert.ok(owner, "the running instance owns its stage");
   assert.equal(owner.entry.manifest, platform, "the owner is judged on the platform's copy");
   const record = runtime.get(owner.install_id);
@@ -81,7 +81,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   assert.equal(supervisor.manifest(ID), platform, "the running instance keeps the same Manifest");
   assert.equal(JSON.stringify(platform), before, "and its content");
   assert.doesNotThrow(() => owner.assertCurrent(), "the owner fence still holds");
-  const again = captureRuntimeStageOwner({ runtime, supervisor }, "project", { project_plugin_id: "frozen-probe", manifest: platform })!;
+  const again = captureRuntimeStageOwner({ runtime, supervisor }, "project", { manifest: platform })!;
   assert.equal(again.install_id, owner.install_id);
   assert.equal(again.producer, owner.producer, "the same owner is judged");
   assert.deepEqual(runtime.get(owner.install_id), record, "the install record is unchanged");
@@ -101,7 +101,7 @@ test("T402 a declaration that is not plain data is not copied, and the fence kee
   assert.equal(supervisor.manifest(ID), manifest, "the platform reads the caller's object as before");
   assert.equal(isFrozenRegisteredManifest(manifest), false);
   assert.equal(Object.isFrozen(manifest), false, "nothing is frozen");
-  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { project_plugin_id: "frozen-probe", manifest })!;
+  const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { manifest })!;
   assert.doesNotThrow(() => owner.assertCurrent());
   label = "Changed after capture";
   assert.throws(() => owner.assertCurrent(), code("actions.provider_changed"), "a changed serialization is still refused");

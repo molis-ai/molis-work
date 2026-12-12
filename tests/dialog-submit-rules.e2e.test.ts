@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -19,7 +20,6 @@ import { TITLES, seedLongChinese, writeLongChinese } from "./fixtures/chinese-wa
 // nothing and each dialog can be submitted as often as the audit likes. The audits are checked on dialogs written for the
 // purpose (one that works, one that breaks each rule) so they cannot pass by reading nothing.
 
-const SCREENS = ["project", "todo", "pages", "issues", "workflows", "form", "ppt", "goals", "project-settings"];
 /** The plugins whose detail view (what the first long item opens into) has its own rename, delete and publish buttons. */
 const DETAILS = ["todo", "pages", "issues", "workflows", "form", "ppt", "goals"];
 /** Besides create, rename and delete: what the deck's "from text" outline and a workflow's "start a run" ask for a dialog with. */
@@ -96,11 +96,14 @@ async function setUp(t: TestContext) {
     void command("Page.handleJavaScriptDialog", { accept: event.type === "beforeunload" }, session).catch(() => undefined);
   }));
   // Each plugin runs in its own isolated frame: its dialogs are read and pressed there (the walk reads the shell and the frame).
-  const views: Record<string, View> = Object.fromEntries(await Promise.all(SCREENS.filter((id) => pluginSurfaceClients().some((client) => client.id === id))
+  const views: Record<string, View> = Object.fromEntries(await Promise.all(DETAILS.map(builtinPluginUuid).filter((id) => pluginSurfaceClients().some((client) => client.id === id))
     .map(async (id) => [id, await pluginFrameBrowser(t, browser, id)])));
-  const content = async (path: string) => {
+  const viewFor = (path: string) => {
     const id = new URL(path, origin).searchParams.get("openPlugin");
-    const child = id ? views[id] : undefined; if (!child) return null;
+    return id ? views[id] : undefined;
+  };
+  const content = async (path: string) => {
+    const child = viewFor(path); if (!child) return null;
     await child.waitFor("document.querySelector('[data-work-surface]')"); return child;
   };
   await browser.setViewport(1280, 900);
@@ -109,16 +112,18 @@ async function setUp(t: TestContext) {
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
   const opened = await writeLongChinese(evaluate, projectId!);
-  const screens = [...SCREENS.map((id): [string, string] => [id, `/projects/${projectId}/${id === "project" ? "" : `?openPlugin=${id}`}`]),
-    ...DETAILS.filter((id) => opened[id]).map((id): [string, string] => [`${id} detail`, `/projects/${projectId}/?openPlugin=${id}&openItem=${encodeURIComponent(opened[id]!)}`]),
+  const screens: [string, string][] = [["project", `/projects/${projectId}/`],
+    ...DETAILS.map((name): [string, string] => [name, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(name)}`]),
+    ["project-settings", `/projects/${projectId}/?openPlugin=project-settings`],
+    ...DETAILS.filter((id) => opened[id]).map((id): [string, string] => [`${id} detail`, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(id)}&openItem=${encodeURIComponent(opened[id]!)}`]),
     ["project settings", `/projects/${projectId}/settings`]];
   // What the walk cannot press: a deck or a form is opened by its row before the dialogs it has can be asked for.
   const direct: Array<[where: string, path: string, steps: string[]]> = [
-    ["ppt deck 「从文字生成大纲」", `/projects/${projectId}/?openPlugin=ppt`, ["[data-ppt-id]", "[data-ppt-outline-open]"]],
-    ["ppt deck 「删除」", `/projects/${projectId}/?openPlugin=ppt`, ["[data-ppt-id]", "details:has([data-ppt-delete]) > summary", "[data-ppt-delete]"]],
-    ["form 「删除」", `/projects/${projectId}/?openPlugin=form`, ["[data-form-id]", "details:has([data-form-delete]) > summary", "[data-form-delete]"]],
+    ["ppt deck 「从文字生成大纲」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("ppt")}`, ["[data-ppt-id]", "[data-ppt-outline-open]"]],
+    ["ppt deck 「删除」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("ppt")}`, ["[data-ppt-id]", "details:has([data-ppt-delete]) > summary", "[data-ppt-delete]"]],
+    ["form 「删除」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("form")}`, ["[data-form-id]", "details:has([data-form-delete]) > summary", "[data-form-delete]"]],
   ];
-  return { browser: { ...browser, content }, views, screens, direct, names: TITLES.map((title) => title.slice(0, 10)) };
+  return { browser: { ...browser, content }, viewFor, screens, direct, names: TITLES.map((title) => title.slice(0, 10)) };
 }
 
 /** Opens a dialog by pressing the selectors in turn (each once it is shown), as a person would, and reads it while it is open. */
@@ -324,14 +329,14 @@ const SYNTHETIC = (how: "good" | "twice" | "closes" | "silent" | "cancelFirst", 
 
 test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 3_600_000 }, async (t) => {
   const set = await setUp(t); if (!set) return;
-  const { browser, views, screens, direct, names } = set;
+  const { browser, viewFor, screens, direct, names } = set;
   const seen = { dialogs: [] as string[], presses: 0 };
   const leaks: string[] = [];
   const requests = await refusingChanges(browser);
   const read = focusLoop(browser, seen, leaks);
   try {
-    await walkLayers(browser, screens as [string, string][], names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, views[one[1].match(/openPlugin=(\w+)/)![1]]!, one, read);
+    await walkLayers(browser, screens, names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
+    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, read);
   } finally { await requests.stop(); }
   t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
   for (const line of seen.dialogs) t.diagnostic(line);
@@ -364,11 +369,11 @@ test("VUX-29: the focus check notices a dialog shown without showModal and passe
 
 test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit keeps the dialog, what was typed and says why", { timeout: 3_600_000 }, async (t) => {
   const set = await setUp(t); if (!set) return;
-  const { browser, views, screens, direct, names } = set;
+  const { browser, viewFor, screens, direct, names } = set;
   const audit = await submitAudit(browser);
   try {
-    await walkLayers(browser, screens as [string, string][], names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, views[one[1].match(/openPlugin=(\w+)/)![1]]!, one, audit.read);
+    await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
+    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, audit.read);
   } finally { await audit.stop(); }
   const { result } = audit;
   t.diagnostic(`dialogs submitted: ${result.submitted}; refused with something typed: ${result.refusedWithInput}`);
@@ -431,10 +436,10 @@ const BACKDROP = String.raw`(() => { const dialog = document.createElement('dial
 test("VUX-29: while a plugin's modal dialog is open the workbench outside its frame is covered like a dialog's backdrop, and only then", { timeout: 300_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded", seedLongChinese); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
-  const view = await pluginFrameBrowser(t, browser, "todo");
+  const view = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   await browser.setViewport(1280, 900);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
   await command("Page.bringToFront", {}, sessionId);
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
   await view.waitFor("document.querySelector('[data-work-surface]')");
@@ -469,11 +474,11 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
 
   // Hidden frame: the cover goes with it (the workbench is not left dimmed behind a page nobody sees).
   await open(); await settle(true);
-  await evaluate("document.querySelector('section[data-work-surface=todo]').hidden = true");
+  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = true`);
   const covers = () => evaluate<number>("document.querySelectorAll('.mw-modal-cover').length");
   for (let wait = 0; wait < 40 && await covers(); wait++) await pause(100);
   assert.equal(await covers(), 0, "a hidden frame leaves nothing covered");
-  await evaluate("document.querySelector('section[data-work-surface=todo]').hidden = false");
+  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = false`);
 
   // Motion allowed: the cover fades in (an animation is running or has just run), as the backdrop of a dialog does.
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);

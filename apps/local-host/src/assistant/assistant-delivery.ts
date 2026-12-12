@@ -127,8 +127,8 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   const line = (...parts: string[]) => parts.join(DOT);
   const group = (title: string, items: string[], attrs = "") => items.length
     ? `<div${attrs}><p class="mw-receipt__who">${esc(title)}</p><ul class="mw-tray__list">${items.map(item => `<li>${item}</li>`).join("")}</ul></div>` : "";
-  const change = (item: DeliveryNote["changes"][number]) => esc(say("workbench.assistant-delivery.change") + item.target + DOT + (item.state === "completed" ? say("workbench.assistant-delivery.edited") : item.state === "failed" ? say("workbench.assistant-delivery.not-finished") : say("workbench.assistant-delivery.result-unconfirmed")));
-  const part = (item: DeliveryNote["subtasks"][number]) => esc(say("workbench.assistant-delivery.sub-task") + item.title + DOT + states[item.state]);
+  const change = (item: DeliveryNote["changes"][number]) => esc(say("workbench.assistant-delivery.change", { target: item.target, state: item.state === "completed" ? say("workbench.assistant-delivery.edited") : item.state === "failed" ? say("workbench.assistant-delivery.not-finished") : say("workbench.assistant-delivery.result-unconfirmed") }));
+  const part = (item: DeliveryNote["subtasks"][number]) => esc(say("workbench.assistant-delivery.sub-task", { title: item.title, state: states[item.state] }));
   const ended = (item: DeliveryNote["subtasks"][number]) => item.state === "completed" || item.state === "failed" || item.state === "stopped";
   const unsure = (item: DeliveryNote["changes"][number]) => item.state !== "completed" && item.state !== "failed";
   const result = (item: DeliveryResult) => {
@@ -137,17 +137,17 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
     return word ? line(name, esc(word)) : name;
   };
   const recorded = note.supplements.map(one => line(supplement(one), esc(say(FACT[one.state])),
-    ...one.about ? [esc(say("workbench.assistant-delivery.corrects") + (one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text)))] : [],
-    ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about") + say(QUESTION[question.state])))));
-  const claimed = note.steps.map(item => esc(say("workbench.assistant-delivery.step-ai-reports") + clip(item.text, 80) + DOT + stepWords[item.state]));
+    ...one.about ? [esc(say("workbench.assistant-delivery.corrects", { target: one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text) }))] : [],
+    ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) })))));
+  const claimed = note.steps.map(item => esc(say("workbench.assistant-delivery.step-ai-reports", { text: clip(item.text, 80), state: stepWords[item.state] })));
   const missing = [
     ...note.supplements.filter(one => one.state !== "read" && one.state !== "withdrawn").map(one => line(supplement(one), esc(say(FACT[one.state])))),
     ...note.supplements.flatMap(one => one.questions.filter(question => question.state === "open" || question.state === "unresolved")
-      .map(question => line(supplement(one), esc(say("workbench.assistant-delivery.question-about") + say(QUESTION[question.state]))))),
+      .map(question => line(supplement(one), esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) }))))),
     ...note.subtasks.filter(item => !ended(item)).map(part),
     ...note.changes.filter(unsure).map(change),
-    ...note.results.filter(item => item.state === "missing" || item.state === "unavailable").map(item => esc(say("workbench.assistant-delivery.result-that-can-t-be-read") + item.title + DOT + resultState(item, say))),
-    ...note.queue === null ? [] : note.queue.length ? note.queue.map(item => esc(say("workbench.assistant-delivery.waiting-queue") + quoted(item.text))
+    ...note.results.filter(item => item.state === "missing" || item.state === "unavailable").map(item => esc(say("workbench.assistant-delivery.result-that-can-t-be-read", { title: item.title, state: resultState(item, say) }))),
+    ...note.queue === null ? [] : note.queue.length ? note.queue.map(item => esc(say("workbench.assistant-delivery.waiting-queue", { text: quoted(item.text) }))
       + (item.source === "host" ? DOT + esc(say("workbench.assistant-delivery.written-molis")) : item.source === "peer" ? DOT + esc(say("workbench.assistant-delivery.written-another-session")) : "")) : [esc(say("workbench.assistant-delivery.nothing-waiting-queue"))],
   ];
   const title = note.end === "completed" ? say("workbench.assistant-delivery.latest-turn-has-ended") : note.end === "failed" ? say("workbench.assistant-delivery.latest-turn-failed") : say("workbench.assistant-delivery.latest-turn-was-stopped");

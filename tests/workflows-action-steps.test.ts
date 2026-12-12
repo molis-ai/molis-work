@@ -30,6 +30,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   seed.close();
 
   // A plugin the Host code knows nothing about: its manifest and handler are all it takes.
+  const TICKETS_PLUGIN_ID = "3d929e86-b096-4214-b2d1-5ff786680be5";
   const tickets: { title: string; detail: string; priority: string }[] = [];
   let failNext = false;
   let pauseTicket: (() => Promise<void>) | undefined;
@@ -44,7 +45,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", operation: "command",
     action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], result_view: { summary: "工单已创建", title_pointer: "/missing_title", text_pointer: "/note",
-        link: { label: "打开工单", href_template: "/projects/{project_id}/?openPlugin=tickets&openItem={/ticket_id}" } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
+        link: { label: "打开工单", href_template: `/projects/{project_id}/?openPlugin=${TICKETS_PLUGIN_ID}&openItem={/ticket_id}` } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
         priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"] },
       output_schema: { type: "object", properties: { ticket_id: { type: "integer" }, note: { type: "string" }, trace: { type: "string" } }, required: ["ticket_id"] },
       undo: { capability_id: "fixture.tickets.discard", input: { ticket_id: "ticket_id" } } } },
@@ -79,7 +80,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
     async () => ({ ok: true as const }));
-  const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", name: "工单",
+  const plugin = definePlugin({ manifest: { plugin_uuid: TICKETS_PLUGIN_ID, name: "工单",
     publisher: { publisher_id: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition, discard.definition, note.definition, unnote.definition] },
@@ -120,7 +121,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(tickets, [{ title: "工单：导出失败", detail: "客户的周报导出一直失败。", priority: "high" }]);
     // B-1: a step keeps the whole result it was given, however long (no 20 KB cut-off); the next step and the run page read all of it.
     assert.deepEqual(afterTicket.steps[1]!.result, { ticket_id: 1, note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) });
-    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1500), link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=tickets&openItem=1` } });
+    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1500), link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=${TICKETS_PLUGIN_ID}&openItem=1` } });
     const reopened = openWorkflowsStore(home, PROJECT);
     try {
       const stored = reopened.instance(run.instance_id).steps[1]!;

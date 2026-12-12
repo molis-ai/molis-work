@@ -1,3 +1,4 @@
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,7 +23,8 @@ import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service
  * project that is not open is named as not searched and never opened for the query.
  */
 
-const kinds = [{ kind: "note", title: "笔记", surface: "notes" }];
+const NOTES_PLUGIN_ID = testPluginUuid("notes");
+const kinds = [{ kind: "note", title: "笔记", surface: NOTES_PLUGIN_ID }];
 const entries = defineSearchEntriesAction("notes.search.entries", kinds, "笔记", ["notes:read"]);
 const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
 const permissions = ["notes:read", "search:read"];
@@ -39,11 +41,11 @@ const others: Record<string, (project_id: string | null) => ActionCallContext> =
 
 function notes(service: ActionService, project_id: string, title: string) {
   service.registerProvider({
-    provider: { provider_id: "notes", plugin_id: "notes", title: "笔记插件", kind: "plugin", project_id },
+    provider: { provider_id: NOTES_PLUGIN_ID, plugin_id: NOTES_PLUGIN_ID, title: "笔记插件", kind: "plugin", project_id },
     definitions: [{ ...entries, action: { ...entries.action, search_source: { ...entries.action.search_source!, refresh: {} } } }, reader],
     handlers: [
       bindSearchEntriesHandler(entries, () => [{ subject: { kind: "note", id: project_id + "-1" }, revision: "1", title, summary: "", updated_at: null,
-        content: "context" as const, open: { surface: "notes", id: project_id + "-1" } }]),
+        content: "context" as const, open: { surface: NOTES_PLUGIN_ID, id: project_id + "-1" } }]),
       { ...reader, handle: (_caller, input) => subjectContext({ subject: { kind: "note", id: (input as { subject_id: string }).subject_id }, revision: "1", title, content: title + " 正文" }) },
     ],
   });
@@ -84,7 +86,7 @@ test("S-search-cross-project BLIND-21 the person's ⌘K finds every open project
   const other = answer.hits.find(hit => hit.project_id === "b")!;
   const opened = await f.search.open({ client: f.actions, caller: person("a") }, { hit_id: other.hit_id });
   assert.equal(opened.state, "ok");
-  assert.deepEqual(opened.state === "ok" && opened.open, { surface: "notes", id: "b-1" });
+  assert.deepEqual(opened.state === "ok" && opened.open, { surface: NOTES_PLUGIN_ID, id: "b-1" });
   // A project closed since the query is not opened to answer it either.
   f.open.delete("b");
   const closed = await f.search.open({ client: f.actions, caller: person("a") }, { hit_id: other.hit_id });

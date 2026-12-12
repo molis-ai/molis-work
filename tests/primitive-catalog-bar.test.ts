@@ -1,3 +1,4 @@
+import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -18,7 +19,7 @@ installHostUiText();
 // The backbone is what the Manifests declare (`rail: "core"`, W5-02 PG-074), the plugins a new project starts with, before any
 // personal plugin is added.
 const BACKBONE = railEntries(builtinPluginDirectory().map(entry => entry.plugin_id)).filter(entry => entry.rail === "core").map(entry => entry.id);
-const studio = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder");
+const studio = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === BUILDER_PLUGIN_ID);
 assert.ok(studio, "the build registers the Plugin Studio surface");
 
 const tiles = (html: string) => [...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!);
@@ -39,7 +40,7 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
   // The plugin studio is the platform's framed surface (47-1 C), in every project: the rail never draws it as a tile, and the
   // switcher's head carries it as its own 创作台 button (renderPickerExtend), read from its declaration.
   assert.ok(!tiles(html).includes(studio.manifest.plugin_uuid), "the plugin studio is not a rail tile");
-  assert.match(html, new RegExp(`class="[^"]*plugin-picker-extend-btn[^"]*"[^>]*data-plugin-id="${studio.manifest.plugin_uuid}"[^>]*data-work-surface-open="plugin-builder"`), "the studio is the picker's 创作台 button");
+  assert.match(html, new RegExp(`class="[^"]*plugin-picker-extend-btn[^"]*"[^>]*data-plugin-id="${studio.manifest.plugin_uuid}"[^>]*data-work-surface-open="${BUILDER_PLUGIN_ID}"`), "the studio is the picker's 创作台 button");
   for (const id of enabled) if (directory.includes(id)) assert.ok(bright.includes(id), `${id} is an enabled directory plugin and is drawn bright`);
   assert.deepEqual(grey.slice().sort(), directory.filter(id => !enabled.has(id)).sort(),
     "the grey cells are exactly the directory's plugins the sample project has not added");
@@ -81,10 +82,10 @@ test("VUX-55 VUX-58: every native built-in plugin manifest declares valid biling
   const readKey = (ref: unknown): string[] => (ref && typeof ref === "object" && "key" in ref && typeof (ref as { key?: unknown }).key === "string") ? [(ref as { key: string }).key] : [];
   for (const entry of declared) {
     const help = entry.manifest.ui.help;
-    assert.ok(help && help.topics.length > 0, `${entry.project_plugin_id}: manifest.ui.help must be declared`);
-    assert.deepEqual(uiHelpDeclarationProblems(entry.manifest), [], `${entry.project_plugin_id}: ui.help must pass SDK validation`);
-    const surfacePackage = ({ "plugin-builder": "horizontal/plugin-studio", shelf: "modules/shelf" } as Record<string, string>)[entry.project_plugin_id];
-    const locales = HOST_FRAMED_SURFACES.includes(entry as typeof HOST_FRAMED_SURFACES[number]) ? `../${surfacePackage}/locales` : `../plugins/native/${entry.project_plugin_id}/locales`;
+    assert.ok(help && help.topics.length > 0, `${entry.manifest.ui.locales!.text_prefix!}: manifest.ui.help must be declared`);
+    assert.deepEqual(uiHelpDeclarationProblems(entry.manifest), [], `${entry.manifest.ui.locales!.text_prefix!}: ui.help must pass SDK validation`);
+    const surfacePackage = ({ "plugin-builder": "horizontal/plugin-studio", shelf: "modules/shelf" } as Record<string, string>)[entry.manifest.ui.locales!.text_prefix!];
+    const locales = HOST_FRAMED_SURFACES.includes(entry as typeof HOST_FRAMED_SURFACES[number]) ? `../${surfacePackage}/locales` : `../plugins/native/${entry.manifest.ui.locales!.text_prefix!}/locales`;
     const zhPath = new URL(`${locales}/zh.json`, import.meta.url);
     const enPath = new URL(`${locales}/en.json`, import.meta.url);
     const zh = JSON.parse(readFileSync(zhPath, "utf8")).messages as Record<string, unknown>;
@@ -103,8 +104,8 @@ test("VUX-55 VUX-58: every native built-in plugin manifest declares valid biling
       for (const key of keys) {
         const hasZh = key.startsWith("common.") ? Object.hasOwn(wbZh, key) : Object.hasOwn(zh, key);
         const hasEn = key.startsWith("common.") ? Object.hasOwn(wbEn, key) : Object.hasOwn(en, key);
-        assert.ok(hasZh, `${entry.project_plugin_id}: missing zh key ${key}`);
-        assert.ok(hasEn, `${entry.project_plugin_id}: missing en key ${key}`);
+        assert.ok(hasZh, `${entry.manifest.ui.locales!.text_prefix!}: missing zh key ${key}`);
+        assert.ok(hasEn, `${entry.manifest.ui.locales!.text_prefix!}: missing en key ${key}`);
       }
     }
   }
@@ -117,7 +118,7 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
     "Generated App",
     true,
     false,
-    "plugin-builder",
+    BUILDER_PLUGIN_ID,
     undefined,
     undefined,
     undefined,
@@ -126,7 +127,7 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
   );
   assert.doesNotMatch(installedHtml, /data-plugin-help|data-mw-help-declaration/u, "installed plugin frame must not inherit plugin-builder ui.help");
   // 47-1 C: the studio is the platform's framed surface, not a catalog plugin, and its own frame still carries the help its Manifest declares.
-  const studioHtml = renderPluginFrameSurface('<main class="as-page"></main>', "plugin-builder", "Plugin Studio", true, false, "plugin-builder", undefined, studio.manifest.plugin_uuid);
+  const studioHtml = renderPluginFrameSurface('<main class="as-page"></main>', BUILDER_PLUGIN_ID, "Plugin Studio", true, false, BUILDER_PLUGIN_ID, undefined, studio.manifest.plugin_uuid);
   assert.match(studioHtml, /<script type="application\/json" data-plugin-help>/u, "the studio frame carries its declared help");
   assert.ok(studioHtml.includes(JSON.stringify(studio.manifest.ui.help).replaceAll("<", "\\u003c")), "the help is the studio Manifest's own");
 

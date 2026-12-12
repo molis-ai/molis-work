@@ -1,3 +1,4 @@
+import { ISSUES_PLUGIN_ID } from "./actions.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -104,6 +105,6 @@ export const issuesSync: PluginSyncDeclaration = {
   protocol_version: 1,
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "issues",
-      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "issues", project: false, record: 1 } },
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: ISSUES_PLUGIN_ID, project: false, record: 1 } },
       title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesCollection.tracking }],
 };

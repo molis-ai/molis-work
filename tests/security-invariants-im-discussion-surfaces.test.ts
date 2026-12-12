@@ -186,7 +186,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     const open = { views: [views[0]], click: { owner_plugin_id: row.owner,
       target: { kind: "object", subject: row.subject, installation: row.installation } } };
     const opened = await discussion(async () => json<{ owner_plugin_id: string; shell_key: string; item_id: string; installation: unknown }>(await post(surfaces, open)));
-    assert.deepEqual([opened.owner_plugin_id, opened.shell_key, opened.item_id, opened.installation], [row.owner, "ppt", deck.id, row.installation]);
+    assert.deepEqual([opened.owner_plugin_id, opened.shell_key, opened.item_id, opened.installation], [row.owner, builtinPluginUuid("ppt"), deck.id, row.installation]);
     assert.equal(deckReads, 3, "the click reuses the current request's fresh proof: " + readSources.join(" || "));
     const count = (db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n;
     withdraw = true;

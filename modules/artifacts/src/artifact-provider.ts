@@ -1,7 +1,5 @@
 /** The 成果 plugin's id: the owner of the 成果库's page and the project key's shell, until that shell goes (PG-077 step 2). */
 export const ARTIFACTS_PLUGIN_ID = "system.artifacts";
-/** What the project database stores for this provider. */
-export const ARTIFACTS_PROJECT_PLUGIN_ID = "artifacts";
 /**
  * The id the 成果库's actions are called by. The 成果库 is the platform's own provider (`kind: "system"`); the id is the one it
  * had as a plugin, so MCP grants, workflow references and the search index, which all name the provider by id, stay as they are.

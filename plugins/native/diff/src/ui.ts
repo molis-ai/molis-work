@@ -1,3 +1,4 @@
+import { DIFF_PLUGIN_ID } from "./manifest.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -41,7 +42,6 @@ export function renderDiffComparison(model: DiffUiModel): string {
 export const diffUiDescriptor: UiContributionDeclaration = {
   contribution_id: DIFF_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "diff",
   label: "Diff",
   surfaces: [
     { surface_id: "comparison", target_slot_id: "workbench.main", format: "declarative-html" },
@@ -59,6 +59,6 @@ export const diffUiContribution: UiContribution<DiffUiModel | CompanionStageMode
 
 /** Diff's stage in the project page: a refresh, a way to the materials, and the comparison the page's client fills. */
 export function renderDiffStage(_model: CompanionStageModel): string {
-  return renderCompanionListStage({ surface: "diff", label: "Diff", refresh: uiText.text("diff.stage.refresh"),
+  return renderCompanionListStage({ surface: DIFF_PLUGIN_ID, label: "Diff", refresh: uiText.text("diff.stage.refresh"),
     materials: uiText.text("diff.stage.open-materials") });
 }

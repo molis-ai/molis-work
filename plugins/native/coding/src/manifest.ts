@@ -33,13 +33,11 @@ import { CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { codingSync } from './session-replication.js';
 import { codingBackgroundTasks } from "./home-background.js";
 import { codingWorkEventsAction } from "./work-events.js";
-import { codingResultDocument } from "./contract.js";
+import { CODING_PLUGIN_ID, codingResultDocument } from "./contract.js";
 import { CODING_DATABASE } from "./database.js";
 
 import { codingPresentation, codingPresentationActions } from "./presentation.js";
-export const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-/** What the project database stores for this Plugin. */
-export const CODING_PROJECT_PLUGIN_ID = "coding";
+export { CODING_PLUGIN_ID };
 
 /**
  * Coding's declarations.
@@ -58,7 +56,7 @@ export const CODING_PROJECT_PLUGIN_ID = "coding";
 export const codingManifest: PluginManifest = {
   prompts: codingPrompts,
   plugin_uuid: CODING_PLUGIN_ID,
-  name: "Coding",
+  name: "Coding", name_text: { key: "coding.directory.name" },
   sync: codingSync,
   summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },
   memory_scene: "coding",

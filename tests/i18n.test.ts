@@ -12,7 +12,7 @@ import { pagePack, pageTextScript } from "./fixtures/page-text.js";
 
 installHostUiText();
 const builtin = (id: string) => {
-  const reader = registeredBuiltinText(BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === id)!.manifest);
+  const reader = registeredBuiltinText(BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.ui.locales!.text_prefix === id)!.manifest);
   assert.ok(reader, id);
   return reader;
 };

@@ -79,4 +79,13 @@ test("CPK-06: prompt edits go out to a file and back row by row; a file written 
   assert.deepEqual(out.overrides.map(row => [row.owner_id, row.prompt_id, row.body]), [[prompt.ref.owner_id, prompt.ref.prompt_id, body]]);
   const again = await h.invoke<Preview>(promptOverrideActions.preview, { file: out });
   assert.equal(again.rows[0]!.status, "same");
+
+  const first = { ...out.overrides[0]!, body: "先核实原资料" }, second = { ...first, body: "请检查日期" };
+  const choices = await h.invoke<Preview>(promptOverrideActions.preview, { file: { ...out, overrides: [first, first, second] } });
+  assert.equal(choices.rows.length, 3, "the preview includes every row, including repeats");
+  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: choices.preview_id, row_ids: choices.rows.map(row => row.row_id) }), rejects("actions.input_invalid"));
+  const selected = await h.invoke<{ applied: Array<{ key: string; revision: number }> }>(promptOverrideActions.confirm, { preview_id: choices.preview_id, row_ids: [choices.rows[0]!.row_id, choices.rows[1]!.row_id] });
+  assert.deepEqual(selected.applied, [{ key: done.applied[0]!.key, revision: done.applied[0]!.revision + 1 }]);
+  const exported = await h.invoke<PromptOverridesFile>(promptOverrideActions.export, {});
+  assert.deepEqual(exported.overrides.map(row => row.body), [first.body]);
 });

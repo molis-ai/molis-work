@@ -240,7 +240,7 @@ fn status_for_with_refresh(
     #[cfg(not(target_os = "macos"))]
     let access: Result<String, String> = {
         let _ = on_refresh;
-        Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
+        Err(text(words::OTHER_PLATFORM_FOLDER_AUTHORIZATION).into())
     };
     match access {
         Ok(path) => DirectoryStatus {
@@ -329,7 +329,7 @@ pub async fn context_directory_authorize(
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (app, window, records);
-            Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
+            Err(text(words::OTHER_PLATFORM_FOLDER_AUTHORIZATION).into())
         }
     })
     .await
@@ -422,7 +422,7 @@ pub async fn context_directory_preview(
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (app, window, record, offset);
-            Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
+            Err(text(words::OTHER_PLATFORM_FOLDER_AUTHORIZATION).into())
         }
     })
     .await
@@ -555,7 +555,7 @@ pub async fn context_directory_stage(
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (record, journey, file);
-            Err(text(words::FOLDERS_FOLDER_AUTHORIZATION_CURRENTLY_AVAILABLE_ONLY).into())
+            Err(text(words::OTHER_PLATFORM_FOLDER_AUTHORIZATION).into())
         }
     })
     .await

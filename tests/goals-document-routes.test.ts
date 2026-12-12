@@ -188,7 +188,7 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
     assert.equal((html.match(/<\/?html\b/giu) ?? []).length, 2);
     assert.equal((html.match(/<\/?body\b/giu) ?? []).length, 2);
     assert.match(html, /data-refresh-tree-chrome/u);
-    assert.match(html, /<section data-document-pane><section data-work-surface="goals">/u);
+    assert.match(html, new RegExp(String.raw`<section data-document-pane><section data-goal-surface data-work-surface="${builtinPluginUuid("goals")}">`, "u"));
     assert.match(html, /<dialog[^>]+data-create-dialog/u);
     const data = html.match(/<script id="molis-work-data" type="application\/json">([\s\S]*?)<\/script>/u);
     assert.ok(data);
@@ -208,7 +208,7 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
     assert.match(response.headers.get("content-security-policy") ?? "", /default-src/);
     const html = await response.text();
     if (path.endsWith("/CORE")) {
-      const goalsHtml = pluginDocument(html, "goals");
+      const goalsHtml = pluginDocument(html, builtinPluginUuid("goals"));
       assert.match(html, /data-board-view="archive"/);
       assert.match(goalsHtml, /data-goal-view="CORE"/);
       assert.doesNotMatch(goalsHtml, /data-draft-form/);

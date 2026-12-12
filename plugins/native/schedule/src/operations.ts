@@ -227,10 +227,10 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
   let outcome: ScheduledOperationOutcome;
   try { outcome = await executor.invoke(control); }
   catch (error) { control.beforeEffect(); outcome = { state: "unknown", value: error instanceof Error ? error.message : String(error) }; }
-  const text = notificationBody(operationResultText(outcome.value));
+  const text = operationResultText(outcome.value);
   await write(() => {
     control.beforeEffect();
-    if (outcome.state !== "unknown" && (outcome.state === "failed" || run.inbox)) ports.deliver(run, input.due_at, outcome, text);
+    if (outcome.state !== "unknown" && (outcome.state === "failed" || run.inbox)) ports.deliver(run, input.due_at, outcome, notificationBody(text));
     control.beforeEffect();
     saveScheduledOperationOccurrence(db, { ...occurrence, startedAt: occurrenceAt(db, run, input.due_at)!.startedAt,
       state: outcome.state, detail: { code: "result", result: text }, finishedAt: outcome.state === "unknown" ? null : now().toISOString() });
@@ -255,7 +255,7 @@ function operationResultText(value: unknown): string {
 
 
 /**
- * The result text is also the notification's body, which the notification service takes only non-blank and at most 100000 UTF-16 units: a blank
+ * Only the notification has a budget of 100000 UTF-16 units. A blank
  * one becomes empty (delivered as 「操作已结束」), and a longer one is cut at a whole character and ends with 「…」.
  */
 function notificationBody(text: string): string {

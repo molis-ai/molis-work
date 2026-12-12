@@ -97,6 +97,9 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 - **显示名与多语言 `title_text`**：每个产出类型有非空的 `title`，成果库用它给人看；可同时声明本插件的 `title_text`（`{ "key": "<前缀>.artifacts.type-title" }`，默认语言须提供不超过 80 字的无参单行短句，多语言缺词时按默认语言优雅回退）。
 - **预览**：每个产出类型有 `preview`，指向本 Manifest 里用 `defineArtifactPreviewAction` 定义的预览查询，并用 `bindArtifactPreview` 绑定处理器（Runtime 要求 Manifest 声明的动作都有处理器）。
 - **固定与比较**：对象可以当场固定成新一版的类型写 `pin`，指向 `defineArtifactPinAction` 定义的命令，且只对一种对象（`subject_kinds` 恰好一个）；写了 `pin` 就必须同时写 `compare`（`defineArtifactCompareAction` 的查询），成果库才能告诉人「原文已改」。
+- **固定版本由插件自己存**（第 111 批，[发布与引用设计稿](../../specs/unified-partition-plugins/publish-and-reference.md)）：`pin` 的处理器读出对象此刻的内容，交给 `services.fixedVersions.fix({ object_kind, object_id, artifact_type_id, schema_version, title, content })`。平台算摘要：内容和最新一版相同就答那一版（`created: false`）；不同就按新的版本编号先存正文、再在插件自己的库里记一行（平台自有的 `molis_fixed_versions` 表，插件自己的 SQL 读写不到），然后告诉成果库。不要往对象自己的行上写成果编号或版本号，固定也不改对象的修订号。返回给调用方的是版本编号 `{ version_uuid }`。
+- **读回固定版本**：预览、比较、另存的处理器拿到的成果库记录若是插件自存的（`content_kind: "reference"`），内容不在记录里；把 `services.fixedVersions.readJson` 作为最后一个参数传给 `bindArtifactPreview`、`bindArtifactCompare`、`bindArtifactContinue`，它们会读出内容再交给处理器。自己的版本列表、对比用 `list`、`latest`、`open`。
+- **引用一版一律用版本编号**：别处保存或传递某一版时只存 `ArtifactReference`（`{ version_uuid }`），链接写 `/artifacts/versions/<uuid>`；成果线编号和第几版只用于分组和显示。
 - **继续**：能从一版成果新建对象的插件，用动作的 `intake.accepts` 声明 `kind: "artifact"` 和具体 `artifact_types`，并兑现动作的业务写入。
 - **导入文件**：继续入口在该 `accepts` 条目的 `file` 中声明可读扩展名和已保存的正文要求。匹配结果决定哪些入口可见，执行时仍需动作授权。
 - **都在本插件里**：这些引用只认本 Manifest 的 `actions`，同时核对种类与 `operation`（预览、比较是查询，固定、继续是命令）；指向别的插件的动作、不存在的动作、种类不对的动作都被拒绝。
@@ -169,7 +172,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 成果库固定与发布统一经 `services.artifacts`（`artifacts:write`）完成，分区库一律运行在 SQLite WAL + `synchronous=NORMAL`（原 `databases.partition.pinned_rows` 与跨库回滚日志回退已随 `SLIM-05.1` 退役）；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。尚未换写法的插件仍经 `services.artifacts` 写进成果库（第 111 批过渡，`111-2` 逐个换完后删）。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 

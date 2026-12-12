@@ -63,7 +63,7 @@
     "boundary:test:built": "pnpm --filter @molis-ai/molis-work-test-kit test:built && node --test tests/workbench-registration-boundaries.test.mjs tests/package-owners.test.mjs tests/project-sqlite-driver-boundary.test.mjs tests/plugin-builtin-imports-boundary.test.mjs tests/kernel-contextual-boundary.test.mjs tests/plugin-css-tokens.test.mjs",
     "build:clean": "MOLIS_WORK_BUILD_CLEAN=1 pnpm build",
     "build:all": "pnpm build && pnpm boundary:check && pnpm workspace:build",
-    "build:pty-client": "esbuild apps/workbench/src/terminal-client.ts --bundle --format=iife --platform=browser --minify-whitespace --outfile=dist/web/pty-client.js --loader:.css=text",
+    "build:pty-client": "node scripts/build-pty-client.mjs",
     "typecheck": "pnpm build:migrated-packages && node scripts/machine-slot.mjs run health --label launcher-types -- tsc --noEmit -p tsconfig.json",
     "typecheck:all": "pnpm typecheck && pnpm boundary:check && pnpm workspace:typecheck",
     "test": "pnpm build && pnpm test:run",

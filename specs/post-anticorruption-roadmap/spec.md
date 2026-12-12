@@ -2,7 +2,7 @@
 
 状态：执行中（2026-12-08 更新：第 `113` 批已合入 `main`，第 `113.1` 批按[决定 87](reference/decisions.md#decision-87)在 `batch/113.1-fixes` 完成全量审校整改收口，正式解锁 `110` 及后续批次）。按[决定 85](reference/decisions.md#decision-85)与[决定 86](reference/decisions.md#decision-86)推进：每批开工前强制执行 Step 0 实码拆解与模式评估，按单插件／单独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR），允许对互不重叠目录派并发写手子代理；日常 PR 走 T0/T1 精准测试＋Merge Queue 批合并（摘除日常 `full-suite`），废除手工双刷旧认领板 `#1743`，实时进展以开放／合入的 PR 与自动全景图为准（[泳道并行执行手册](reference/batch-runbook.md)）。各批合入记录见下表与对应批次页，本人验收见各批关联待办。
 
-**当前入口：[批次 01～129 详情](reference/batches/) · [泳道并行执行手册](reference/batch-runbook.md) · [本人试用单](reference/acceptance-01.md)。** 批次文件记排期、前置与合入结果，实时在途工作以开放 PR 为准。
+**当前入口：[批次 01～129 详情](reference/batches/) · [泳道并行执行手册](reference/batch-runbook.md) · [本人试用单](reference/acceptance-01.md)。** 批次文件说明排期、前置和验收要求，在途工作看开放 PR。
 
 **从当前已解锁的前置往下做。** 同一批次下，每个独立交付各占一行；点内容看该项产出和前置，点批次号看共同约束、来源、并行和 UI 要求。批次号保持不变；同批无关的子项不互相等待，有先后的写在该项前置里。每批一个文件：开头「给人讲清楚」用大白话说这批做什么、为什么做，末尾「Goal Prompt」可整段交给执行会话。每项开始前按[需求开发流程](reference/development-workflow.md#kickoff-brief)与[决定 86](reference/decisions.md#decision-86) Step 0 先核实实码并拆小，再切工作树写代码。
 

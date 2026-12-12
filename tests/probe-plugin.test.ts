@@ -1,18 +1,15 @@
-// W4-01 (specs/archive/repository-anti-corruption/slices/w5-02-registry.md §6, RAC-579): the probe in examples/probe-plugin becomes a
-// built-in by its own package alone. In a copy of the repository the test puts it at plugins/native/probe, runs the generator and
-// `pnpm install`, builds the probe and the two apps, and checks that outside the probe only what the generator and pnpm write has
-// changed. A child process in that copy then walks the lifecycle in a one-off Home: enable, discover, invoke (its route and an
-// action), undo, search, the side panel's files, methods; and after the probe's version is raised and rebuilt, the upgrade, disable,
-// revoke and uninstall. The installed half (the same probe installed, not built in) waits for the install service (ac-trust T2).
+// RAC-579 / RAC-792. Run one notes plugin through both distribution paths and compare what the Host exposes.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PROBE = "plugins/native/probe";
@@ -45,25 +42,94 @@ function hostEsbuildBinary(): string | undefined {
   } catch { return undefined; }
 }
 const ESBUILD_BINARY_PATH = hostEsbuildBinary();
-function run(repository: string, command: string, args: readonly string[]) {
+function run(repository: string, command: string, args: readonly string[], home?: string) {
   const result = spawnSync(command, args, { cwd: repository, encoding: "utf8", timeout: 240_000,
-    env: { ...process.env, CI: process.env.CI ?? "", ...(ESBUILD_BINARY_PATH ? { ESBUILD_BINARY_PATH } : {}) } });
+    env: { ...process.env, ...(home ? { MOLIS_WORK_HOME: home } : {}), CI: process.env.CI ?? "", ...(ESBUILD_BINARY_PATH ? { ESBUILD_BINARY_PATH } : {}) } });
   assert.equal(result.status, 0, `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
 }
 const build = (repository: string, project: string) => run(repository, process.execPath, [path.join(repository, "node_modules/typescript/bin/tsc"), "-p", `${project}/tsconfig.json`]);
-/** What one phase of tests/fixtures/probe-lifecycle.mjs saw; the fields the test reads into are typed, the rest are compared whole. */
-type Phase = { [step: string]: unknown; error?: string; project_id: string; database_path: string;
-  installation: { install_id: string; state: string; error: string | null; manifest_digest: string; execution: string } };
-function phase(repository: string, home: string, ...args: string[]) {
-  const stdout = run(repository, process.execPath, ["--disable-warning=ExperimentalWarning", path.join(repository, "tests/fixtures/probe-lifecycle.mjs"), args[0]!, home, ...args.slice(1)]);
-  const seen = JSON.parse(stdout.trim().split("\n").at(-1)!) as Phase;
-  assert.equal(seen.error, undefined, seen.error);
-  return seen;
+
+function buildProbe(repository: string, file: string) {
+  run(repository, process.execPath, ["scripts/build-builtin-plugins.mjs"]);
+  run(repository, process.execPath, [PROBE + "/prepare-package.mjs"]);
+  run(repository, process.execPath, ["tooling/plugin-cli/bin/molis-work-plugin.mjs", "pack", PROBE, file]);
 }
 
-test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks the lifecycle in a one-off Home", { timeout: 600_000 }, () => {
-  const scratch = mkdtempSync(path.join(tmpdir(), "probe-plugin-")), repository = path.join(scratch, "repo"), home = path.join(scratch, "home");
+type Walk = Record<string, unknown>;
+function phase(repository: string, mode: "shipped" | "installed", scratch: string, restart?: Walk): Walk {
+  const home = path.join(scratch, mode);
+  if (!restart) mkdirSync(home);
+  const stdout = run(repository, process.execPath, ["--disable-warning=ExperimentalWarning", "tests/fixtures/probe-lifecycle.mjs",
+    mode, scratch, ...(restart ? [JSON.stringify(restart)] : [])], home);
+  return JSON.parse(stdout.trim().split("\n").at(-1)!);
+}
+
+const id = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const kept = ["kept probe note"];
+const assets = "/assets/molis-work-plugins/";
+const page = "/projects/:project/plugins/" + id;
+const unavailable = (reason: string) => ({ code: "plugin.export_unavailable", reason });
+
+// Each entry names the step that removes it. A changed, new or resolved difference fails the same comparison.
+const KNOWN_DIFFERENCES = {
+  // 4.x — a shipped registration already owns the route before the project enables it.
+  before: { shipped: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [] },
+    installed: { route: 404, code: null, actions: [], methods: [] } },
+  official: { shipped: true, installed: null }, // 4.x
+  chosen: { shipped: true, installed: false }, // 4.x
+  package_digest: { shipped: false, installed: true }, // 4.x
+  stage: { shipped: "/projects/:project/?openSurface=probe", installed: "/projects/:project/?openSurface=" + id }, // 1.3
+  // The workbench supplies one document directly and loads the other from a pinned installation.
+  frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] }, // 3.x
+  style: { shipped: [assets + "probe.css", 200], installed: [assets + "installed-plugin.css", 200] }, // 3.x
+  script: { shipped: [assets + "probe.js", 200], installed: [assets + "installed-plugin.js", 200] }, // 3.x
+  client: { shipped: null, installed: [page + "/client.mjs?v=digest&k=key", 200] }, // 3.x
+  marker: { shipped: { document: true, script: true, module: false }, installed: { document: false, script: false, module: true } }, // 3.x
+  // Re-enabling a shipped registration after uninstall leaves it uninstalled. Only content packages can be exported.
+  export_enabled: { shipped: unavailable("host_build"), installed: unavailable("not_content_package") }, // 4.x
+  reinstalled: { shipped: { status: 404, code: "actions.missing", state: "uninstalled" },
+    installed: { status: 200, notes: kept, state: "running" } }, // 4.x
+  export: { shipped: unavailable("package_missing"), installed: unavailable("not_content_package") }, // 4.x
+};
+
+function differences(shipped: Walk, installed: Walk) {
+  const steps = new Set([...Object.keys(shipped), ...Object.keys(installed)]);
+  return Object.fromEntries([...steps].filter(step => !isDeepStrictEqual(shipped[step], installed[step]))
+    .map(step => [step, { shipped: shipped[step], installed: installed[step] }]));
+}
+
+// Equality alone cannot tell us if both paths lost the same behaviour.
+function checkLifecycle(walk: Walk, manifest: PluginManifest) {
+  const installation = { state: "running", stored: ["installed"], listed: ["running"], execution: "sandbox", error: null, digest: true };
+  const methods = ["probe-notes"];
+  const discovered = manifest.actions!.map(({ capability_id, action }) => [capability_id, action.audiences]).sort();
+  const actions = ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.preview", "probe.notes.remove",
+    "probe.notes.share", "probe.search.entries", "probe.settings.read", "probe.settings.write"];
+  const expected = {
+    enabled: 200, installation, discovered, views: ["navigator", "stage"],
+    locales: { zh: "探针笔记", en: "Probe notes", ja: "テスト用ノート" },
+    settings_listed: { personal: false, project: true, page: 200 },
+    settings: [{ source: "provider_default", value: "Notes" }, { source: "personal", value: "Mine" },
+      { source: "project", value: "Team" }, { source: "personal", value: "Mine" }],
+    create_route: { status: 200, title: "first probe note" }, list_route: ["first probe note"],
+    undo: { result: { ok: true }, left: [] }, kept: 200, action: kept, search: kept[0],
+    files: { plugin_id: id, titles: ["kept probe note.txt"] }, event: true, received: true,
+    type: "探针笔记", preview: kept[0], notification: true, due: true, methods, prompts: [["read-notes", "enabled"]],
+    restart: { notes: kept, same_note: true, methods, actions }, upgrade: { same: true, changed: true, installation },
+    disable: 200, disabled: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [], state: "installed", type: null },
+    reenable: 200, reenabled: { notes: kept, state: "running" },
+    revoked: { start: "plugin.grant_denied", route: 503, actions: [] }, restored: 200,
+    uninstalled: { state: "uninstalled", route: 404, code: "actions.missing", actions: [], methods: [] },
+  };
+  for (const [step, value] of Object.entries(expected)) assert.deepEqual(walk[step], value, step);
+  assert.partialDeepStrictEqual(walk.provider, { kind: "plugin", provider_id: id, plugin_id: id, plugin_install_id: id });
+  assert.partialDeepStrictEqual(walk.wiring, [{ port: "received", state: "selected", source: { source_plugin_id: id, source_port: "shared" } }]);
+  assert.partialDeepStrictEqual(walk.sync, [["notes", true]]);
+}
+
+test("RAC-579 RAC-792 the same notes plugin shipped and installed through the resident Host", { timeout: 600_000 }, () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "probe-plugin-")), repository = path.join(scratch, "repo");
   try {
     copyRepository(repository);
     const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
@@ -75,45 +141,20 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     assert.deepEqual(changed, [...GENERATED, ...MANIFESTS, "pnpm-lock.yaml"].sort(),
       "outside the probe's package only the generator's two files, the three manifests and the lockfile change");
     run(repository, process.execPath, ["scripts/generate-plugin-registry.mjs", "--check"]);
-    for (const project of [PROBE, "apps/workbench", "apps/local-host"]) build(repository, project);
-    run(repository, process.execPath, ["scripts/build-builtin-plugins.mjs"]);
-
-    mkdirSync(home);
-    const first = phase(repository, home, "first");
-    assert.equal(first.created, 201);
-    assert.deepEqual(first.before_enable, { discovered: [], route: 403 }, "not enabled in the project: no actions and the route is refused");
-    assert.equal(first.enable, 200);
-    assert.deepEqual({ ...first.installation, install_id: undefined, manifest_digest: undefined }, { install_id: undefined, state: "running", error: null, manifest_digest: undefined, execution: "sandbox" },
-      "each project's supervisor starts it from its registration, in the single confined ExtensionHost");
-    assert.ok(first.installation.manifest_digest, "the installation records its manifest digest");
-    assert.deepEqual(first.discovered, ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.remove", "probe.search.entries"]);
-    assert.deepEqual(first.create_route, { status: 200, title: "first probe note" });
-    assert.deepEqual(first.list_route, ["first probe note"]);
-    assert.deepEqual(first.undo, { result: { ok: true }, left: 0 }, "the undo the create declares takes the note back");
-    assert.equal(first.kept, 200);
-    assert.equal(first.search_finds_note, true, "the system search lists it through the probe's search source");
-    assert.deepEqual(first.file_source, { plugin_id: "5e20f0a3-18e4-472d-bdea-d804c0e6c437", titles: ["kept probe note.txt"] }, "the side panel's files list it");
-    assert.deepEqual(first.methods, ["probe-notes"], "its method is registered when it starts");
-
-    // The upgrade a built-in gets: a rebuilt package with changed Manifest; the Host follows its build when the project starts.
-    const manifest = path.join(repository, PROBE, "src/manifest.ts");
-    writeFileSync(manifest, readFileSync(manifest, "utf8").replace('name: "Probe"', 'name: "Probe (rebuilt)"'));
+    const initial = path.join(scratch, "initial.json");
     build(repository, PROBE);
-    run(repository, process.execPath, ["scripts/build-builtin-plugins.mjs"]);
-    const after = phase(repository, home, "after-upgrade", first.project_id, first.database_path);
-    assert.deepEqual(after.notes_after_upgrade, ["kept probe note"], "the upgrade keeps its data");
-    assert.notEqual(after.installation.manifest_digest, first.installation.manifest_digest, "the installation moved onto the rebuilt Manifest");
-    assert.deepEqual({ state: after.installation.state, same: after.installation.install_id === first.installation.install_id },
-      { state: "running", same: true }, "the same installation, now at the build's Manifest");
-    assert.deepEqual(after.methods_after_upgrade, ["probe-notes"]);
-    assert.equal(after.disable, 200);
-    assert.deepEqual(after.disabled, { route: 403, code: "actions.plugin_disabled", discovered: [], methods: [], state: "installed" },
-      "disabled in the project: its per-partition instance stops and its route, actions and methods are gone");
-    assert.equal(after.reenable, 200);
-    assert.deepEqual(after.reenabled, { notes: ["kept probe note"], state: "running" }, "enabled again, the same installation and its data");
-    assert.deepEqual(after.revoked, { start: "plugin.grant_denied", route: 503, discovered: [] }, "without a permission it requires, it does not start");
-    assert.equal(after.restored, 200);
-    assert.deepEqual(after.uninstalled, { state: "uninstalled", route: 404, discovered: [], methods: [] }, "uninstalled: nothing of it is left to call");
+    for (const project of ["apps/workbench", "apps/local-host"]) build(repository, project);
+    buildProbe(repository, initial);
+    const first = phase(repository, "shipped", scratch);
+
+    appendFileSync(path.join(repository, PROBE, "src/manifest.ts"), '\nprobeManifest.name += " (rebuilt)";\n');
+    build(repository, PROBE);
+    buildProbe(repository, path.join(scratch, "updated.json"));
+    const shipped = phase(repository, "shipped", scratch, first);
+    const packaged = phase(root, "installed", scratch);
+    const installed = phase(root, "installed", scratch, packaged);
+    assert.deepEqual(differences(shipped, installed), KNOWN_DIFFERENCES);
+    checkLifecycle(shipped, JSON.parse(readFileSync(initial, "utf8")).payload.manifest);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PagesBody, PagesGenerationRecord } from "./contract.js";
+import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";

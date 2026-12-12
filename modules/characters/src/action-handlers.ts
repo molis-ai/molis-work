@@ -99,19 +99,19 @@ function importHandlers(drafts: CharactersService, projectId: string, imports: (
 
 /**
  * The person's roles as the system pack reads them (role-service-design §3, ROLE-15), read once from the catalog: an original is
- * Home-wide and says how many projects use it; a member is this project's and says which section it changed.
+ * Home-wide, a member is this project's.
  */
 type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
 
 /**
  * One original as an AI kit role (§4.8): who it is and the tools it declares, never how it works (its instructions
- * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one; the projects using it are
- * said in the description.
+ * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one. It reports no description
+ * line (user 2026-12-12): a sentence put together here could only be shown in the language it was written in.
  */
 async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts): Promise<KitReportedEntry> {
   const tools = entry.host_tools ?? [], title = entry.title, role = entry.ref;
   const last = (await imports().runs(role.character_id))[0];
-  return { kind: "role", entry_id: role.character_id, name: title, description: entry.use.projects ? `${entry.use.projects} 个项目在用` : "",
+  return { kind: "role", entry_id: role.character_id, name: title, description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "home", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
     usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
@@ -123,9 +123,8 @@ async function originalKitEntry(entry: CatalogOf["originals"][number], imports: 
 function memberKitEntry(entry: CatalogOf["members"][number]): KitReportedEntry {
   const tools = entry.host_tools ?? [], title = entry.title, current = entry.role.current;
   const role = { kind: "project" as const, member_id: current.member_id };
-  const changed = (["work_style", "capabilities"] as const).filter(section => entry.role.sections[section].mode === "override");
   return { kind: "role", entry_id: `member:${current.member_id}`, name: title,
-    description: changed.length ? `本项目改过：${changed.map(section => section === "work_style" ? "做事方式" : "能用什么").join("、")}` : "跟随我的原件",
+    description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "project", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
     usage: { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },

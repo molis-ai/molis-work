@@ -30,6 +30,7 @@
     "feed.agent-prompt.feed-information-plan.title": "Information processing plan",
     "feed.agent-prompt.feed-information-plan.used-by-1": "Feed information plan",
     "feed.artifacts.type-title": "Captured messages",
+    "feed.directory.name": "Feed",
     "feed.directory.summary": "Follow sources, read updates, and save what matters.",
     "feed.factory.could-not-refresh-feed": "Couldn’t refresh Feed. Your existing items are safe.",
     "feed.factory.original-capture-rule-doesn-t-exist-may-have": "The original capture rule doesn’t exist; it may have been deleted.",

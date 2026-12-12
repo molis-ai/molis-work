@@ -1052,8 +1052,8 @@ test("SEC: C-10 a plugin frame loads only its own page code: another plugin's cl
   assert.deepEqual(page.get("frame-src"), ["blob:"], "a nested frame only of a document the page made itself");
   assert.deepEqual(page.get("object-src"), ["'none'"]);
   assert.deepEqual(page.get("form-action"), ["'none'"]);
-  const bundle = directives(framePolicy(origin, { bundle: "cognia", assets: [] }));
-  assert.deepEqual(bundle.get("script-src")!.filter(value => value.includes("/molis-work-plugins/")), [`${origin}/assets/molis-work-plugins/cognia.js`], "a registered bundle names only its own file");
+  const bundle = directives(framePolicy(origin, { bundle: builtinPluginUuid("cognia"), assets: [] }));
+  assert.deepEqual(bundle.get("script-src")!.filter(value => value.includes("/molis-work-plugins/")), [`${origin}/assets/molis-work-plugins/${builtinPluginUuid("cognia")}.js`], "a registered bundle names only its own file");
 });
 
 test("X1-01 C-01/C-10 shell events require same-origin Home authority and reject plugin pages", async t => {

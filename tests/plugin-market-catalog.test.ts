@@ -38,9 +38,9 @@ test("plugin market is a catalog directory, not a centered landing form", () => 
 
 test("RAC-1310 a market card says what it brings and what it takes, from the directory's companions", () => {
   const marked = (marks: Readonly<Record<string, { companions?: readonly string[] }>>) =>
-    builtinPluginDirectory().map(entry => ({ ...entry, ...marks[entry.id] }));
+    builtinPluginDirectory().map(entry => ({ ...entry, ...marks[entry.plugin_id] }));
   const card = (html: string, id: string) => html.match(new RegExp(`<article[^>]*data-market-plugin="${builtinPluginUuid(id)}"[^>]*>`))?.[0] ?? "";
-  const related = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({ feed: { companions: [builtinPluginUuid("inbox")] } }));
+  const related = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({ [builtinPluginUuid("feed")]: { companions: [builtinPluginUuid("inbox")] } }));
   assert.match(card(related, "feed"), new RegExp(`data-market-needs="${builtinPluginUuid("inbox")}"`), "adding Feed brings Inbox");
   assert.match(card(related, "inbox"), new RegExp(`data-market-needed-by="${builtinPluginUuid("feed")}"`), "removing Inbox takes Feed with it");
   const plain = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({}));
@@ -75,8 +75,8 @@ test("plugin market client script stays valid JavaScript inside the workbench bu
   assert.match(script, /plugin-market-installed-item/);
   assert.match(script, /grey:\s*"var\(--hue-gray\)"/);
   const tabs = clientPluginDirectory(builtinPluginDirectory());
-  assert.equal(tabs.find(entry => entry.id === "feed")?.icon, "rss");
-  assert.equal(tabs.find(entry => entry.id === "inbox")?.icon, "inbox");
+  assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("feed"))?.icon, "rss");
+  assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("inbox"))?.icon, "inbox");
   // Soft Workbench: Feed keeps one timeline inside its row list (the per-source folds became a source menu).
   const feed = feedWorkbench.clientFactory!;
   assert.match(feed, /\[data-feed-rows\]/);

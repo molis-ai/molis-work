@@ -99,7 +99,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
     model: model(),
   });
   assert.equal(directory, "");
-  assert.doesNotMatch(directory, /data-directory-panel="inbox"/);
+  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("inbox")}"`));
   const workbench = host.render({
     contribution_id: INBOX_UI_CONTRIBUTION_ID,
     surface: "workbench",

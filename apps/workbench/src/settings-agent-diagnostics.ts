@@ -89,17 +89,17 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
     slots.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.assembly-slots")));
     const slotList = el("ul", "prompt-diagnostics-issues");
     runtime.slots.forEach((slot) => {
-      const words = slot.slot + globalThis.t.text("common.punctuation.label-separator") + globalThis.t.text(SLOT[slot.state] || slot.state) + (slot.implementation ? " · " + slot.implementation + (slot.version ? " " + slot.version : "") : "")
+      const words = globalThis.t.text("common.punctuation.label-value", { label: slot.slot, value: globalThis.t.text(SLOT[slot.state] || slot.state) }) + (slot.implementation ? " · " + slot.implementation + (slot.version ? " " + slot.version : "") : "")
         + (slot.fallback ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.using-fallback-implementation") : "") + (slot.why ? " · " + slot.why : "");
       const status = issue(words, slot.state === "ready" ? "info" : "warning"); status.dataset.mwState = slot.state; slotList.append(status);
     });
     slots.append(slotList);
     list.append(slots);
     const host = el("li", "prompt-diagnostics-owner");
-    host.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.local-capabilities")), line(globalThis.t.text("workbench.settings-agent-diagnostics.present") + globalThis.t.text("common.punctuation.label-separator") + (runtime.host.effective.join(globalThis.t.text("common.list.separator")) || globalThis.t.text("workbench.settings-agent-diagnostics.none"))));
+    host.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.local-capabilities")), line(globalThis.t.text("common.punctuation.label-value", { label: globalThis.t.text("workbench.settings-agent-diagnostics.present"), value: runtime.host.effective.join(globalThis.t.text("common.list.separator")) || globalThis.t.text("workbench.settings-agent-diagnostics.none") })));
     if (runtime.host.not_present.length) {
       const missing = el("ul", "prompt-diagnostics-issues");
-      runtime.host.not_present.forEach((item) => missing.append(issue(item.capability + globalThis.t.text("common.punctuation.label-separator") + globalThis.t.text(HOST[item.state] || item.state)
+      runtime.host.not_present.forEach((item) => missing.append(issue(globalThis.t.text("common.punctuation.label-value", { label: item.capability, value: globalThis.t.text(HOST[item.state] || item.state) })
         + (runtime.host.requested.includes(item.capability) ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.requested-app") : ""), runtime.host.requested.includes(item.capability) ? "warning" : "info")));
       host.append(missing);
     }

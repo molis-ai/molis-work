@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -13,7 +14,7 @@ const say = pageText("zh");
 
 const steer = (id: string, state: AgentTurnSteer["state"], extra: Partial<AgentTurnSteer> = {}): AgentTurnSteer => ({ id, state, ...extra });
 const turn = (id: string, text: string, steered?: AgentTurnSteer, kind: AgentTurnView["kind"] = "user"): AgentTurnView => ({ turn_id: id, kind, text, at: null, ...(steered ? { steer: steered } : {}) });
-const result = (id: string, title: string, extra: Partial<AssistantWorkObject> = {}): AssistantWorkObject => ({ relation: "result", open: { surface: "pages", id }, state: "current", subject: { kind: "page", id }, title,
+const result = (id: string, title: string, extra: Partial<AssistantWorkObject> = {}): AssistantWorkObject => ({ relation: "result", open: { surface: builtinPluginUuid("pages"), id }, state: "current", subject: { kind: "page", id }, title,
   recorded_revision: null, current_revision: null, recorded_at: "2026-10-19T00:00:00.000Z", ...extra });
 const round = (phase: string, turns: AgentTurnView[] = [], activity: AssistantActivity[] = [], run = "run-1") =>
   ({ run_id: run, text: "整理周报", phase, awaiting_input: [], turns, activity, materials: [], context: null, started_at: "", ended_at: null } as AssistantWorkView["rounds"][number]);

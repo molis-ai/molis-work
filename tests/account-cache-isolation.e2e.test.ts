@@ -66,7 +66,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.command('Page.navigate',{url:origin+'/projects/personal/'});
     await page.wait("Boolean(document.querySelector('#mw-account-menu')) && document.querySelector('[data-personal-action=logout]')?.hidden===false");
     // Include a real embedded draft participant before testing the account transition.
-    await page.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'plugin', view: 'issues/capture' }, cancelable: true }))");
+    await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'plugin', view: '${issuesUuid}/capture' }, cancelable: true }))`);
     await page.wait("[...document.querySelectorAll('iframe')].some(f=>{try{return Boolean(f.contentWindow?.molisWorkAccountTransition)&&!f.contentDocument.body.hasAttribute('data-account-registering');}catch{return false;}})");
     assert.equal(streams.size,1,'the embedded carrier saves through its parent instead of opening an account stream');
     const clickLogout = async () => {
@@ -157,7 +157,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.command('Page.bringToFront');
     // S-account-refresh / WUA-32: the same plugin selection can belong to two account scopes.
     const shellKey = 'molis-work-notebook-selection:board';
-    const frameKey = 'molis-plugin-page:home:notebook:board:selection';
+    const frameKey = `molis-plugin-page:home:${builtinPluginUuid("pages")}:board:selection`;
     const otherShellKey = 'molis-account-cache:another-lease:' + shellKey;
     const readSelections = `[localStorage.getItem(${JSON.stringify(shellKey)}), sessionStorage.getItem(${JSON.stringify(frameKey)})]`;
     await page.evaluate(`(async()=>{

@@ -19,6 +19,7 @@
     "schedule.delete.confirm-body": "This permanently deletes the task and all of its conversation turns, and cancels upcoming runs. This can’t be undone.",
     "schedule.delete.confirm-title": "Delete this scheduled task?",
     "schedule.detail.choose": "Select a scheduled task",
+    "schedule.directory.name": "Schedule",
     "schedule.directory.summary": "Run scheduled conversation tasks and receive plugin reminders on time.",
     "schedule.error.delete": "Couldn’t delete the scheduled task",
     "schedule.error.create": "Couldn’t create the scheduled task",

@@ -98,7 +98,7 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，客户
   }
   // Edits to a workflow also change what search indexes for it.
   for (const id of ["workflows.create", "workflows.update", "workflows.delete"]) assert.ok(action(id).invalidates?.includes("search"), id);
-  const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === "workflows"));
+  const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === WORKFLOWS_PLUGIN_ID));
   assert.equal(entry?.label, "工作流程");
   assert.equal(entry?.glyph, "workflow");
   assert.doesNotThrow(() => new Function("return " + WORKFLOWS_CLIENT_FACTORY_SCRIPT));

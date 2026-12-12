@@ -84,7 +84,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
         const plan = await molisWorkRequest("/api/settings/runtimes/" + encodeURIComponent(runtimeId) + "/plan", { body: { action }, fallback: globalThis.t.text("workbench.settings.could-not-build-runtime-connection-preview") });
         if (generation !== previewGeneration || !dialog.open) return;
         activePlan = plan;
-        title.textContent = plan.display_name + (plan.action === "remove" ? globalThis.t.text("workbench.settings.removal-preview") : globalThis.t.text("workbench.settings.connection-preview"));
+        title.textContent = globalThis.t.text(plan.action === "remove" ? "workbench.settings.removal-preview" : "workbench.settings.connection-preview", { name: plan.display_name });
         message.textContent = plan.message;
         changes.innerHTML = (plan.changes || []).map((change) => "<li><strong>" + escapeText(change.operation === "remove" ? globalThis.t.text("workbench.settings.remove") : change.operation === "replace" ? globalThis.t.text("workbench.settings.replace") : globalThis.t.text("workbench.settings.add")) + "</strong><div><p>" + escapeText(change.target_path) + "</p><small>" + escapeText(change.before) + " → " + escapeText(change.after) + "</small></div></li>").join("") || "<li><strong>" + escapeText(globalThis.t.text("workbench.settings.no-change")) + "</strong><div><p>" + escapeText(globalThis.t.text("workbench.settings.no-change-detail")) + "</p></div></li>";
         backup.textContent = plan.backup_path || globalThis.t.text("workbench.settings.change-needs-no-backup");
@@ -231,7 +231,7 @@ export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `
           const source = frameRoot.dataset.pluginPageSource;
           const id = frameRoot.dataset.pluginClient || frameRoot.dataset.settingsSurface || "";
           const base = source
-            ? { id: frameRoot.dataset.settingsSurface || id, plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "", bundle: "installed-plugin", assets: [], projection: source }
+            ? { id: frameRoot.dataset.settingsSurface || id, plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "", bundle: id, assets: [], projection: source }
             : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id, assets: [] };
           const pack = frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
           const prefix = frameRoot.dataset.settingsRoutePrefix || "";

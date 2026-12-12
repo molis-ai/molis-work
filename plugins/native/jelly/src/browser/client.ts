@@ -723,7 +723,7 @@ export function mountJelly(host: JellyHost): void {
       if (!entry) {
         root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
         if (!quiet || refused) {
-          state.notice = refused ? { text: refused } : { key: "jelly.sync.gone" };
+          state.notice = refused ? { text: refused } : { gone: true };
           paint();
         }
         return;

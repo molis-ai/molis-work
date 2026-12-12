@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -40,7 +41,7 @@ test("image port inspects without pinning, pins only an authorized binding and h
   const secret = "image-runtime-test-value";
   const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "Image port", token: secret }));
   // A connector binding can already exist before an Images configuration: discovery must not pin it.
-  withConnectorConnections(f.home, store => store.bind({ scopeId: "home", pluginId: "images", slotId: "existing", serviceId: "model-api", connectionId: account.connection_id }));
+  withConnectorConnections(f.home, store => store.bind({ scopeId: "home", pluginId: builtinPluginUuid("images"), slotId: "existing", serviceId: "model-api", connectionId: account.connection_id }));
   const target = { slot_id: "existing", base_url: f.input.base_url };
   // Nothing bound under Images' own namespace: never usable (decision 98), and inspecting pins nothing.
   const before = service.inspect(target); assert.equal(before.available, false);

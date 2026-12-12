@@ -38,6 +38,7 @@
     "cognia.dialog.close": "关闭",
     "cognia.dialog.continue": "继续",
     "cognia.dialog.processing": "正在处理…",
+    "cognia.directory.name": "Cognia",
     "cognia.directory.summary": "导入本地知识，带来源检索问答。",
     "cognia.domain.create": "创建领域",
     "cognia.domain.name": "领域名称",

@@ -1,4 +1,5 @@
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { writeFile } from "node:fs/promises";
@@ -38,7 +39,7 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
       await new Promise(resolve => setTimeout(resolve, 20));
     }
   }
-  const child = await pluginFrameBrowser(t, b, "coding");
+  const child = await pluginFrameBrowser(t, b, builtinPluginUuid("coding"));
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
   await b.waitFor("[...document.querySelectorAll('[data-home-recent]')].some(row => row.textContent.includes('首页最近验收'))", 25_000);
   for (const width of [1440, 390]) {
@@ -55,8 +56,8 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   await child.waitFor(`document.querySelector('[data-coding-session="recent-session"]')?.getAttribute("aria-current") === "true"`);
   await child.waitFor("document.body.innerText.includes('打开并核实这一轮原文')");
   assert.equal(await child.evaluate("document.body.innerText.includes('这是用来排除的会话')"), false);
-  await b.waitFor("Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]'))", 20_000);
-  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=\"coding\"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]')?.getClientRects().length)"), true);
+  await b.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]'))`, 20_000);
+  assert.equal(await b.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]')?.getClientRects().length)`), true);
 });
 
 test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {

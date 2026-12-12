@@ -47,14 +47,15 @@ function packagedSvgPathOf(icon: UiIconDeclaration | undefined): string | null {
   return isSafePackagedSvgPath(icon.svg_path) ? icon.svg_path : null;
 }
 
-/** Collects every unique safe packaged `svg_path` referenced by `ui.icon`, `ui.views[].icon`, and `ui.views[].toolbar_actions[].icon`. */
-export function manifestSvgIconPaths(manifest: Pick<PluginManifest, "ui">): string[] {
+/** Collect the package files for icons and service marks once, even when several declarations share one. */
+export function manifestSvgIconPaths(manifest: Pick<PluginManifest, "ui" | "connection_services">): string[] {
   const paths = new Set<string>();
   const add = (icon: unknown): void => {
     const found = packagedSvgPathOf(icon as UiIconDeclaration | undefined);
     if (found) paths.add(found);
   };
   add(manifest.ui?.icon);
+  if (Array.isArray(manifest.connection_services)) for (const service of manifest.connection_services) add(service?.mark);
   for (const view of Array.isArray(manifest.ui?.views) ? manifest.ui.views : []) {
     if (!isRecord(view)) continue;
     add(view.icon);

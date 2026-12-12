@@ -1,3 +1,4 @@
+import { PPT_PLUGIN_ID } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
@@ -34,7 +35,7 @@ export const pptSync: PluginSyncDeclaration = {
   collections: [{
     id: "presentations", title: "演示稿", schema_version: 1, requires: [],
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
-    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: "ppt", project: true, record: 2 } },
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: PPT_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(pptAggregates),
   }],
 };

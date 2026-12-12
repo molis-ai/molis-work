@@ -1,3 +1,4 @@
+import { IMAGES_PLUGIN_ID } from "./contract.js";
 import { createHash } from 'node:crypto';
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -41,7 +42,7 @@ export const imagesSync: PluginSyncDeclaration = {
   collections: [{
     id: "saved_images", title: "图片与生成历史", schema_version: 1, requires: [],
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
-    adapter: { projection: "owner", conflict: "keep-both", local_copy: true, location: { surface: "images", project: true, record: 2 } },
+    adapter: { projection: "owner", conflict: "keep-both", local_copy: true, location: { surface: IMAGES_PLUGIN_ID, project: true, record: 2 } },
     tracking: imagesTracking,
   }],
 };

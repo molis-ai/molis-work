@@ -182,8 +182,8 @@ test("W2-18-PAGES-SOURCES-01: selected Pages documents are handed over whole, ge
   const text = (await f.bound.invoke(pagesContentActions.read, { item_id: generated.id })).body;
   assert.doesNotMatch(text, /已截断的节选/);
   assert.ok(text.includes("a".repeat(1700) + " END_A") && text.includes("b".repeat(1700) + " END_B"), "the document keeps both sources whole");
-  for (const source of snapshots) assert.ok(text.includes(`openPlugin=pages&openItem=${source.id}`));
-  assert.doesNotMatch(text, /openPlugin=inbox&openItem=pages/);
+  for (const source of snapshots) assert.ok(text.includes(`openPlugin=${builtinPluginUuid("pages")}&openItem=${source.id}`));
+  assert.doesNotMatch(text, new RegExp(String.raw`openPlugin=${builtinPluginUuid("inbox")}&openItem=pages`));
   assert.deepEqual(f.pages.get(a.id), a); assert.deepEqual(f.pages.get(b.id), b);
 });
 

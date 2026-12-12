@@ -429,7 +429,7 @@ const pages: Record<string, Draw> = {
 // (zh/en/ja) after merging #2301/#2305; re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset (40 records moved,
 // 12 unchanged including document-missing and unaffected settings records).
 // Batch 108 (#2348): the Issues side capture lives in the personal space, so the 16 page-* records' side tab names
-// `/projects/personal/side/issues/capture` instead of the project's (+2 each). Token-diffed against a draw of the code before batch 108:
+// `/projects/personal/side/<Issues UUID>/capture` instead of the project's (+2 each). Token-diffed against a draw of the code before batch 108:
 // that address is the only batch 108 change; re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 // B2R-08 (#2358, base 8a47e73f): the personal Todo disclosure and the declared planning group change the 16 full pages
 // (+666 zh / +694 en). Compared with the rendered base, Lingguang, Todo, Jelly and Cognia retain their original tiles.
@@ -487,7 +487,7 @@ const pages: Record<string, Draw> = {
 // drawn (they do nothing in a browser): the 14 page-* records gain 76 characters in zh and en, the six settings records 30. Nothing
 // else moved; the 20 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 // Batch 113 SLIM-06 6B (Decision 70): Goals migrated out of shell DOM into the standard opaque `srcdoc` plugin frame
-// (`data-plugin-client="goals"` + `<script type="application/json" data-plugin-document>`) and `pageClient` / `settingsClient`
+// (`data-plugin-client="<plugin_uuid>"` + `<script type="application/json" data-plugin-document>`) and `pageClient` / `settingsClient`
 // were retired. Per Decision 70, the brittle whole-shell SHA-256 byte-hash lock (`golden.json`) is replaced by deterministic
 // structural + `srcdoc` isolation assertions across all 26 rendered surfaces in `zh` and `en`, while preserving 100% of the
 // RAC-2680 dictionary-move tests and FSS-36 RAC-2686 real-Chrome plural / owner-isolation tests below.
@@ -524,12 +524,12 @@ for (const locale of ["zh", "en"] as const) for (const [name, draw] of Object.en
       mkdirSync(dumped, { recursive: true });
       writeFileSync(join(dumped, `${key}.html`), whole);
     }
-    assert.doesNotMatch(whole, /data-plugin-shell-style="goals"/u, `${key}: Goals never injects a shell stylesheet link`);
+    assert.doesNotMatch(whole, new RegExp(`data-plugin-shell-style="${builtinPluginUuid("goals")}"`, "u"), `${key}: Goals never injects a shell stylesheet link`);
     if (name in EXPECTED_PAGE_GOALS) {
       const spec = EXPECTED_PAGE_GOALS[name]!;
       assert.doesNotMatch(whole, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, `${key}: Goals canvas never renders inline in shell DOM`);
-      assert.match(whole, /data-work-surface="goals"[^>]*data-plugin-client="goals"/u, `${key}: shell mounts Goals as a standard framed plugin surface`);
-      const goalsDoc = pluginDocument(whole, "goals");
+      assert.match(whole, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("goals")}"[^>]*data-plugin-client="${builtinPluginUuid("goals")}"`, "u"), `${key}: shell mounts Goals as a standard framed plugin surface`);
+      const goalsDoc = pluginDocument(whole, builtinPluginUuid("goals"));
       assert.ok(goalsDoc.length > 0, `${key}: inert data-plugin-document carries the Goals stage markup`);
       assert.match(goalsDoc, /data-ui-client-root/u, `${key}: framed Goals document exposes data-ui-client-root`);
       assert.match(goalsDoc, new RegExp(`data-board-view="${spec.boardView}"`, "u"), `${key}: framed Goals preserves board view`);
@@ -560,7 +560,7 @@ test("RAC-2680: the rendered pages differ by locale and name the Goals the view 
   assert.ok(zh && en, "the pages were drawn above");
   assert.notEqual(zh, en);
   for (const html of [zh, en]) {
-    const goalsDoc = pluginDocument(html, "goals");
+    const goalsDoc = pluginDocument(html, builtinPluginUuid("goals"));
     assert.ok(goalsDoc.includes('data-goal-id="V1"'), "the selected Goal is in the framed Goals document");
   }
   assert.equal(Object.keys(drawn).length, 2 * Object.keys(pages).length, "every page was drawn in both locales");
@@ -696,5 +696,5 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
     assert.deepEqual(hostTextProblems().at(-1), { code: "ui.text_missing", owner: "workbench", key: "goals.chrome.back-goal-canvas", locale });
   }
   const drawnEnglish = drawn["page-current.en"] ?? runWithLocale("en", () => pages["page-current"]!(viewFor("en")));
-  assert.ok(pluginDocument(drawnEnglish, "goals").includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label inside its framed document");
+  assert.ok(pluginDocument(drawnEnglish, builtinPluginUuid("goals")).includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label inside its framed document");
 });

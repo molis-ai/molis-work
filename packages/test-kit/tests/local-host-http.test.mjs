@@ -221,11 +221,12 @@ test("grantMcpActions stops at the first refusal and names the capability the Ho
 });
 
 test("the management reads and project routes use the Host's own paths and shapes", async () => {
+  const first = crypto.randomUUID(), second = crypto.randomUUID();
   const { seen, client, stop } = await fakeHost(request => request.url.startsWith("/api/settings/mcp/actions")
     ? { body: { client_id: "c 1", project_id: "p/1", client_switch: false, actions: [], entries: [] } }
     : request.url === "/api/settings/projects" ? { status: 201, body: { project: { project_id: "p1", display_name: "N", database_path: "/h/p1.db" }, project_path: "/projects/p1/" } }
-      : request.url === "/api/settings/project-plugins" ? { body: { projects: [{ project_id: "p/1", plugins: ["goals"], hidden: [], revision: "observed" }] } }
-      : { body: { project_id: "p/1", plugins: ["goals", "feed"], hidden: [], revision: "committed" } });
+      : request.url === "/api/settings/project-plugins" ? { body: { projects: [{ project_id: "p/1", plugins: [first], hidden: [], revision: "observed" }] } }
+      : { body: { project_id: "p/1", plugins: [first, second], hidden: [], revision: "committed" } });
   try {
     const access = await readMcpActionAccess(client, { clientId: "c 1", projectId: "p/1" });
     assert.deepEqual([access.client_switch, access.entries], [false, []]);
@@ -235,11 +236,11 @@ test("the management reads and project routes use the Host's own paths and shape
     const project = await createProject(client, "项目");
     assert.deepEqual(project, { project_id: "p1", display_name: "N", database_path: "/h/p1.db" });
     assert.deepEqual(seen[2].body, { display_name: "项目", user_confirmed: true });
-    const plugins = await addProjectPlugin(client, "p/1", "feed");
-    assert.deepEqual(plugins, ["goals", "feed"]);
+    const plugins = await addProjectPlugin(client, "p/1", second);
+    assert.deepEqual(plugins, [first, second]);
     assert.equal(seen[3].url, "/api/settings/project-plugins");
     assert.equal(seen[3].method, "GET");
     assert.equal(seen[4].url, "/api/settings/projects/p%2F1/plugins");
-    assert.deepEqual(seen[4].body, { plugin_id: "feed", expected_revision: "observed" });
+    assert.deepEqual(seen[4].body, { plugin_id: second, expected_revision: "observed" });
   } finally { await stop(); }
 });

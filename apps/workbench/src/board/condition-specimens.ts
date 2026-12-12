@@ -23,12 +23,12 @@ const PARAMS: readonly BoardFrameParam[] = [
   ["copy", "workbench.condition-specimens.copy-result", [["ok", "workbench.navigation-specimens.ok"], ["fail", "workbench.condition-specimens.fails-simulated"]]],
   ["width", "workbench.condition-specimens.container", [["760", "workbench.condition-specimens.wide-window"], ["420", "workbench.condition-specimens.one-split-pane"], ["360", "workbench.account-management.phone"]]],
 ];
-const NATIVE = new Set(["中文", "English"]);
+const LANGUAGE_TAGS = new Set(WORKBENCH_LANGUAGES.languages.map(row => row.tag));
 
 /** A frame's parameter as one toggle group, `current` (else its first value) current; the board's strip program (conditions-section.ts) reads it. */
 export function boardFrameParam(say: Say, [name, label, options]: BoardFrameParam, current = options[0]![0]): string {
   return `<div class="mw-cond-param"><span>${escapeHtml(say(label))}</span>${renderToggleGroup({ label: say(label), items: options.map(([value, text]) => ({
-    value, label: name === "lang" || NATIVE.has(text) ? text : say(text), current: value === current, attrs: { "data-cond-param": name, "data-cond-value": value },
+    value, label: name === "lang" || (name === "text" && LANGUAGE_TAGS.has(value)) ? text : say(text), current: value === current, attrs: { "data-cond-param": name, "data-cond-value": value },
   })) })}</div>`;
 }
 

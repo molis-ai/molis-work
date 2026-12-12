@@ -1,3 +1,5 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { childPlaces, overFrame } from "./over-frame.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
@@ -13,20 +15,25 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     for (const entry of entries.values()) entry.box.hidden = false;
     return () => { for (const entry of entries.values()) entry.box.hidden = true; };
   });
-  const targetUrl = (surface: string, id: string, title: string, key: number) => {
-    if (!/^[a-z][a-z0-9-]{0,100}$/u.test(surface) || surface === root.dataset.workSurface || !id || id.length > 1000 || title.length > 1000
-      || !document.querySelector('[data-work-surface="' + CSS.escape(surface) + '"]')) throw new Error("Content view unavailable");
+  const embedTarget = (surface: string, id: string, title: string, key: number) => {
+    if (!WORK_SURFACE.test(surface) || surface === root.dataset.workSurface || !id || id.length > 1000 || title.length > 1000) throw new Error("Content view unavailable");
+    const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]');
+    if (!target) throw new Error("Content view unavailable");
     const url = new URL(route("/"), location.origin);
     url.searchParams.set("workbenchPane", "embedded-" + key);
     url.searchParams.set("panePlugin", surface); url.searchParams.set("paneItem", id); url.searchParams.set("paneTitle", title);
-    return url.href;
+    return { url: url.href, label: title || target.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin") };
   };
   scope.listen(window, "message", event => {
     const message = event as MessageEvent;
     if (message.origin !== location.origin || message.data?.type !== "workbench-pane-open") return;
     const entry = [...entries].find(([, entry]) => entry.frame.contentWindow === message.source);
     if (!entry) return;
-    try { entry[1].frame.src = targetUrl(message.data.plugin, message.data.itemId, message.data.title ?? "", entry[0]); }
+    try {
+      const target = embedTarget(message.data.plugin, message.data.itemId, message.data.title ?? "", entry[0]);
+      entry[1].frame.title = target.label;
+      entry[1].frame.src = target.url;
+    }
     catch { /* A nested view cannot choose an address outside this project's visible content. */ }
   });
   return async (message: EmbedMessage) => {
@@ -45,12 +52,13 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     try {
       const { surface, itemId, title = "" } = message.target;
       if (typeof surface !== "string" || typeof itemId !== "string" || typeof title !== "string") throw new Error("Content view unavailable");
-      const url = targetUrl(surface, itemId, title, message.id);
+      const { url, label } = embedTarget(surface, itemId, title, message.id);
       await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, headers: { "x-molis-plugin-page": pageId } });
       scope.assertCurrent(); if (entries.get(message.id)?.frame !== frame) return;
       box.style.cssText = "position:absolute;overflow:hidden;z-index:1"; box.hidden = true;
       frame.style.cssText = "position:absolute;border:0;background:var(--surface)";
-      frame.title = title || surface; frame.dataset.pluginEmbedded = surface;
+      frame.title = label;
+      frame.dataset.pluginEmbedded = surface;
       frame.addEventListener("load", () => { if (scope.alive) port.postMessage({ type: "embedded", id: message.id } satisfies FrameDown); }, { once: true });
       box.append(frame); root.append(box); frame.src = url;
     } catch (error) {

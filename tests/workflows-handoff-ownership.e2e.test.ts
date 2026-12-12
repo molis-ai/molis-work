@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -34,7 +35,7 @@ async function handoffs(t: TestContext) {
   await feed.flushPendingJudgments();
   const store = openWorkflowsStore(browser.homeDirectory, project), pages = openPagesStore(browser.homeDirectory, project);
   t.after(() => { store.close(); pages.close(); });
-  await browser.click("[data-plugin-strip] [data-work-surface-open=workflows]");
+  await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("workflows")}"]`);
   const directory = async () => {
     if (await browser.frame.evaluate("document.querySelector('[data-workflows=workbench]').dataset.wfMode") === "instance") {
       await browser.frame.click("[data-wf-action=back-to-flow]");
@@ -212,7 +213,7 @@ test("QEA-61 · a lost real Pages receipt preserves the edited handoff across re
   const pending = b.current(0).steps[0]!.pending!;
   assert.equal(pending.output.body, body);
   assert.equal(b.pages.list().length, 1, "the original receive actually committed");
-  await b.reloadPage(); await b.click("[data-plugin-strip] [data-work-surface-open=workflows]"); await b.surfaceReady("workflows");
+  await b.reloadPage(); await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("workflows")}"]`); await b.surfaceReady(builtinPluginUuid("workflows"));
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`); await b.open(0);
   await b.frame.waitFor("document.querySelector('[data-wf-action=continue]')");
   assert.equal(deliveries, 1, "reload does not repeat delivery");
@@ -235,7 +236,7 @@ test("QEA-61 · a lost real Pages receipt preserves the edited handoff across re
 async function replaceA(b: Handoffs, chain: { stations: unknown[]; links: unknown[] }) {
   b.flows[0] = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${b.flows[0]!.workflow_id}`, { revision: b.flows[0]!.revision, chain })).workflow;
   b.runs[0] = (await b.web.post<{ instance: WorkflowInstance }>(`${b.path}/${b.flows[0]!.workflow_id}/instances`, { item_id: b.runs[0]!.steps[0]!.item!.item_id })).instance;
-  await b.reloadPage(); await b.click("[data-plugin-strip] [data-work-surface-open=workflows]"); await b.surfaceReady("workflows");
+  await b.reloadPage(); await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("workflows")}"]`); await b.surfaceReady(builtinPluginUuid("workflows"));
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`);
   await b.open(0);
 }
@@ -264,7 +265,7 @@ test("QEA-62 · explicitly retrying a manual action preserves the accepted edit 
   const pending = b.current(0).steps[0]!.pending!; assert.equal(pending.output.body, body); assert.ok(pending.attempted_at);
   const stored = openTestShelfStore(b.homeDirectory);
   assert.ok((await stored.snapshot()).materials.some(item => stored.readFile(item.item_id).bytes.toString("utf8").includes(body)));
-  await b.reloadPage(); await b.click("[data-plugin-strip] [data-work-surface-open=workflows]"); await b.surfaceReady("workflows");
+  await b.reloadPage(); await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("workflows")}"]`); await b.surfaceReady(builtinPluginUuid("workflows"));
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`); await b.open(0);
   await b.frame.waitFor("document.querySelector('[data-wf-action=retry-action]')"); assert.equal(inputs.length, 1);
   await reviewState(b, "unknown-action", "[data-wf-action=retry-action]");

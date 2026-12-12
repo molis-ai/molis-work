@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -34,7 +35,7 @@ function fixture(t: TestContext, projectId = 'project-shared') {
   const context = { spaceId: 'space-alice', projectId, authorize() { if (!active) throw new Error('REVOKED'); } };
   const replication = createProcessItemReplication(borrowed, context, options);
   const publish = (version = 1, text = 'Fixed plan', id = 'coding-plan:session:1') => owner.commands.registerVersion({
-    project_id: projectId, artifact_id: id, version, actor_id: 'plugin:coding', artifact_type_id: 'coding.plan.v1', schema_version: 1,
+    project_id: projectId, artifact_id: id, version, actor_id: `plugin:${builtinPluginUuid("coding")}`, artifact_type_id: 'coding.plan.v1', schema_version: 1,
     producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text } }, ...(version > 1 ? { supersedes_version: version - 1 } : {}),
   });
@@ -44,7 +45,7 @@ function fixture(t: TestContext, projectId = 'project-shared') {
 test('S-140 PCSYNC-22 process items preserve complete fixed versions without entering the library or executing their producer', t => {
   const a = fixture(t), b = fixture(t);
   const first = a.publish(1, 'full-body:'.repeat(40000)); a.publish(2, 'Second fixed version');
-  a.owner.commands.archiveVersion({ project_id: a.context.projectId, version_uuid: first.artifact.version_uuid, actor_id: 'plugin:coding' });
+  a.owner.commands.archiveVersion({ project_id: a.context.projectId, version_uuid: first.artifact.version_uuid, actor_id: `plugin:${builtinPluginUuid("coding")}` });
   const original = a.replication.read('coding-plan:session:1')!;
   assert.deepEqual(original.versions[0]!.payload, { text: 'full-body:'.repeat(40000) });
   assert.ok(original.versions.every(version => !Object.hasOwn(version, 'origin') && !Object.hasOwn(version, 'title') && !Object.hasOwn(version, 'trace')));
@@ -126,7 +127,7 @@ test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', 
   const a = fixture(t), b = fixture(t); a.publish();
   b.db.prepare('INSERT INTO project_root VALUES (?)').run('another-project');
   const foreign = b.owner.commands.registerVersion({ project_id: 'another-project', artifact_id: 'coding-plan:session:1', version: 1,
-    artifact_type_id: 'coding.plan.v1', schema_version: 1, actor_id: 'plugin:coding',
+    artifact_type_id: 'coding.plan.v1', schema_version: 1, actor_id: `plugin:${builtinPluginUuid("coding")}`,
     producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text: 'belongs to another project' } } });
   const before = b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid });

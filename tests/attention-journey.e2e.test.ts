@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
@@ -14,7 +15,7 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
   for (let i = 0; i < 16; i++) app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: `待处理工作 ${i + 1}`, outcome: "验证列内滚动仍可阅读完整任务", actor_id: "scroll-test", actor_kind: "user", idempotency_key: `scroll-${i}` });
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
-  await click('[data-work-surface-open="goals"]');
+  await click(`[data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded==='true'");
   await goals.click('[data-board-view-tab="kanban"]');
@@ -25,7 +26,7 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
   const cards = `[data-kanban-column="${actual}"] [data-kanban-cards]`;
   const wheel = async (selector: string, dx: number, dy: number, modifiers = 0, inset = { x: 30, y: 20 }) => {
     const [frame, point] = await Promise.all([
-      evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="goals"]').getBoundingClientRect();return {x:r.x,y:r.y}})()`),
+      evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("goals")}"]').getBoundingClientRect();return {x:r.x,y:r.y}})()`),
       goals.evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+Math.min(${inset.x},Math.max(8,r.width/2)),y:r.y+Math.min(${inset.y},Math.max(8,r.height/2))}})()`),
     ]);
     await command("Input.dispatchMouseEvent", { type: "mouseWheel", x: frame.x + point.x, y: frame.y + point.y, deltaX: dx, deltaY: dy, modifiers }, sessionId);
@@ -65,7 +66,7 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   const before = boardSnapshot(b.store, projectId);
   await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(()=>command("Page.navigate",{url:`${origin}/projects/${projectId}/`},sessionId));
-  await click('[data-work-surface-open="goals"]');
+  await click(`[data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   await goals.clientReady();
   await goals.click(`.tree-node[data-select-goal="${goal.goal_id}"]`);
   await goals.evaluate(`document.querySelector('.tree-node[data-select-goal="${goal.goal_id}"]').dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, view:window, detail:2}))`);
@@ -119,8 +120,8 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   assert.equal(await goals.evaluate("document.querySelector('[data-event-form=note] textarea').value"),"焦点应留在输入框");
   await goals.click('[data-event-form=note] footer [data-event-back]');
   await goals.waitFor("document.querySelector('[data-event-form=note]').hidden");
-  await click('[data-work-surface-open="goals"]');
-  await waitFor("document.body.dataset.desktopSurface==='goals'");
+  await click(`[data-work-surface-open="${builtinPluginUuid("goals")}"]`);
+  await waitFor(`document.body.dataset.desktopSurface==='${builtinPluginUuid("goals")}'`);
   await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded==='true'");
   await goals.evaluate(`document.querySelector('[data-momentum-node][data-goal-id="${goal.goal_id}"] [data-graph-frame]').click()`);
   await goals.waitFor("!document.querySelector('[data-goal-frame-surface]').hidden");

@@ -17,9 +17,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 test("RAC-568 the market's line is read from the Manifest, and no registration says it", () => {
   const cards = new Map(pluginMarketCards().map(card => [card.id, card]));
   for (const entry of BUILTIN_PLUGIN_CATALOG) {
-    assert.equal(Object.hasOwn(entry, "summary"), false, `${entry.project_plugin_id}'s registration has no summary`);
-    const card = cards.get(entry.project_plugin_id);
-    if (card) assert.equal(card.copy, entry.manifest.summary, `${entry.project_plugin_id}'s card says its Manifest's summary`);
+    assert.equal(Object.hasOwn(entry, "summary"), false, `${entry.manifest.plugin_uuid}'s registration has no summary`);
+    const card = cards.get(entry.manifest.plugin_uuid);
+    if (card) assert.equal(card.copy, entry.manifest.summary, `${entry.manifest.plugin_uuid}'s card says its Manifest's summary`);
   }
 });
 

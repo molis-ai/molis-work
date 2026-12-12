@@ -1,7 +1,7 @@
 import type { PluginDirectory, PluginDirectoryEntry } from "./plugin-directory-words.js";
 import { UiViewRegistry, type UiPlacedView } from "./view-registry.js";
 
-/** One view a directory entry places in a slot, with its plugin's shell key. */
+/** One view a directory entry places in a slot, with its plugin's UUID. */
 export interface PlacedDirectoryView {
   readonly id: string;
   readonly entry: PluginDirectoryEntry;
@@ -28,7 +28,7 @@ export function directoryRegistry(directory: PluginDirectory, enabled: readonly 
  * project home both place plugins by this one rule.
  */
 export function placedDirectoryViews(registry: DirectoryRegistry, slot: "navigator" | "island" | "side" | "stage"): PlacedDirectoryView[] {
-  return registry.placements(slot).map(({ manifest, view }) => ({ id: manifest.id, entry: manifest, view }));
+  return registry.placements(slot).map(({ manifest, view }) => ({ id: manifest.plugin_id, entry: manifest, view }));
 }
 
 /** The plugins the project does not choose that have no navigator or island view: they open at their stage, after the rail's views. */

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -43,7 +44,7 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
   async function openDocument(browser: NonNullable<typeof first>, user: string) {
     // The two otherwise unmodified Pages frames use a deterministic transport instead of a remote Worker.
     await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{if(key==='pages'&&!host.side){const editor=window.MolisWorkPagesEditor;
+      target[key]=host=>{if(key==='${builtinPluginUuid("pages")}'&&!host.side){const editor=window.MolisWorkPagesEditor;
         window.MolisWorkPagesEditor={...editor,mount(dom,options){
           const handle=editor.mount(dom,options);
           const participant={kind:'human', userId:${JSON.stringify(user)}, id:${JSON.stringify(user)}};
@@ -61,7 +62,7 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
           return handle;
         }};}return factory(host);};return true;
     }});`);
-    const pages = await pluginFrameBrowser(t, browser, "pages");
+    const pages = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));
     const store = openPagesStore(browser.homeDirectory, browser.projectId!);
     const doc = (() => {
       try {
@@ -70,7 +71,7 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
         ] } });
       } finally { store.close(); }
     })();
-    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=pages&openItem=${doc.id}` }, browser.sessionId));
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}&openItem=${doc.id}` }, browser.sessionId));
     await pages.waitFor(`window.pagesCancelRelay?.frames.some(frame=>frame.type==='presence'&&!frame.ai) && document.querySelector('.ProseMirror')?.textContent===${JSON.stringify(sharedText)}`);
     return pages;
   }
@@ -126,17 +127,17 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin, projectId, homeDirectory, web } = browser;
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-    target[key]=host=>{if(key==='pages'&&!host.side){const editor=window.MolisWorkPagesEditor;
+    target[key]=host=>{if(key==='${builtinPluginUuid("pages")}'&&!host.side){const editor=window.MolisWorkPagesEditor;
       window.MolisWorkPagesEditor={...editor,mount(...args){return window.contextBudgetEditor=editor.mount(...args);}};}return factory(host);};return true;
   }});`);
-  const pages = await pluginFrameBrowser(t, browser, "pages");
+  const pages = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));
   const documentOf = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const store = openPagesStore(homeDirectory, projectId!);
   const a = store.create({ title: '长稿"上下文', body: documentOf("已保存原稿") });
   const b = store.create({ title: "另一个文档", body: documentOf("另一篇正文") });store.close();
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=pages&openItem=${a.id}` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("pages")}&openItem=${a.id}` }, sessionId));
   await pages.waitFor("window.contextBudgetEditor?.view && document.querySelector('[data-pages-title]')?.value === " + JSON.stringify(a.title));
-  const parent = `JSON.parse(document.querySelector('[data-work-surface="pages"]')?.getAttribute('data-assistant-context')||'null')`;
+  const parent = `JSON.parse(document.querySelector('[data-work-surface="${builtinPluginUuid("pages")}"]')?.getAttribute('data-assistant-context')||'null')`;
   const child = "JSON.parse(document.querySelector('[data-pages=workbench]').getAttribute('data-assistant-context')||'null')";
   await waitFor(`(${parent})?.object?.id===${JSON.stringify(a.id)}`);
   await evaluate(`(() => {
@@ -220,12 +221,12 @@ for (const width of [1440, 390]) {
     const browser = await openGoalBrowser(t, true, undefined, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; }, undefined, undefined, { chrome });
     if (!browser) return;
     const { command, sessionId, navigate, reloadPage, origin, projectId, homeDirectory } = browser;
-    const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "pages");
+    const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));
     await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=pages` }, sessionId));
-    await browser.waitFor("document.querySelector('[data-work-surface-open=pages]')");
-    await browser.click('[data-plugin-strip] [data-work-surface-open=pages]');
+    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("pages")}` }, sessionId));
+    await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("pages")}"]')`);
+    await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("pages")}"]`);
     await waitFor("document.querySelector('[data-pages-new]')");
     await click('[data-pages-new]');
     await waitFor("document.querySelector('[data-pages=workbench]').dataset.expanded === 'true' && document.querySelector('[data-pages-editor] .ProseMirror')");
@@ -260,15 +261,15 @@ for (const width of [1440, 390]) {
     })();
     // RAC-2813/RAC-2815: child save completion precedes its MessagePort context reaching the parent's unload guard.
     await browser.waitFor(`(() => {
-      const root = document.querySelector('[data-work-surface="pages"]');
+      const root = document.querySelector('[data-work-surface="${builtinPluginUuid("pages")}"]');
       const context = JSON.parse(root?.getAttribute('data-assistant-context') || 'null');
       return Boolean(context && context.object?.id === ${JSON.stringify(savedPage.id)}
         && context.object.version === ${savedPage.version} && context.unsaved !== true && !('draft_text' in context));
     })()`);
     await reloadPage();
-    await browser.waitFor("document.querySelector('[data-work-surface-open=pages]')");
-    if (await browser.evaluate("document.body.dataset.desktopSurface") !== 'pages') {
-      await browser.click('[data-plugin-strip] [data-work-surface-open=pages]');
+    await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("pages")}"]')`);
+    if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("pages")) {
+      await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("pages")}"]`);
     }
     // The document being edited comes back by itself (specs/archive/page-interaction-flow: a plugin's page reopens the record that was open in it after a reload).
     await waitFor("document.querySelector('[data-pages-title]')?.value === '项目讨论记录' && document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('整理后的文稿')");
@@ -303,7 +304,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
-  const { evaluate, waitFor } = await pluginFrameBrowser(t, browser, "pages");
+  const { evaluate, waitFor } = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const paragraph = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   // Seen with MiniMax-M3 before writes were checked: another editor's node names, stored as they were.
@@ -311,7 +312,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   const setup = openPagesStore(homeDirectory, projectId!);
   const [shown, unreadable] = (() => { try { return [setup.create({ title: "别处会改的文档", body: paragraph("第一版正文") }), setup.create({ title: "结构不对的文档", body: foreign })]; } finally { setup.close(); } })();
   const open = async (id: string) => {
-    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=pages&openItem=${id}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("pages")}&openItem=${id}` }, sessionId));
     await waitFor(`document.querySelector('[data-pages=workbench]')?.dataset.expanded === 'true' && document.querySelector('[data-pages-editor] .ProseMirror')`);
   };
   await open(shown.id);
@@ -321,9 +322,9 @@ test("the open page never saves over what it cannot show or has not seen: change
   await pastFallback();
   assert.equal(await evaluate(namesItself("别处会改的文档", shown.version)), true, "the workbench's fallback does not replace Pages' naming");
   // The Pages list hides it (the workbench takes its name off); back on its tab, Pages names it again.
-  await browser.click('[data-tab-kind="plugin"][data-plugin="pages"] .tab-item-trigger');
+  await browser.click(`[data-tab-kind="plugin"][data-plugin="${builtinPluginUuid("pages")}"] .tab-item-trigger`);
   await waitFor("document.querySelector('[data-pages=workbench]').dataset.expanded === 'false'");
-  await browser.click(".tab-item[data-tab-kind=item][data-plugin=pages] .tab-item-trigger");
+  await browser.click(`.tab-item[data-tab-kind=item][data-plugin="${builtinPluginUuid("pages")}"] .tab-item-trigger`);
   await waitFor(namesItself("别处会改的文档", shown.version));
   await pastFallback();
   assert.equal(await evaluate(namesItself("别处会改的文档", shown.version)), true, "shown again, the document keeps Pages' own naming");

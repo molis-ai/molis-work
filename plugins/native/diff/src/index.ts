@@ -28,7 +28,6 @@ export {
   DIFF_GIT_GROUP,
   DIFF_GIT_INPUT_PORT,
   DIFF_PLUGIN_ID,
-  DIFF_PROJECT_PLUGIN_ID,
   DIFF_SNAPSHOTS_GROUP,
   diffManifest,
 } from "./manifest.js";

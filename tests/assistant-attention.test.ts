@@ -1,3 +1,6 @@
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -26,14 +29,14 @@ import { testPermissionService, withTestPermissions } from "./fixtures/test-perm
 const rule = (partial: Partial<AssistantRule>): AssistantRule => ({ rule_id: "r", kind: "quiet", surfaces: [], except: [], label: "规则", enabled: true, created_at: "2026-09-28T00:00:00.000Z", ...partial });
 
 test("rules hold notices exactly as written: where, which kinds still come through, and a pause everywhere", () => {
-  const writing = rule({ rule_id: "writing", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
-  assert.equal(holdingRule([writing], "completed", "pages")?.rule_id, "writing");
-  assert.equal(holdingRule([writing], "failed", "pages"), undefined, "a failure still comes through");
-  assert.equal(holdingRule([writing], "completed", "coding"), undefined, "elsewhere the rule does not apply");
+  const writing = rule({ rule_id: "writing", surfaces: [PAGES_PLUGIN_ID], except: ["failed"], label: "写文档时不提醒，失败除外" });
+  assert.equal(holdingRule([writing], "completed", PAGES_PLUGIN_ID)?.rule_id, "writing");
+  assert.equal(holdingRule([writing], "failed", PAGES_PLUGIN_ID), undefined, "a failure still comes through");
+  assert.equal(holdingRule([writing], "completed", CODING_PLUGIN_ID), undefined, "elsewhere the rule does not apply");
   assert.equal(holdingRule([writing], "completed", null), undefined);
   const pause = rule({ rule_id: "pause", kind: "pause", until: "2999-01-01T00:00:00.000Z", except: ["failed"] });
-  assert.equal(holdingRule([pause], "needs-decision", "coding")?.rule_id, "pause");
-  assert.equal(holdingRule([rule({ surfaces: [] })], "result", "goals")?.rule_id, "r", "a quiet rule with no surfaces is quiet everywhere");
+  assert.equal(holdingRule([pause], "needs-decision", CODING_PLUGIN_ID)?.rule_id, "pause");
+  assert.equal(holdingRule([rule({ surfaces: [] })], "result", GOALS_PLUGIN_ID)?.rule_id, "r", "a quiet rule with no surfaces is quiet everywhere");
 });
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
@@ -66,35 +69,35 @@ test("a round that finishes while the person is elsewhere raises one notice; the
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
-    service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
+    service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-1" }, { project_ref: project });
     await service.list();
-    assert.deepEqual(service.notices.notices("pages"), [], "a running round raises nothing");
+    assert.deepEqual(service.notices.notices(PAGES_PLUGIN_ID), [], "a running round raises nothing");
     release();
     await until(async () => (await service.list()).find(work => work.work_id === sent.work.work_id)?.state === "completed", "completion");
-    const onPages = service.notices.notices("pages");
+    const onPages = service.notices.notices(PAGES_PLUGIN_ID);
     assert.equal(onPages.length, 1);
     assert.equal(onPages[0]!.kind, "completed");
     assert.deepEqual(onPages[0]!.held, { rule_id: service.followUps.rules()[0]!.rule_id, kind: "quiet", label: "写文档时不提醒，失败除外" }, "on Pages the person's rule holds it");
-    assert.equal(service.notices.notices("coding")[0]!.held, undefined, "elsewhere it comes through");
+    assert.equal(service.notices.notices(CODING_PLUGIN_ID)[0]!.held, undefined, "elsewhere it comes through");
     await service.list(); await service.list();
-    assert.equal(service.notices.notices("coding").length, 1, "seeing the same state again raises nothing more");
+    assert.equal(service.notices.notices(CODING_PLUGIN_ID).length, 1, "seeing the same state again raises nothing more");
     // A temporary pause holds it everywhere; removing the pause leaves the long-term rule as it was.
     const [, pause] = service.followUps.saveRule({ kind: "pause", surfaces: [], except: ["failed"], until: new Date(Date.now() + 3600_000).toISOString(), label: "这次先别提醒" });
-    assert.equal(service.notices.notices("coding")[0]!.held?.label, "这次先别提醒");
+    assert.equal(service.notices.notices(CODING_PLUGIN_ID)[0]!.held?.label, "这次先别提醒");
     service.followUps.removeRule(pause!.rule_id);
-    assert.equal(service.notices.notices("coding")[0]!.held, undefined);
-    assert.equal(service.notices.notices("pages")[0]!.held?.label, "写文档时不提醒，失败除外");
+    assert.equal(service.notices.notices(CODING_PLUGIN_ID)[0]!.held, undefined);
+    assert.equal(service.notices.notices(PAGES_PLUGIN_ID)[0]!.held?.label, "写文档时不提醒，失败除外");
     assert.equal(service.notices.settleNotices({ work_id: sent.work.work_id }, "seen"), 1);
-    assert.deepEqual(service.notices.notices("coding"), [], "seen is settled");
+    assert.deepEqual(service.notices.notices(CODING_PLUGIN_ID), [], "seen is settled");
     assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), /结束时间/);
     // The words are display only (CQ §8 R4): a rule without them is kept, told apart by its kind, and named from it.
-    const unnamed = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "  " }).at(-1)!;
+    const unnamed = service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: [], label: "  " }).at(-1)!;
     assert.deepEqual([unnamed.kind, unnamed.label], ["quiet", undefined]);
     service.followUps.removeRule(unnamed.rule_id);
     // Decision 91: the person's words for a rule are kept as written, however long.
     const said = `写文档时不提醒 🟢\n${"除非很急".repeat(200)}`;
-    const rule = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: ` ${said} ` }).at(-1)!;
+    const rule = service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: [], label: ` ${said} ` }).at(-1)!;
     assert.equal(rule.label, said);
     service.followUps.removeRule(rule.rule_id);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
@@ -113,7 +116,7 @@ test("a new work whose round fails at once, before anything looked, still raises
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
-    service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
+    service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-fail" }, { project_ref: project });
     // Nothing reads the list while it runs; the first look finds it already failed.
     // The first look after it started finds it already failed (without a baseline at start, that look would raise nothing).
@@ -121,7 +124,7 @@ test("a new work whose round fails at once, before anything looked, still raises
       await until(async () => (await service.read(sent.work.work_id)).work.state === "failed", "failure");
       await service.list();
     });
-    const onPages = service.notices.notices("pages");
+    const onPages = service.notices.notices(PAGES_PLUGIN_ID);
     assert.deepEqual(onPages.map(notice => [notice.kind, notice.held ?? null]), [["failed", null]], "the failure comes through, the rule's exception applies");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -130,13 +133,13 @@ test("the person's rules are the Assistant's own actions: found by agents, addin
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-rules-"));
   try {
     const actions = new ActionService();
-    const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+    const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home", PAGES_PLUGIN_ID], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
     const caller = { actor_id: "web-user", project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     const found = actions.discover(caller).filter(view => view.provider.provider_id === "system.assistant.rules" && view.capability_id.startsWith("assistant.rules."));
     assert.deepEqual(found.map(view => [view.capability_id, view.operation]).sort(), [["assistant.rules.add", "command"], ["assistant.rules.list", "query"], ["assistant.rules.remove", "command"]]);
-    const added = await actions.invoke(caller, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不要提醒，失败除外" }) as { rules: AssistantRule[] };
-    assert.deepEqual(added.rules.map(item => [item.kind, item.surfaces, item.except, item.label]), [["quiet", ["pages"], ["failed"], "写文档时不要提醒，失败除外"]]);
+    const added = await actions.invoke(caller, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: ["failed"], label: "写文档时不要提醒，失败除外" }) as { rules: AssistantRule[] };
+    assert.deepEqual(added.rules.map(item => [item.kind, item.surfaces, item.except, item.label]), [["quiet", [PAGES_PLUGIN_ID], ["failed"], "写文档时不要提醒，失败除外"]]);
     await assert.rejects(actions.invoke(caller, ASSISTANT_RULE_ACTIONS.add, { kind: "sometimes", label: "x" }), /kind|规则/);
     const removed = await actions.invoke(caller, ASSISTANT_RULE_ACTIONS.remove, { rule_id: added.rules[0]!.rule_id }) as { rules: AssistantRule[] };
     assert.deepEqual(removed.rules, []);
@@ -154,7 +157,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
   try {
     const actions = new ActionService();
     const store = new AssistantStore(new DatabaseSync(":memory:"));
-    const service = new AssistantService(store, { personalSpace, pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home", PAGES_PLUGIN_ID], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
     const person = { actor_id: "web-user", project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     // RAC-1602: a person, or an MCP client, calls "add a timed round" outside a work; the handler refuses before touching the service.
@@ -189,14 +192,14 @@ test("P1-10 / localhost-05 assistant attention rules persist past 50 without sil
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, {
     personalSpace,
-    pages: async () => ["home", "pages"],
+    pages: async () => ["home", PAGES_PLUGIN_ID],
     host: async () => new AgentHost({ reviews: new AgentReviewQueue() }),
     authority: async () => { throw new Error("unused"); },
     projectTitle: async () => "项目",
   }, "web-user");
   let rules: ReturnType<typeof service.followUps.saveRule> = [];
   for (let i = 1; i <= 55; i += 1) {
-    rules = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: `规则 ${i}` });
+    rules = service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: [], label: `规则 ${i}` });
   }
   assert.equal(rules.length, 55, "51st-55th attention rules must not silently evict older rules");
   assert.equal(rules[0]?.label, "规则 1");

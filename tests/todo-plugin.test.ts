@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
@@ -12,7 +14,6 @@ import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, 
 import {
   TODO_ACTION_PERMISSIONS,
   TODO_CLIENT_FACTORY_SCRIPT,
-  TODO_PROJECT_PLUGIN_ID,
   createTodoPlugin,
   todoManifest,
   todoOrganizeActions,
@@ -27,7 +28,7 @@ import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
   assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid)).map(entry => [entry.surface, entry.label, entry.glyph]),
-    [["goals", "Goals", "target"], ["todo", "待办", "list"], ["inbox", "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
+    [[builtinPluginUuid("goals"), "Goals", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
   assert.ok(pluginMarketCards(builtinMarketDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
@@ -46,10 +47,10 @@ test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime
   assert.doesNotThrow(() => new Function(script));
   assert.doesNotThrow(() => new Function("return " + TODO_CLIENT_FACTORY_SCRIPT));
   // The page's script only knows Todo is there; Todo's own client loads when its surface opens (#150).
-  const registration = deferredSurfaceClients().find(row => row.id === "todo");
-  assert.equal(registration?.plugin_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
-  assert.equal(registration.bundle, "todo");
-  const client = pluginWorkbenchClientAsset("todo");
+  const registration = deferredSurfaceClients().find(row => row.id === todoManifest.plugin_uuid);
+  assert.equal(registration?.plugin_id, todoManifest.plugin_uuid);
+  assert.equal(registration.bundle, todoManifest.plugin_uuid);
+  const client = pluginWorkbenchClientAsset(builtinPluginUuid("todo"));
   assert.ok(client, "Todo's client is served on its own");
   assert.doesNotThrow(() => new Function(client));
   assert.match(client, /data-todo=workbench/);
@@ -70,6 +71,39 @@ test("RAC-130 every word the Todo page says has a stable key with both languages
   assert.deepEqual(scan.problems.filter(problem => problem.includes("plugins/native/todo/")), []);
 });
 
+test("Todo status history and notifications use the actor, title and status in the reader's language", async () => {
+  const script = buildSync({
+    stdin: { contents: 'export { installDetail } from "./detail.ts"; export { renderHistory } from "./detail-panels.ts";',
+      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
+    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
+  }).outputFiles[0]!.text;
+  for (const locale of ["zh", "en", "ja"]) {
+    const word = pageText(locale, "todo"), title = "Plan <A> {status}", status = word("todo.status.doing");
+    const node = () => ({ textContent: "", append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null });
+    const summary = node(), notes: string[] = [];
+    const page = {
+      el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
+      setStatus: async (_id: string, _status: string) => assert.fail("detail handler was not installed"),
+      state: { history: { items: [{ kind: "status", actor: "user", after: { status: "doing" }, at: "now" }] } },
+      request: async () => ({ item: { title } }), load: async () => {}, showNote: (text: string) => notes.push(text),
+      statusName: (value: string) => value === "doing" ? status : value, timeLabel: (value: string) => value,
+    };
+    const detail = runInNewContext(script + "\ndetail", {
+      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, clearTimeout,
+    });
+    detail.installDetail(page);
+    await page.setStatus("a", "doing");
+    assert.deepEqual(notes, [word("todo.note.status-now", { title, status })]);
+    detail.renderHistory(page);
+    const text = word("todo.history.set-to", { actor: word("todo.actor.you"), status });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text }));
+    page.state.history.items[0]!.kind = "create";
+    detail.renderHistory(page);
+    const created = word("todo.history.created", { actor: word("todo.actor.you") });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text: created }));
+  }
+});
+
 test("RAC-134 stable Todo words keep the formerly displayed English after the global dictionary overrides", () => {
   // Migration reference: the served EN on f8d1e5ba, including its final Object.assign(...GAP_EN).
   // These differed from TODO_EN's own values; copying that dictionary alone changed what people saw.
@@ -83,7 +117,6 @@ test("RAC-134 stable Todo words keep the formerly displayed English after the gl
     "todo.review.kind-suggestion": "Recommendation",
     "todo.review.collapse": "Collapse all",
     "todo.save.unsaved": "Unsaved",
-    "todo.history.created": "Create",
     "todo.view.unscheduled": "Not scheduled",
     "todo.view.review": "Waiting for your decision",
     "todo.detail.more-actions": "More",

@@ -12,7 +12,7 @@ import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 import { observationBlock, observed } from "./fixtures/observation-block.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -195,7 +195,7 @@ test("MLC-05 an object becomes an item read as the caller, once; 「建成」 as
 });
 
 const WINDOW = { from: "2026-11-14T00:00:00.000Z", to: "2026-11-21T00:00:00.000Z", now: "2026-11-15T10:00:00.000Z" };
-const SOURCE = { surface: "example", title: "示例", icon: "list" };
+const SOURCE = { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" };
 const task = (id: string, extra: Record<string, unknown> = {}) => ({ subject: { kind: "homebg_task", id }, title: `任务 ${id}`, state: "running", details: [], waiting: false,
   updated_at: "2026-11-15T08:00:00.000Z", executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands: [], decisions: [], open: null, ...extra });
 const N1 = { kind: "note", id: "n1" }, T1 = { kind: "homebg_task", id: "t1" }, T2 = { kind: "homebg_task", id: "t2" };

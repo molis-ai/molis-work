@@ -10,8 +10,13 @@ import { SOFT_LOOK, TEAL_LOOK, WARM_LOOK, type BoardLook } from "./catalog-appea
 const LONG_NAME = "workbench.catalog-appearance.a-look-with-a-very-long-name";
 const LONG_FONT = "workbench.catalog-appearance.a-suggested-font-whose-name-is-also";
 
+const LOOK_NAMES: Record<string, string> = {
+  teal: "workbench.catalog-appearance-looks.blue-green-desk",
+  warm: "workbench.catalog-appearance-looks.warm-draft",
+};
+
 function boardLook(say: Say, look: BoardLook): AppearanceLook {
-  return { ...look, name: look.nameKey ? say(look.nameKey) : look.name,
+  return { ...look, name: LOOK_NAMES[look.id] ? say(LOOK_NAMES[look.id]) : look.name,
     by: say(look.editable ? "workbench.catalog-appearance-looks.mine" : "workbench.immersive-shell.built") };
 }
 
@@ -43,7 +48,7 @@ const FADE_LOOK = WARM_LOOK;
 export function lookFadeSection(say: Say): string {
   const now = (look: BoardLook) => say("workbench.catalog-appearance.using-name", { name: boardLook(say, look).name });
   // The look the page changes to is the one that differs most from the baseline in the page's own tones, so the change is seen.
-  const data = `data-look-fade-look="${FADE_LOOK.id}" data-look-fade-name="${escapeHtml(FADE_LOOK.nameKey!)}" data-look-fade-soft="${escapeHtml(SOFT_LOOK.name)}"`;
+  const data = `data-look-fade-look="${FADE_LOOK.id}" data-look-fade-name="${escapeHtml(LOOK_NAMES[FADE_LOOK.id]!)}" data-look-fade-soft="${escapeHtml(SOFT_LOOK.name)}"`;
   return section("look-fade", say("workbench.catalog-appearance.look-fade"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-appearance.when-a-look-is-used-undone-or"), `<div class="mw-look-fade" data-look-fade ${data}>
       <p class="mw-look-fade__now" role="status" aria-live="polite" data-look-fade-now>${escapeHtml(now(SOFT_LOOK))}</p>

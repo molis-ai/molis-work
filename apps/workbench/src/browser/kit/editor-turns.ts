@@ -24,10 +24,10 @@ export function editorTurns(c: WritingContext) {
     try {
       const next = await revise(project, w, w.ask);
       if (view.workshop !== w) return;
-      if (next.json_invalid) w.askAnswer = next.answer ?? "";
+      if (next.json_invalid) w.askAnswer = { text: next.answer ?? "", truncated: next.truncated };
       else {
         w.changed = changedFields(sentFields(w.fields), next);
-        w.fields = fieldsOf(next); w.placeholderBase = undefined; w.ask = "";
+        w.fields = fieldsOf(next); w.fieldsTruncated = next.truncated; w.placeholderBase = undefined; w.ask = "";
       }
     } catch (cause) { w.askFailure = messageOf(cause); }
     w.asking = false;

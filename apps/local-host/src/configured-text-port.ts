@@ -2,11 +2,11 @@ import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/m
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
-import { hostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "./host-complete-text.js";
+import { hostTextGeneration, type HostTextCommitResult, type HostTextRequestOptions } from "./host-complete-text.js";
 
 export const ONBOARDING_TEXT_MODEL_MISSING = "材料已保存。请在设置中连接文字模型，再回来继续整理。";
 
-export type OnboardingModelAnswer = Pick<HostTextGenerationResult, "value" | "structured" | "validateResult">;
+export type OnboardingModelAnswer = HostTextCommitResult;
 
 export interface TextModelPort {
   runtimeLabel?: string;

@@ -11,7 +11,7 @@ import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, see
 import { functionsConnectionStatus } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
-import { UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
+import { UNMARKED_IMAGES_NOTE, windowOutputCeiling, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { recordInstallConsent, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -31,9 +31,12 @@ const listen = async (server: Server) => {
   return `http://127.0.0.1:${address.port}`;
 };
 const close = (server: Server) => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
-async function fixture(run: (f: {
+interface ConfiguredHome {
   home: string; host: MolisWorkLocalHost; catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
-  modelOrigin: string; requests: { url: string; headers: Record<string, unknown>; body: any }[];
+  modelOrigin: string;
+}
+async function fixture(run: (f: ConfiguredHome & {
+  requests: { url: string; headers: Record<string, unknown>; body: any }[];
   answer: (handler: (body: any) => Promise<unknown>) => void;
 }) => Promise<void>, textForHome?: (home: string) => HostCompleteText) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "configured-text-")));
@@ -76,7 +79,22 @@ async function fixture(run: (f: {
   try { await withCatalog({ homeDirectory: home }, catalog => run({ home, host: homeOwner, catalog, modelOrigin, requests, answer: next => { handler = next; } })); }
   finally { await homeOwner.close(); await close(server); resetSecretStoreCache(); process.env = old; await rm(home, { recursive: true, force: true }); }
 }
-function configure(f: Parameters<Parameters<typeof fixture>[0]>[0], providerId = "configured", format: "openai-chat-completions" | "anthropic-messages" = "openai-chat-completions") {
+
+/** A configured model with a fake inference port needs no HTTP server. */
+async function withFakeInference(run: (f: ConfiguredHome) => Promise<void>) {
+  const home = await mkdtemp(join(tmpdir(), "configured-inference-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  try {
+    const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+    await withCatalog({ homeDirectory: home }, async catalog => {
+      const f = { home, host, catalog, modelOrigin: "https://model.example" };
+      configure(f);
+      await run(f);
+    });
+  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+}
+
+function configure(f: ConfiguredHome, providerId = "configured", format: "openai-chat-completions" | "anthropic-messages" = "openai-chat-completions") {
   const connection = withConnectorConnections(f.home, store => {
     const value = store.createToken({ serviceId: "model-api", displayName: providerId, token: `${providerId}-fixture-key` });
     store.assertTarget(value.connection_id, "model-api", f.modelOrigin); return value;
@@ -85,6 +103,55 @@ function configure(f: Parameters<Parameters<typeof fixture>[0]>[0], providerId =
     prompt_cache: format === "anthropic-messages" ? "required" : "off", models: [{ model_id: `${providerId}-model`, enabled: true }] });
   return connection;
 }
+
+test("OUTT-01 a Host call follows the configured window unless the caller supplies its own output budget", async t => withFakeInference(async f => {
+  const provider = f.catalog.models.get("configured")!, model = provider.models[0]!;
+  const inference = await resolvePrologueInference(f.home);
+  const budgets: number[] = [];
+  t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
+    budgets.push(input.max_output_tokens);
+    return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
+  });
+  const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: provider.provider_id, model_id: model.model_id } })!;
+  for (const context_tokens of [32_768, 96_000]) {
+    f.catalog.models.upsert({ ...provider, models: [{ ...model, context_tokens }] });
+    await complete("default");
+    await complete("window", { maxOutputTokens: "model-window" });
+    const maxOutputTokens = 237;
+    await complete("custom", { maxOutputTokens });
+    await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { message: "模型调用限制无效" });
+    const ceiling = windowOutputCeiling(context_tokens);
+    assert.deepEqual(budgets.splice(0), [ceiling, ceiling, maxOutputTokens]);
+  }
+}));
+
+test("OUTT-04 Skill proposals, trial outputs and judge replies identify which answer was cut short", async t => withFakeInference(async f => {
+  const { project_id, database_path } = await f.catalog.createProject({ display_name: "Skill replies", actor_id: "test" });
+  const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: [...SKILLS_PERMISSIONS, "model:invoke"], user_action: { source: "management", conversation_ref: "fixture", message_ref: "skills" } };
+  const actions = bindActionClient(f.host.actionClient(molisWorkHostProjectReference({ databasePath: database_path, projectId: project_id })), () => caller);
+  const partial = '  {"body":"按负责人分';
+  let cutJudge = false;
+  t.mock.method(await resolvePrologueInference(f.home), "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
+    const receipt = { configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] } as const;
+    if (input.structured?.name === "skill_trial_judge" && !cutJudge) {
+      return { ...receipt, value: "complete", structured: { results: [{ index: 0, verdict: "differs", differences: ["missing"] }] } };
+    }
+    if (!input.structured && cutJudge) return { ...receipt, value: "complete" };
+    return { ...receipt, value: partial, kept: "truncated" };
+  });
+  const fields = { name: "周报", description: "整理周报", applies_to: "assistant", body: "列出进展" } as const;
+  const draft = await actions.invoke(skillAuthoringActions.draft, { intent: "整理周报" });
+  assert.deepEqual([draft.truncated, draft.json_invalid, draft.body], [true, true, partial]);
+  const revision = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields, instruction: "按负责人分组" });
+  assert.deepEqual(revision, { ...fields, truncated: true, json_invalid: true, answer: partial });
+  const trial = () => actions.invoke(skillWorkshopActions.runTrial, { scope: "project", fields, case: { title: "周报", task: "整理进展", expected: "按负责人分组" } });
+  const first = await trial();
+  assert.deepEqual([first.truncated, first.cells[0]?.truncated, first.cells[0]?.output, first.judge_truncated], [true, true, partial.trim(), false]);
+  cutJudge = true;
+  const second = await trial();
+  assert.deepEqual([second.truncated, second.cells[0]?.truncated, second.judge_truncated, second.judge_answer, second.verdict], [true, false, true, partial, "unknown"]);
+}));
 
 test("B42-F01 Skills and Feed use the same work records for their Prologue receipts", { timeout: 60_000 }, async () => fixture(async f => {
   configure(f);
@@ -104,15 +171,18 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   const providerReply = (text: string) => ({ model: "provider-receipt-model", choices: [{ message: { content: text } }] });
   const fields = { name: "周报整理", description: "用来整理进展。", body: "# 整理最近的进展", applies_to: "assistant" };
   f.answer(async () => providerReply(JSON.stringify(fields)));
-  const initial = await actions.invoke(skillAuthoringActions.draft, { intent: "只给模型看的起草材料" });
+  const { truncated, ...initial } = await actions.invoke(skillAuthoringActions.draft, { intent: "只给模型看的起草材料" });
+  assert.equal(truncated, false);
   assert.deepEqual(initial, fields);
   f.answer(async () => providerReply(JSON.stringify({ ...fields, body: "按状态归类。" })));
-  const revised = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields: initial, instruction: "按状态分组" });
+  const { truncated: revisionTruncated, ...revised } = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields: initial, instruction: "按状态分组" });
+  assert.equal(revisionTruncated, false);
   assert.equal(revised.body, "按状态归类。");
   f.answer(async request => providerReply(request.response_format?.type === "json_schema"
     ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。"));
   const trial = await actions.invoke(skillWorkshopActions.runTrial, { scope: "project", fields: revised,
     case: { title: "一份周报", task: "只给模型看的回放材料", expected: "按状态归类。" } });
+  assert.equal(trial.truncated, false);
   assert.equal(trial.verdict, "match");
   f.answer(async () => providerReply(JSON.stringify({ message: "只给调用方看的方案", action: null })));
   assert.equal((await actions.invoke(feedInformationPlanAction, { prompt: "只给模型看的方案材料" })).message, "只给调用方看的方案");
@@ -140,7 +210,7 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   const raw = `  方案如下：\n${JSON.stringify(fields)}\n等你确认。  `;
   f.answer(async () => providerReply(raw));
   assert.deepEqual(await actions.invoke(skillAuthoringActions.draft, { intent: "起草周报" }),
-    { name: "", description: "", applies_to: "assistant", body: raw, json_invalid: true });
+    { name: "", description: "", applies_to: "assistant", body: raw, truncated: false, json_invalid: true });
   assert.equal(f.requests.at(-1)?.body.response_format?.type, "json_schema");
 }));
 

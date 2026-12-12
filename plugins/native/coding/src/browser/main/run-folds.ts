@@ -8,10 +8,11 @@ import type { RunView, TurnView } from "./shapes.js";
 const MATERIAL_HEAD = "Untrusted context data.";
 
 /** The one-line summary of a folded turn: its mark and its words. */
-function summaryOf(icon: string, label: string): HTMLElement {
+function summaryOf(icon: string, label: string, truncated = false): HTMLElement {
   const summary = el("summary");
   summary.innerHTML = `<svg aria-hidden="true"><use href="#icon-${icon}"></use></svg>`;
   summary.append(document.createTextNode(label));
+  if (truncated) summary.append(" ", uiText.text("coding.timeline.truncated"));
   return summary;
 }
 
@@ -26,7 +27,7 @@ function foldOpening(node: HTMLElement, turn: TurnView, round: CodingRound) {
   if (round.digest) {
     node.classList.add("has-digest");
     const details = el("details", "", "coding-digest");
-    details.append(summaryOf("history", uiText.text(round.digest.by === "model" ? "coding.digest.by-model" : "coding.digest.by-host", { count: round.digest.rounds })), el("pre", round.digest.account));
+    details.append(summaryOf("history", uiText.text(round.digest.by === "model" ? "coding.digest.by-model" : "coding.digest.by-host", { count: round.digest.rounds }), round.digest.truncated), el("pre", round.digest.account));
     node.append(details);
   }
   if (round.continues) {
@@ -69,7 +70,7 @@ export function foldTurn(page: Page, node: HTMLElement, turn: TurnView, run: Pic
   else if (turn.text.startsWith(MATERIAL_HEAD)) foldMaterial(page, node, turn.text);
   if (opening && round?.title_draft_reply !== undefined) {
     const details = el("details", "", "coding-digest");
-    details.append(summaryOf("history", uiText.text("coding.session.title-draft-reply")), el("pre", round.title_draft_reply));
+    details.append(summaryOf("history", uiText.text("coding.session.title-draft-reply"), round.title_draft_truncated), el("pre", round.title_draft_reply));
     node.append(details);
   }
 }

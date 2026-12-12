@@ -173,7 +173,7 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal, kept whole, and write
   try {
     answers.push(JSON.stringify({ name: "周报  整理", description: "用户要整理周报时使用。", when_not_to_use: "", applies_to: "nobody", body: "1. 收集。\r\n2. 汇总。" }));
     const draft = await h.post<SkillFieldsProposal>("draft", { intent: "帮我把一周的工作整理成周报" });
-    assert.deepEqual(draft, { name: "周报 整理", description: "用户要整理周报时使用。", applies_to: "assistant", body: "1. 收集。\n2. 汇总。" });
+    assert.deepEqual(draft, { truncated: false, name: "周报 整理", description: "用户要整理周报时使用。", applies_to: "assistant", body: "1. 收集。\n2. 汇总。" });
     assert.ok(prompts[0]!.includes("帮我把一周的工作整理成周报"));
     assert.deepEqual(await h.mine(), [], "a draft writes nothing");
 
@@ -184,11 +184,11 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal, kept whole, and write
     const long = await h.post<SkillFieldsProposal>("draft", { intent: "写长文" });
     assert.deepEqual([long.name, long.body], [longName, longBody.trim()], "the draft is not cut to the form's limits");
     answers.push(JSON.stringify({ name: "只有名字" }));
-    assert.deepEqual(await h.post<SkillFieldsProposal>("draft", { intent: "随便" }), { name: "只有名字", description: "", applies_to: "assistant", body: "" });
+    assert.deepEqual(await h.post<SkillFieldsProposal>("draft", { intent: "随便" }), { truncated: false, name: "只有名字", description: "", applies_to: "assistant", body: "" });
     for (const answer of [JSON.stringify({ name: "周报", body: ["列出进度"] }), '  建议如下：\n{"name":"周报"}\n供你参考。  ']) {
       answers.push(answer);
       assert.deepEqual(await h.post<SkillFieldsProposal>("draft", { intent: "随便" }),
-        { name: "", description: "", applies_to: "assistant", body: answer, json_invalid: true });
+        { name: "", description: "", applies_to: "assistant", body: answer, truncated: false, json_invalid: true });
     }
     assert.deepEqual(await h.mine(), [], "a kept draft still writes nothing");
   } finally { await h.close(); }

@@ -27,7 +27,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 function conversationMaterial(prompt: string) {
   const [notice, begin, json, end, ...rest] = prompt.split("\n");
   assert.equal(notice, UNTRUSTED_MATERIALS_NOTICE);
-  assert.ok(begin?.startsWith("BEGIN_") && begin.length > 6);
+  assert.ok(begin && /^BEGIN_MATERIALS_[0-9a-f-]{36}$/.test(begin), "each snapshot uses a UUID boundary");
   assert.equal(end, "END_" + begin.slice(6));
   assert.deepEqual(rest, []);
   return JSON.parse(json!);
@@ -236,6 +236,7 @@ test("dialogue consumes selected sparks and history, preserves old stub rows and
     assert.deepEqual(material, { source: "lingguang-conversation", sparks: [{ title: "Window", body: "Light at three o'clock" }], history: [], message: "What could I observe?" });
     await bound.invoke(actions.message, { id, body: "And tomorrow?" });
     const next = conversationMaterial(prompts[1]!);
+    assert.notEqual(prompts[0]!.split("\n")[1], prompts[1]!.split("\n")[1], "a new turn gets a new boundary");
     assert.deepEqual(next.history, [{ role: "user", body: "What could I observe?" }, { role: "assistant", body: "Observe the moving shadow." }]);
     const store = openLingguangStore(home, "b");
     let otherId: string;

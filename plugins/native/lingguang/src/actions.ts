@@ -182,8 +182,8 @@ function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
 function conversationData(state: LingguangConversationState, message: string) {
   const source = "lingguang-conversation";
   const text = fencedMaterials({ source, sparks: state.sparks.map(({ title, body }) => ({ title, body })),
-    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })), message }, randomUUID());
+    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })), message }, "MATERIALS_" + randomUUID());
   if (text.length <= AGENT_TEXT_MATERIAL_CHARS) return { data: text };
-  return { data: fencedMaterials({ source, material_id: source }, randomUUID()),
+  return { data: fencedMaterials({ source, material_id: source }, "MATERIALS_" + randomUUID()),
     text_materials: [{ material_id: source, title: "Selected sparks and conversation", text, delivery: "on-demand" as const }] };
 }

@@ -225,7 +225,11 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "long", title: "长会话", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "long", "sdk", new Date().toISOString());
-  const earlier: AgentRunView[] = [run(1, "给习惯加归档"), run(2, "周报跳过已归档的习惯")];
+  const inDirectory = (index: number, task: string, path: string): AgentRunView => {
+    const view = run(index, task);
+    return { ...view, frozen: { ...view.frozen, workspace: "required", directory: { canonical_path: path, realpath_verified: true } } };
+  };
+  const earlier = [inDirectory(1, "给习惯加归档", root), inDirectory(2, "周报跳过已归档的习惯", root)];
   const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
@@ -274,6 +278,9 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
 
     assert.equal(granted.body.message, "补上归档\n\n- 保留原记录\n- 周报跳过归档项");
     assert.ok(typeof drafts[0]?.output === "object" && drafts[0].output.name);
+    assert.deepEqual(granted.body.rounds, [1, 2]);
+    assert.ok(drafts[0].material.includes("f-r1.ts"));
+    earlier[0] = inDirectory(1, "另一个仓库的修改", join(root, "other"));
     modelText = "提交建议：\n" + json + "\n请审阅。";
 
     // Restarted, the Host's build still holds model:invoke: no start leaves it off.
@@ -281,11 +288,19 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     const again = await commitDraft();
     assert.equal(again.status, 200, JSON.stringify(again.body));
     assert.equal(drafts.length, 2);
+    assert.deepEqual(again.body.rounds, [2]);
+    assert.ok(drafts[1]!.material.includes("f-r2.ts"));
+    assert.ok(!drafts[1]!.material.includes("另一个仓库") && !drafts[1]!.material.includes("f-r1.ts"));
     assert.equal(hostReply?.json_invalid, true);
     assert.equal(again.body.message, modelText);
     assert.equal(again.body.truncated, false);
     modelText = JSON.stringify({ title: "草稿", bullets: "要点" });
-    assert.equal((await commitDraft()).body.message, modelText, "a wrong field type also keeps the paid reply");
+    const sibling = inDirectory(1, "独立工作树的修改", root);
+    earlier[0] = { ...sibling, frozen: { ...sibling.frozen, directories: { directories_revision: "one", default: "work",
+      read_write: ["work"], read: [], execution: { kind: "worktree", worktree_id: "sibling" } } } };
+    const worktree = await commitDraft();
+    assert.equal(worktree.body.message, modelText, "a wrong field type also keeps the paid reply");
+    assert.deepEqual(worktree.body.rounds, [2]);
     modelText = JSON.stringify({ title: "只有标题", bullets: [] });
     assert.equal((await commitDraft()).body.message, "只有标题");
     modelText = "接着上次的归档工作。";

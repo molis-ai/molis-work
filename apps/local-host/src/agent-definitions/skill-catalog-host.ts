@@ -99,7 +99,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           const { packaged: kept, publishedAt } = packages.load(record.plugin_id, record.package_digest);
           if (authoredHere) authoredAt = publishedAt;
           if (declaresOnly(kept.manifest) && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
-          bodies = (kept?.agentBodies ?? []).map(body => ({
+          bodies = (kept.agentBodies ?? []).map(body => ({
             skill_id: body.entry_id,
             name: body.name,
             summary: body.purpose,

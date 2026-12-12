@@ -14,7 +14,7 @@
  * or sits inside a place the Home keeps data or secrets in.
  */
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, promises as fs, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, promises as fs, readdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -360,9 +360,15 @@ export function linuxIsolatedLaunch(
   const workspaceBack = needFsMask
     ? [...new Set((options?.workspaces ?? []).map(canonicalRoot))].filter(underMask).flatMap(path => ["--bind", path, path])
     : [];
+  // A code root may not exist yet when the process starts: the confined tier starts with the Host for the built-in plugins, before any
+  // package is installed into `plugin-packages`. Under a mask it would then stay hidden for good, so it is made first; shown again as a
+  // bind, whatever is installed into it later is there too.
   const codeBack = [...new Set([...(options?.roots ?? []), directory].map(canonicalRoot))]
-    .filter(underMask)
-    .flatMap(root => ["--ro-bind", root, root]);
+    .filter(root => socketDirs.some(dir => within(root, dir)))
+    .flatMap(root => {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      return ["--ro-bind", root, root];
+    });
   return {
     command: sandbox.command,
     args: [

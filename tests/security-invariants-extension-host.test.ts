@@ -1279,6 +1279,12 @@ test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine
     assert.equal(args.some((arg, index) => arg === "--bind" && args[index + 1] === forwarderDir), false, `${tier}: never a writable socket mount`);
   }
 
+  // A code root that does not exist yet (no package installed so far) is made, so packages installed later are not hidden by the mask.
+  const notYet = join(tmpDir, "later-home", "plugin-packages");
+  const later = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, undefined, { roots: [notYet], socketDirectories: [tmpDir] });
+  assert.ok(findBwrapTuple(later.args, "--ro-bind", notYet, notYet) > findBwrapTuple(later.args, "--tmpfs", tmpDir));
+  assert.equal(existsSync(notYet), true, "made before it is shown again");
+
   // The places this machine keeps sockets in: existing directories, each once, none inside another, this Host's temporary one among them.
   const found = linuxSocketDirectories();
   for (const dir of found) assert.equal((await realpath(dir)) === dir && existsSync(dir), true, dir);

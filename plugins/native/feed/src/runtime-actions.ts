@@ -85,7 +85,7 @@ export const runtimeAction = (definition: ActionDefinition): ActionDefinition =>
   // pass via `scope_default`; another plugin calling as itself must explicitly declare and hold `feed:read`.
   const explicitFeedRead = permissions.includes("feed:read");
   return needs.length === 0 && !concurrent && definition.operation !== "command" && !explicitFeedRead ? definition
-    : { ...definition, action: { ...definition.action, ...(definition.operation === "command" ? { invalidates: [] } : {}),
+    : { ...definition, action: { ...definition.action, ...(definition.operation === "command" && !definition.action.invalidates ? { invalidates: [] } : {}),
       permissions, ...(explicitFeedRead ? { explicit_plugin_permissions: ["feed:read"] as const } : {}),
       ...(concurrent ? { scheduling: "concurrent" as const } : {}) } };
 };
@@ -102,7 +102,9 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
 ];
 
 /** Every action of Feed's Manifest: what each partition's instance answers. */
-export const FEED_ACTIONS: ActionDefinition[] = [...FEED_PROJECT_ACTIONS, ...sourcePublication.actions, ...rulePublication.actions];
+export const FEED_ACTIONS: ActionDefinition[] = [
+  ...FEED_PROJECT_ACTIONS, ...sourcePublication.actions.map(runtimeAction), ...rulePublication.actions.map(runtimeAction),
+];
 
 /** Every permission a caller needs to use all of Feed: its actions' (with what they ask of the platform) and the capture scene's. */
 export const FEED_ACTION_PERMISSIONS: string[] = [...new Set([...FEED_ACTIONS.flatMap(definition => definition.action.permissions), ...feedRuntimeCaptureScene.permissions])];

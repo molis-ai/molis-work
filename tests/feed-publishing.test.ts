@@ -32,6 +32,7 @@ test("publishing Feed sources and rules never starts a pull or matches an unrela
   await project.invoke(feedSourceActions.update, { source_id, name: "Team" });
   assert.equal((await personal.invoke(feedQueryActions.snapshot, {})).sources.find(s => s.source_id === source.source_id)?.name, "Launches");
 
+  await assert.rejects(project.invoke(feedRuleActions.create, { name: "Empty", match: {}, enabled: false }), { code: "feed.out_rule_invalid" });
   const rule_id = await published.save();
   const saved = (await project.invoke(feedRuleActions.list, {})).items.find(r => r.rule_id === rule_id)!;
   assert.equal(saved.enabled, false);

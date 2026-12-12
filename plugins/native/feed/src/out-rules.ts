@@ -82,14 +82,15 @@ export class FeedOutRuleStore {
     return mapOutRule(row, projectId);
   }
 
-  prepareCreate(projectId: string, input: FeedOutRuleWrite): FeedOutRuleRecord {
+  prepareCreate(projectId: string, input: FeedOutRuleWrite, copyId?: string): FeedOutRuleRecord {
     const at = new Date().toISOString();
     const record: FeedOutRuleRecord = {
       project_id: projectId,
-      rule_id: `feedoutrule-${randomUUID()}`,
+      rule_id: copyId ?? `feedoutrule-${randomUUID()}`,
       name: normalizeName(input.name),
-      enabled: input.enabled !== false,
-      match: normalizeMatch(input.match, input.enabled !== false),
+      // A copy can lose its only filter (a personal source). Require a project filter before it runs.
+      enabled: !copyId && input.enabled !== false,
+      match: copyId ? input.match : normalizeMatch(input.match),
       judgment: input.judgment ?? null,
       revision: randomUUID(),
       admission: normalizeAdmission(input.admission),
@@ -121,7 +122,7 @@ export class FeedOutRuleStore {
       ...current,
       name: patch.name != null ? normalizeName(patch.name) : current.name,
       enabled: patch.enabled != null ? patch.enabled : current.enabled,
-      match: normalizeMatch({ ...current.match, ...patch.match }, patch.enabled ?? current.enabled),
+      match: patch.match != null || patch.enabled ? normalizeMatch({ ...current.match, ...patch.match }) : current.match,
       admission: patch.admission !== undefined ? normalizeAdmission(patch.admission) : current.admission,
       judgment: patch.judgment !== undefined ? patch.judgment : current.judgment,
       revision: randomUUID(),
@@ -311,12 +312,11 @@ function normalizeName(value: string): string {
   return name;
 }
 
-function normalizeMatch(match: FeedOutRuleMatch, enabled: boolean): FeedOutRuleMatch {
+function normalizeMatch(match: FeedOutRuleMatch): FeedOutRuleMatch {
   const contains = match.contains?.trim() ?? "";
   const sourceId = match.source_id?.trim() ?? "";
   const sourceKind = match.source_kind?.trim() ?? "";
-  // A saved rule may have lost its only filter (a private source). It cannot run until a filter is chosen here.
-  if (enabled && !contains && !sourceId && !sourceKind) {
+  if (!contains && !sourceId && !sourceKind) {
     throw feedErrors.out_rule_invalid("请填写包含关键字，或选择来源过滤");
   }
   return {

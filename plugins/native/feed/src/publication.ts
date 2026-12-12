@@ -52,7 +52,7 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
       preview: ({ title, admission, match }) => ({ media_type: "text/plain", text: [title, match.contains, match.source_kind, admission].filter(Boolean).join("\n") }),
       save: ({ title, admission, match }, caller, id) => writer.commit(caller, () => {
         const prior = objectOrMissing(() => feed.outRules.get(projectId, id));
-        const rule = prior ?? feed.outRules.saveCreate({ ...feed.outRules.prepareCreate(projectId, { name: title, admission, match, enabled: false }), rule_id: id });
+        const rule = prior ?? feed.outRules.create(projectId, { name: title, admission, match }, id);
         return { surface: "feed", id, title: rule.name };
       }),
     }),

@@ -428,10 +428,12 @@
 | [128](reference/batches/128.md) | [`128-1` · 平台合同、`molisCraft.transfer` 动效内核与 `/__ui/catalog` 交互定样（定样关口）](reference/batches/128.md#batch-128-item-1)（2026-12-03 新增，等 `91B-1` 合入，与 `91B-2/3`、`62`、`104`、`105` 并行；3 项各一个 PR，[决定 80](reference/decisions.md#decision-80)、[需求](../spatial-transfer/spec.md)） |
 |  | [`128-2` · 外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与全平台既有枢纽自动接管（覆盖 A～E、G 类含 `openBehind` 后台开标签）](reference/batches/128.md#batch-128-item-2) |
 |  | [`128-3` · AI 跨插件协作与端口联动 SSE `transfer_hint`（克制触发＋叠堆节流）、文档/Skill 同步与全量验收](reference/batches/128.md#batch-128-item-3) |
-| [129](reference/batches/129.md) | [`129-1` · 内置插件的外部服务驱动迁进扩展进程（`ExtensionHost`），删除 `host-drivers.cjs`（凭据只以限定用途句柄交给驱动）](reference/batches/129.md#batch-129-item-1)（2026-12-10 新增，等 `110` 合入，三项互不等待，[决定 93](reference/decisions.md#decision-93)） |
+| [129](reference/batches/129.md) | [`129-1` · 删掉插件种类，内置插件的外部服务驱动迁进扩展进程（`ExtensionHost`），删除 `host-drivers.cjs`（凭据只以限定用途句柄交给驱动）](reference/batches/129.md#batch-129-item-1)（2026-12-10 新增，等 `110` 合入，三项互不等待，[决定 93](reference/decisions.md#decision-93)） |
 |  | [`129-2` · 内置插件页面改在浏览器隔离框里渲染，与已安装插件一致（先 Issues，再其余主视图、设置页与弹层，最后删 Local Host 侧静态渲染；另等 `91B-0`）](reference/batches/129.md#batch-129-item-2) |
 |  | [`129-3` · MCP 客户端凭据移入密钥库，安装器回滚与 Home 快照恢复一起改](reference/batches/129.md#batch-129-item-3) |
 |  | [`129-4` · 授了联网权限的插件改走宿主转发口，守住 `C-04`（macOS 与 Linux 各一条回归；2026-12-11 新增，只等 `110`，[决定 94](reference/decisions.md#decision-94)；**2026-12-12 已合入** #3059、#3063、#3066）](reference/batches/129.md#batch-129-item-4) |
+|  | [`129-5` · 插件只认 UUID，删掉内置插件的短名（2026-12-12 新增，只等 `110`，[决定 95](reference/decisions.md#decision-95)）](reference/batches/129.md#batch-129-item-5) |
+|  | [`129-6` · 内置插件也是标准插件包，删掉内置专用的登记与装配（2026-12-12 新增，等 `129-1`、`129-2`、`129-5`）](reference/batches/129.md#batch-129-item-6) |
 
 <a id="server-batch"></a>
 

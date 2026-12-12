@@ -458,7 +458,11 @@
     "deps-2026-12-11-batch-129-4|*": "92b6b0dc9335f4c4",
     "deps-2026-12-11-batch-129-4|11,129": "9a33337d7d912afb",
     "deps-2026-12-11-batch-129-4|110,113,129": "48d56d244ad0811e",
-    "deps-2026-12-11-batch-129-4|110,129": "dc44ed4bd3060d89"
+    "deps-2026-12-11-batch-129-4|110,129": "dc44ed4bd3060d89",
+    "deps-2026-12-12-batch-129-one-kind|*": "92b6b0dc9335f4c4",
+    "deps-2026-12-12-batch-129-one-kind|110,129": "70637ce56c3e0705",
+    "deps-2026-12-12-batch-129-one-kind|12,129": "048753035df710f0",
+    "deps-2026-12-12-batch-129-one-kind|129": "d39d16bbedbb87c7"
   },
   "groups": {
     "01": [
@@ -733,7 +737,7 @@
     "SRV-6": "6c2406d56b4c6f53",
     "SRV-7": "4b483aef05eaf62e",
     "SRV-8": "9893002be2c18c7b",
-    "129": "f73a52fe7b4d379f"
+    "129": "94cfa9ca93cdb075"
   },
   "exceptions": {
     "01": "b255aa0985b9b1af",

@@ -143,7 +143,8 @@ test("an installed package publishes the same way: large content whole, a new ve
   // An object with no revision of its own can be told apart from what was published, and a read under way stops with the withdrawal.
   assert.equal((await me.invoke(publishingActions.targets, { subject: { kind: PACKAGE_NOTE_KIND, id: "note-1" } })).changed, true);
   const reader = openAssetBlob({ homeDirectory: h.home, permissions: () => h.host.permissions!.service }, { ...person, project_id: project.project_id, audience: "agent", principal: { kind: "assistant" } }, first.publication.version.asset_uuid);
-  assert.equal((await me.invoke(publishingActions.open, { ...here, version_uuid: first.publication.version.asset_uuid })).file.data.length, JSON.stringify({ text: long }).length, "the other version stays");
+  const original = await me.invoke(publishingActions.open, { ...here, version_uuid: first.publication.version.asset_uuid });
+  assert.deepEqual(JSON.parse(original.file.data), { text: long, links: [peer.publication.lineage_id] }, "the other version stays");
   await assert.rejects(async () => { for await (const _ of reader.stream()) await me.invoke(publishingActions.withdraw, { version_uuid: first.publication.version.asset_uuid }); }, { code: "actions.forbidden" });
 });
 

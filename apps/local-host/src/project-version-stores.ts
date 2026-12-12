@@ -13,7 +13,7 @@ export interface ProjectVersionStores {
 
 /** One version a work-assets bundle brings, as the bundle recorded it. */
 export type RestoredArtifactVersion = Omit<RegisterArtifactVersionInput, "project_id" | "actor_id" | "team_share_authorized"> & {
-  owner_actor_id: string; availability: "available" | "unavailable"; lifecycle_state: "active" | "archived"; source_supersedes_version?: number | null;
+  owner_actor_id: string; availability: "available" | "unavailable"; lifecycle_state: "active" | "archived";
 };
 
 /** A local restore's identity belongs to the Host, never to the incoming bundle. */
@@ -42,7 +42,7 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
       if (!brought.has(`${version.artifact_id}@${version.version}`)) throw new ActionError("actions.input_invalid", "这个项目里已有恢复包之外的成果版本，不能按恢复写入");
     }
     return assets.map(asset => {
-      const { owner_actor_id, availability, lifecycle_state, source_supersedes_version: _source, ...record } = asset;
+      const { owner_actor_id, availability, lifecycle_state, ...record } = asset;
       const result = artifacts.commands.registerVersion({ ...record, project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, team_share_authorized: false,
         metadata: { ...normalizeArtifactMetadata(record.metadata), restore_source_owner_actor_id: owner_actor_id } });
       const version = { version_uuid: result.artifact.version_uuid };

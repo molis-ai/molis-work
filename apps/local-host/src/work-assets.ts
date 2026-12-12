@@ -12,7 +12,7 @@ import { isPrefixedUuid, isUuid } from "@molis-ai/molis-work-contracts/platform/
 import { ImError } from "@molis-ai/molis-work-module-local-collab";
 
 type Asset = Omit<RegisterArtifactVersionInput,"project_id"|"actor_id"|"team_share_authorized"> & {
-  owner_actor_id:string;availability:"available"|"unavailable";lifecycle_state:"active"|"archived";source_supersedes_version:number|null;
+  owner_actor_id:string;availability:"available"|"unavailable";lifecycle_state:"active"|"archived";
 };
 interface AssetBundle {
   format:"molis-work-assets";version:1;source_project_id:string;title:string;

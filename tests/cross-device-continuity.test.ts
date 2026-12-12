@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,6 +10,7 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase
 import { installProducers } from "./fixtures/installed-producers.js";
 import { openServerDatabase, Identity, ServerEvents, ContinuityService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId } from "@molis-ai/molis-work-module-local-collab";
 import type { ActionFactory } from "@molis-ai/molis-work-module-local-collab";
+import { artifactContentDigest, canonicalArtifactJson } from "@molis-ai/molis-work-module-artifacts";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -171,4 +173,47 @@ test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses ret
     storage.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("a version its plugin keeps itself is shared and exported with its content, and one whose content cannot be read is not shared", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-continuity-kept-"));
+  const storage = openServerDatabase(join(directory, "server"));
+  t.after(async () => { storage.close(); await rm(directory, { recursive: true, force: true }); });
+  const identity = new Identity(storage.db), version_uuid = randomUUID(), body = { text: "插件自己保存的正文" };
+  const owner = identity.createMember("桌面用户");
+  const session = identity.connect({ code: identity.code("bootstrap", owner.id).code, display_name: "桌面用户", device_label: "桌面" },
+    { headers: {} } as never, { setHeader() {} } as never, false);
+  // What `artifacts.read` answers for such a version: the index row without content, the content only when it is asked for.
+  const row = { version_uuid, artifact_id: "kept-line", version: 1, title: "方案", artifact_type_id: "io.test.document", schema_version: 1, owner_actor_id: "desktop",
+    producer_plugin_id: "3fcbfd13-5353-4ea8-8119-111e4bff3529", producer_binding_signature: "original", content_kind: "reference", content_ref: version_uuid,
+    content_digest: artifactContentDigest(canonicalArtifactJson(body)), size_bytes: Buffer.byteLength(canonicalArtifactJson(body)), payload: null, metadata: {}, scope: "personal", origin: { kind: "imported", file_name: "方案.md" },
+    media_type: "application/json", availability: "available", lifecycle_state: "active", supersedes_version: null };
+  let readable = true;
+  const service = new ContinuityService(storage.db, identity, new ServerEvents(storage.db), ({ projectId, memberId, validate, signal }) => ({
+    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: ["artifacts:read"], validate_authority: validate, signal },
+    client: fakeActionClient({
+      discover: async () => [],
+      invoke: async (_caller, action, input) => {
+        assert.equal(action.capability_id, "artifacts.read");
+        const asked = input as { reference: { version_uuid: string }; with_content?: boolean };
+        assert.deepEqual(asked.reference, { version_uuid });
+        if (!readable) throw new ActionError("actions.subject_unavailable", "这一版暂时读不到");
+        return { selected: asked.with_content ? { ...row, payload: body } : row } as never;
+      },
+    }),
+  }));
+  service.registerProject({ id: "kept", title: "自存成果", item_ids: [], artifacts: [{ version_uuid }] }, owner.id);
+  assert.deepEqual(JSON.parse((await service.read(session, "kept")).artifacts[0]!.content), body);
+  const bundle = await service.assets(session, "kept");
+  assert.deepEqual(bundle.artifacts[0]?.content, { kind: "inline", payload: body });
+  assert.equal(bundle.artifacts[0]?.version_uuid, version_uuid);
+  assert.deepEqual(bundle.dependencies.map(item => item.credential_required), [false]);
+  // The exported package holds the content itself, so another device restores the same version without the plugin that kept it.
+  await restoreWorkAssets(bundle, join(directory, "restored"));
+  const [restored] = (await readRestoredAssets(join(directory, "restored"), "kept")).artifacts;
+  assert.deepEqual([restored?.version_uuid, restored?.payload, restored?.content_kind], [version_uuid, body, "inline"]);
+  readable = false;
+  await assert.rejects(() => service.read(session, "kept"), { code: "actions.subject_unavailable" });
+  await assert.rejects(() => service.assets(session, "kept"), { code: "actions.subject_unavailable" });
 });

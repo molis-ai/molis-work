@@ -437,18 +437,23 @@ export interface SkillCaseRemoveRequest {
   skill_id: string;
   case_id: string;
 }
+/** A form may reuse the exact saved body of one of the person's own Skills in this scope.
+ * The digest pins the text the editor actually shows. It is neither permission nor a save precondition. */
+export type SkillWorkshopFields = Omit<SkillAuthoredFields, "body"> & {
+  body: string | { skill_id: string; sha256: string };
+};
 export interface SkillTrialRunRequest {
   scope: SkillScope;
   /** One of the person's own Skills: tried beside the form as it is in effect now. */
   skill_id?: string;
   /** The Skill a new copy comes from: tried beside the form as it is installed now. */
   source?: SkillSourceRef;
-  fields: SkillAuthoredFields;
+  fields: SkillWorkshopFields;
   case: SkillCaseFields;
 }
 export interface SkillReviseRequest {
   scope: SkillScope;
-  fields: SkillAuthoredFields;
+  fields: SkillWorkshopFields;
   instruction: string;
 }
 /** `ref`: a catalog Skill to copy from; `skill_id`: one of the person's own copies, read from its source's latest content. */
@@ -622,7 +627,9 @@ const trialSchema = object({ verdict, truncated: { type: "boolean" }, judge_trun
     output: text, truncated: { type: "boolean" }, verdict, differences: { type: "array", items: text }, failed: { const: true }, error_code: text },
   ["consumer", "side", "output", "truncated", "verdict", "differences"]) } }, ["verdict", "truncated", "judge_truncated", "cells"]);
 /** The form while it is written: a field may still be empty or longer than saving allows (a kept model proposal); saving checks them. */
-const editingFields = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text }, [...authoredRequired]);
+const editingFields = { name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text };
+const workshopFields = object({ ...editingFields, body: { oneOf: [text,
+  object({ skill_id: skillIdText, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" } })] } }, [...authoredRequired]);
 /** Trying, comparing, the known answers and 「告诉助理怎么改」: the person's alone, never an Agent's, a plugin's, a workflow's or an MCP tool's. */
 const personRead = { ...person, kind: "query" as const, effect: "read" as const };
 const modelRead = { ...personRead, scheduling: "concurrent" as const, execution: { cost: "metered" as const }, permissions: [SKILLS_MANAGE_PERMISSION, "model:invoke"] };
@@ -646,15 +653,15 @@ export const skillWorkshopActions = {
     output_schema: object({ case_id: caseId }) } } as ActionDefinition<SkillCaseRemoveRequest, { case_id: string }>,
   runTrial: { capability_id: "skills.trials.run", operation: "query", action: { ...modelRead,
     title: "试用技能", description: "拿一个已知答案试用正在写的技能：在技能适用的入口（助理、插件场景）各跑一次；改自己的技能时现在生效的那个并排跑，复制别的技能时原来那个并排跑；再把各个结果和认可的结果对照，给出一致、有几处不同或判断不了。只调文字模型、不调任何工具，所以改不了项目、发不出去；试用记录和真实工作分开，什么都不保存。没有配置文字模型时说明去哪里配置。",
-    input_schema: inputSchemaFor<SkillTrialRunRequest>()(object({ scope, skill_id: skillIdText, source: sourceRef, fields: editingFields, case: object({ ...caseFields }, [...caseRequired]) },
+    input_schema: inputSchemaFor<SkillTrialRunRequest>()(object({ scope, skill_id: skillIdText, source: sourceRef, fields: workshopFields, case: object({ ...caseFields }, [...caseRequired]) },
       ["scope", "fields", "case"])),
     output_schema: trialSchema } } as ActionDefinition<SkillTrialRunRequest, SkillTrial>,
   revise: { capability_id: "skills.authored.revise", operation: "query", action: { ...modelRead,
     title: "让助理改技能", description: `本人用一句话说正在写的技能怎么改，由文字模型按这句话改写字段，交回表单由本人看过再保存；什么都不保存。没有配置文字模型时说明去哪里配置。`,
-    input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: editingFields, instruction: { type: "string", minLength: 1 } })),
+    input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: workshopFields, instruction: { type: "string", minLength: 1 } })),
     output_schema: proposalSchema } } as ActionDefinition<SkillReviseRequest, SkillFieldsProposal>,
   readSource: { capability_id: "skills.sources.read", operation: "query", action: { ...personRead,
     title: "读取技能的来源", description: "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源最新内容，并套上当初换掉的占位符。什么都不保存。",
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
-    output_schema: object({ fields: editingFields, source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
+    output_schema: object({ fields: object(editingFields, [...authoredRequired]), source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
 };

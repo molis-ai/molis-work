@@ -18,6 +18,8 @@ import { readPlacementIn, type PlacementRead } from "./subject-reader.js";
 export {previewProjectCopy,type ProjectCopyPreviewInput,type ProjectCopySource,type ProjectCopyPreview,type ProjectCopyPreviewView,type ProjectCopyPreviewEntry,type ProjectCopyBlocker} from './project-copy-preview.js';
 export {projectCopyIdentities,type ProjectCopyIdentityInput} from './project-copy-identity.js';
 export {createProjectCopyJournal,type ProjectCopyJournal,type ProjectCopyPlan,type ProjectCopyReceipt} from './project-copy-journal.js';
+export { PublishingService, publishingErrors, type PublishedVersionFacts, type PublishingPorts } from "./publishing.js";
+export { PUBLISHING_SCHEMA_SQL, publishingReferences, publishingTargets, referenceIdOf, type PublishingDatabase } from "./publishing-store.js";
 export {executeProjectCopy,type ProjectCopyExecution} from './project-copy-execution.js';
 
 /** The person's own client and context over one partition: a project or the personal space. */

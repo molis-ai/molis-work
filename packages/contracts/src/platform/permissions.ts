@@ -219,7 +219,22 @@ export interface PermissionGrantQuery {
   readonly effect?: "allow" | "deny";
 }
 
+/**
+ * The one way a space is given, or loses, the read of a version published to it (batch 111-1 §4): it writes `asset:read:<asset_uuid>` for the
+ * project itself and nothing else. Every allow rests on the personal space's own record that this version is published there, which the
+ * service asks the Host for, so neither a caller's word nor a reference that came with a project can make one. `caller` is who does it now
+ * (the person, or the Assistant with the person's switch for that project); without one it is the platform finishing what is recorded.
+ */
+export interface AssetPublishingGrants {
+  /** Whether this caller may publish into the project: the person acting directly, or the Assistant the person turned on for it. */
+  mayPublish(caller: PermissionCaller, partitionId: string): boolean;
+  allow(partitionId: string, assetUuid: string, caller?: PermissionCaller): void;
+  /** Takes the read back and waits until what was reading has stopped (C-09). Only the person withdraws. */
+  withdraw(partitionId: string, assetUuid: string, caller?: PermissionCaller): Promise<void>;
+}
+
 export interface UnifiedPermissionService {
+  readonly assetPublishing: AssetPublishingGrants;
   /**
    * The one place a permission is decided, in this order (the only authoritative order in the repository):
    * 0. a safety floor (C-02..C-07, C-11 across accounts or into an unticked space) → deny;
@@ -363,6 +378,11 @@ export const capability = {
    */
   clientUse: "client:use",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
+  /**
+   * The person's switch for the Assistant to publish from the personal space into one project (batch 111-1 §4): a lasting allow under
+   * `assistant` in the personal space. It passes for the Assistant working in the personal space and for no one else but the person.
+   */
+  spacePush: (partitionId: string) => `space:push:${partitionId}` as const,
   assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:${kind}:${assetId}` as const,
   /**
    * Reading the bytes of one asset by its UUID. Inside the partition the asset belongs to it is an ordinary read; from any other partition it

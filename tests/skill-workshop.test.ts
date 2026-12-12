@@ -462,3 +462,38 @@ test("BL-1002 a saved CJK method larger than the settings transport reaches tria
   }
   assert.equal(seen.length, 3, "no model receives text from a different owner, scope or a save in another tab");
 });
+
+test("a concurrent save of a different Skill in the same package cannot discard a valid trial or revision", async t => {
+  let duringReply: (() => Promise<void>) | undefined, replies = 0;
+  const f = await serveHomeRuntime(t, { completeText: async (text, options) => {
+    await options?.beforeDispatch?.();
+    if (options?.structured?.name === "skill_trial_judge") return judge(text);
+    const advance = duringReply;
+    duringReply = undefined;
+    if (advance) await advance();
+    replies++;
+    return "The answer is still available.";
+  } });
+  const project = await f.project("Same pack, independent skills");
+  const post = (route: string, body: object) => f.request(`/projects/${project.project_id}/api/${route}`, { method: "POST", body });
+  const save = async (input: SkillAuthoredSaveRequest) => {
+    const result = await post("plugin-trust/skills/authored/save", input);
+    assert.equal(result.status, 200);
+    return await result.json() as SkillAuthoredSaveResult;
+  };
+  const original = fields("First method");
+  const { skill_id } = await save({ scope: "project", fields: original });
+  const saved = { ...original, body: { skill_id, sha256: createHash("sha256").update(original.body).digest("hex") } };
+  let other: string | undefined;
+  duringReply = async () => { other = (await save({ scope: "project", fields: fields("Other method") })).skill_id; };
+  const revision = await post("skills/revise", { scope: "project", fields: saved, instruction: "Make it clearer" });
+  assert.ok(other);
+  assert.equal(revision.status, 200);
+  assert.equal((await revision.json() as SkillFieldsProposal).answer, "The answer is still available.");
+  duringReply = async () => { await save({ scope: "project", skill_id: other, fields: fields("Other method changed") }); };
+  const trial = await post("skills/trial", { scope: "project", skill_id, fields: saved, case: KNOWN });
+  assert.equal(trial.status, 200);
+  assert.deepEqual((await trial.json() as SkillTrial).cells.map(cell => [cell.output, cell.verdict]),
+    [["The answer is still available.", "match"], ["The answer is still available.", "match"]]);
+  assert.equal(replies, 3);
+});

@@ -171,7 +171,9 @@ export class SkillWorkshop {
     const data = fencedMaterials({ skill: fields, instruction: asked }, randomBytes(8).toString("hex"));
     const prompt = this.ports.resolve(SKILL_REVISE, data);
     const answer = await complete(prompt.user, promptRequest(prompt, { ...authority, structured: SKILL_REVISE_OUTPUT }));
-    await authority.beforeDispatch();
+    // Package identity protects the read at dispatch. The answer is for that snapshot,
+    // even when another method in the same package was saved in the meantime.
+    await caller.beforeEffect();
     answer.validateResult();
     const truncated = answer.kept === "truncated";
     if (answer.structured === undefined) return { ...fields, truncated, json_invalid: true, answer: answer.value };
@@ -219,7 +221,7 @@ export class SkillWorkshop {
     // C-09: a cancel, or a withdrawn authority or model connection, ends the whole try with nothing, whatever cells arrived.
     const stillCurrent = async () => {
       if (caller.signal?.aborted) throw caller.signal.reason;
-      await authority.beforeDispatch();
+      await caller.beforeEffect();
       for (const result of outputs) result.validateResult();
       for (const failure of failures) (failure as { validateResult?: () => void } | undefined)?.validateResult?.();
     };
@@ -248,7 +250,6 @@ export class SkillWorkshop {
       return { consumer: run.consumer, side: run.side, output: "", truncated: false, verdict: "unknown", differences: [], failed: true,
         error_code: reason instanceof ActionError ? reason.code : "actions.execution_failed" };
     });
-    await caller.beforeEffect();
     await stillCurrent();
     answer?.validateResult();
     const judge_truncated = answer?.kept === "truncated";

@@ -10,7 +10,9 @@
 
 “按列名加列”是本地操作，不调用模型。“AI 拟列名加列”明确调用当前文字模型，只拟一个列名，不发送表内数据，额外要求 `model:invoke`。无可用模型时保留本地操作；模型失败或取消时不追加列；等待期间表被改动时，列名照样加到最新的表上（付费结果不丢）。
 
-整表保存（`dataset.update`）携带读取版本和本次改动的列、行与单元格。工作台串行保存，保留同时写入的新行、新列和其他格子的改动，同一格以本次填写的值为准。保存失败时保留本地输入，阻止发布或切表，用户可复制内容后重新读取。其余命令落在表此刻的内容上，不带读到的版本号（多设备同时写的冲突归同步 C-12）。CSV 支持带逗号、转义引号、多行文本的字段；编辑多行单元格不会丢掉换行。文件导入从确认到提交占用编辑器，使用保存后的目标；期间不能切表，表被移走后未提交的读取作废，迟到结果不再打开编辑器。读取失败保留输入，可继续编辑或重新选择同一文件。
+列名指令由 Manifest 登记为 `dataset.name-column`。中英日界面共用一份可编辑的英文正文，宿主按本次界面语言添加回复语言。命名要求原文单独放在用户消息的材料围栏中，模型按结构返回 `name`。空名称或不符合结构的回答不会变成列名。
+
+整表保存（`dataset.update`）携带读取版本 `read_version`、改过的列与行 `edited` 和单元格 `edited_cells`。工作台串行保存，保留同时写入的新行、新列和其他格子的改动，同一格以本次填写的值为准。保存失败时保留本地输入，阻止发布或切表，用户可复制内容后重新读取。其余命令落在表此刻的内容上，不带读到的版本号（多设备同时写的冲突归同步 C-12）。CSV 支持带逗号、转义引号、多行文本的字段；编辑多行单元格不会丢掉换行。文件导入从确认到提交占用编辑器，使用保存后的目标；期间不能切表，表被移走后未提交的读取作废，迟到结果不再打开编辑器。读取失败保留输入，可继续编辑或重新选择同一文件。
 
 标题、列名、说明、快照备注、列数和行数都不设上限，不截断。一次请求只受 Manifest 路由的 `max_body_bytes` 约束（新建、保存整张表与 CSV 导入共用 8 MB，其余动作 1 MB；上限只在 `src/contract.ts` 写一份，Manifest 与页面都读它）。保存时每行、每格都带 id（每行多约 55 字节、每格多约 11 字节），落库后的表是 CSV 的约 1.2 倍（长格）到 5 倍（几个字的短格），所以不到 8 MB、短格多时 2～3 MB 的 CSV 导入后也可能存不回去：导入按落库后的保存请求体积对照同一个上限判断，存不下的当场拒绝（`dataset.too_large`），表保持原样；保存超限时 Host 整份拒绝（`actions.input_too_large`）。两种情况界面都说「这张表太大，现在存不下」并建议拆成几张表再导入，不会只存一部分。分块上传等平台的二进制原语。
 
@@ -42,6 +44,6 @@
   - 冲突保留本地输入，并阻止发布或切表。
   - 固定和另存都由平台在写入前复核原调用权限。取消、撤权或提供方变化会阻止提交。见 `tests/creative-promote-authority.test.ts` 和 `tests/dataset-fixed-versions.test.ts`。
   - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了数据表与保存的版本，连同创建回执；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/dataset-actions.test.ts tests/dataset-fixed-versions.test.ts tests/dataset-mcp.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/dataset-actions.test.ts tests/dataset-column.e2e.test.ts tests/dataset-fixed-versions.test.ts tests/dataset-mcp.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts`
 - Owner 列名与跨 Form 转表改动加跑：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

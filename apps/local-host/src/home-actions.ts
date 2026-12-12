@@ -6,7 +6,7 @@ import { homeEventActions, createHomeEventHandlers } from "./home-event-actions.
 import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
 import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
-import { ActionError, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
+import { ActionError, bindActionHandler, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ruleFunctionAction, ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
@@ -23,7 +23,7 @@ interface HomeJudgmentState {
   capabilities: ActionView[]; binding: ActionSceneBinding | null;
 }
 interface HomeRecommendations { judgments: JudgmentRecord[] }
-const empty = { type: "object", properties: {} };
+const empty = { type: "object", properties: {} } as const;
 const text = { type: "string" };
 const subjectSchema = ACTION_SUBJECT_SCHEMA;
 const judgmentProperties = { judgment_id: text, function_key: text, function_config_hash: { type: ["string", "null"] },
@@ -45,25 +45,27 @@ export const homeDockScene: ActionSceneDefinition = {
   result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },
     suggested_behavior_ids: { type: "array", items: {} } }, required: ["status", "suggested_behavior_ids"] },
 };
-const define = <I, O>(id: string, title: string, description: string, operation: ActionShape, input: Record<string, unknown>, output: Record<string, unknown>, permissions: string[], requiredScene?: { scene_id: string; version: number }, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> => createActionDefinition<I, O>(id, operation, {
-  title, description, ...(execution ? { execution } : {}), audiences: ["user", "agent", "workflow", "mcp"], permissions,
-  ...(requiredScene ? { required_scene: requiredScene } : {}), subject_kinds: [], input_schema: input, output_schema: output,
-  ...(id === "home.judgment.evaluate" ? { scheduling: "concurrent" as const } : {}),
-});
+const define = <O>() => <const S extends ActionSchema>(id: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
+  permissions: string[], requiredScene?: { scene_id: string; version: number }, execution?: ActionDefinition["action"]["execution"]) =>
+  createActionDefinition<InferActionInput<S>, O>(id, operation, {
+    title, description, ...(execution ? { execution } : {}), audiences: ["user", "agent", "workflow", "mcp"], permissions,
+    ...(requiredScene ? { required_scene: requiredScene } : {}), subject_kinds: [], input_schema: input, output_schema: output,
+    ...(id === "home.judgment.evaluate" ? { scheduling: "concurrent" as const } : {}),
+  });
 export const homeActions = {
   ...homeEventActions,
   ...homeOfferActions,
-  readJudgment: define<Record<string, never>, HomeJudgmentState>("home.judgment.read", "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的判断规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
+  readJudgment: define<HomeJudgmentState>()("home.judgment.read", "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的判断规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
     type: "object", properties: { function_key: { type: ["string", "null"] }, functions: { type: "array", items: { type: "object", properties: { function_key: text, name: text }, required: ["function_key", "name"] } },
       capabilities: { type: "array", items: { type: "object" } }, binding: { type: ["object", "null"] } }, required: ["function_key", "functions", "capabilities", "binding"],
   }, ["home:read"]),
-  writeJudgment: define<{ function_key: string | null }, { function_key: string | null }>("home.judgment.write", "设置首页判断", "为这个项目的首页选定一条判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "local_write", {
+  writeJudgment: define<{ function_key: string | null }>()("home.judgment.write", "设置首页判断", "为这个项目的首页选定一条判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "local_write", {
     type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"],
   }, { type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"] }, ["home:write"]),
-  evaluate: define<{ subjects: HomeSubject[] }, HomeRecommendations>("home.judgment.evaluate", "重新判断首页事项", "对给定的 1 至 20 件首页事项逐件运行已启用的首页判断规则，记录并返回新的判断结果；会调用模型并可能产生费用，没有启用判断规则时不可用。", "local_write", {
+  evaluate: define<HomeRecommendations>()("home.judgment.evaluate", "重新判断首页事项", "对给定的 1 至 20 件首页事项逐件运行已启用的首页判断规则，记录并返回新的判断结果；会调用模型并可能产生费用，没有启用判断规则时不可用。", "local_write", {
     type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: 20, items: subjectSchema } }, required: ["subjects"],
   }, resultSchema, [...homeDockScene.permissions], homeDockScene, { cost: "metered" }),
-  recommendations: define<Record<string, never>, HomeRecommendations>("home.recommendations.read", "当前首页建议", "读取首页事项现有的判断结果（建议与可用动作），只含调用者有权读取的事项；没有启用判断规则时返回空。只读，不调用模型、不重新判断。", "query", empty, resultSchema, ["home:read"]),
+  recommendations: define<HomeRecommendations>()("home.recommendations.read", "当前首页建议", "读取首页事项现有的判断结果（建议与可用动作），只含调用者有权读取的事项；没有启用判断规则时返回空。只读，不调用模型、不重新判断。", "query", empty, resultSchema, ["home:read"]),
 };
 /** All Home provider permissions (defined in `local-provider-permissions.ts` to keep `local-owner-permissions.ts` cycle-free). */
 export const homeDockBindingId = (project: string) => `${HOME_DOCK_SCENE_ID}:${project}`;
@@ -190,15 +192,12 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     failed: (caller, _input, error, execution) => record(caller, execution.state as HomeSubjectState, execution.binding,
       { status: "needs_review", suggested_behavior_ids: [], error_code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed" }),
   };
-  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
-    ...definition, handle: (caller, input) => handle(input as I, caller),
-  });
   return { provider: { provider_id: HOME_PROVIDER_ID, title: "首页", title_text: { owner: "workbench", key: "workbench.provider.home" }, kind: "system", project_id: projectId },
     definitions: [...Object.values(homeActions), ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])], scenes: HOME_SCENES, scene_handlers: [handler], handlers: [
       ...(services.pageDrafts?.handlers() ?? []),
       ...createHomeOfferHandlers(services.actions),
       ...createHomeEventHandlers(services.actions, homeActions.recommendations, services.projectPlugins),
-      bind(homeActions.readJudgment, async (_input, caller) => {
+      bindActionHandler(homeActions.readJudgment, async (_input, caller) => {
         const capabilities: ActionView[] = [];
         for (const action of (await services.actions.discover(caller)).filter(action => action.action.kind === "judgment")) {
           if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(action);
@@ -208,7 +207,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
           functions: rules().filter(rule => capabilities.some(action => action.capability_id === ruleFunctionAction(rule).capability_id))
             .map(rule => ({ function_key: rule.function_key, name: rule.name })) };
       }),
-      bind(homeActions.writeJudgment, async (input, caller) => {
+      bindActionHandler(homeActions.writeJudgment, async (input, caller) => {
         const key = input.function_key?.trim() || null;
         if (!key) { const current = binding(); if (current) await services.scenes.bind(caller, { ...current, scene_provider_id: HOME_PROVIDER_ID, enabled: false }); }
         else {
@@ -218,7 +217,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         }
         return { function_key: key };
       }),
-      bind(homeActions.evaluate, async (input, caller) => {
+      bindActionHandler(homeActions.evaluate, async (input, caller) => {
         const subjects = [...new Map(input.subjects.map(subject => [JSON.stringify([subject.kind, subject.id]), subject])).values()];
         for (const subject of subjects) { await assertSubjectFits(subject, caller); await resolve(subject, caller); }
         const judgments: JudgmentRecord[] = [];
@@ -226,7 +225,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         for (const subject of subjects) judgments.push(await services.scenes.runScene(authority, homeDockRef, homeDockBindingId(projectId), subject) as JudgmentRecord);
         return { judgments };
       }),
-      bind(homeActions.recommendations, async (_input, caller) => {
+      bindActionHandler(homeActions.recommendations, async (_input, caller) => {
         const usage = await homeDockUsage(services.scenes, caller, homeDockBindingId(projectId));
         if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
         if (!sameBinding(binding(), usage)) return { judgments: [] };

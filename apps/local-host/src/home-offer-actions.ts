@@ -1,27 +1,33 @@
 import { subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
-import { ActionError, ACTION_REFERENCE_SCHEMA, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, exactActionView,
-  type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type SubjectActionOffer, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, ACTION_REFERENCE_SCHEMA, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, exactActionView,
+  type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerDirectory, confirmSubjectOffer, prepareSubjectOffers, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
 export type HomeActionOffer = PreparedSubjectOffer;
 export type HomeActionOffers = PreparedSubjectOffers;
-export interface HomeOfferExecutionInput extends SubjectOffersInput { offer: SubjectActionOffer & { source: ActionReference; recommendation_key?: string } }
 const availability = { anyOf: [{ type: "object", properties: { available: { const: true } }, required: ["available"] },
   { type: "object", properties: { available: { const: false }, code: { type: "string" }, reason: { type: "string" } }, required: ["available", "code", "reason"] }] };
-const recommendationKey = { type: "string", pattern: "^offer\\.[a-f0-9]{58}$" };
-const preparedOffer = { ...SUBJECT_OFFER_SCHEMA, properties: { ...SUBJECT_OFFER_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, recommendation_key: recommendationKey }, required: [...SUBJECT_OFFER_SCHEMA.required, "source"] };
+const recommendationKey = { type: "string", pattern: "^offer\\.[a-f0-9]{58}$" } as const;
+const preparedOffer = { ...SUBJECT_OFFER_SCHEMA, properties: { ...SUBJECT_OFFER_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, recommendation_key: recommendationKey }, required: [...SUBJECT_OFFER_SCHEMA.required, "source"] } as const;
+const choicesInput = { type: "object", properties: { subject_kind: { type: "string", minLength: 1 } } } as const;
+const executeInput = { ...SUBJECT_OFFERS_INPUT_SCHEMA, properties: { ...SUBJECT_OFFERS_INPUT_SCHEMA.properties, offer: preparedOffer }, required: [...SUBJECT_OFFERS_INPUT_SCHEMA.required, "offer"] } as const;
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, permissions: ["home:read"], subject_kinds: [] };
-export const homeOfferActions = {
+export type HomeOfferExecutionInput = InferActionInput<typeof executeInput>;
+export const homeOfferActions: {
+  choices: ActionDefinition<InferActionInput<typeof choicesInput>, { choices: SubjectOfferChoiceView[] }>;
+  offers: ActionDefinition<InferActionInput<typeof SUBJECT_OFFERS_INPUT_SCHEMA>, HomeActionOffers>;
+  execute: ActionDefinition<HomeOfferExecutionInput, { title: string; result: unknown }>;
+} = {
   choices: { capability_id: "home.actions.choices", operation: "query", action: { ...metadata, title: "事项动作的规则选项", description: "从原插件声明发现可供规则选择的动作身份；实际事项输入仍须准备和检查。", kind: "query", effect: "read",
-    input_schema: { type: "object", properties: { subject_kind: { type: "string", minLength: 1 } } },
+    input_schema: choicesInput,
     output_schema: { type: "object", properties: { choices: { type: "array", items: { type: "object", properties: {
       key: recommendationKey, offer_id: { type: "string" }, title: { type: "string" }, source: ACTION_REFERENCE_SCHEMA, action: ACTION_REFERENCE_SCHEMA,
       provider_title: { type: "string" }, subject_kinds: { type: "array", items: { type: "string" } }, availability,
-    }, required: ["key", "offer_id", "title", "source", "action", "provider_title", "subject_kinds", "availability"] } } }, required: ["choices"] } } } as ActionDefinition<{ subject_kind?: string }, { choices: SubjectOfferChoiceView[] }>,
+    }, required: ["key", "offer_id", "title", "source", "action", "provider_title", "subject_kinds", "availability"] } } }, required: ["choices"] } } },
   offers: { capability_id: "home.actions.prepare", operation: "query", action: { ...metadata, title: "事项可用动作", description: "发现插件提供的当前事项动作，核对权限与完整输入；不会执行。", kind: "query", effect: "read",
-    input_schema: SUBJECT_OFFERS_INPUT_SCHEMA, output_schema: { type: "object", properties: { offers: { type: "array", items: { ...preparedOffer, properties: { ...preparedOffer.properties, availability }, required: [...preparedOffer.required, "availability"] } }, issues: { type: "array", items: { type: "string" } }, sources: { type: "array", items: ACTION_REFERENCE_SCHEMA } }, required: ["offers", "issues", "sources"] } } } as ActionDefinition<SubjectOffersInput, HomeActionOffers>,
+    input_schema: SUBJECT_OFFERS_INPUT_SCHEMA, output_schema: { type: "object", properties: { offers: { type: "array", items: { ...preparedOffer, properties: { ...preparedOffer.properties, availability }, required: [...preparedOffer.required, "availability"] } }, issues: { type: "array", items: { type: "string" } }, sources: { type: "array", items: ACTION_REFERENCE_SCHEMA } }, required: ["offers", "issues", "sources"] } } },
   execute: { capability_id: "home.actions.execute", operation: "command", action: { ...metadata, title: "执行事项动作", description: "重新核对原提供方、动作和输入，再通过共同执行服务调用；业务幂等与恢复由原动作负责。", kind: "operation", effect: "local_write",
-    input_schema: { ...SUBJECT_OFFERS_INPUT_SCHEMA, properties: { ...SUBJECT_OFFERS_INPUT_SCHEMA.properties, offer: preparedOffer }, required: [...SUBJECT_OFFERS_INPUT_SCHEMA.required, "offer"] },
-    output_schema: { type: "object", properties: { title: { type: "string" }, result: {} }, required: ["title", "result"] } } } as ActionDefinition<HomeOfferExecutionInput, { title: string; result: unknown }>,
+    input_schema: executeInput,
+    output_schema: { type: "object", properties: { title: { type: "string" }, result: {} }, required: ["title", "result"] } } },
 };
 /**
  * `home.actions.*` keep their contracts for every caller (Dock, Agents, workflows, MCP) and are thin over the contextual
@@ -29,10 +35,10 @@ export const homeOfferActions = {
  */
 export function createHomeOfferHandlers(client: ActionClient): ActionHandlerBinding[] {
   return [
-    { ...homeOfferActions.choices, handle: async (caller, input) => ({ choices: subjectOfferChoices(await client.discover(caller), (input as { subject_kind?: string }).subject_kind) }) },
-    { ...homeOfferActions.offers, handle: (caller, input): Promise<HomeActionOffers> => prepareSubjectOffers(callerDirectory(client, caller), input as SubjectOffersInput) },
-    { ...homeOfferActions.execute, handle: async (caller, value) => {
-      const offer = await confirmSubjectOffer(callerDirectory(client, caller), value as HomeOfferExecutionInput);
+    bindActionHandler(homeOfferActions.choices, async (input, caller) => ({ choices: subjectOfferChoices(await client.discover(caller), input.subject_kind) })),
+    bindActionHandler(homeOfferActions.offers, (input, caller) => prepareSubjectOffers(callerDirectory(client, caller), input)),
+    bindActionHandler(homeOfferActions.execute, async (input, caller) => {
+      const offer = await confirmSubjectOffer(callerDirectory(client, caller), input);
       const guarded: ActionCallContext = { ...caller, validate_authority: async reference => {
         await caller.validate_authority?.(reference);
         await caller.validate_authority?.(offer.source);
@@ -40,6 +46,6 @@ export function createHomeOfferHandlers(client: ActionClient): ActionHandlerBind
         if (!source?.availability.available) throw new ActionError("actions.offer_source_changed", "原动作提供方已失效，请重新载入事项");
       } };
       return { title: offer.title, result: await client.invoke(guarded, offer.action, offer.input) };
-    } },
+    }),
   ];
 }

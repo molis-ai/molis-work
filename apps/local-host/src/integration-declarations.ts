@@ -97,7 +97,7 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
     service_id: "mcp-bearer", title: { key: "workbench.connection-service.mcp-bearer.title" }, group_id: "code", auth_kind: "token",
     // R8 catalog data. Presentation of this platform service in connector settings.
     ui_kind: "mcp",
-    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.save-key-remote-tool-service-choose-coding" } },
+    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.save-key-remote-tool-service-choose-in-plugin" } },
     summary: { key: "workbench.connection-service.mcp-bearer.summary" },
     auth: { methods: [{ kind: "token", label: "Bearer Token" }] },
     capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), { label: "Coding Agent", fulfillment: "live" }],

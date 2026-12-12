@@ -119,7 +119,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
     <header class="settings-heading">
       <div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-models.models")}</h1></div>
       <div class="model-settings-head">
-        <p>${uiText("workbench.settings-models.configure-model-providers-coding-conversations")}</p>
+        <p>${uiText("workbench.settings-models.configure-model-providers")}</p>
         <div class="model-settings-actions">
           <button type="button" class="mw-btn" data-model-refresh aria-label="${uiText("workbench.settings-models.refresh-provider-configuration")}">${p.icon("refresh")}</button>
           <button type="button" class="mw-btn mw-btn--primary" data-model-add-provider>${p.icon("plus")}${uiText("workbench.settings-models.add-provider")}</button>

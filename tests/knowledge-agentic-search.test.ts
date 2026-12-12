@@ -6,6 +6,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog, knowledgeCutPieces, knowledgeRef, locateSections, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeLocateDraftInput, openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
 registerHomeTables(KNOWLEDGE_HOME_TABLES);
@@ -42,7 +43,7 @@ test("PMAT-26 list shows what the project holds as cards the caller may see, by 
   const page = listed.pieces.find(piece => piece.subject.id === "p1")!;
   assert.equal(page.brief, "讲的是试用手册。");
   assert.ok(!JSON.stringify(listed).includes("MW-0042"), "no original text");
-  const pages = await f.knowledge.list(f.access(agent()), { plugins: ["pages"] });
+  const pages = await f.knowledge.list(f.access(agent()), { plugins: [builtinPluginUuid("pages")] });
   assert.deepEqual([pages.total, pages.pieces.length, pages.sources.length], [1, 1, 2], "a filter narrows the pieces, the source counts stay whole");
   const paged = await f.knowledge.list(f.access(agent()), { limit: 2, offset: 2 });
   assert.deepEqual([paged.total, paged.pieces.length], [4, 2]);

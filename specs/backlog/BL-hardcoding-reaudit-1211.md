@@ -97,7 +97,7 @@
 | L38 | `apps/workbench/src/owner-unavailable.ts:22-31` | 故障页只查自带插件的名字 |
 | L39 | `plugins/native/goals/src/ledger-refs.ts:5,13-24` 等 | Goals 写死 Feed 的 UUID 与推进动作 |
 | L40 | `apps/workbench/src/scripts/client/assistant-attachments.ts:26-44` | 附件格式另写一份，与材料目录分叉 |
-| L41 | `apps/local-host/src/model-provider-list.ts:21` | 文本协议清单另写一份 |
+| L41 | `apps/local-host/src/model-provider-list.ts` | 文本协议清单另写一份。本分支改用 `TEXT_MODEL_API_FORMATS`，拒绝数组冒充表单字符串。 |
 | L42 | `character-import-discovery.ts:25` 等 3 处 | 三份可执行文件搜索目录各不相同 |
 | L43 | `apps/local-host/cloudflare/worker.ts:18` | OAuth 回调路径另写一份，没有对账测试 |
 | L44 | `plugins/native/coding/src/history-digest.ts:106-107` | 续轮摘要只列前 8 条失败/未知命令，不说剩几条 |

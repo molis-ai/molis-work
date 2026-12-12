@@ -40,7 +40,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 type Status = { showNote(page: object, text: string, isError: boolean, scope?: string): void; draftNote(page: object, text: string, isError: boolean): unknown };
 
-function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" = "zh") {
+function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" | "ja" = "zh") {
   const frames: Array<() => void> = [], sent: Array<Record<string, unknown>> = [], done: Array<typeof FORM> = [];
   const cards: Array<{ card: Element; submit: () => void; focused: string[]; shown: Array<{ errors: unknown; focus: unknown }>; destroyed: boolean }> = [];
   const ask = new Element(), button = new Element(), prompt = { value: PROMPT };
@@ -150,5 +150,26 @@ test("AC-26, QA-002: a card that stands takes back only what the draft said, not
     assert.equal(p.ask.hidden, false, "the card stands");
     assert.deepEqual(p.line, { text, error: true }, `a note in scope "${scope}" stays`);
     assert.equal(p.editor.noteScope, scope);
+  }
+});
+
+test("a refused binding leaves the answers visible and waits for an explicit new request in each page language", async () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const refusal = Object.assign(new Error("Host message"), { code: "actions.configuration_changed" });
+    const p = page([NEEDS_INPUT, () => Promise.reject(refusal), async () => ({ status: "done", form: FORM })], locale);
+    await p.draft.start();
+    const original = p.cards[0]!;
+    original.submit();
+    await settle();
+    assert.deepEqual(p.line, { text: pageText(locale, "form")("form.ai.binding-changed"), error: true });
+    assert.equal(p.ask.hidden, false);
+    assert.equal(original.destroyed, false);
+    assert.equal(p.sent.length, 2);
+    assert.equal(p.prompt.value, PROMPT);
+    assert.deepEqual(p.done, []);
+    await p.draft.start();
+    assert.deepEqual(JSON.parse(JSON.stringify(p.sent.at(-1))), { prompt: PROMPT });
+    assert.equal(original.destroyed, true);
+    assert.deepEqual(p.done, [FORM]);
   }
 });

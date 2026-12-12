@@ -13,6 +13,7 @@
     "form.agent-prompt.form-receive-questions.purpose": "ワークフローから引き継いだ原文をもとに、フォームの質問と説明を作成します",
     "form.agent-prompt.form-receive-questions.title": "引き継ぎ内容から質問を作成",
     "form.ai.add-this": "この内容で質問を追加",
+    "form.ai.binding-changed": "モデルまたは接続が変わったため、質問は保存されていません。回答はここに残っています。もう一度 AI で質問を作成する場合は、再度生成ボタンを押してください。料金がかかる場合があります。",
     "form.ai.cannot-draw": "補足質問をここで表示できませんでした。要望をもう少し具体的にして再度お試しください",
     "form.ai.draft": "AI で質問を作成",
     "form.ai.no-model": "利用できるテキストモデルがまだありません。「設定 › モデル」または「設定 › サービス連携」を確認すると続行できます。",

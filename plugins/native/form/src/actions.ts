@@ -50,7 +50,7 @@ export const formActions = {
   delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   generate: define<{ form: FormRecord }>()("questions.add", "按题目加题", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   /** 「AI 生成题目」(S1): several questions from the request, or first the few things it needs to know, asked in the shared question card. */
-  draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "Ask the configured text model to draft questions. For needs_input, return the person's answers in interaction on the next call. Append to the latest form even if it changed during drafting. A failed model request adds no questions. A nonempty reply outside the expected format is kept as a single editable text question and returned in raw_reply.",
+  draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "Ask the configured text model to draft questions. For needs_input, return the person's answers in interaction on the next call. Append to the latest form even if it changed during drafting. If a follow-up returns actions.configuration_changed, stop and ask before starting a new paid request. A failed model request adds no questions. A nonempty reply outside the expected format is kept as a single editable text question and returned in raw_reply.",
     "local_write", FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema(record), [...write, "model:invoke"], { cost: "metered" }),
   submit: define<{ submission: FormSubmissionRecord }>()("submit", "提交答卷", "Submit answers by question ID. Use newline-separated option labels for multiple selections and the same request_id for retries. Answers use current wording. If an answer no longer fits, form.invalid rejects the whole submission. The caller determines the source. Only the local user's own preview can submit while collection is closed.", "local_write", submitInput, object({ submission }), ["form:read", "form:submit"]),
   results: define<Page<FormSubmissionRecord> & { analysis: ResultAnalysis }>()("results", "读取答卷", "Read a page of responses with question snapshots and a total count. The first page includes per-question statistics across all responses. Pass next_cursor as cursor to continue.", "query",
@@ -143,6 +143,9 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
         });
         drafting.forget(interactionId);
         return { status: "done" as const, form, ...(result.raw_reply !== undefined ? { raw_reply: result.raw_reply } : {}) };
+      } catch (error) {
+        if (interactionId && error instanceof ActionError && error.code === "actions.configuration_changed") drafting.refuse(interactionId, error);
+        throw error;
       } finally {
         if (interactionId) answering.delete(interactionId);
       }

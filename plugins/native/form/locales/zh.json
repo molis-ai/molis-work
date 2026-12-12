@@ -13,6 +13,7 @@
     "form.agent-prompt.form-receive-questions.purpose": "根据工作流交接的原文拟定问卷题目与说明",
     "form.agent-prompt.form-receive-questions.title": "根据交接内容拟题",
     "form.ai.add-this": "按题目加题",
+    "form.ai.binding-changed": "模型或连接已更换，题目未保存，你的回答还在。若要重新调用模型，请再次点击「AI 生成题目」，可能会产生费用。",
     "form.ai.cannot-draw": "这里画不出补充问题，请把要求写得更具体后重试",
     "form.ai.draft": "AI 生成题目",
     "form.ai.no-model": "还没有可用的文字模型，到「设置 › 模型」或「设置 › 服务连接」检查一下就可以继续。",

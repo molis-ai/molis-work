@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormDraftRequest } from "./action-schema.js";
 import { questionSource } from "./question-source.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -51,6 +52,7 @@ interface Drafted { status: "drafted"; questions: FormQuestionInput[]; raw_reply
 interface Asked {
   form_id: string; project_id: string; prompt: string; questions: AgentQuestion[]; at: number; earlier: Heard[];
   pending?: { actor: string; answers: Heard[]; result: Drafted };
+  refusal?: Pick<ActionError, "code" | "message">;
 }
 type Heard = ReturnType<typeof heard>[number];
 
@@ -114,6 +116,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
   const answered = (input: FormDraftRequest, form: FormRecord) => {
     const row = kept.get(input.interaction!.interaction_id);
     if (!row || row.form_id !== form.id || row.project_id !== form.project_id) throw formErrors.invalid("这几个补充问题已失效，请重新生成");
+    if (row.refusal) throw new ActionError(row.refusal.code, row.refusal.message);
     const answer = questionAnswer(input.interaction!.values);
     const answers = answer && "answers" in answer ? answer.answers : [];
     const problems: AgentQuestionProblem[] = questionProblems(row.questions, answers);
@@ -123,6 +126,12 @@ export function createFormDrafting(ports: FormDraftPorts) {
   return {
     /** Drops an answered question set once its questions are stored. Until then the same card can be sent again. */
     forget(id: string | undefined) { if (id) kept.delete(id); },
+    // PG-047 checks the model binding inside the originating action. Keep its terminal refusal beside the paid answer,
+    // so another invocation cannot write it or trigger another paid call by resending this card.
+    refuse(id: string, error: ActionError) {
+      const row = kept.get(id);
+      if (row) row.refusal = { code: error.code, message: error.message };
+    },
     async draft(input: FormDraftRequest, form: FormRecord, call: { actor_id: string; signal?: AbortSignal; beforeEffect(): Promise<void> }): Promise<FormDraftResult | Drafted> {
       expire();
       const prior = input.interaction ? answered(input, form) : null;

@@ -185,23 +185,34 @@ test("LOGIC-05 questions the form cannot store leave the answers in place, so th
   assert.equal(done.form.questions.length, 3);
 });
 
-test("LOGIC-05 a failed save keeps the answers until the questions are actually stored", async t => {
+for (const reason of ["save error", "cancellation"]) test("LOGIC-05 a failed save keeps the answers until the questions are actually stored: " + reason, async t => {
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
   const replies = [ASK, DONE, { status: "done", questions: [{ title: "第二次调用的题目", type: "text" }] }];
   let failWrite = true;
+  const controller = new AbortController();
   const stores = ownFormStores(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
-    write: async (caller, run) => { if (failWrite) { failWrite = false; throw new Error("落库失败"); } return stores.write(caller, run); },
+    write: async (caller, run) => {
+      if (failWrite) {
+        failWrite = false;
+        if (reason === "save error") throw new Error("落库失败");
+        controller.abort();
+      }
+      return stores.write(caller, run);
+    },
     complete: async () => answer(replies.shift()) });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
-  const call = (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted>;
+  const call = (input: Record<string, unknown>, signal?: AbortSignal) => draft.handle({ ...caller, signal,
+    beforeEffect: async () => signal?.throwIfAborted() }, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted>;
   const { interaction } = await call({});
   const values = { q0: ["0"], q1: ["0"] };
-  await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }), /落库失败/);
+  await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }, controller.signal),
+    reason === "save error" ? /落库失败/ : { name: "AbortError" });
+  assert.deepEqual(forms.get(form.id).questions, []);
   const done = await call({ interaction: { interaction_id: interaction.interaction_id, values } });
   assert.equal(done.status, "done");
   assert.deepEqual(forms.get(form.id).questions.map(row => row.title), DONE.questions.map(row => row.title));

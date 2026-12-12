@@ -1,4 +1,5 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { isOwnerKeptVersion } from "./owner-versions.js";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import type {
   ArtifactConsumptionCompatibility, ArtifactConsumerType, ArtifactReference,
@@ -51,7 +52,7 @@ export function requireArtifactAnalysisRecord(
   if (record.lifecycle_state !== "active" || record.availability !== "available") {
     throw new ActionError("actions.subject_unavailable", "这个成果版本已归档或不可用");
   }
-  if (record.content_kind !== "inline" || record.payload === null) {
+  if (!isOwnerKeptVersion(record) && (record.content_kind !== "inline" || record.payload === null)) {
     throw new ActionError("actions.subject_unavailable", "这个成果版本没有可供分析的正文，请选择文本成果");
   }
   return record;
@@ -69,14 +70,17 @@ function importedDocumentText(record: ArtifactVersionRecord): string | null {
 }
 
 /** Provenance comes from immutable owner fields. Opaque payload metadata cannot replace it. */
-/** `attached`: the objects a link kind's owner attached this version to (a Goal's input), each by its kind. */
-export function artifactAnalysisContext(record: ArtifactVersionRecord, attached: readonly ActionSubject[] = [], page?: { request: SubjectContextRequest; caller: ActionCallContext }): ActionSubjectContext {
+/**
+ * `attached`: the objects a link kind's owner attached this version to (a Goal's input), each by its kind. `kept`: the text of a version its
+ * owner keeps itself, which the record does not hold.
+ */
+export function artifactAnalysisContext(record: ArtifactVersionRecord, attached: readonly ActionSubject[] = [], page?: { request: SubjectContextRequest; caller: ActionCallContext }, kept?: string): ActionSubjectContext {
   const related = [...new Map(attached.map(subject => [JSON.stringify([subject.kind, subject.id]), { kind: subject.kind, id: subject.id }])).entries()]
     .sort(([a], [b]) => compareCodeUnits(a, b)).map(([, subject]) => subject);
   const context = subjectContext({
     subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) },
     revision: JSON.stringify([record.version, record.content_digest, related]), title: record.title,
-    content: importedDocumentText(record) ?? JSON.stringify({ version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version,
+    content: kept ?? importedDocumentText(record) ?? JSON.stringify({ version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version,
       artifact_type_id: record.artifact_type_id, schema_version: record.schema_version,
       producer: { plugin_id: record.producer_plugin_id,
         binding_signature: record.producer_binding_signature },
@@ -124,8 +128,7 @@ export function artifactVersionPath(reference: ArtifactReference): string {
 }
 
 /** Read-only local interchange; no publication, registration or state change. */
-export function exportArtifactVersion(query: ArtifactsQueryApi, projectId: string, reference: ArtifactReference): string {
-  const artifact = query.getArtifactVersion(projectId, reference);
+export function exportArtifactVersion(artifact: ArtifactVersionRecord | null): string {
   if (!artifact) throw artifactsErrors.version_not_found("当前项目中找不到这个成果版本");
   return `${JSON.stringify(artifact, null, 2)}\n`;
 }

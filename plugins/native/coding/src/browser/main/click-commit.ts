@@ -21,22 +21,26 @@ function ruleDraft(_page: Page, run: RunView): string {
   return [asked, "", ...points.map(point => "- " + point), "", uiText.text("coding.commit.files"), ...files.map(file => "- " + file)].join("\n").trim();
 }
 
+interface CommitDraft { draft: string; note: string; failed: boolean; truncated: boolean }
+
 /** The model drafts from every recent round that changed files (a call that costs a little); the rule draft stays as the fallback. */
-async function modelDraft(page: Page, id: string, run: RunView, fallback: string): Promise<{ draft: string; note: string; failed: boolean } | null> {
+async function modelDraft(page: Page, id: string, run: RunView, fallback: string): Promise<CommitDraft | null> {
   const { lifetime, refs } = page;
   try {
     const [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string?, string?];
-    const result = await api<{ message: string; rounds: readonly string[]; usage?: { input: number; output: number } }>(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id });
+    const result = await api<{ message: string; truncated: boolean; rounds: readonly string[]; usage?: { input: number; output: number } }>(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id });
     const rounds = result.rounds.join(uiText.text("coding.list.joiner")), tokens = result.usage ? format.number(result.usage.input + result.usage.output) : "";
-    return { draft: result.message, note: result.usage ? uiText.text("coding.commit.drafted-usage", { rounds, tokens }) : uiText.text("coding.commit.drafted", { rounds, tokens }), failed: false };
+    return { draft: result.message, truncated: result.truncated, note: result.usage ? uiText.text("coding.commit.drafted-usage", { rounds, tokens }) : uiText.text("coding.commit.drafted", { rounds, tokens }), failed: false };
   } catch (error) {
     if (!lifetime.alive) return null;
-    return { draft: fallback, note: uiText.text("coding.commit.draft-failed", { reason: errorMessage(error) }), failed: true };
+    return { draft: fallback, truncated: false, note: uiText.text("coding.commit.draft-failed", { reason: errorMessage(error) }), failed: true };
   }
 }
 
 /** Hands the drafted message to Git, which works on the project's directory: point it at the round's own directory first. */
-async function handToGit(page: Page, run: RunView, draft: string, note: string, failed: boolean) {
+async function handToGit(page: Page, run: RunView, result: CommitDraft) {
+  const { draft, note, failed, truncated } = result;
+  const notice = (message: string) => truncated ? `${message} ${uiText.text("coding.timeline.truncated")}` : message;
   const { directory, s } = page;
   // A round that ran in one of the Host's worktrees changed files there, and Git shows only the project's folders: its draft is not
   // handed to another folder, where it does not belong.
@@ -52,17 +56,17 @@ async function handToGit(page: Page, run: RunView, draft: string, note: string, 
     if (!page.lifetime.alive || s.current !== originalSession) return;
     await useProjectWorkspace(page, ownWorkspace.workspace_id);
     directory.querySelector<HTMLElement>("[data-coding-face=files]")?.click();
-    status(page, outcome === "suggested" ? uiText.text("coding.commit.suggestion-saved") : note, failed);
+    status(page, notice(outcome === "suggested" ? uiText.text("coding.commit.suggestion-saved") : note), failed || truncated);
   } catch (error) {
     if (!page.lifetime.alive || s.current !== originalSession) return;
-    status(page, uiText.text("coding.commit.handoff-failed", { reason: errorMessage(error) }), true);
+    status(page, notice(uiText.text("coding.commit.handoff-failed", { reason: errorMessage(error) })), true);
     const retry = document.createElement("button");
     retry.type = "button"; retry.className = "mw-btn mw-btn--ghost mw-btn--sm"; retry.dataset.codingCommitRetry = "";
     retry.textContent = uiText.text("common.control.retry");
     page.lifetime.listen(retry, "click", () => {
       if (s.current !== originalSession) return;
       retry.disabled = true;
-      void handToGit(page, run, draft, note, failed);
+      void handToGit(page, run, result);
     });
     page.q("[data-coding-status]").append(" ", retry);
   }
@@ -78,7 +82,7 @@ export async function commitRound(page: Page, target: HTMLButtonElement) {
   try {
     const drafted = await modelDraft(page, id, run, fallback);
     if (!drafted || id !== s.current) return;
-    await handToGit(page, run, drafted.draft, drafted.note, drafted.failed);
+    await handToGit(page, run, drafted);
   } finally {
     target.disabled = false;
   }

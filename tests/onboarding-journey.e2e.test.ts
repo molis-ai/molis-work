@@ -579,14 +579,14 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
   const reviewWithDrafts = seed(item => {
     item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
     item.phase = "review";
-    item.summary = { title: "新版方案", body: SUMMARY, references: [reference(1), reference(2, "材料 2：预算表（含各部门明细与历史对比的完整版本）")] };
+    item.summary = { title: "新版方案", body: SUMMARY, truncated: false, references: [reference(1), reference(2, "材料 2：预算表（含各部门明细与历史对比的完整版本）")] };
     item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "ready", key: "e2e", batches: [{ batch_id: drafts.batch.batch_id, snapshot: drafts.batch }],
       total: 1, error: null, timing: { ms: 0, calls: 0 } };
   });
   const reviewPlain = seed(item => {
     item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
     item.phase = "review";
-    item.summary = { title: LONG_NAME, body: SUMMARY, references: [reference(1)] };
+    item.summary = { title: LONG_NAME, body: SUMMARY, truncated: true, references: [reference(1)] };
     item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "failed", key: "e2e", batches: [], total: 1, error: "模型暂时没有响应", timing: { ms: 0, calls: 0 } };
   });
   const interrupted = seed(item => {
@@ -604,7 +604,7 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
     item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
     item.phase = "failed";
     item.adoption = { title: LONG_NAME, body: SUMMARY, blank: false };
-    item.summary = { title: "新版方案", body: SUMMARY, references: [reference(1)] };
+    item.summary = { title: "新版方案", body: SUMMARY, truncated: false, references: [reference(1)] };
   });
   // A4 localizes the summary sentence. The draft counter uses current/total in both languages.
   const summaryProgress = locale === "en" ? /\b4\/8\b/ : /8\D+4/, todoProgress = /\b1\/6\b/;
@@ -629,7 +629,7 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
     ["reading, a long queue interrupted", `/onboarding?mode=new-project&journey=${longQueue}`, `${obView("reading")} && document.querySelectorAll('.ob-phase').length === 3 && /120\\D+300/.test(document.querySelector('.ob-phases').textContent) && ${summaryProgress}.test(document.querySelectorAll('.ob-phase')[1].textContent) && ${todoProgress}.test(document.querySelectorAll('.ob-phase')[2].textContent) && /48\\.0 MB \\/ 120\\.0 MB/.test(document.querySelector('.ob-phases').textContent) && document.querySelector('.ob-right [role=progressbar]').getAttribute('aria-valuenow') === '48000000' && document.querySelectorAll('.ob-phase [role=progressbar]').length === 2`],
     ["materials ready", `/onboarding?mode=new-project&journey=${needsModel}`, obView("materials")],
     ["review with drafts", `/onboarding?mode=new-project&journey=${reviewWithDrafts}`, `${obView("review")} && document.querySelectorAll('[data-draft]').length === 3`],
-    ["review, long name, no drafts", `/onboarding?mode=new-project&journey=${reviewPlain}`, obView("review")],
+    ["review, long name, no drafts", `/onboarding?mode=new-project&journey=${reviewPlain}`, `${obView("review")} && document.body.innerText.includes(globalThis.t.text("workbench.context-onboarding.summary-truncated"))`],
     ["saving, interrupted", `/onboarding?mode=new-project&journey=${saving}`, obView("saving")],
     ["choose the materials again", `/onboarding?mode=new-project&journey=${reselect}`, obView("reselect")],
     ["naming, long name", `/onboarding?mode=new-project&start=blank&name=${encodeURIComponent(LONG_NAME)}`, `${obView("blank")} && !!document.getElementById('cx-blank-name')`],
@@ -706,7 +706,7 @@ test("the new project is previewed in the sentence the chooser will use for it, 
   const id = seed(item => {
     item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
     item.phase = "review";
-    item.summary = { title: "新版方案", body: SUMMARY, references: [reference(1)] };
+    item.summary = { title: "新版方案", body: SUMMARY, truncated: false, references: [reference(1)] };
   });
   await go(`/onboarding?mode=new-project&journey=${id}`);
   await waitFor(obView("review"));
@@ -773,7 +773,7 @@ test("RAC-2251 the onboarding's two project-name fields keep a long paste of two
   withContextJourneys(homeDirectory, store => {
     const journey = store.create(id);
     journey.phase = "review";
-    journey.summary = { title: "", body: "正文", references: [] };
+    journey.summary = { title: "", body: "正文", truncated: false, references: [] };
     return store.save(journey);
   });
   await navigate(() => command("Page.navigate", { url: `${origin}/onboarding?mode=new-project&journey=${id}` }, sessionId));

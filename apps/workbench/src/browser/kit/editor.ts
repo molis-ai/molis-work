@@ -70,7 +70,8 @@ export interface Workshop {
   asking?: boolean;
   askFailure?: string;
   /** The assistant's answer when it was not the form's fields: shown as it came, the form left as it was. */
-  askAnswer?: string;
+  askAnswer?: { text: string; truncated: boolean };
+  fieldsTruncated?: boolean;
   changed?: number;
   cases: CaseRow[];
   /** The latest try: of which known answer, and of which fields, so a change since then is said. */
@@ -91,11 +92,11 @@ export interface Workshop {
   turnOffSource?: boolean;
 }
 
-export function workshopOf(open: { scope: SkillScope; kind: Workshop["kind"]; fields: SkillAuthoredFields; name: string; skill_id?: string; live?: SkillAuthoredFields;
+export function workshopOf(open: { scope: SkillScope; kind: Workshop["kind"]; fields: SkillAuthoredFields; truncated?: boolean; name: string; skill_id?: string; live?: SkillAuthoredFields;
   source?: SkillSourceRef; replacements?: Record<string, string>; cases?: SkillCase[] }, here: boolean): Workshop {
   const fields = fieldsOf(open.fields);
   return { scope: open.scope, kind: open.kind, ...(open.skill_id ? { skill_id: open.skill_id } : {}), ...(open.live ? { live: open.live } : {}), ...(open.source ? { source: open.source } : {}),
-    opened: { ...fields }, fields, replacements: { ...open.replacements }, name: open.name, tab: "edit", side: "try", compare: "how", ask: "", cases: open.cases ?? [],
+    opened: { ...fields }, fields, fieldsTruncated: open.truncated, replacements: { ...open.replacements }, name: open.name, tab: "edit", side: "try", compare: "how", ask: "", cases: open.cases ?? [],
     caseErrors: {}, errors: {}, ...open.kind === "copy" && here ? { turnOffSource: true } : {} };
 }
 

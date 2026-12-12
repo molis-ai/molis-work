@@ -34,7 +34,7 @@ interface HostTextRequestBase {
   onProgress?(event: PrologueTextProgress): void;
   /** The terminal Prologue receipt, when obtained. No prompt or reply crosses this callback. */
   onReceipt?(receipt: HostTextReceipt): void;
-  /** Tokens, or `"model-window"`: sized from the selected model's context window (`windowOutputCeiling`), not by a number of the caller's. */
+  /** Defaults to `"model-window"` (the selected model's `windowOutputCeiling`). A positive integer sets the caller's own budget. */
   maxOutputTokens?: number | "model-window";
 }
 /**
@@ -287,7 +287,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
   const timeoutMs = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled" ? MAX_TIMER_MS : request.timeoutMs;
   const unbounded = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled";
-  const maxOutputTokens = request.maxOutputTokens === "model-window" ? windowOutputCeiling(config.context_tokens) : request.maxOutputTokens ?? 5000;
+  const { maxOutputTokens: budget = "model-window" } = request;
+  const maxOutputTokens = budget === "model-window" ? windowOutputCeiling(config.context_tokens) : budget;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.

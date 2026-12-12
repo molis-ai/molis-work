@@ -83,16 +83,18 @@ export async function hasStagedText(home: string, id: string, text: StagedText):
   return Boolean((await stat(staged(home, id, "texts", text.sha256)).catch(() => null))?.isFile());
 }
 
-/** A batch's note, by the digest of the batch it was made from; null until it is made. */
-export async function readStagedNote(home: string, id: string, key: string): Promise<string | null> {
-  return readFile(staged(home, id, "notes", key), "utf8").catch(() => null);
+/** The answer and its output status are published together, including across a restart. */
+interface StagedNote { body: string; truncated: boolean }
+export async function readStagedNote(home: string, id: string, key: string): Promise<StagedNote | null> {
+  const raw = await readFile(staged(home, id, "notes", key), "utf8").catch(() => null);
+  return raw === null ? null : JSON.parse(raw) as StagedNote;
 }
-export async function stageNote(home: string, id: string, key: string, note: string, beforePublish: () => Promise<void>): Promise<void> {
+export async function stageNote(home: string, id: string, key: string, note: StagedNote, beforePublish: () => Promise<void>): Promise<void> {
   const path = staged(home, id, "notes", key), directory = join(journeyDirectory(home, id), "notes");
   await mkdir(directory, { recursive: true });
   const temporary = join(directory, `.incoming-${randomUUID()}`);
   try {
-    await writeFile(temporary, note, { flag: "wx" });
+    await writeFile(temporary, JSON.stringify(note), { flag: "wx" });
     await beforePublish();
     renameSync(temporary, path);
   } catch (error) {

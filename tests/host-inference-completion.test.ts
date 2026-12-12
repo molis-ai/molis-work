@@ -81,7 +81,7 @@ test("bounded text uses Prologue's native protocol, fixed model, endpoint and cr
     assert.equal(input.endpoint, "https://model.example/v1/chat/completions");
     assert.equal(input.model, "chosen-model");
     assert.equal(input.prompt, "original material");
-    assert.equal(input.max_output_tokens, 5000);
+    assert.equal(input.max_output_tokens, windowOutputCeiling(undefined));
     assert.equal(input.timeout_ms, 2_147_483_647);
     assert.equal(await input.resolveCredential(input.credential_ref), "private-fixture-key");
     assert.equal(await input.resolveCredential("unrelated-ref"), null);

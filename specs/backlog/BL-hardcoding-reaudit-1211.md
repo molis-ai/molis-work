@@ -84,7 +84,7 @@
 | L26 | `apps/local-host/src/character-import-scan.ts:77-78,87,171` | 扫描提示与原因写死中文 |
 | L27 | `apps/local-host/src/drafting/draft-data.ts:46-47` | 新增给模型的读材料说明是中文（127 同类） |
 | L28 | `plugins/native/cognia/src/import-file-type.ts` | 上传上限另抄一份。本分支让上传预检、目录扫描与解码共用文件类型和导入上限。 |
-| L29 | `apps/workbench/src/browser/knowledge/import.ts:9` | 6 MiB 门槛没有从服务端常量推出 |
+| L29 | `apps/workbench/src/browser/knowledge/import.ts` | 主线 #3081 已改用成果库的 `ARTIFACT_ORIGINAL_INLINE_MAX_BYTES`，与原件存储相同（6,000,000 字节）。 |
 | L30 | `prologue-mcp.ts:53` 等 3 处 | C-02 凭证参数正则写了三份 |
 | L31 | `network-forwarder-process.ts:20-31` | 系统 DNS 回落另写一份 |
 | L32 | `plugins/native/feed/src/contract/feed.ts:47` | 来源枚举缺 R8 注释（仅显示分组） |

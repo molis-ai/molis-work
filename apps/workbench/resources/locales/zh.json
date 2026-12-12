@@ -551,7 +551,7 @@
     "workbench.acceptance.edit-requirement": "改这条要求",
     "workbench.acceptance.check-line": "{reporter} · {kind}：{method}",
     "workbench.acceptance.engineering": "工程检查",
-    "workbench.acceptance.evidence-artifact": "成果 · 第 {version} 版",
+    "workbench.acceptance.evidence-artifact": "成果 · 固定版本",
     "workbench.acceptance.evidence-command": "命令执行记录",
     "workbench.acceptance.gap-check_failed": "检查没通过",
     "workbench.acceptance.gap-check_failed-why": "引用的命令未正常结束，未通过：可直接认可，或退回重做",

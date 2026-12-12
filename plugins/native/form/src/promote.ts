@@ -6,7 +6,7 @@ import { formManifest } from "./manifest.js";
 import { formErrors } from "./error.js";
 
 export async function promoteForm(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, caller: ActionExecutionContext):
-  Promise<{ form: FormRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
+  Promise<{ form: FormRecord; artifact: { artifact_id: string; version: number; version_uuid: string }; recovered: boolean }> {
   return database.transaction(() => caller.beforeEffect(), tx => {
     const source = tx.get("SELECT * FROM forms WHERE id = ?", [id]);
     if (!source) throw formErrors.not_found("找不到这份问卷");
@@ -29,7 +29,7 @@ export async function promoteForm(database: PluginDatabase, artifacts: PluginArt
       content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, status, questions: questions.map(questionContent) })) },
       metadata: { form_id: id, title }, origin: { kind: "pinned", subject: { kind: "form", id }, revision: String(current.version) },
       title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
-    const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
+    const artifact = { artifact_id: pinned.artifact_id, version: pinned.version, version_uuid: pinned.version_uuid };
     return { form: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
       artifact, recovered: false };
   });

@@ -133,7 +133,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   const { view, routePrefix, primitives: p, languagePreview } = model;
   const artifact = view.selected;
   if (embedded && !artifact && view.requested) return `<article class="artifact-embed artifact-missing" role="status">
-    <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${p.escape(view.requested.artifact_id)} · v${view.requested.version}</a></h3>
+    <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${p.escape(view.requested.version_uuid)}</a></h3>
     <p>${uiText("workbench.browser-ui.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
   if (!artifact) return `<section class="artifact-empty"${view.requested ? ' role="status"' : ""}>
     <h1>${uiText(view.requested ? "workbench.browser-ui.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</h1>

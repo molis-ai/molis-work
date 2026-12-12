@@ -4,6 +4,12 @@ import type {
 } from "../modules/artifacts.js";
 import type { ArtifactLineHead } from "./artifact-pins.js";
 
+/**
+ * One version of one of the plugin's own lines by its number: what a plugin that still numbers its own pins (`head`, `readOwn`) reads its
+ * earlier pin back by. Goes with them when every owner keeps its versions itself (batch 111).
+ */
+export interface ArtifactLineReference { artifact_id: string; version: number }
+
 /** What a Plugin writes for one version, in either store; identity, owner and producer come from the Host. */
 export interface PluginProcessItemInput {
   artifact_id: string;
@@ -65,7 +71,7 @@ export interface PluginArtifactClient {
    * so it can recover or check its own pin; `read` answers only what the Plugin consumes and can still use. A version
    * another producer pinned is refused.
    */
-  readOwn(reference: ArtifactReference): ArtifactVersionRecord | null;
+  readOwn(line: ArtifactLineReference): ArtifactVersionRecord | null;
   /** All consumable fixed versions, or those `filter` keeps: 成果 first, then process items, in each owner's listing order. */
   listConsumable(filter?: PluginConsumableFilter): PluginConsumableVersion[];
 }
@@ -91,5 +97,5 @@ export interface PluginProcessItemClient {
   /** Latest own process version, including archived/unavailable versions, or null. Checks producer signature and personal owner. */
   head(artifactId: string): PluginProcessItemHead | null;
   /** Recover an own process version without consumes; producer upgrades with the same signature keep access. */
-  readOwn(reference: ArtifactReference): ProcessItemRecord | null;
+  readOwn(line: ArtifactLineReference): ProcessItemRecord | null;
 }

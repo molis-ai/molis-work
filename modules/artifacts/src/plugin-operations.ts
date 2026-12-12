@@ -3,7 +3,7 @@ import type { ArtifactsApplicationApi, ProcessItemsApplicationApi, ProcessItemRe
 import { artifactLineHeadOf, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginArtifactWriter, PluginConsumableFilter, PluginProcessItemClient, PluginManifest, PluginConsumableVersion } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginArtifactErrors } from "./plugin-errors.js";
-import { pluginArtifactContracts, referenceInput, processInput, artifactInput, filterInput, normalizeConsumableFilter, type PluginArtifactActionInput } from "./plugin-action-contracts.js";
+import { pluginArtifactContracts, referenceInput, lineInput, processInput, artifactInput, filterInput, normalizeConsumableFilter, type PluginArtifactActionInput } from "./plugin-action-contracts.js";
 
 export interface PluginArtifactOperationsInput {
   api: ArtifactsApplicationApi;
@@ -113,7 +113,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      const pinned = api.query.getArtifactVersion(project_id, checked("own", referenceInput(value)));
+      const own = checked("own", lineInput(value));
+      const pinned = api.query.getLineVersion(project_id, own.artifact_id, own.version);
       if (pinned && !ownsRecord(pinned, manifest, null)) throw pluginArtifactErrors.plugin_denied("这条成果线不是这个插件的");
       return pinned;
     },
@@ -162,7 +163,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      return ownProcess(process.query.getArtifactVersion(project_id, checked("process-own", referenceInput(value))));
+      const own = checked("process-own", lineInput(value));
+      return ownProcess(process.query.getLineVersion(project_id, own.artifact_id, own.version));
     },
   } };
 }

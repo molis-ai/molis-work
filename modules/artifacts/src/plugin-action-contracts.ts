@@ -9,6 +9,7 @@ const versionProperties = { artifact_id: id, version, artifact_type_id: id, sche
     digest: id, size_bytes: { type: "integer", minimum: 0 }, observed_digest: nullable(text), available: { type: "boolean" } },
     ["kind", "content_ref", "digest", "size_bytes"])] }, metadata: { type: "object" }, supersedes_version: nullable(version) } as const;
 const versionRequired = ["artifact_id", "version", "artifact_type_id", "schema_version", "content"] as const;
+const line = object({ artifact_id: id, version });
 const result = (artifact: unknown) => object({ artifact, observed_event_cursor: { type: "integer", minimum: 0 }, replayed: { type: "boolean" } });
 const publishInput = object({ ...versionProperties, origin, title: id, media_type: id, trace: array(reference) },
   [...versionRequired, "origin", "title", "media_type"]);
@@ -17,11 +18,11 @@ const publishInput = object({ ...versionProperties, origin, title: id, media_typ
 export const pluginArtifactContracts = {
   read: { input: reference, output: nullable({ anyOf: [record, processRecord] }) },
   head: { input: object({ artifact_id: id }), output: nullable(object({ version, source_revision: nullable({ type: "integer", minimum: 0 }) })) },
-  own: { input: reference, output: nullable(record) },
+  own: { input: line, output: nullable(record) },
   publish: { input: publishInput, output: result(record) },
   record: { input: object(versionProperties, versionRequired), output: result(processRecord) },
   "process-head": { input: object({ artifact_id: id }), output: nullable(object({ version })) },
-  "process-own": { input: reference, output: nullable(processRecord) },
+  "process-own": { input: line, output: nullable(processRecord) },
   list: { input: object({ artifact_type_id: id, producer_plugin_id: id }, []), output: array(object({ version_uuid: uuid, artifact_id: id, version, kind: { enum: ["artifact", "process_item"] },
     artifact_type_id: id, schema_version: version, title: nullable(text), producer_plugin_id: id })) },
 };
@@ -30,7 +31,7 @@ export type PluginArtifactActionInput<Operation extends keyof typeof pluginArtif
 
 // Project before validating: Javascript callers cannot replace trusted identity or add authority.
 export const referenceInput = (value: ArtifactReference): ArtifactReference => ({ version_uuid: value.version_uuid });
-const lineInput = (value: { artifact_id: string; version: number }) => ({ artifact_id: value.artifact_id, version: value.version });
+export const lineInput = (value: { artifact_id: string; version: number }) => ({ artifact_id: value.artifact_id, version: value.version });
 const CONSUMABLE_FILTER_KEYS = new Set(["artifact_type_id", "producer_plugin_id"]);
 
 /** Strips `undefined` values from declared optional filter keys before schema validation while keeping invalid or undeclared fields intact. */

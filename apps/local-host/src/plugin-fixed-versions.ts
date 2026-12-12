@@ -62,9 +62,11 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
   const gate = gateFor(ports.context, partition, ports.assertActive, ports.record);
   const reader = fixedVersionRows(ports.connections.reader), writer = fixedVersionRows(ports.connections.writer);
   const blobs = openAssetBlobStore(ports.homeDirectory);
+  // Listing what is recorded needs the instance to be live and to hold its own storage; reading the bytes needs a call to read them for.
+  const readRecords = () => { gate.read("storage:private"); };
   const readScope = () => {
     const scope = gate.read("storage:private");
-    if (!scope) throw new ActionError("actions.forbidden", "读取固定版本需要当前项目中的插件调用");
+    if (!scope) throw new ActionError("actions.forbidden", "读取固定版本的正文需要当前项目中的插件调用");
     return scope;
   };
   const own = (versionUuid: AssetUuid) => {
@@ -116,10 +118,10 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       try { ports.registered?.(partition, ref, outcome.version); } catch { /* the 成果库 picks it up when it next rebuilds */ }
       return { version: outcome.version, ref, created: true };
     },
-    get(versionUuid) { readScope(); return reader.get(versionUuid); },
-    list(objectKind, objectId) { readScope(); return reader.list(objectKind, objectId); },
+    get(versionUuid) { readRecords(); return reader.get(versionUuid); },
+    list(objectKind, objectId) { readRecords(); return reader.list(objectKind, objectId); },
     latest(objectKind, objectIds) {
-      readScope();
+      readRecords();
       const found = new Map<string, PluginFixedVersion>();
       for (const id of new Set(objectIds)) { const newest = reader.list(objectKind, id)[0]; if (newest) found.set(id, newest); }
       return found;

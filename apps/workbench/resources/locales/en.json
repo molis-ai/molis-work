@@ -552,7 +552,7 @@
     "workbench.acceptance.edit-requirement": "Change this requirement",
     "workbench.acceptance.check-line": "{reporter} · {kind}: {method}",
     "workbench.acceptance.engineering": "Engineering check",
-    "workbench.acceptance.evidence-artifact": "Result · version {version}",
+    "workbench.acceptance.evidence-artifact": "Result · fixed version",
     "workbench.acceptance.evidence-command": "Command record",
     "workbench.acceptance.gap-check_failed": "Check failed",
     "workbench.acceptance.gap-check_failed-why": "A cited command failed, so not passed: accept, or return to rework",

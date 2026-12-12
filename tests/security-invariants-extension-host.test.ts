@@ -22,11 +22,11 @@ import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
   pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
-  type ExtensionHostLaunch,
+  type ExtensionHostLaunch, type LinuxNetworkSandbox,
 } from "@molis-ai/molis-work-app-local-host";
 import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
 import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
-import { linuxProtectedPaths } from "../apps/local-host/dist/extension-host/launch.js";
+import { linuxProtectedPaths, linuxRuntimeDirectories, linuxTemporaryDirectories } from "../apps/local-host/dist/extension-host/launch.js";
 import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
@@ -252,6 +252,7 @@ test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have 
 
 /** The real Seatbelt cases run on macOS. */
 const mac = { skip: process.platform !== "darwin" && "Seatbelt is macOS only" };
+const linuxOnly = { skip: process.platform !== "linux" && "Linux bwrap only" };
 
 test("S-plugin-network-forwarder only network tiers enable Node's proxy and Seatbelt requires one specific outbound port", () => {
   const paths = { node: process.execPath, libraries: [], roots: [EXTENSION_HOST_DIRECTORY] };
@@ -350,7 +351,14 @@ test("S-plugin-network-forwarder withdrawal during issue takes the credential ba
   assert.equal(f.loads.mock.callCount(), 0);
 });
 
-test("S-plugin-network-forwarder macOS network tiers share one forwarder per Home and closing a Home retires only its forwarder", mac, async t => {
+test("S-plugin-network-forwarder an installed network worker is refused if its tier has no Host forwarder", async t => {
+  const f = await networkRevocationFixture(t, undefined);
+  await f.grant(capability.localNetwork);
+  await assert.rejects(async () => f.definition.start(f.context("project")), { code: "extension_host.runtime_unavailable" });
+  assert.equal(f.loads.mock.callCount(), 0);
+});
+
+async function homeForwarders(t: TestContext) {
   const other = await realpath(await mkdtemp(join(tmpdir(), "other-network-home-")));
   t.after(async () => {
     await Promise.all([closeHomeExtensionHost(home), closeHomeExtensionHost(other), closeStandaloneExtensionHost(other)]);
@@ -363,6 +371,16 @@ test("S-plugin-network-forwarder macOS network tiers share one forwarder per Hom
   assert.ok(network.forwarder && neighbour.forwarder);
   assert.equal(both.forwarder, network.forwarder);
   assert.notEqual(network.forwarder.port, neighbour.forwarder.port);
+  if (process.platform === "linux") {
+    assert.ok(network.forwarder.socketPath && neighbour.forwarder.socketPath);
+    assert.notEqual(network.forwarder.socketPath, neighbour.forwarder.socketPath);
+    // Reach the same forwarder from the tier with file access and filesystem masks.
+    const { definition } = await load(`import http from "node:http";
+      export default { async denied() { return new Promise((resolve, reject) => {
+        http.get("http://169.254.169.254/", res => { res.resume(); resolve(res.statusCode); }).on("error", reject);
+      }); } };`, undefined, both, forwarderProxyUrl(await network.forwarder.issue(), network.forwarder.port));
+    assert.equal(await definition.denied(), 403);
+  }
   for (const host of [confined, files, standalone]) assert.equal(host.forwarder, undefined);
   const port = network.forwarder.port;
   const { plugin } = await load("export default {};", undefined, network, forwarderProxyUrl(await network.forwarder.issue(), port));
@@ -379,27 +397,46 @@ test("S-plugin-network-forwarder macOS network tiers share one forwarder per Hom
   assert.equal(boundWhileRunning, true);
   assert.equal(network.running(plugin), false);
   await assert.rejects(network.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
+  if (network.forwarder.socketPath && neighbour.forwarder.socketPath) {
+    assert.equal(existsSync(dirname(network.forwarder.socketPath)), false);
+    assert.equal(existsSync(neighbour.forwarder.socketPath), true);
+  }
   const socket = connect(port, "127.0.0.1");
   try { await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" }); }
   finally { socket.destroy(); }
   await neighbour.forwarder.revoke(await neighbour.forwarder.issue());
-});
+}
 
-async function networkWorker(t: TestContext, sitePort: number, source: string) {
-  const forwarder = await startNetworkForwarder({ testRoutes: { "public.example": sitePort } });
+test("S-plugin-network-forwarder macOS network tiers share one forwarder per Home and closing a Home retires only its forwarder", mac, homeForwarders);
+test("S-plugin-network-forwarder Linux network tiers share one forwarder per Home and closing a Home retires only its forwarder", linuxOnly, homeForwarders);
+
+async function networkWorker(t: TestContext, sitePort: number, source: string, relayOnly = false) {
+  const linux = process.platform === "linux";
+  const forwarder = await startNetworkForwarder({ testRoutes: { "public.example": sitePort }, unixSocket: linux || relayOnly });
   t.after(() => forwarder.close());
-  const launch = await extensionHostLaunch(extensionHostCodeRoots(home), EXTENSION_HOST_DIRECTORY, {
-    home, localAccess: { network: true }, forwarderPort: forwarder.port,
-  });
-  assert.equal(launch.command, "/usr/bin/sandbox-exec");
+  const roots = extensionHostCodeRoots(home);
+  const localAccess = { network: true };
+  let launch: ExtensionHostLaunch;
+  if (relayOnly) {
+    assert.ok(forwarder.socketPath);
+    launch = { command: process.execPath, cwd: EXTENSION_HOST_DIRECTORY,
+      args: [...confinedNodeArgs(roots, EXTENSION_HOST_DIRECTORY, localAccess), `--forwarder-socket=${forwarder.socketPath}`] };
+  } else {
+    launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, {
+      home, localAccess, forwarderPort: forwarder.port, forwarderSocket: forwarder.socketPath,
+    });
+    if (linux) assert.ok(["/usr/bin/bwrap", "/bin/bwrap"].includes(launch.command), "Linux CI must run the worker under bwrap");
+    else assert.equal(launch.command, "/usr/bin/sandbox-exec");
+  }
   const networkHost = new ExtensionHost({ launch });
   t.after(() => networkHost.stop());
   const token = await forwarder.issue();
   const { definition } = await load(source, undefined, networkHost, forwarderProxyUrl(token, forwarder.port));
-  return { definition, revoke: () => forwarder.revoke(token) };
+  return { definition, forwarderPort: forwarder.port, revoke: () => forwarder.revoke(token) };
 }
 
-test("S-plugin-network-forwarder macOS workers reach the site with fetch and http.get, while protected targets and direct sockets are refused", mac, async t => {
+async function networkWorkerConnections(t: TestContext) {
+  const linux = process.platform === "linux";
   const paths: string[] = [];
   let connections = 0;
   const site = createServer((request, response) => {
@@ -414,6 +451,7 @@ test("S-plugin-network-forwarder macOS workers reach the site with fetch and htt
     import net from "node:net";
     export default {
       env() { return Object.keys(process.env).sort(); },
+      proxyPort() { return Number(new URL(process.env.HTTP_PROXY).port); },
       async fetchSite() { return (await fetch("http://public.example/fetch")).text(); },
       async get(url) { return new Promise((resolve, reject) => http.get(url, res => {
         let text = ""; res.setEncoding("utf8").on("data", chunk => text += chunk);
@@ -434,17 +472,30 @@ test("S-plugin-network-forwarder macOS workers reach the site with fetch and htt
   assert.equal(await definition.fetchSite(), "site/fetch");
   assert.deepEqual(await definition.get("http://public.example/get"), [200, null, "site/get"]);
   const allowedConnections = connections;
-  for (const url of ["http://169.254.169.254/", "http://metadata.google.internal/", "http://10.0.0.1/", `http://127.0.0.1:${port}/`]) {
+  for (const url of ["http://169.254.169.254/", "http://[fd00:ec2::254]/", "http://metadata.google.internal/", "http://10.0.0.1/", `http://127.0.0.1:${port}/`]) {
     assert.ok([403, 407, "connection refused"].includes(await definition.protected(url) as number | string), url);
     assert.deepEqual(await definition.get(url), [403, "private_address", ""], url);
   }
-  assert.equal(await definition.direct("127.0.0.1", port), "EPERM");
-  assert.equal(await definition.direct("93.184.216.34", 80), "EPERM");
+  let directPort = port;
+  // Separate namespaces can pick the same ephemeral port. Keep the site bound and choose another Host port in that case.
+  if (linux && await definition.proxyPort() === port) {
+    const other = createServer();
+    other.on("connection", () => { connections++; });
+    t.after(() => { other.closeAllConnections(); other.close(); });
+    other.listen(0, "127.0.0.1");
+    await once(other, "listening");
+    directPort = (other.address() as AddressInfo).port;
+  }
+  assert.equal(await definition.direct("127.0.0.1", directPort), linux ? "ECONNREFUSED" : "EPERM");
+  assert.equal(await definition.direct("93.184.216.34", 80), linux ? "ENETUNREACH" : "EPERM");
   assert.equal(connections, allowedConnections);
   assert.deepEqual(paths, ["/fetch", "/get"]);
-});
+}
 
-test("S-plugin-network-forwarder macOS revocation closes the worker's open tunnel and its next request gets 407", { ...mac, timeout: 20_000 }, async t => {
+test("S-plugin-network-forwarder macOS workers reach the site with fetch and http.get, while protected targets and direct sockets are refused", mac, networkWorkerConnections);
+test("S-plugin-network-forwarder Linux workers reach the site with fetch and http.get, while protected targets and direct sockets are refused", { ...linuxOnly, timeout: 20_000 }, networkWorkerConnections);
+
+async function networkWorkerRevocation(t: TestContext, relayOnly = false) {
   const closed = Promise.withResolvers<void>();
   let connections = 0;
   const site = createServer((_request, response) => {
@@ -454,9 +505,10 @@ test("S-plugin-network-forwarder macOS revocation closes the worker's open tunne
   site.on("connection", () => { connections++; });
   await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
   t.after(() => { site.closeAllConnections(); site.close(); });
-  const { definition, revoke } = await networkWorker(t, (site.address() as AddressInfo).port, `import http from "node:http";
+  const { definition, forwarderPort, revoke } = await networkWorker(t, (site.address() as AddressInfo).port, `import http from "node:http";
     let ended;
     export default {
+      proxyPort() { return Number(new URL(process.env.HTTPS_PROXY).port); },
       async open() {
         const response = await fetch("http://public.example/stream");
         const reader = response.body.getReader();
@@ -468,14 +520,19 @@ test("S-plugin-network-forwarder macOS revocation closes the worker's open tunne
       async next() { return new Promise((resolve, reject) => http.get("http://public.example/after", res => {
         res.resume(); resolve(res.statusCode);
       }).on("error", reject)); },
-    };`);
+    };`, relayOnly);
+  if (relayOnly) assert.notEqual(await definition.proxyPort(), forwarderPort, "the worker must use the relay port");
   assert.equal(await definition.open(), "open");
   await revoke();
   await closed.promise;
   assert.equal(await definition.ended(), true);
   assert.equal(await definition.next(), 407);
   assert.equal(connections, 1);
-});
+}
+
+test("S-plugin-network-forwarder macOS revocation closes the worker's open tunnel and its next request gets 407", { ...mac, timeout: 20_000 }, t => networkWorkerRevocation(t));
+test("S-plugin-network-forwarder Linux revocation closes the worker's open tunnel and its next request gets 407", { ...linuxOnly, timeout: 20_000 }, t => networkWorkerRevocation(t));
+test("S-plugin-network-forwarder the ExtensionHost relays the worker's credential and revocation over the Unix socket", { timeout: 20_000 }, t => networkWorkerRevocation(t, true));
 
 /** A local server the plugin code could reach if anything let it: only a refusal of the connection itself counts. */
 async function reachable<T>(body: (port: number) => Promise<T>): Promise<{ result: T; reached: number }> {
@@ -1059,10 +1116,10 @@ function findBwrapTuple(args: readonly string[], ...tuple: readonly string[]): n
   return -1;
 }
 
-const runtimeUnavailable = (error: unknown): boolean =>
+const runtimeUnavailable = (error: unknown): error is ActionError =>
   error instanceof ActionError && error.code === "extension_host.runtime_unavailable" && error.kind === "unavailable";
 
-test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, refuses unshare with local:files, and pairs bwrap masks for secret dirs and real .env", async t => {
+test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tier, refuses unshare, and pairs bwrap masks for secret dirs and real .env", async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-sandbox-")));
   t.after(() => rm(base, { recursive: true, force: true }));
 
@@ -1108,23 +1165,27 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, ref
   const nodeArgs = ["--permission", `--allow-fs-read=${allowed}`, "--allow-worker", "--no-addons", "extension-host.js"];
   const filesNodeArgs = ["--permission", "--allow-fs-read=*", "--allow-fs-write=*", "--allow-worker", "--no-addons", "extension-host.js"];
   const bwrap = { tool: "bwrap" as const, command: "/usr/bin/bwrap" };
-  const unshare = { tool: "unshare" as const, command: "/usr/bin/unshare" };
+  // Not a sandbox any tier may run in (user decision 2026-12-12): `unshare -rn` cannot hide a path.
+  const unshare = { tool: "unshare", command: "/usr/bin/unshare" } as unknown as LinuxNetworkSandbox;
+  const forwarderSocketRoot = join(testHome, "forwarder-sockets");
+  const forwarderDir = join(forwarderSocketRoot, "fwd-1");
+  await mkdir(forwarderDir, { recursive: true });
+  const forwarderSocket = join(forwarderDir, "forwarder.sock");
+  const networkOptions = { roots: [allowed], protectedPaths, forwarderSocket, forwarderSocketRoot };
+  const networkNeedsBwrap = (error: unknown) => runtimeUnavailable(error) && error.message.includes("bubblewrap");
 
-  // 2. sandbox=null fails closed whenever network or filesystem isolation is needed; only network-only tier may run on Node --permission alone.
+  // 2. Every tier fails closed without a sandbox. Network tiers require bwrap even if the forwarder is available.
   assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", null), runtimeUnavailable);
   assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
-  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true, network: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
-  const netOnlyNull = linuxIsolatedLaunch(node, nodeArgs, "/app", null, { network: true });
-  assert.deepEqual(netOnlyNull, { command: node, args: nodeArgs, cwd: "/app" });
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true, network: true }, networkOptions), networkNeedsBwrap);
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", null, { network: true }, networkOptions), networkNeedsBwrap);
 
-  // 3. unshare isolates network on the default tier, but refuses local:files (with or without network / protectedPaths) because it cannot mask C-03 paths.
-  const defaultUnshare = linuxIsolatedLaunch(node, nodeArgs, "/app", unshare);
-  assert.equal(defaultUnshare.command, "/usr/bin/unshare");
-  assert.deepEqual(defaultUnshare.args, ["-rn", "--", node, ...nodeArgs]);
+  // 3. unshare is refused in every tier, the default one included: it cannot hide the machine's Unix sockets or C-03 paths.
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", unshare), networkNeedsBwrap);
   assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
-  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true, network: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true, network: true }, networkOptions), networkNeedsBwrap);
   assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }), runtimeUnavailable);
-  assert.deepEqual(linuxIsolatedLaunch(node, nodeArgs, "/app", unshare, { network: true }), { command: node, args: nodeArgs, cwd: "/app" });
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", unshare, { network: true }, networkOptions), networkNeedsBwrap);
 
   // 4. bwrap default tier isolates network and binds root read-only.
   const defaultBwrap = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap);
@@ -1155,16 +1216,98 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, ref
   const rootRebindIndex = findBwrapTuple(bwrapFiles.args, "--ro-bind", allowed, allowed);
   assert.ok(homeMaskIndex >= 0 && rootRebindIndex > homeMaskIndex, "code root --ro-bind must come after Home --tmpfs");
 
-  // 6. bwrap + local:files + local:network omits --unshare-net while preserving every paired C-03 mask.
-  const bwrapFilesAndNet = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true, network: true }, { roots: [allowed], protectedPaths });
+  // 5b. A files tier hides every forwarder socket of the Host, those made after it started included: a plugin that writes as the person
+  //     can neither remove nor replace one. The mask comes after the C-03 masks, over the whole socket directory.
+  const bwrapFilesHidden = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true }, { roots: [allowed], protectedPaths, forwarderSocketRoot });
+  assert.deepEqual(bwrapFilesHidden.args, [...bwrapFiles.args.slice(0, bwrapFiles.args.indexOf("--")), "--tmpfs", forwarderSocketRoot, "--", node, ...filesNodeArgs]);
+
+  // 6. Both network tiers keep the namespace and every mask, then show exactly their own socket directory again, read-only.
+  const socketRequired = (error: unknown) => runtimeUnavailable(error) && error.message.includes("Host forwarder Unix socket");
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, { network: true }), socketRequired);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true, network: true }, { roots: [allowed], protectedPaths }), socketRequired);
+  const socketBind = ["--ro-bind", forwarderDir, forwarderDir];
+  const socketArg = `--forwarder-socket=${forwarderSocket}`;
+  const bwrapNetwork = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, { network: true }, networkOptions);
+  assert.equal(bwrapNetwork.command, "/usr/bin/bwrap");
+  assert.deepEqual(bwrapNetwork.args, [...defaultBwrap.args.slice(0, defaultBwrap.args.indexOf("--")), ...socketBind, "--", node, ...nodeArgs, socketArg]);
+  const bwrapFilesAndNet = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true, network: true }, networkOptions);
   assert.equal(bwrapFilesAndNet.command, "/usr/bin/bwrap");
-  assert.equal(findBwrapTuple(bwrapFilesAndNet.args, "--unshare-net"), -1);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--unshare-net") >= 0);
+  assert.deepEqual(bwrapFilesAndNet.args, [...bwrapFiles.args.slice(0, bwrapFiles.args.indexOf("--")), "--tmpfs", forwarderSocketRoot, ...socketBind, "--", node, ...filesNodeArgs, socketArg]);
+  assert.equal(bwrapFilesAndNet.args.some((arg, index) => arg === "--bind" && bwrapFilesAndNet.args[index + 1] === forwarderDir), false, "never a writable socket mount");
   assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--tmpfs", fakeSsh) >= 0);
   assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--tmpfs", testHome) >= 0);
   assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", "/dev/null", realEnvFiles.env) >= 0);
   assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", "/dev/null", realEnvFiles.envLocal) >= 0);
   assert.equal(bwrapFilesAndNet.args.includes(preservedFiles.envExample), false);
   assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", allowed, allowed) >= 0);
+});
+
+test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine keeps Unix sockets, giving back only code, linked projects and its own forwarder", async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-sockets-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  // Stand-ins for /run (the session bus, a container daemon, key agents) and /tmp holding a test Home's code, a linked project, a file
+  // of the person's and the forwarder socket directories of this Host and of another one.
+  const runDir = join(base, "run");
+  const tmpDir = join(base, "tmp");
+  const codeRoot = join(tmpDir, "home", "plugin-packages");
+  const project = join(runDir, "project");
+  const forwarderRoot = join(tmpDir, "molis-fwd-own");
+  const forwarderDir = join(forwarderRoot, "fwd-1");
+  const otherHostRoot = join(tmpDir, "molis-fwd-other");
+  const outsideCode = join(base, "app", "builtin-plugins");
+  for (const dir of [codeRoot, project, forwarderDir, otherHostRoot, outsideCode]) await mkdir(dir, { recursive: true });
+  const node = "/usr/bin/node";
+  const nodeArgs = ["--permission", "extension-host.js"];
+  const bwrap = { tool: "bwrap" as const, command: "/usr/bin/bwrap" };
+  const places = { roots: [codeRoot, outsideCode], protectedPaths: [], socketDirectories: [runDir], temporaryDirectories: [tmpDir], workspaces: [project] };
+  const forwarderSocket = join(forwarderDir, "forwarder.sock");
+
+  for (const [tier, access] of [["none", undefined], ["files", { files: true }], ["network", { network: true }], ["files+network", { files: true, network: true }]] as const) {
+    const { args } = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, access, { ...places, forwarderSocket });
+    const at = (...tuple: string[]) => findBwrapTuple(args, ...tuple);
+    const end = args.indexOf("--");
+    const files = Boolean(access && "files" in access);
+    // The run-time socket places are hidden in every tier.
+    assert.ok(at("--tmpfs", runDir) >= 0 && at("--tmpfs", runDir) < end, `${tier}: ${runDir} hidden`);
+    if (!files) {
+      // Without local:files the temporary directory is hidden whole; code inside it comes back read-only after the mask.
+      assert.ok(at("--tmpfs", tmpDir) >= 0, `${tier}: temporary directory hidden`);
+      assert.ok(at("--ro-bind", codeRoot, codeRoot) > at("--tmpfs", tmpDir), `${tier}: code root back after the mask`);
+      assert.equal(at("--ro-bind", outsideCode, outsideCode), -1, `${tier}: code outside the masks needs no rebind`);
+      assert.equal(at("--bind", project, project), -1, `${tier}: no linked project without local:files`);
+    } else {
+      // With local:files the person's temporary files stay reachable; every Molis Work forwarder socket directory there is hidden, and
+      // linked projects under a hidden place come back writable.
+      assert.equal(at("--tmpfs", tmpDir), -1, `${tier}: temporary directory stays the person's`);
+      for (const root of [forwarderRoot, otherHostRoot]) assert.ok(at("--tmpfs", root) >= 0, `${tier}: ${root} hidden`);
+      assert.ok(at("--bind", project, project) > at("--tmpfs", runDir), `${tier}: linked project back after the mask`);
+    }
+    // A network tier sees its own forwarder's directory again, read-only, after every mask; no other tier sees it.
+    const forwarderBack = at("--ro-bind", forwarderDir, forwarderDir);
+    if (access && "network" in access) {
+      assert.ok(forwarderBack > at("--tmpfs", files ? forwarderRoot : tmpDir), `${tier}: forwarder back after the masks`);
+    } else assert.equal(forwarderBack, -1, `${tier}: no forwarder`);
+    assert.equal(args.some((arg, index) => arg === "--bind" && args[index + 1] === forwarderDir), false, `${tier}: never a writable socket mount`);
+  }
+
+  // A code root that does not exist yet (no package installed so far): its nearest existing directory under the mask is shown again,
+  // so packages installed later are not hidden by it, and nothing is made on disk.
+  const laterHome = join(tmpDir, "later-home");
+  await mkdir(laterHome);
+  const notYet = join(laterHome, "plugin-packages");
+  const later = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, undefined, { roots: [notYet], temporaryDirectories: [tmpDir] });
+  assert.ok(findBwrapTuple(later.args, "--ro-bind", laterHome, laterHome) > findBwrapTuple(later.args, "--tmpfs", tmpDir));
+  assert.equal(existsSync(notYet), false, "nothing made on disk");
+
+  // The places this machine keeps sockets in: existing directories, each once, none inside another, this Host's temporary one among them.
+  const runtime = linuxRuntimeDirectories(), temporary = linuxTemporaryDirectories();
+  for (const dir of [...runtime, ...temporary]) assert.equal((await realpath(dir)) === dir && existsSync(dir), true, dir);
+  for (const found of [runtime, temporary]) {
+    for (const dir of found) assert.equal(found.some(other => other !== dir && (dir + "/").startsWith(other + "/")), false, dir);
+  }
+  const ownTemporary = await realpath(tmpdir());
+  assert.ok(temporary.some(dir => (ownTemporary + "/").startsWith(dir + "/")), "this Host's temporary directory is covered");
 });
 
 test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symlinks while allowing .env templates and ordinary files", mac, async t => {
@@ -1256,8 +1399,6 @@ test("SEC: Seatbelt denies sibling account data, root MCP credentials, and neste
   });
 });
 
-const linuxOnly = { skip: process.platform !== "linux" && "Linux bwrap only" };
-
 test("SEC: an installed release inside the installation root starts on the Host's own two code directories, and nothing beside them", () => {
   // As installed: the running Host's `dist` lies inside the root that also holds the Home's data and the account spaces.
   const dist = dirname(EXTENSION_HOST_DIRECTORY.replace(/\/$/u, "")), installation = dirname(dist);
@@ -1290,7 +1431,7 @@ test("SEC: account code roots and Linux mounts protect the installation and link
   assert.ok(workspaces.includes(fixture.project), "the account catalog supplies the linked directory to the file tier");
   const masked = await linuxProtectedPaths([code, ...workspaces], [installationDataRoot(fixture.account)]);
   const { args } = linuxIsolatedLaunch(process.execPath, [], code, { tool: "bwrap", command: "bwrap" },
-    { files: true, network: true }, { roots: [code], protectedPaths: masked });
+    { files: true, network: true }, { roots: [code], protectedPaths: masked, forwarderSocket: join(dirname(fixture.root), "forwarder", "forwarder.sock") });
   assert.ok(args.includes("--unshare-pid"));
   assert.ok(hasArgTuple(args, ["--tmpfs", fixture.root]));
   assert.ok(hasArgTuple(args, ["--ro-bind", code, code]));
@@ -1419,13 +1560,10 @@ test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths and linuxIsolatedL
   assert.ok(withBwrap.args.includes("--unshare-net"));
   assert.ok(hasArgTuple(withBwrap.args, ["--", "/usr/bin/node"]));
 
-  const withUnshare = linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "unshare", command: "/usr/bin/unshare" });
-  assert.equal(withUnshare.command, "/usr/bin/unshare");
-  assert.deepEqual(withUnshare.args.slice(0, 3), ["-rn", "--", "/usr/bin/node"]);
+  // unshare alone is not enough for any tier (user decision 2026-12-12).
+  assert.throws(() => linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "unshare", command: "/usr/bin/unshare" } as unknown as LinuxNetworkSandbox), runtimeUnavailable);
 
-  const withNetworkAllowed = linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "bwrap", command: "/usr/bin/bwrap" }, { network: true });
-  assert.equal(withNetworkAllowed.command, "/usr/bin/node");
-  assert.deepEqual(withNetworkAllowed.args, nodeArgs);
+  assert.throws(() => linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "bwrap", command: "/usr/bin/bwrap" }, { network: true }), runtimeUnavailable);
 
   // Linux bwrap C-03 masking under local:files verifies exact paired `--tmpfs <path>` and `--ro-bind <root> <root>` tuples.
   const fakeSsh = join(testHome, "fake-ssh");
@@ -1454,10 +1592,10 @@ test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths and linuxIsolatedL
     "/app",
     { tool: "bwrap", command: "/usr/bin/bwrap" },
     { files: true, network: true },
-    { roots: [allowed], protectedPaths: [fakeSsh, testHome] },
+    { roots: [allowed], protectedPaths: [fakeSsh, testHome], forwarderSocket: join(base, "forwarder", "forwarder.sock") },
   );
   assert.equal(bwrapFilesAndNet.command, "/usr/bin/bwrap");
-  assert.equal(bwrapFilesAndNet.args.includes("--unshare-net"), false, "network=true omits --unshare-net while keeping C-03 bwrap masking");
+  assert.ok(bwrapFilesAndNet.args.includes("--unshare-net"), "both grants keep the network namespace isolated");
   assert.equal(hasArgTuple(bwrapFilesAndNet.args, ["--tmpfs", fakeSsh]), true, "C-03 keeps paired --tmpfs mask on secret dir");
   assert.equal(hasArgTuple(bwrapFilesAndNet.args, ["--tmpfs", testHome]), true, "C-03 keeps paired --tmpfs mask on Home dir");
   assert.equal(hasArgTuple(bwrapFilesAndNet.args, ["--ro-bind", allowed, allowed]), true, "C-03 keeps paired --ro-bind on code root");

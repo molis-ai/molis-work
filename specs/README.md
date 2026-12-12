@@ -26,7 +26,7 @@
 
 - [空间传递动效平台能力（Spatial Transfer）](spatial-transfer/spec.md)：2026-12-03 用户拍板的平台级跨区域/跨插件/AI 协作飞入收纳动效能力——覆盖 7 大类 31 个场景（置物架、右侧栏、跨插件搬运、主线事项、统一输入框、后台新开标签 `openBehind` 与克制的 AI 跨插件协作）、三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」纯合成层编排、跨 `srcdoc` iframe 安全快照（守 `C-05`/`C-10`）与 `host.transfer` / 12 类逻辑锚点降级链；路线书[第 128 批](post-anticorruption-roadmap/reference/batches/128.md)（`128-1`～`128-3`），排在 `91B-1` 之后、`128-1` 先在 `/__ui/catalog` 交付交互标本定样（[决定 80](post-anticorruption-roadmap/reference/decisions.md#decision-80)，验收 `STF-01` ～ `STF-15`）。
 
-- [组件板收口与组装层设计语言](catalog-consolidation/spec.md)：2026-12-04 用户弹窗定范围与方向——组件板一章一页并补通用缺件；组装层设计语言「简约现代」写进 `DESIGN.md`、设计手册与组件板「组装」章，数据图改成平的单色。只写规范和组件板，真页面随各批次重拼。
+- [组件板收口与组装层设计语言](catalog-consolidation/spec.md)与设计 Skill 的后续调整。通用设计要求见[设计指南](../docs/design/DESIGN.md)，正式页面的采用情况按对应任务核实。
 
 - [全仓架构收敛](architecture-convergence/spec.md)。负责人 Codex。基线依赖图、状态归属、重复清单、逐批迁移与验证。
 - [按 UUID 安装插件包](plugin-uuid-install/spec.md)：按唯一 `plugin_uuid` 安装内容包或代码包、零运行期/安装期验签与替换确认（`UUID-01`～`UUID-10`，113 X 线推进）。
@@ -109,7 +109,7 @@
 - [plugin-platform-v2](plugin-platform-v2/spec.md)：插件能声明什么、宿主怎么装配、插件之间怎么交换。2026-10-18 补充 Skill Pack、目录元数据、hooks 与 LSP 声明。
 - [molis-work-architecture-reorganization](molis-work-architecture-reorganization/spec.md)：架构与包重组基线。
 - [coding-plugin](coding-plugin/spec.md)：Coding 的单一需求来源，下一阶段见 [next-requirements.md](coding-plugin/next-requirements.md)（2026-10-18 补充 LSP 声明、钩子规则、多代理评审、真人批准门、结构化输出、有界迭代与计划页）。
-- [craft-finish](craft-finish/spec.md)：界面设计规范。
+- [craft-finish](craft-finish/spec.md)记录各轮界面工艺与取舍。当前共享的界面、交互和组件设计统一查[设计指南](../docs/design/DESIGN.md)。
 - [ui-craft-floor](ui-craft-floor/spec.md)：界面工艺底线。
 - [shell-page-exceptions](shell-page-exceptions/spec.md)：哪些页面可以整页打开；从 artifact-positioning §4 拆出，`AGENTS.md` 与 `tests/shell-page-gate.test.ts` 引用。
 - [scene-and-page-contract](scene-and-page-contract/spec.md)：场景与生成页面公共合同（路线书 20 ①）；公共合同、SDK 校验与必要接入已实现并合入（2026-11-09，main `6df7285c31`）。页面运行与真实安全归 37，采用／另存归 45，官方场景包成品归 52。

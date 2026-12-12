@@ -38,17 +38,17 @@
 
 ## 3. 跨文档内容冲突对账与各类 Docs 收口（防扩散、防发散）专项核查
 
-自 `113-2`（决定 70）退役 `doc-links`、`doc-citations`、`spec-index`、`backlog-refs`、`doc-indexes` 等机械文档计数门禁后，**跨文档事实一致性与文档防扩散收口完全由源码审查把关**。审查时必须在全部活文档（`PRODUCT.md`、`AGENTS.md`、`DESIGN.md`、`docs/`、`specs/`、各包 `README.md`、`skills/`，**排除历史归档区**）之间做交叉对账：
+自 `113-2`（决定 70）退役 `doc-links`、`doc-citations`、`spec-index`、`backlog-refs`、`doc-indexes` 等机械文档计数门禁后，**跨文档事实一致性与文档防扩散收口完全由源码审查把关**。审查时必须在全部活文档（`PRODUCT.md`、`AGENTS.md`、`docs/design/DESIGN.md`、`docs/`、`specs/`、各包 `README.md`、`skills/`，**排除历史归档区**）之间做交叉对账：
 
 ### 3.1 唯一权威裁决链与六类高频内容冲突清查
 
-- **冲突定性与唯一权威链**：发现代码与文档、或两份活文档互相打架时，严禁和稀泥或任由两套说法并存。严格按 `AGENTS.md` / `PRODUCT.md`（产品承诺）-> `docs/SSOT-MATRIX.md` §1「文档各管什么」（全仓唯一分工总表）-> `CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（决定 69–93，**严格区分用户正式拍板与统筹/排期备注，统筹 ≠ 用户**）-> 对应 owner 手册 / `DESIGN.md` 裁决，明确标出是**代码实现偏离**、**某份文档过期**，还是**合同尚待用户拍板**。**严禁任何子任务 `spec.md` 私自重定义模块所有权（Module/Service Owner）或架空上位安全/防腐铁律。**
+- **冲突定性与唯一权威链**：发现代码与文档、或两份活文档互相打架时，严禁和稀泥或任由两套说法并存。严格按 `AGENTS.md` / `PRODUCT.md`（产品承诺）-> `docs/SSOT-MATRIX.md` §1「文档各管什么」（全仓唯一分工总表）-> `CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对相关决定，区分本人拍板与排期备注）-> 对应 owner 手册 / `docs/design/DESIGN.md` 裁决，明确标出是**代码实现偏离**、**某份文档过期**，还是**合同尚待用户拍板**。**严禁任何子任务 `spec.md` 私自重定义模块所有权（Module/Service Owner）或架空上位安全/防腐铁律。**
 - **六类高频跨文档内容冲突必查项**：
   1. **事实清单、归属与数字分叉**：核查工作区包清单与分层包数（唯一信源 `scripts/workspace-packages.mjs`，文档不手写维护易过期的第二份汇总数）、`packages/contracts` 子路径数、平台产品服务名单、SQLite 表主人与落库路径（`SSOT-MATRIX.md` vs `HOME-DATA.md` vs `ARCHITECTURE.md` vs `docs/modules|horizontal/README.md` vs `table-owners.mjs`）是否完全一致。
   2. **新旧口径并存与成熟度虚标**：核查已下线/已删机制（如旧 Sessions 插件、Casebook、Claim/Run/Evidence、运行期签名与插件版本号、`refreshShell`、`SKILL_LIMITS`、三档验收证据、单人 409 CAS、旧 `personal-space/` 路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
   3. **路线书、批次页与 Spec 状态漂移**：交叉核对 `delivery-status.json`、`batches/*.md`、`specs/README.md` 摘要与各 `specs/<task>/spec.md` 首段状态句——已合入 `main` 的批次/需求不得仍写「未启动 / 实施中」，部分实现的条目必须写清剩余 `BL-*` 去向且合入 PR/SHA 真实准确。
   4. **概念与术语发散**：对照 `docs/system/GLOSSARY.md`「一个概念一个名字、一个定义」，严查旧称回潮或同一业务概念在界面、合同、手册与包 `README` 里各起一套名字。
-  5. **平台手册、三套开发 Skill 与创作台指引割裂**：凡修改平台合同、Manifest 块、权限、UI 规范或 Prologue 用法，必须核查 `docs/platform/{PLUGIN-DEVELOPMENT,PROLOGUE-AI,UI-PLATFORM}.md`、`DESIGN.md`、`examples/plugin-sample` 与 `skills/molis-plugin-dev/`、`skills/molis-prologue-ai/` 以及创作台 `PluginStudioAdvancedSettings` Builder 系统提示词是否同步更新，杜绝「手册改了但 AI 读的 Skill 还在教旧写法」。
+  5. **开发指引与实现一致。** 平台合同、Manifest、权限、UI 或 Prologue 用法变更时，检查对应的 `docs/platform/` 手册、`skills/` 入口、受影响的示例和创作台提示词。通用设计约定由 `docs/design/DESIGN.md` 维护，设计、插件开发与审查 Skill 指向同一处。SDK 和安装包内的使用方法要能独立执行。
   6. **悬空断链、失效锚点与僵尸 `BL-*` 引用**：主动用 `rg` 核查活文档中的相对链接与 `#锚点` 是否真实存在、是否仍指向已迁入 `specs/archive/` 或 `docs/archive/` 的旧路径，以及是否仍引用已列入墓碑 `docs/backlog-removed.md` 的已删除/已并入 `BL-*` 编号。
 
 ### 3.2 各类 Docs 严控收口：防扩散、防发散七条硬规
@@ -63,7 +63,7 @@
 5. **专题文档目录各守其界、零孤儿文件**：
    - `docs/decisions/`：只存需长期解释「为什么这样做」的独立 ADR，**严禁在此建第二份路线决定表或记实现进度**（路线决定归 `decisions.md`，单任务决策归该 `spec.md`）；
    - `docs/prompts/`：只定义阶段巡检与评审工作流，**严禁夹带独立于现行规范之外的隐藏编码规矩**；
-   - `docs/design/`、`docs/reviews/`、`docs/qa/`、`docs/product-operations/`：新增记录必须收口进本目录 `README.md` 索引（零无索引孤儿文件），设计原型与探索稿不得冒充生产 UI 规范（生产唯一认根 `DESIGN.md` 与组件板）。
+   - `docs/design/`、`docs/reviews/`、`docs/qa/`、`docs/product-operations/`：新增记录必须收口进本目录 `README.md` 索引（零无索引孤儿文件），设计原型与探索稿不得冒充生产 UI 规范（设计判断查 `docs/design/DESIGN.md`，产品行为查任务书与实际调用路径）。
 6. **严守单语单源边界，禁止双份文档回潮（决定 74 / 87 `G-11`）**：已完成英文单份终稿收口的手册（`PARALLEL-DEVELOPMENT.md`、`agent-host.md`、`PROLOGUE-AI.md`）与开发 Skill **严禁回退或重新派生中英双份**；其余内部开发手册按 `127-5` 单源演进，仅面向终端用户的公开使用文档（根 `README`、`installation`、`cli-and-development`、`runtime`、`mcp`、`NETWORK`）按既定双语维护，不私自裂变 `.zh.md`/`.en.md`。
 7. **安全收口前置三核与历史归档区免审**：
    - **收口不是粗暴删文丢细节**：建议合并、精简或归档任何文档前，必须写清三件事——① 旧文中的独有约束、例外与原决定出处移到哪份权威文档；② 谁仍在引用旧文及全仓入链如何一次性改完（`git grep` 零遗留）；③ Git 历史证据如何找回。仅在本轮获文档维护授权时才实际执行整理并跑 `pnpm boundary:check` 复核。

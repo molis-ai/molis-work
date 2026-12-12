@@ -48,7 +48,7 @@ export interface NextOption {
   act: { kind: "card"; card: ActionCard } | { kind: "assistant" } | { kind: "unavailable" };
 }
 export interface BriefBody { sources: SourceRow[]; claims: Claim[]; attention: AttentionItem[]; next: NextOption[] }
-export interface BriefFixed { version_uuid: string; artifact_id: string; artifact_version: number; at: string }
+export interface BriefFixed { version_uuid: string; ordinal: number; at: string }
 
 export interface BriefRecord {
   brief_id: string;

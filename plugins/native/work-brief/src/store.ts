@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,11 +24,6 @@ function briefPosition(cursor: string): [BriefScope, string, string] {
   throw workBriefErrors.invalid("简报列表的游标无效");
 }
 
-/** Deterministic id for the partition's singleton home brief, so offline devices share one sync key. */
-export function singletonBriefId(scope: "home", ownerId: string): string {
-  return `brief-${scope}-${createHash("sha256").update(ownerId).digest("hex").slice(0, 32)}`;
-}
-
 /**
  * The partition's own brief as one `brief` row of the platform's overview table, in the transaction of the version it sums up (a local
  * write or a synced one): its first sentence as the title and the next few as the summary, as written. A brief with no sentence yet has no row.
@@ -43,9 +38,13 @@ export function writeBriefOverview(writer: OverviewRowsWriter | PluginDatabaseTr
     summary: sentences.slice(brief.title.trim() ? 0 : 1, 4).join("\n") || null, updated_at: brief.updated_at });
 }
 
-function briefOf(row: PluginSqlRow, partitionId: string): BriefRecord {
+function briefOf(row: PluginSqlRow, partitionId: string, versions?: PluginFixedVersionsClient): BriefRecord {
+  const fixed: Record<string, BriefFixed> = {};
+  for (const v of versions?.list(BRIEF_KIND, text(row.id)) ?? []) {
+    if (v.source_revision && !v.withdrawn_at) fixed[v.source_revision] ??= { version_uuid: v.version_uuid, ordinal: v.ordinal, at: v.fixed_at };
+  }
   return { brief_id: text(row.id), project_id: partitionId, scope: text(row.scope) as BriefScope, title: text(row.title), current_version: Number(row.current_version),
-    revision: Number(row.version), created_at: text(row.created_at), updated_at: text(row.updated_at), fixed: parse<Record<string, BriefFixed>>(row.fixed_json, {}) };
+    revision: Number(row.version), created_at: text(row.created_at), updated_at: text(row.updated_at), fixed };
 }
 function headOf(row: PluginSqlRow, fixed: Record<string, BriefFixed>): BriefVersionHead {
   return { version: Number(row.version), base_version: row.base_version === null ? null : Number(row.base_version), as_of: text(row.as_of), created_at: text(row.created_at),
@@ -58,7 +57,7 @@ function headOf(row: PluginSqlRow, fixed: Record<string, BriefFixed>): BriefVers
  * was started for, stamped on the records it hands out.
  */
 export class BriefStore {
-  constructor(private readonly db: PluginDatabaseReader | PluginDatabaseTransaction, private readonly partitionId: string) {}
+  constructor(private readonly db: PluginDatabaseReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
 
   private get tx(): PluginDatabaseTransaction {
     if (!("run" in this.db)) throw workBriefErrors.unavailable("简报的读取不写入");
@@ -72,7 +71,7 @@ export class BriefStore {
     const where = after ? "WHERE scope > ? OR (scope = ? AND (updated_at < ? OR (updated_at = ? AND id > ?)))" : "";
     const parameters = after ? [after[0], after[0], after[1], after[1], after[2]] : [];
     const rows = this.db.all(`SELECT * FROM briefs ${where} ORDER BY scope, updated_at DESC, id LIMIT ?`, [...parameters, size + 1]);
-    return fromWindow(rows.map(row => briefOf(row, this.partitionId)), size, brief => JSON.stringify([brief.scope, brief.updated_at, brief.brief_id]));
+    return fromWindow(rows.map(row => briefOf(row, this.partitionId, this.fixed)), size, brief => JSON.stringify([brief.scope, brief.updated_at, brief.brief_id]));
   }
   /** Counts cover every brief; every topic is listed, and the overview's caller pages through them. */
   overviewSummary() {
@@ -84,7 +83,7 @@ export class BriefStore {
   searchable(request: PageRequest): Page<BriefRecord> {
     const size = pageSize(request);
     const rows = this.db.all("SELECT * FROM briefs WHERE current_version > 0 AND id > ? ORDER BY id LIMIT ?", [request.cursor ?? "", size + 1]);
-    return fromWindow(rows.map(row => briefOf(row, this.partitionId)), size, brief => brief.brief_id);
+    return fromWindow(rows.map(row => briefOf(row, this.partitionId, this.fixed)), size, brief => brief.brief_id);
   }
   searchRevision(): string {
     const keys = this.db.all("SELECT id, version FROM briefs WHERE current_version > 0 ORDER BY id");
@@ -92,7 +91,7 @@ export class BriefStore {
   }
   find(briefId: string): BriefRecord | null {
     const row = this.db.get("SELECT * FROM briefs WHERE id = ?", [briefId]);
-    return row ? briefOf(row, this.partitionId) : null;
+    return row ? briefOf(row, this.partitionId, this.fixed) : null;
   }
   get(briefId: string): BriefRecord {
     const brief = this.find(briefId);
@@ -101,16 +100,12 @@ export class BriefStore {
   }
   home(): BriefRecord | null {
     const row = this.db.get("SELECT * FROM briefs WHERE scope = 'home'", []);
-    return row ? briefOf(row, this.partitionId) : null;
+    return row ? briefOf(row, this.partitionId, this.fixed) : null;
   }
 
-  /** Deterministic id for this partition's singleton home brief. */
-  singletonId(scope: "home"): string {
-    return singletonBriefId(scope, this.partitionId);
-  }
   create(input: { brief_id: string; scope: BriefScope; title: string }, at: string): BriefRecord {
     this.tx.run("INSERT INTO briefs (id, scope, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [input.brief_id, input.scope, input.title, at, at]);
-    return briefOf(this.db.get("SELECT * FROM briefs WHERE id = ?", [input.brief_id])!, this.partitionId);
+    return briefOf(this.db.get("SELECT * FROM briefs WHERE id = ?", [input.brief_id])!, this.partitionId, this.fixed);
   }
 
   versions(brief: BriefRecord, request: PageRequest): Page<BriefVersionHead> {
@@ -137,7 +132,7 @@ export class BriefStore {
     if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", { brief_id: brief.brief_id });
     this.tx.run("INSERT INTO brief_versions (brief_id, version, base_version, as_of, created_at, produced_by_json, body_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
       [brief.brief_id, version, brief.current_version || null, at, at, JSON.stringify(producedBy), JSON.stringify(body)]);
-    const now = briefOf(this.db.get("SELECT * FROM briefs WHERE id = ?", [brief.brief_id])!, this.partitionId);
+    const now = briefOf(this.db.get("SELECT * FROM briefs WHERE id = ?", [brief.brief_id])!, this.partitionId, this.fixed);
     if (now.scope === "home") this.overview(now, body);
     return now;
   }

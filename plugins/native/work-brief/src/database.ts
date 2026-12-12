@@ -6,8 +6,8 @@ const BRIEF_EDITOR_VERSIONS = "CREATE TABLE brief_editor_versions (id TEXT PRIMA
  * Work Brief's library in each partition it is enabled in, the personal space as well as each project (`databases.partition`,
  * specs/unified-partition-plugins §5, batch 109): `<partition>/libraries/<plugin_uuid>.db`, so no row names its partition and deleting a project
  * takes the whole file. Only this plugin reads and writes these tables. Versions are append-only; a brief's `version` is its row revision
- * (the pin's compare-and-set). A fixed version is published to the partition's 成果库 through `services.artifacts` from inside the row's
- * transaction. The partition's own brief keeps a `brief` row in the platform's overview table, which the personal space's overview reads across partitions.
+ * for editing. Fixed editions belong to the platform version store. A stable sync key lets two devices reconcile a home
+ * brief while the published object keeps a random identity. The partition's brief stays in the overview.
  */
 export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "work-brief.project-deletion.data" }, order: 45 },
   version: 1,
@@ -19,12 +19,9 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
     title TEXT NOT NULL,
     current_version INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
-    fixed_json TEXT NOT NULL DEFAULT '{}',
+    sync_id TEXT GENERATED ALWAYS AS (CASE WHEN scope = 'home' THEN 'home' ELSE id END) STORED,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    artifact_id TEXT NOT NULL DEFAULT '',
-    artifact_version INTEGER NOT NULL DEFAULT 0,
-    publication_pending_json TEXT
+    updated_at TEXT NOT NULL
   );
   CREATE UNIQUE INDEX briefs_home ON briefs (scope) WHERE scope = 'home';
   CREATE INDEX briefs_updated ON briefs (scope, updated_at DESC, id);

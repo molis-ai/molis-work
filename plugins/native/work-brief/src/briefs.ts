@@ -192,7 +192,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
         // proposal instead of being laid over (WBR-05); every other version stays in the list.
         const existing = input.new_topic ? null : target(store, input.brief_id);
-        let brief = existing ?? store.create({ brief_id: input.new_topic ? ports.newId("brief") : store.singletonId("home"), scope: input.new_topic ? "topic" : "home", title: input.new_topic ? input.title! : input.title ?? "" }, at);
+        let brief = existing ?? store.create({ brief_id: ports.newId("brief"), scope: input.new_topic ? "topic" : "home", title: input.new_topic ? input.title! : input.title ?? "" }, at);
         const { conflicts, agreed } = conflictsOf(store, brief.brief_id, body.claims);
         // A proposal that still waits does not hold this draft back: the newer draft supersedes it. One that disagrees with the person takes
         // the one proposal place; one that does not is saved as a new version, and the older proposal goes, since adopting it later would
@@ -240,7 +240,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       const stored = await write(caller, store => {
         const existing = target(store, brief_id), latest = existing && store.version(existing), body = bodyOf(latest);
         if (existing && latest && !compareBriefBodies(latest, body).length) return { brief: existing, version: latest, changed: false };
-        const brief = store.append(existing ?? store.create({ brief_id: store.singletonId("home"), scope: "home", title: "" }, at), existing?.revision ?? 1, body, made, at);
+        const brief = store.append(existing ?? store.create({ brief_id: ports.newId("brief"), scope: "home", title: "" }, at), existing?.revision ?? 1, body, made, at);
         return { brief, version: store.version(brief)!, changed: true };
       });
       if (stored.changed) ports.invalidate(stored.brief, "version");

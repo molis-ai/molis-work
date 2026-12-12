@@ -1,3 +1,4 @@
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { briefCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -13,10 +14,10 @@ import { BriefStore } from "./store.js";
 import { workBriefUiContribution } from "./ui.js";
 
 /** The partition's library, read on its own connection and written one transaction per call. */
-export function briefStores(database: PluginDatabase, partitionId: string): Pick<BriefPorts, "read" | "write"> {
+export function briefStores(database: PluginDatabase, partitionId: string, fixed?: PluginFixedVersionsClient): Pick<BriefPorts, "read" | "write"> {
   return {
-    read: run => run(new BriefStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters) }, partitionId)),
-    write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new BriefStore(transaction, partitionId))),
+    read: run => run(new BriefStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters) }, partitionId, fixed)),
+    write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new BriefStore(transaction, partitionId, fixed))),
   };
 }
 export const newBriefId = (prefix: string) => `${prefix}-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -34,7 +35,7 @@ export function createWorkBriefPlugin(): PluginDefinition {
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "简报只属于一个分区");
     const missing = (): never => { throw workBriefErrors.unavailable("这里没有个人 Home，简报暂时不可用"); };
-    const stores: Pick<BriefPorts, "read" | "write"> = database ? briefStores(database, projectId) : { read: missing, write: missing };
+    const stores: Pick<BriefPorts, "read" | "write"> = database ? briefStores(database, projectId, context.services.fixedVersions) : { read: missing, write: missing };
     const ports: BriefPorts = { ...stores, now: () => new Date().toISOString(), newId: newBriefId,
       directory: () => directory ?? missing(),
       invalidate(brief, change) {
@@ -47,6 +48,6 @@ export function createWorkBriefPlugin(): PluginDefinition {
         context.services?.ui?.invalidate({ topics, subjects: [{ kind: BRIEF_KIND, id: brief.brief_id }] });
       } };
     return { views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports.read),
-      ...(database ? createFixHandlers(ports, database, context.services?.artifacts, workBriefManifest.plugin_uuid) : [])] };
+      ...createFixHandlers(ports, context.services?.fixedVersions!)] };
   } };
 }

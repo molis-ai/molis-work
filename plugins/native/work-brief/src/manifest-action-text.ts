@@ -1,4 +1,7 @@
 export const ACTION_TEXT = {
+  "work-brief.artifacts.pin": ["work-brief.artifacts.pin.title", "work-brief.artifacts.pin.description"],
+  "work-brief.artifacts.compare": ["work-brief.artifacts.compare.title", "work-brief.artifacts.compare.description"],
+  "work-brief.artifacts.continue": ["work-brief.artifacts.continue.title", "work-brief.artifacts.continue.description"],
   "work-brief.briefs.list": ["work-brief.actions.briefs-list.title", "work-brief.actions.briefs-list.description"],
   "work-brief.versions.list": ["work-brief.actions.versions-list.title", "work-brief.actions.versions-list.description"],
   "work-brief.briefs.get": ["work-brief.actions.briefs-get.title", "work-brief.actions.briefs-get.description"],

@@ -136,6 +136,16 @@ class RoadmapSync(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.build()
 
+    def test_handoff_before_a_table_line_break_remains_a_separate_condition(self):
+        self.batch('201', [('1', '无'), ('2', '201-1、任务准备声明<br>补充说明')])
+        self.assertIn('dependencyReview', self.build()['201.2'])
+        record = '| [201-2](batches/201.md#batch-201-item-2) | 任务准备声明 | 待交接 | 需调用方确认 | [依据](dependencies.md) |'
+        for state in ('待交接', '已交接'):
+            (self.source/'external-prerequisites.md').write_text(record.replace('待交接', state))
+            self.build()
+            consumer = json.loads(self.out.read_text())['batches']['201']['items'][1]
+            self.assertEqual(consumer['externalPrereqs'][0]['status'], state)
+
     def test_cross_batch_prose_change_is_scoped_across_old_new_targets_and_formatting(self):
         original='<a id="sequence"></a>\n\n| **201** | 等 202-1 |\n'
         (self.source/'dependencies.md').write_text(original)

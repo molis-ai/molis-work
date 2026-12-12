@@ -536,6 +536,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * one free-text question, `steer` adds the words to the round. Absent is `steer`: the Host never decides it is an answer.
    */
   target?: "answer" | "steer";
+  /** Required for an answer. The round and question revision the person saw when sending. */
+  answer_to?: { run_id: string; pending_id: string; pending_revision: number };
   /**
    * How a supplement reaches the round under way (specs/ai-input-receipts §4.1; specs/unified-input-voice §4): `next-boundary`
    * (补充) when absent, `interrupt` (打断并改向) or `after-run` (下一轮再做). Only for an existing work's supplement: refused

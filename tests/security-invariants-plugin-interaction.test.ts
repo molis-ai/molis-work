@@ -45,13 +45,13 @@ const draw: ActionDefinition<Record<string, never>, { card: string; question: st
 function probe() {
   const given: { interaction?: PluginInteractionClient } = {};
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: PROBE, name: "Interaction probe", kind: "app",
+    manifest: { plugin_uuid: PROBE, name: "Interaction probe",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, actions: [draw], artifacts: { produces: [], consumes: [] }, ui: { contributions: [], views: [] } },
     async start(context) {
       given.interaction = context.services?.interaction;
       const interaction = given.interaction;
-      return { kind: "app", views: [], actions: [{ ...draw, handle: async () => {
+      return { views: [], actions: [{ ...draw, handle: async () => {
         assert.ok(interaction);
         return { card: await interaction.cardHtml(card()), question: await interaction.questionHtml(question()),
           next: await interaction.nextStepsHtml({ questions: [], cards: [card()], follow_ups: [{ id: "again", label: "Again", source: "Probe" }] }) };

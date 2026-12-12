@@ -201,7 +201,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   if (active?.status !== "running" || !active.install_id || !manifest) return undefined;
   const record = platform.runtime.get(active.install_id), contribution = platform.supervisor.contribution(pluginId);
   const source = platform.supervisor.activeInstance(pluginId)?.source?.();
-  if (!source || !runningInstallationMatches(record, source) || !installedManifestMatches(record, manifest) || contribution?.kind !== "app") return undefined;
+  if (!source || !runningInstallationMatches(record, source) || !installedManifestMatches(record, manifest) || !contribution) return undefined;
   const view = contribution.views?.find(item => item.descriptor.contribution_id === contributionId);
   if (!view) return undefined;
   const identity = installedStageIdentity(scope, record);

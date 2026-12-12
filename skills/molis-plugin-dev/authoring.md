@@ -1,6 +1,7 @@
 # Authoring, Packaging & Isolated Testing
 
 - **External plugin workflow**: `molis-work plugin create` → `plugin dev` → `plugin pack` → `plugin install`. Authors install only `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`.
+- `create <directory> --source local-results` adds a local service and polling source to the same action template. Packages with `entrypoints: []` declare methods with shipped bodies or a blueprint and run no code. Only these may declare a blueprint.
 - **No versions, no schema lock on replacement (D11)**: Packages have no `version` and no cryptographic signature. Keep the same `plugin_uuid` when updating in place: identical bytes reuse the install; changed bytes ask the person to confirm replacement once. Same-UUID replacement does **not** lock `databases.partition` schema — plugins add incremental columns/tables on open, while breaking upgrades may still ship as a new plugin with a new UUID (`supersedes`).
 - **Three-state install source**: Install cards display strictly **Created by you**, **Built into Molis Work**, or **Installed from package** (package publisher labels stay secondary text, never a trust badge).
 - **Isolated unit testing (preferred)**: Use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (`<5 ms` startup, zero unrelated built-in plugins, stub sibling actions explicitly) instead of booting a full `MolisWorkLocalHost` unless testing full-host HTTP/sync wiring.

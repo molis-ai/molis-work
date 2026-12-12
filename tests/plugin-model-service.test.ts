@@ -71,7 +71,7 @@ function probe(options: ProbeOptions = {}) {
   const on: Record<"ask" | "serial" | "plain", Behavior> = { ask: defaults, serial: defaults, plain: defaults };
   const started: Array<PluginHostServices | undefined> = [];
   const attempts: { atStart?: unknown } = {};
-  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, summary: "Revision " + version, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, summary: "Revision " + version,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
     capabilities: { provides: [] },
@@ -86,7 +86,7 @@ function probe(options: ProbeOptions = {}) {
         if (!model) throw new Error("this start was given no services.model");
         return JSON.stringify(await on[key]({ model, caller }) ?? null);
       };
-      return { kind: "app", views: [], actions: [{ ...ask, handle: run("ask") }, { ...serial, handle: run("serial") }, { ...plain, handle: run("plain") }] };
+      return { views: [], actions: [{ ...ask, handle: run("ask") }, { ...serial, handle: run("serial") }, { ...plain, handle: run("plain") }] };
     } };
   return { definition, id: pluginId, ask, serial, plain, summarize, tone, on, started, attempts,
     model: (): PluginModelClient => started.at(-1)?.model ?? assert.fail("this start was given no services.model") };

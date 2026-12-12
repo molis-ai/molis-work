@@ -1556,7 +1556,7 @@ test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely thr
   const skillService = new SkillAuthoringService({
     installed: async () => ({
       manifest: {
-        schema_version: 1, plugin_uuid: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", kind: "content",
+        schema_version: 1, plugin_uuid: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", entrypoints: [],
         publisher: { publisher_id: "molis-home", display_name: "local" },
         ui: { display_name: "我的技能", description: "" },
         methods: [

@@ -3,7 +3,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginManifest,
   PluginRouteResponse,
@@ -44,7 +44,6 @@ function manifestFor(input: {
   return {
     plugin_uuid: input.id,
     name: input.name,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: (input.permissions ?? []).map((permission) => ({
@@ -68,8 +67,7 @@ function definitionFor(
   return {
     manifest,
     async start() {
-      const contribution: PluginAppContribution = {
-        kind: "app",
+      const contribution: PluginContribution = {
         views: (manifest.ui.views ?? []).map((item) => view(manifest.plugin_uuid, item.view_id)),
         ...(manifest.routes
           ? {
@@ -221,7 +219,7 @@ test("a route on a Plugin that is not enabled answers 403 actions.plugin_disable
   const input = { method: "GET", pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions`, actor_id: "actor" };
   assert.deepEqual(await router({ generation: () => undefined }).dispatch(input),
     { status: 403, body: { error: "此项目未启用该插件", code: "actions.plugin_disabled" } });
-  const unbound = { install_id: "install", active: () => true, contribution: { kind: "app" as const, routes: [] } };
+  const unbound = { install_id: "install", active: () => true, contribution: { routes: [] } };
   assert.deepEqual(await router({ generation: () => 1, ensureStarted: async () => unbound }).dispatch(input),
     { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
@@ -232,7 +230,6 @@ test("route parameters reach the handler as declared", async () => {
     manifest: codingManifest,
     async start() {
       return {
-        kind: "app",
         views: (codingManifest.ui.views ?? []).map((item) => view(CODING, item.view_id)),
         routes: (codingManifest.routes ?? []).map((route) => ({
           route_id: route.route_id,
@@ -241,7 +238,7 @@ test("route parameters reach the handler as declared", async () => {
             return { status: 200, body: { params: request.params } };
           },
         })),
-      } satisfies PluginAppContribution;
+      } satisfies PluginContribution;
     },
     async stop() {},
   };

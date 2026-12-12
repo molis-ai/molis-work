@@ -3,16 +3,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, IntegrationRegistry, MolisWorkLocalHost, homeConnectorDirectory, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, pluginInstallActions, IntegrationRegistry, MolisWorkLocalHost, homeConnectorDirectory, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { PLUGIN_PACKAGE_FILES, type PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { payloadOf } from "./fixtures/code-package.js";
-import { fixture } from "./fixtures/home-sandbox.js";
+import { PLUGIN_PACKAGE_FILES, type PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PACKAGE_ACTIONS, packageManifest, payloadOf, withStage } from "./fixtures/code-package.js";
+import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
+import { openTestHome } from "./fixtures/test-home.js";
+import { fixture, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
 
 /**
@@ -131,8 +133,7 @@ test("a selected registry contribution uses its own account and a detached provi
   const service = "archive", integration = "archive-search";
   const manifest = { ...integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest,
     integrations: [{ integration_id: integration, service_id: service, kind: "web_search" as const }] };
-  const contribution: PluginIntegrationContribution = {
-    kind: "integration", bind() { throw new Error("search does not bind a feed"); },
+  const contribution: PluginContribution = {
     web_search: { [integration]: { async search({ query }, control) {
       assert.ok(control.account);
       const reply = await control.account.request({ url: "https://api.example-feed.com/search?q=" + encodeURIComponent(query) });
@@ -178,7 +179,6 @@ test("an installed search provider serves its partition through the same directo
     integrations: [{ integration_id: id, service_id: service, kind: "web_search" as const }] };
   await h.install({ payload: payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: `
     export default { start() { return {
-      kind: "integration", bind() { throw new Error("no source pull"); },
       web_search: { "library-search": { async search({ query, count }, control) {
         const res = await control.account.request({ url: "https://api.example-feed.com/search?q=" + encodeURIComponent(query) + "&count=" + count });
         return { ok: true, results: JSON.parse(res.body) };
@@ -205,6 +205,95 @@ test("an installed search provider serves its partition through the same directo
   await assert.rejects(search.query({ query: "文" }), { code: "connector.web_search.source_unusable" });
   assert.equal(sent.length, 1);
   assert.deepEqual((await search.settings()).last_use, used);
+});
+
+test("one installed package opens its service, source, search, action, page and setting together and disabling closes all six", async t => {
+  const h = await openTestHome(t), project = await h.createProject("Library");
+  const client = h.host.actionClient(project.reference), caller = person(project.project_id);
+  const service = "library", base = integrationPackage(undefined, { serviceId: service, integrationId: "updates", connectionsUse: true }).payload.manifest;
+  const plugin_id = base.plugin_uuid;
+  const { read, write } = defineSettingsActions({ scope: "project",
+    read: { capability_id: "library.settings.read", title: "Read title", description: "Read the library title", permissions: [] },
+    write: { capability_id: "library.settings.write", title: "Rename", description: "Change the library title", permissions: [], effect: "local_write" } });
+  const manifest = {
+    ...base, integrations: [...base.integrations!, { integration_id: "catalog", service_id: service, kind: "web_search" as const }],
+    actions: [packageManifest("library").actions!.find(action => action.capability_id === PACKAGE_ACTIONS.list)!, read, write],
+    ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "library" } },
+    settings_entries: { entries: [{ key: "title", title: { key: "library.title" }, layers: ["project" as const], schema: { type: "string" as const } }],
+      read: ref(read), write: ref(write) },
+  };
+  const files = {
+    "locales/en.json": JSON.stringify({ format_version: 1, owner: plugin_id, locale: "en", messages: { "library.title": "Library title" } }),
+    "client.mjs": `export default async host => {
+      const [book] = await host.invokeAction({ capability_id: "fixture.notes.list", version: 1 }, {});
+      host.root.textContent = book.text;
+    };`,
+    "index.mjs": `export default { start({ services }) {
+      const title = () => services.storage.get("title") ?? "Books";
+      const settings = () => ({ values: [{ key: "title", revision: title(), state: "ok", value: title(), source: "project", layers: { project: title() } }] });
+      return {
+        views: [],
+        sources: { updates(binding) { return {
+          connector_driver: { driver_id: "updates", async health() { return { ok: true, status: "connected", message: binding.source_id }; },
+            async poll() { return { ok: true, mode: "live", events: [], cursor_after: null }; } },
+          signal_adapter: { adapter: { plugin_id: "${plugin_id}" }, toSignalDraft() { throw new Error("no events"); } },
+        }; } },
+        web_search: { catalog: { async search({ query }) {
+          return { ok: true, results: [{ title: title(), url: "https://library.example/", snippet: query }] };
+        } } },
+        actions: [
+          { capability_id: "fixture.notes.list", version: 1, handle: () => [{ id: "1", text: title() }] },
+          { capability_id: "library.settings.read", version: 1, handle: settings },
+          { capability_id: "library.settings.write", version: 1, handle: (_caller, input) => { services.storage.set("title", input.change.set); return settings(); } },
+        ],
+      };
+    } };`,
+  };
+  withStage(files, manifest);
+  const bundle = { payload: payloadOf(manifest, files) };
+  const { preview_id } = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true });
+  const registry = await homeIntegrationRegistry(h.home);
+  const listed = () => registry.connectionServices().some(item => item.declaration.service_id === service);
+  assert.ok(listed());
+  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "library-fixture" },
+    registry.connectionDeclarer(service)).connection_id);
+  const bind = () => registry.bind("updates", "source", { source_id: "my-books", connection_id: account, credential_ref: null, config: {} }, undefined, project.project_id);
+  assert.equal((await (await bind()).connector_driver.health(connectorControl())).message, "my-books");
+  const search = searchActions(h.host, project.reference);
+  await search.choose(account);
+  const actions = () => operationsOf(client, caller, plugin_id);
+  const offered = await actions();
+  const invoke = (capability_id: string, input: unknown) => {
+    const action = offered.find(row => row.capability_id === capability_id);
+    assert.ok(action?.availability.available, capability_id);
+    return client.invoke(caller, { capability_id, provider_id: action.provider.provider_id }, input);
+  };
+  const prefix = "/projects/" + project.project_id;
+  const page = () => fetch(h.origin + prefix + "/plugins/" + plugin_id + "?frame=workbench");
+  const frame = await page();
+  assert.equal(frame.status, 200);
+  assert.ok((await frame.text()).includes(prefix + "/plugins/" + plugin_id + "/client.mjs?v="));
+  const setting = async () => (await invoke(read.capability_id, { keys: ["title"] }) as { values: { value: string; revision: string }[] }).values[0]!;
+  const before = await setting();
+  assert.equal(before.value, "Books");
+  await invoke(write.capability_id, { key: "title", layer: "project", change: { set: "Travel" }, expected_revision: before.revision, request_id: "rename" });
+  assert.equal((await setting()).value, "Travel");
+  assert.deepEqual(await invoke("fixture.notes.list", {}), [{ id: "1", text: "Travel" }]);
+  assert.equal((await search.query({ query: "maps" })).results[0]?.title, "Travel");
+  // It declares no route of its own; starting it again is the platform's, offered for every plugin.
+  await h.web.post(prefix + "/api/plugins/" + plugin_id + "/restart", {});
+  assert.equal((await setting()).value, "Travel");
+
+  await h.web.post(prefix + "/api/plugin-trust/installed/disable", { plugin_id });
+  assert.equal(listed(), false);
+  await assert.rejects(bind(), { code: "plugin.integration_unavailable" });
+  await assert.rejects(search.query({ query: "maps" }), { code: "connector.web_search.source_unusable" });
+  assert.deepEqual(await actions(), []);
+  await assert.rejects(invoke("fixture.notes.list", {}), { code: "actions.plugin_disabled" });
+  assert.equal((await page()).status, 409);
+  await assert.rejects(setting(), { code: "actions.plugin_disabled" });
+  await assert.rejects(invoke(write.capability_id, { key: "title", layer: "project", change: { set: "New" }, expected_revision: "Travel", request_id: "closed" }), { code: "actions.plugin_disabled" });
 });
 
 test("ASC-54 SUP-06: a search the caller cancels while AnySearch has not answered ends at once as cancelled, with no clock and no last use", async t => {

@@ -41,7 +41,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
-    return { kind: "app", views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
+    return { views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
   } };
 }
 

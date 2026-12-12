@@ -2,7 +2,7 @@ import type {
   PluginManifest,
   PluginRequirementDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { declaresOnly } from "./runtime-rules.js";
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
  * Static dependency resolution over Manifests.

@@ -95,7 +95,7 @@ function platformLocaleReader(row: UiResourceRow): PluginTextReader {
     const directory = join(registeredPackageDirectory(row.package), row.path);
     const available = readdirSync(directory).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length)).sort();
     const read = (path: string) => { const file = join(directory, basename(path)); return existsSync(file) ? readFileSync(file, "utf8") : null; };
-    reader = pluginLocaleReader({ plugin_uuid: row.owner, kind: "platform", ui: { locales: { default: PLATFORM_DEFAULT_LOCALE, available } } }, read, textOwner)!;
+    reader = pluginLocaleReader({ plugin_uuid: row.owner, ui: { locales: { default: PLATFORM_DEFAULT_LOCALE, available } } }, read, textOwner)!;
     return reader;
   };
   return {

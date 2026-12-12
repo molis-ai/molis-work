@@ -38,7 +38,7 @@ export function createLingguangPlugin(): PluginDefinition {
       } } : {}),
       ...(materials?.readSource ? { readSource: (input, caller) => materials.readSource!(input.url, { signal: caller.signal }) } : {}),
     };
-    return { kind: "app", views: [lingguangUiContribution],
+    return { views: [lingguangUiContribution],
       actions: [...createLingguangActionHandlers(ports), ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
   } };
 }

@@ -72,7 +72,7 @@ export function createPptPlugin(): PluginDefinition {
         },
       } : {}),
     };
-    return { kind: "app", views: [pptUiContribution],
+    return { views: [pptUiContribution],
       actions: [...createPptActionHandlers(ports), ...createPptContentHandlers(stores)],
       routes: pptRoutes(context) };
   } };

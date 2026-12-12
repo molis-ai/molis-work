@@ -37,7 +37,6 @@ export const gitManifest: PluginManifest = {
   plugin_uuid: GIT_PLUGIN_ID,
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
-  kind: "app",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

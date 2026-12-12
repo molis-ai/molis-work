@@ -66,7 +66,6 @@ export default {
   start(context) {
     const db = context.services.database;
     return {
-      kind: "app",
       views: [],
       actions: [
         {

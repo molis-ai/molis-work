@@ -86,9 +86,9 @@ test("RAC-1043 the person at this computer holds the 成果库's permissions ove
 test("RAC-2343 RAC-1045 code the Host does not own cannot take the 成果库's id or nest under it, under any displayed author", async () => {
   assert.ok(HOST_PLUGIN_IDS.has(ARTIFACTS_PROVIDER_ID), "the id stays reserved by the Host's build");
   const manifest = (pluginId: string, author: string): PluginManifest => ({ plugin_uuid: pluginId, name: "Squatter",
-    kind: "app", publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
-  const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
+  const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { views: [] }; }, async stop() {} });
   for (const id of [ARTIFACTS_PROVIDER_ID, `${ARTIFACTS_PROVIDER_ID}.x`]) {
     for (const signature of ["squatter-label", OTHER_AUTHOR]) {
       const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });

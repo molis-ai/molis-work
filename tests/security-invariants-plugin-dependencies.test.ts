@@ -25,13 +25,13 @@ function dependent(name: string, declare = true, write = true) {
   const grants = [...declare ? ["actions:invoke"] : [], ...write ? ["dependency:write"] : []];
   const contexts = new Map<string, PluginStartContext>(), borrowed = new Map<string, PluginActionDirectory>();
   const state: { work: (directory: PluginActionDirectory) => Promise<unknown> } = { work: async () => null };
-  const definition: PluginDefinition = registerHostCode({ manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = registerHostCode({ manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: grants.map(permission => ({ permission, reason: "Call a public dependency" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },
     async start(value) {
       contexts.set(value.project_id!, value);
-      return { kind: "app", actions: [command, read].map(action => ({ ...action,
+      return { actions: [command, read].map(action => ({ ...action,
         handle: () => state.work(borrowed.get(value.project_id!) ?? value.services!.actions!.dependencies!) })) };
     } });
   return { id, definition, grants, command, read, contexts, borrowed, state };

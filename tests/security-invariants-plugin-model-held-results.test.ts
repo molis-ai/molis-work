@@ -46,7 +46,7 @@ async function openProbe() {
       output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state: { type: "string" } } },
       background_job: { status: { capability_id: status.definition.capability_id }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } },
     async () => ({ id: "unused", state: "running" }));
-  const manifest: PluginManifest = { plugin_uuid: PLUGIN, name: "模型结果探针", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN, name: "模型结果探针",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: MODEL, reason: "模型结果探针" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask.definition, status.definition, start.definition] };
@@ -71,7 +71,7 @@ async function openProbe() {
       seen.push({ step: "beforeEffect", outcome: await outcome(() => control.beforeEffect()) });
       seen.push({ step: "write", outcome: await outcome(() => write("answer")) });
     };
-    return { kind: "app", actions: [
+    return { actions: [
       { ...ask.definition, handle: async (caller: ActionExecutionContext) => { await after(caller, () => { state.revoked = true; }); return "done"; } },
       { ...status.definition, handle: () => ({ state: "running" }) },
       { ...start.definition, handle: async (_caller: ActionExecutionContext, input: unknown) => {

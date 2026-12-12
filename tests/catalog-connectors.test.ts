@@ -24,9 +24,8 @@ test("every catalog connector has a valid Integration Manifest and identity URL"
     assert.equal(ids.has(spec.id), false, spec.id);
     ids.add(spec.id);
     const definition = connectorDefinition(spec.id);
-    const parsed = parsePluginManifest(definition.manifest);
+    parsePluginManifest(definition.manifest);
     const text = connectorText(definition);
-    assert.equal(parsed.kind, "integration");
     if (spec.id === "loom") assert.equal(spec.source_available, false);
     else assert.ok(text(spec.token_label).trim().length > 0, spec.id);
     if (["feishu", "lark", "wechat", "bitbucket"].includes(spec.id)) assert.equal(spec.source_available, false, spec.id);

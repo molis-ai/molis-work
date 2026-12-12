@@ -1,5 +1,5 @@
 import { bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport, PluginPackageExportRequest } from "@molis-ai/molis-work-contracts/services/kit";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import { hasStoredPackage } from "./installed-release.js";
@@ -15,7 +15,7 @@ const text = { type: "string", minLength: 1, maxLength: 200 } as const;
 export const pluginPackageExport: ActionDefinition<PluginPackageExportRequest, PluginPackageExport> = {
   capability_id: "plugins.package.export", operation: "query",
   action: { audiences: ["user"], subject_kinds: [], scope: "project", kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时本人确认并留存的那份包文本。随宿主构建的内置插件、带运行代码的应用包和读不到或内容不符的包导不出。只给本人。",
+    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时本人确认并留存的那份包文本。随宿主构建的内置插件、带运行代码的插件包和读不到或内容不符的包导不出。只给本人。",
     input_schema: { type: "object", properties: { install_id: text }, required: ["install_id"] },
     output_schema: { type: "object", required: ["plugin_id", "filename", "media_type", "content"], properties: {
       plugin_id: text, filename: text, media_type: { const: "application/json" }, content: { type: "string" } } } },
@@ -28,7 +28,7 @@ export async function exportPluginPackage(home: string, source: ProjectPluginHos
   if (!install) throw pluginErrors.export_unavailable("没有这个安装", { reason: "package_missing" });
   const { record, manifest } = install;
   if (!hasStoredPackage(record)) throw pluginErrors.export_unavailable("随宿主构建的内置插件没有可分发的包", { reason: "host_build" });
-  if (manifest?.kind !== "content") throw pluginErrors.export_unavailable("带运行代码的应用包不能导出", { reason: "not_content_package" });
+  if (!manifest || !declaresOnly(manifest)) throw pluginErrors.export_unavailable("带运行代码的插件包不能导出", { reason: "not_content_package" });
   let content: string;
   try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }
   catch { throw pluginErrors.export_unavailable("留存的包读不到或内容不符", { reason: "package_missing" }); }

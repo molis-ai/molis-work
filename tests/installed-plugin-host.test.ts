@@ -114,7 +114,7 @@ function keptFixture(home: string, publisher: ReturnType<typeof packageAuthor>, 
 // UUID-11. Seed the Home row with the same package identity as a real install. The Host reopens the saved entrypoint on restore.
 const seedPackageInstall = (runtime: PluginRuntime, release: InstalledRelease, grants: string[]) =>
   runtime.install({ definition: { execution: 'sandbox', manifest: release.packaged.manifest, package_digest: release.digest,
-    async start() { return { kind: 'app' }; } }, deployment: 'local', grants }).install;
+    async start() { return {}; } }, deployment: 'local', grants }).install;
 
 async function publishedFixture(home: string, name: string, lookup = false, neverInstalled = false, fixedPluginId?: string,
   at?: { databasePath: string; projectId: string }, prefix?: string, overview = false, ownerFiles = false) {
@@ -857,7 +857,7 @@ test('a failing installed plugin is recorded with its own reason at startup, not
       return pluginId;
     };
     // Its code reads its private storage as it starts, and the installation was given no grant for it.
-    const lacksGrant = await make(first, "export default { start(context) { context.services.storage.get('value'); return { kind: 'app', views: [], actions: [] }; } };\n", []);
+    const lacksGrant = await make(first, "export default { start(context) { context.services.storage.get('value'); return { views: [], actions: [] }; } };\n", []);
     const brokenBundle = await make(second, "throw new Error('broken bundle');\n", ['storage:private']);
     store.close(); installs.db.close(); store = new LocalProjectDatabase(databasePath);
     const installed = await ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home });
@@ -1355,7 +1355,6 @@ test('P0-1 host-01: installed external app plugin wakes onDue while its partitio
     files[PLUGIN_PACKAGE_FILES.entry] = `export default {
       start(context) {
         return {
-          kind: 'app',
           views: [],
           actions: [{
             capability_id: ${JSON.stringify(scheduleAction)},
@@ -1474,7 +1473,6 @@ test('readInstalledManifest returns a deeply frozen manifest and PluginSuperviso
   const sampleManifest: PluginManifest = {
     plugin_uuid: '11111111-1111-4111-8111-111111111111',
     name: 'Frozen Sample',
-    kind: 'app',
     publisher: { publisher_id: 'local' },
     entrypoints: [{ deployment: 'local', entrypoint: './index.mjs' }],
     permissions: [],
@@ -1521,7 +1519,7 @@ test('readInstalledManifest returns a deeply frozen manifest and PluginSuperviso
     async start() {
       await flakyGate.promise;
       if (shouldFail) throw new Error('boom');
-      return { kind: 'app', actions: [] };
+      return { actions: [] };
     },
   };
   const supRuntime = new PluginRuntime(undefined, undefined, { owners: noOwners, maxRecoveryAttempts: 1 });

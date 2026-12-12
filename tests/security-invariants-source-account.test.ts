@@ -14,7 +14,7 @@ import { closeHomeExtensionHost, createHostPermissions, sourceAccountClientFor, 
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
-import { definePollingIntegrationPlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -53,7 +53,7 @@ async function standIn(t: TestContext, hosts: readonly string[]) {
 
 function packageManifest(plugin_id: string, service: Partial<PluginConnectionServiceDeclaration> & { service_id: string }): PluginManifest {
   return {
-    plugin_uuid: plugin_id, name: "Feed package", kind: "integration",
+    plugin_uuid: plugin_id, name: "Feed package",
     publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "connections:use", reason: "通过本人选的账号读取来源" }],
@@ -90,9 +90,13 @@ async function rig(t: TestContext, options: { service?: Partial<PluginConnection
   };
   // The package as an author writes it with the SDK: `createProvider` is handed whatever binding the registry gives the package.
   const handed: IntegrationBinding[] = [];
-  const contributionOf = (declared: PluginManifest): Promise<PluginContribution> => definePollingIntegrationPlugin({ manifest: declared,
-    createProvider(_context: unknown, binding: IntegrationBinding) { handed.push(binding); return provider; },
-    presentSource(...args: unknown[]) { presented.push(args); return { home_url: null, conditional_request: "not-fetched" }; } } as never).start({} as never) as Promise<PluginContribution>;
+  const contributionOf = async (declared: PluginManifest): Promise<PluginContribution> => {
+    const source = pollingSource({ manifest: declared, createProvider(binding) { handed.push(binding); return provider; } });
+    return {
+      sources: Object.fromEntries((declared.integrations ?? []).filter(i => i.kind === "source").map(i => [i.integration_id, source])),
+      presentSource(...args: unknown[]) { presented.push(args); return { home_url: null, conditional_request: "not-fetched" }; },
+    };
+  };
   const contribution = await contributionOf(manifest);
   const grants = options.grants ?? new Set(["connections:use"]);
   const registry = options.withoutBuiltins ? new IntegrationRegistry() : await homeIntegrationRegistry(home);
@@ -507,17 +511,19 @@ test("S-95 C7: a source integration may ask for connections:use without slots, a
   };
   for (const kind of ["document_import", "web_search"] as const) noSlotProblem({ ...manifest, integrations: [{ integration_id: `${SERVICE}-${kind.replace("_", "-")}`, kind, service_id: SERVICE }] });
   const { integrations: _integrations, connection_services: _services, ...app } = manifest;
-  loads({ ...app, kind: "app" });
+  loads(app);
 });
 
 test("S-95 C7: an execution sandbox integration loads lazily through IntegrationRegistry.enable and never receives connection_id or credential_ref", async () => {
   const registry = new IntegrationRegistry(), plugin_id = randomUUID();
   let started = false;
   const handed: IntegrationBinding[] = [];
-  const definition = definePollingIntegrationPlugin({ manifest: packageManifest(plugin_id, { service_id: "sandboxed-feed", origins: [ORIGIN] }), createProvider(_ctx, binding): IntegrationProviderPort {
+  const manifest = packageManifest(plugin_id, { service_id: "sandboxed-feed", origins: [ORIGIN] });
+  const source = pollingSource({ manifest, createProvider(binding): IntegrationProviderPort {
     handed.push(binding);
     return { type: "fixture", async health() { return { ok: true, status: "connected", message: "ok" }; }, async sync() { return { ok: true, mode: "live", items: [], cursor: null }; } };
   } });
+  const definition = definePlugin({ manifest, async start() { return { sources: { "sandboxed-feed": source } }; } });
   // Wave B2 (Decision 70): official, studio, and installed integrations share `execution: "sandbox"` loading; enabling registers
   // declarations lazily without starting the worker until `bind()`, and `bind()` strips connection_id & credential_ref (C-02).
   await registry.enable({ ...definition, execution: "sandbox", async start(context) { started = true; return definition.start(context); } } as PluginDefinition);

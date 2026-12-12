@@ -177,7 +177,6 @@ test("SLIM-01 non-interference and Opt-In Manifest decoupling: Postel schema, re
   const baseManifest = {
     plugin_uuid: "33333333-3333-4333-8333-333333333333",
     name: "Opt-In Decoupled Plugin",
-    kind: "app",
     publisher: { publisher_id: "local" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [],

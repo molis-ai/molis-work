@@ -25,7 +25,6 @@ export const formManifest: PluginManifest = {
   sync: formSync,
   name: "Forms",
   summary: "建问卷，收答卷，看逐题汇总。", summary_text: { key: "form.directory.summary" },
-  kind: "native",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([

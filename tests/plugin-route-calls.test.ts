@@ -25,7 +25,7 @@ interface Activation {
 async function routesPlugin(declared: readonly string[], routes: (activation: Activation) => PluginRouteBinding[]) {
   const activations: Activation[] = [], noted: StoppedServiceCall[] = [], ends = new WeakMap<object, () => void>();
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: PLUGIN_ID, name: "Route calls", kind: "app",
+    manifest: { plugin_uuid: PLUGIN_ID, name: "Route calls",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       routes: declared.map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}` })) },
@@ -35,7 +35,7 @@ async function routesPlugin(declared: readonly string[], routes: (activation: Ac
         () => over, call => { noted.push(call); });
       const activation: Activation = { probe, end: () => { over = true; } };
       activations.push(activation); ends.set(context, activation.end);
-      return { kind: "app", routes: routes(activation) };
+      return { routes: routes(activation) };
     },
     async stop(context) { ends.get(context)?.(); },
   };
@@ -43,7 +43,7 @@ async function routesPlugin(declared: readonly string[], routes: (activation: Ac
   await runtime.start(install.install_id);
   const route = (route_id: string): PluginRouteBinding => {
     const offered = runtime.contribution(install.install_id);
-    const binding = offered?.kind === "app" ? offered.routes?.find(candidate => candidate.route_id === route_id) : undefined;
+    const binding = offered?.routes?.find(candidate => candidate.route_id === route_id);
     assert.ok(binding, `the running activation offers ${route_id}`);
     return binding;
   };

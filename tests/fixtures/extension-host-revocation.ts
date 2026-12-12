@@ -14,7 +14,7 @@ const pluginId = "4c38ab76-009d-46e1-b046-b985fa128b5c";
 const subjectKey = `plugin:${pluginId}`;
 const person = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
 const manifest = parsePluginManifest({
-  plugin_uuid: pluginId, name: "File access revocation probe", kind: "app", publisher: { publisher_id: "tests" },
+  plugin_uuid: pluginId, name: "File access revocation probe", publisher: { publisher_id: "tests" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   local_access: { files: true, reason_text: { literal: "Read a fixture" } },
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -37,7 +37,7 @@ export async function extensionHostRevocationFixture(t: TestContext) {
     import { DatabaseSync } from "node:sqlite";
     const read = () => readFileSync(${JSON.stringify(readable)}, "utf8");
     export default {
-      start() { return { kind: "app", actions: [{ capability_id: "probe.read", handle: read }] }; },
+      start() { return { actions: [{ capability_id: "probe.read", handle: read }] }; },
       async stop(context) {
         const lock = new DatabaseSync(${JSON.stringify(lockFile)});
         lock.exec("BEGIN EXCLUSIVE");
@@ -103,7 +103,7 @@ export async function networkRevocationFixture(t: TestContext, forwarder: Extens
   const directory = join(home, "plugin-packages", pluginId);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "index.mjs"), `export default {
-    start() { return { kind: "app", actions: [{ capability_id: "probe.env", handle(_ctx, expected) {
+    start() { return { actions: [{ capability_id: "probe.env", handle(_ctx, expected) {
       if (expected === "exit") process.exit(1);
       if (expected === null) return Object.keys(process.env).length === 0;
       return Object.keys(process.env).length === 2 && process.env.HTTP_PROXY === expected && process.env.HTTPS_PROXY === expected;

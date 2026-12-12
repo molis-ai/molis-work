@@ -58,7 +58,7 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
@@ -885,12 +885,12 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
     const id = testPluginUuid(`com.example.${name}`);
     const action: ActionDefinition = { capability_id: `${name}.run`, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
       effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app", publisher: { publisher_id: "example" },
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
       // Declaring `connections:use` names an account slot of a registered service; the custom connection below is reached through the personal space's tick, not a slot.
       ...(permissions.includes("connections:use") ? { connections: { slots: [{ slot_id: "account", service_id: "figma", reason: "Reach the tool" }] } } : {}) },
-    async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
+    async start(context) { return { actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
     return { id, action, definition };
   };
   const target: { tool?: ActionReference } = {};
@@ -1769,14 +1769,14 @@ function declaredMcpPlugin(serviceId: string, method: PluginMcpMethodDeclaration
 } = {}): PluginDefinition {
   const manifest: PluginManifest = {
     plugin_uuid: identity.pluginId ?? testPluginUuid(serviceId),
-    name: identity.label ? `Declared MCP fixture ${identity.label}` : "Declared MCP fixture", kind: "integration",
+    name: identity.label ? `Declared MCP fixture ${identity.label}` : "Declared MCP fixture",
     publisher: { publisher_id: identity.publisherId ?? "5360f0b5-876e-497f-b1ad-48759200017e" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [{ service_id: serviceId, title: "Declared MCP", group_id: "work", summary: "Controlled MCP service",
       auth_kind: "none", auth: { methods: [method] }, capabilities: [{ label: "MCP", fulfillment: "live" }] }],
   };
-  return definePollingIntegrationPlugin({ manifest, createProvider: () => { throw new Error("This MCP fixture has no Feed source"); } });
+  return definePlugin({ manifest, async start() { return {}; } });
 }
 
 function routeDeclaredMcp(t: TestContext, remote: Awaited<ReturnType<typeof fixture>>, allowedLocal: string[] = []) {

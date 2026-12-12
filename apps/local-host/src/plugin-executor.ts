@@ -185,7 +185,7 @@ export class PluginHostExecutor implements PluginExecutor {
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
     try {
       const started = await runWithPluginText(context, () => session.starting(() => definition.start(session.context)));
-      const contribution = started.kind === "app" ? declaredActivationSync(definition, session.context, started, session.syncLibrary) : started;
+      const contribution = declaredActivationSync(definition, session.context, started, session.syncLibrary);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
       return { actor_id: this.options.actor_id, contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };

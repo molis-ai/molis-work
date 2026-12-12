@@ -93,10 +93,10 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") => {
     const node = document.createElement(tag); node.className = cls; node.textContent = text; return node;
   };
-  // What changed in one go is read out as one line, through the page's one announcer.
+  // What changed in one go is read out together, one sentence per line, through the page's one announcer.
   const say = (words: string) => {
     if (!pending.length) queueMicrotask(() => {
-      window.molisAnnounce?.(pending.join(readText("common.punctuation.semicolon"))); pending = [];
+      window.molisAnnounce?.(pending.join("\n")); pending = [];
     });
     pending.push(words); };
   const row = (list: HTMLElement, term: string | undefined, value: string) => { list.append(make("dt", "", term ? readText(term) : ""), make("dd", "", value)); };

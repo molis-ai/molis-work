@@ -202,7 +202,10 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `file_handlers`：Opt-In 声明本插件可处理的文件扩展名/类型，由工作台文件拖放与导入入口统一发现并分发（不按插件名硬编码）。
 - `ui.icon`：Opt-In 声明随包自带的自定义插件图标 SVG，加载前强制经 `C-05` 净化（剥离脚本、事件属性与外链）。
 - `toolbar_actions`：Opt-In 声明挂到顶栏的插件快捷动作入口，由工作台按声明动态呈现；其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
-- `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：按需 Opt-In 声明，供跨分区推送、市场分类与依赖联动使用。
+- `market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）供市场分类与依赖联动使用。
+- 要把个人空间里的对象固定一版供项目引用，先在 `artifacts.produces` 声明成果类型。再按[发布声明示例](../../specs/unified-partition-plugins/spec.md#push-declaration)填写 `push.kinds`，每个 `kind` 只列一次。每项的 `pin_action`、`preview_action`、`continue_action` 依次填本插件用 `defineArtifactPinAction`、`defineArtifactPreviewAction`、`defineArtifactContinueAction` 声明的 `capability_id`。固定动作的 `subject_kinds` 必须包含该 `kind`。唯一可选字段是 `local_refs`，每项写 `path` 和 `on_push`（`strip` 去掉局部引用，`remap` 改指目标项目里的对象）。解析时拒绝未知字段。
+
+移动和复制用 `defineObjectExportAction` 读出记录，用 `defineObjectPutAction` 放入目标分区。两者的输入输出类型分别是 `molis.placement.export.{input,output}.v1` 和 `molis.placement.put.{input,output}.v1`。这两个动作都不写进 `push`。
 
 ## Runtime 流式路由
 

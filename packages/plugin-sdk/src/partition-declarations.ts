@@ -1,8 +1,10 @@
+import { isArtifactContinueAction, isArtifactPinAction, isArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   OVERVIEW_KINDS, OVERVIEW_TABLE_SQL, PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, PLUGIN_MARKET_CATEGORIES,
   PUSH_POINTER_PATTERN,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaredActions } from "./artifact-declarations.js";
 import { isRecord } from "./json-value.js";
 import { isPluginUuid } from "./plugin-uuid.js";
 import { staticDirectoryTextRefProblem } from "./ui/directory-words.js";
@@ -16,7 +18,7 @@ import { pluginTextOwner, type TextOwner } from "./ui/text-owner.js";
  */
 /** The Manifest fields these checks read; a caller hands the whole Manifest or just these. */
 export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_uuid">
-  & Partial<Pick<PluginManifest, "databases" | "overview_projection" | "market" | "dependencies" | "person_settings" | "actions" | "push">>
+  & Partial<Pick<PluginManifest, "databases" | "overview_projection" | "market" | "dependencies" | "person_settings" | "actions" | "artifacts" | "push">>
   & { readonly ui?: Pick<PluginManifest["ui"], "locales"> };
 
 export function partitionDeclarationProblems(manifest: PartitionDeclarationFields): string[] {
@@ -25,7 +27,7 @@ export function partitionDeclarationProblems(manifest: PartitionDeclarationField
     ...marketProblems(manifest.market),
     ...dependencyProblems(manifest.dependencies, manifest.plugin_uuid),
     ...personSettingProblems(manifest.person_settings),
-    ...pushProblems(manifest.push, manifest.actions),
+    ...pushProblems(manifest),
   ];
 }
 
@@ -112,34 +114,46 @@ function personSettingProblems(value: unknown): string[] {
   return problems;
 }
 
-function pushProblems(value: unknown, actions: PluginManifest["actions"]): string[] {
+const PUSH_ACTIONS = [
+  ["pin_action", "command", isArtifactPinAction],
+  ["preview_action", "query", isArtifactPreviewAction],
+  ["continue_action", "command", isArtifactContinueAction],
+] as const;
+const PUSH_KIND_FIELDS = ["kind", ...PUSH_ACTIONS.map(([field]) => field), "local_refs"];
+
+function pushProblems({ push: value, actions, artifacts }: PartitionDeclarationFields): string[] {
   if (value === undefined) return [];
   if (!isRecord(value) || only(value, ["kinds"]).length || !Array.isArray(value.kinds) || value.kinds.length === 0) return ["push 只写 kinds（至少一种）"];
-  const own = new Set((actions ?? []).map(action => action.capability_id));
+  const own = declaredActions(actions);
   const problems: string[] = [], seen = new Set<string>();
+  if (!artifacts?.produces?.length) problems.push("push 需要在 artifacts.produces 声明要固定的成果类型");
   for (const entry of value.kinds) {
-    if (!isRecord(entry) || only(entry, ["kind", "export_action", "put_action", "revision", "local_refs", "children"]).length || typeof entry.kind !== "string"
-      || !/^[a-z][a-z0-9_]*$/u.test(entry.kind)) {
-      problems.push("push.kinds 的每一项要有 kind、export_action、put_action 与 revision，可选 local_refs、children");
+    if (!isRecord(entry) || typeof entry.kind !== "string" || !/^[a-z][a-z0-9_]*$/u.test(entry.kind)) {
+      problems.push("push.kinds 每项要有 kind（小写字母开头，只用小写字母、数字和下划线）");
       continue;
     }
     const at = `push 的 ${entry.kind}`;
+    const extra = only(entry, PUSH_KIND_FIELDS);
+    if (extra.length) problems.push(`${at} 不认这些字段：${extra.join(", ")}`);
     if (seen.has(entry.kind)) problems.push(`push.kinds 重复：${entry.kind}`);
     seen.add(entry.kind);
-    for (const field of ["export_action", "put_action"] as const) {
-      if (typeof entry[field] !== "string" || !own.has(entry[field] as string)) problems.push(`${at}：${field} 要写这个插件自己声明的动作`);
+    for (const [field, operation, matches] of PUSH_ACTIONS) {
+      const id = entry[field];
+      const definition = typeof id === "string" ? own.get(id) : undefined;
+      if (!definition) {
+        problems.push(`${at}：${field} 要写这个插件自己声明的动作`);
+      } else if (definition.operation !== operation || !isRecord(definition.action) || !matches(definition.action)) {
+        problems.push(`${at}：${field} 的动作 ${id} 不符合平台的成果动作协议`);
+      } else if (field === "pin_action" && (!Array.isArray(definition.action.subject_kinds) || !definition.action.subject_kinds.includes(entry.kind))) {
+        problems.push(`${at}：pin_action 的 subject_kinds 必须包含 ${entry.kind}`);
+      }
     }
-    if (typeof entry.revision !== "string" || !PUSH_POINTER_PATTERN.test(entry.revision)) problems.push(`${at}：revision 必填，写版本号所在字段（如 /revision）`);
     if (entry.local_refs !== undefined) {
       if (!Array.isArray(entry.local_refs)
         || entry.local_refs.some(ref => !isRecord(ref) || only(ref, ["path", "on_push"]).length || typeof ref.path !== "string" || !PUSH_POINTER_PATTERN.test(ref.path)
           || (ref.on_push !== "strip" && ref.on_push !== "remap"))) {
         problems.push(`${at}：local_refs 每项写 path（如 /folder_id）与 on_push（strip 或 remap）`);
       }
-    }
-    if (entry.children !== undefined && (!Array.isArray(entry.children)
-      || entry.children.some(child => typeof child !== "string" || !/^[a-z][a-z0-9_]*$/u.test(child)) || new Set(entry.children).size !== entry.children.length)) {
-      problems.push(`${at}：children 写不重复的子记录种类名`);
     }
   }
   return problems;

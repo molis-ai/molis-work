@@ -156,3 +156,9 @@ export const ASSISTANT_WORK_TITLE = defineInstructionPrompt({
   purpose: "用户在助理里发出一件新工作后，在后台按这段话起一个简短的标题；用户改过的标题不会被它替换", used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1", fallback: "助理的工作列表" }],
   ...promptBody("assistant.work-title"),
 });
+
+export const TEAM_AI_REPLY = defineInstructionPrompt({
+  owner_id: "system:team-ai", prompt_id: "team-ai.reply", version: 1, title: "团队 AI 回复",
+  purpose: "使用发起人选择的个人模型回答团队空间里的请求", used_by: [{ key: "workbench.team-ai.title", fallback: "团队 AI" }],
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "team-ai.reply", [], file => readFileSync(file, "utf8")),
+});

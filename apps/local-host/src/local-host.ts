@@ -155,6 +155,10 @@ export class LocalHost<Runtime> {
     return this.line.existingObservation(reference)?.observing.signal;
   }
 
+  observeProjectActivity(reference: LocalHostProjectReference, lifetime: AbortSignal): AbortSignal {
+    return this.line.observeActivity(reference, lifetime);
+  }
+
   assertProjectOpenForCatalog(reference: LocalHostProjectReference): void {
     this.assertRunning();
     this.line.assertCompatibleReference(reference);

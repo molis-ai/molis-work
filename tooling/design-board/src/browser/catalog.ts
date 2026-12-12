@@ -7,6 +7,8 @@ import { wireCatalogPatterns } from "./catalog-patterns.js";
 import { wireCatalogPresentation } from "./catalog-presentation.js";
 import { wireCatalogSplit } from "./catalog-skill-packs.js";
 import { wireCatalogCapabilityPacks } from "./catalog-capability-packs.js";
+import { wireGallery } from "./catalog-gallery.js";
+import { wireCatalogStudio } from "./catalog-studio.js";
 import { wireCatalogLanguage } from "./catalog-language.js";
 import { wireCatalogDisplay } from "./catalog-display.js";
 import { wireCatalogStage } from "./catalog-stage.js";
@@ -67,7 +69,7 @@ document.addEventListener("click", (event) => {
   addEventListener("hashchange", follow);
   // `?section=<id>` names a part without saying which chapter keeps it: the page opens on that part.
   const named = location.hash ? null : new URLSearchParams(location.search).get("section");
-  const open = () => { if (named) document.getElementById(named)?.scrollIntoView({ block: "start", behavior: "instant" }); };
+  const open = () => { if (named && !one("[data-topic]")) document.getElementById(named)?.scrollIntoView({ block: "start", behavior: "instant" }); };
   if (document.readyState === "complete") open(); else addEventListener("load", open, { once: true });
 })();
 
@@ -84,7 +86,7 @@ document.addEventListener("click", (event) => {
 (() => {
   const scroller = one(".mw-catalog");
   const links = new Map(all("[data-catalog-index] a[data-catalog-section]").filter((link) => !link.hidden).map((link) => [link.dataset.catalogSection!, link]));
-  if (!scroller || !links.size || !("IntersectionObserver" in window)) return;
+  if (one("[data-topic]") || !scroller || !links.size || !("IntersectionObserver" in window)) return;
   // The directory scrolls on its own when it is taller than the board: the current section's name stays inside it, and the board itself is not moved.
   const index = one("[data-catalog-index]")!;
   const keepInView = (link: HTMLElement) => {
@@ -235,6 +237,8 @@ wireCatalogKeepEdits();
 wireCatalogAppearance();
 wireCatalogSplit();
 wireCatalogCapabilityPacks();
+wireCatalogStudio();
+wireGallery();
 wireCatalogLanguage();
 wireCatalogDisplay();
 wireCatalogStage();

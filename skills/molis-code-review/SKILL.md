@@ -1,6 +1,6 @@
 ---
 name: molis-code-review
-description: 对 Molis Work 执行全系统逐包通读源码审查，或对指定包、插件、模块及专项（四项防腐铁律、全量权限 100% 过 UPS、去特权与平台化产品化、不替用户做决策与极简操作、AI Agent OS、Working PA、插件系统与 S01..S22、UI 美化品味与微交互、Computer Use 与浏览器 GUI 操控、测试治理与跨文档冲突及 docs 收口防发散）做定向深度审查，严格区分死卡红线与合理工程弹性，默认只读并在隔离 Home 做最小验证，交付中文审查报告。当用户要求审查代码、全仓体检、模块审计、权限与去特权排查、UI/GUI 走查、文档冲突与收口巡检或架构复盘时使用。
+description: 在明确要求审查 Molis Work 源码、设计实现、权限、架构或文档一致性时使用。可做全仓审计或按模块与用户路径进行专项审查。默认只读，用可复现证据区分现行缺陷、规划项和建议。新界面设计及日常实现使用相应开发 Skill。
 ---
 
 # Molis Work 全系统与专项源码审查 (molis-code-review)
@@ -12,12 +12,12 @@ description: 对 Molis Work 执行全系统逐包通读源码审查，或对指�
 收到审查任务后，先按用户意图确定运行模式，并在报告首节写明范围边界：
 
 - **模式 A（全系统源码总审）**：全仓体检或阶段关口总审时启用。按 `references/01-inventory-and-anticorruption.md` 列全 Git 跟踪文件，按包分批推进，逐文件标记「已通读 / 仅检索 / 待读」。只有全部应审文件均达「已通读」才可宣称完成全系统源码审查；中途输出必须标为阶段报告并保留精确续审位置。
-- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。100% 通读目标范围内的全部手写文件与关联合同/文档，并追踪其直接上下游合同、共享表、动作注册与消费端；未通读的远端消费者单列关联边界。
+- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。审 PR 时通读本次手写差异，沿受影响的用户路径追到实现、合同和测试。做指定范围的完整审计时，通读该范围内的手写实现与关联规范。说明未验证的边界。
 
 ## 红线与隔离纪律
 
 1. **严守隔离环境**：固定受检提交（默认核实 `origin/main` 完整 SHA；有未提交改动或仅本地引用时单独说明）。必须在与受检 SHA 一致的独立 Git worktree（`pnpm worktree:new <lane>`）中检索和定向验证，**严禁直接修改主检出目录，严禁读取、列出或修改真实 `~/.molis-work`**（仅可使用临时隔离 `MOLIS_WORK_HOME`）。
-2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（决定 69 至 94）-> `DESIGN.md` 为准绳；同时对照 `delivery-status.json` 与 `specs/BACKLOG.md` 区分「已落地基线的现行回归」与「后续未开工批次（111-129）的计划演进」。
+2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对与本次改动相关的现行决定）-> `docs/design/DESIGN.md` 为准绳；同时对照 `delivery-status.json` 与 `specs/BACKLOG.md` 区分「已交付功能的回归」与「尚未交付的计划」。
 3. **默认只读，授权内闭环**：默认只读出报告 + 隔离环境最小定向验证；若当轮已授予修复权限，仍严守 `AGENTS.md` 红线（不改 `vendor/prologue-sdk/`、不推送发版、不改 CI 门禁、不推翻用户决定、不将 `S-*` 拒绝放宽为允许）。
 
 ## 严厉度标尺：该死卡的寸步不让，该放开的留足弹性
@@ -34,7 +34,7 @@ description: 对 Molis Work 执行全系统逐包通读源码审查，或对指�
 
 ### 2. 实事求是对账、不扣错帽子的分界项（区分现行缺陷 vs 路线图演进）
 
-- **未开工批次不报假 Bug**：对照 `delivery-status.json`、`specs/BACKLOG.md` 与 `platform-plugin-names.json`，明确排在后续批次（如 `111`、`127`、`129`、`62`、`91A/91B`、`114-128`）尚未施工的特性，或决定 84 ⑧ 明确「早批对即将删改模块只做最小止血不精修」的过渡处，**归入报告的「路线图待落地承接核对」而非现行 Bug**；仅当现存代码正造成安全/数据风险或给后续批次挖反向深坑时才提止血修复。
+- **核实当前交付范围。** 以当前提交、任务书和交付记录区分已承诺行为与后续规划。未开工功能和决定 84 ⑧ 指定的过渡项在报告中单列。当前已承诺的路径出现安全、数据或可用性回归，仍按实际影响报告。
 - **已知物理限度如实标注**：如 macOS AX 树不可见的自绘密码框像素限度（`D15`）、待真机解锁走查项（`BL-325`）或待本人实物验收项（决定 12），如实记为「已知边界 / 待真机或本人验收」，不臆造代码缺陷。
 
 ### 3. 明确放开、反对过度挑刺的弹性区（不报缺陷，至多记 P3 非阻断备注）
@@ -52,7 +52,7 @@ description: 对 Molis Work 执行全系统逐包通读源码审查，或对指�
 3. **五大唯一主链、全量权限 100% 过 UPS 单链（10 域 + 7 破窗点）、数据 `D6`/零迁移与 `C-09`/`C-01..C-12`**：必读 [`references/03-data-concurrency-and-security.md`](references/03-data-concurrency-and-security.md)。
 4. **AI Agent OS 内核（`agent-host` / 提示词与 KV-Cache / 压缩 / 记忆 / 观测）与 Working PA 连续协作**：涉及 AI、助理、任务板、Skill、终端、验收与 MCP 时加载 [`references/04-agent-os-and-working-pa.md`](references/04-agent-os-and-working-pa.md)。
 5. **插件系统大一统、`S01..S22` Opt-In 协议、资产发布引用与创作台**：涉及插件与宿主装配时加载 [`references/05-plugin-platform.md`](references/05-plugin-platform.md)。
-6. **UI 美化品味（Soft Workbench / 微交互 / 错投先变红）与 GUI 式操作（Computer Use / 浏览器 Surface）**：涉及前端、桌面壳、浏览器与原生 Helper 时加载 [`references/06-ui-craft-and-gui-operations.md`](references/06-ui-craft-and-gui-operations.md)。
+6. **界面与桌面操作专项。** 核查用户可见的交互时，从 `docs/design/DESIGN.md` 的场景与验收章节进入。涉及桌面操控或侧栏浏览器时单独核查安全边界。按需加载 [`references/06-ui-craft-and-gui-operations.md`](references/06-ui-craft-and-gui-operations.md)。
 7. **测试治理、跨文档内容冲突与各类 Docs 收口防发散、五节中文报告 + 决定 86 小 PR 处置方案**：收尾验证、文档对账与写报告前必读 [`references/07-testing-docs-and-delivery.md`](references/07-testing-docs-and-delivery.md)。
 
 ## 标准审查执行七步

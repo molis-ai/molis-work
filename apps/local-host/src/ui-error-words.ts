@@ -2,6 +2,7 @@ import { syncErrorKey } from "./sync-error-keys.js";
 import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
+import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { actionErrorResponse, isRecord, syncReasonTextKey, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -51,6 +52,7 @@ const COMMON_ERROR_KEYS = [
   "common.error.sync-purge-disabled",
   "common.error.sync-confirm-purge",
   "common.error.sync-read-only",
+  "common.error.team-policy-denied",
   "common.error.sync-conflict-review",
   "common.error.plugin-disabled",
   "common.error.plugin-unavailable",
@@ -153,6 +155,7 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "account.timeout": "common.error.timeout",
   "space.changed": "common.error.account-changed",
   "space.unavailable": "common.error.account-not-ready",
+  [TEAM_POLICY_DENIED]: "common.error.team-policy-denied",
   // Storage, host, IM, sandbox, connector, sync codes
   "storage.owner.busy": "common.error.storage-busy",
   "storage.schema_version_mismatch": "common.error.storage-unavailable",
@@ -174,6 +177,7 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
 const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "space.changed",
   "space.unavailable",
+  TEAM_POLICY_DENIED,
   "storage.owner.busy",
   "im.stopping",
   "im.server.host_denied",

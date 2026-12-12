@@ -111,6 +111,7 @@ export function renderPagesWorkbench(model: PagesUiModel): string {
           <button class="mw-btn mw-btn--ghost pages-create-more" type="button" data-pages-create-more aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more-new")}" title="${uiText("pages.action.more-new")}">${icon("chevron-down")}</button>
           <div class="mw-menu pages-create-menu" data-pages-create-menu hidden>
             <button class="mw-menu__item" type="button" data-pages-templates>${icon("library")}${uiText("pages.action.from-template")}</button>
+            <button class="mw-menu__item" type="button" data-pages-team-control data-pages-join hidden>${icon("link")}${uiText("pages.realtime.join")}</button>
             <button class="mw-menu__item" type="button" data-pages-new-folder>${icon("folder")}${uiText("pages.folder.new")}</button>
           </div>
         </div>
@@ -147,6 +148,9 @@ export function renderPagesWorkbench(model: PagesUiModel): string {
           <button class="mw-btn mw-btn--ghost pages-chrome-icon" type="button" data-pages-star-editor aria-label="${uiText("pages.star.add")}" title="${uiText("pages.star.add")}">${icon("star")}</button>
           <button class="mw-btn mw-btn--ghost pages-chrome-icon" type="button" data-pages-more aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more")}" title="${uiText("pages.action.more")}">${icon("more")}</button>
           <div class="mw-menu pages-more-menu" data-pages-more-menu hidden>
+            <label class="pages-more-field" data-pages-team-control hidden>${uiText("pages.realtime.id")}
+              <input class="mw-input" data-pages-share-id readonly>
+            </label>
             <label class="pages-more-field">${uiText("pages.goal.attach")}
               <select class="mw-select pages-folder-select" data-pages-goal aria-label="${uiText("pages.goal.attach")}"></select>
             </label>

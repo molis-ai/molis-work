@@ -1,5 +1,6 @@
 import { WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead, assistantTextHtml, createAssistantCodeGrow } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { catalogInlinePageText } from "./board-text.js";
+import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
 import { readFileSync } from "node:fs";
 import { t as uiText, escapeHtml, renderDirectoryRow, type MwStatusTone as DirectoryStatusTone } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
@@ -105,7 +106,7 @@ export function renderMolisWorkConditionsSpecimen(options: ConditionFrameOptions
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-workbench.css">${rows ? boardPluginStyleLinks() : ""}
   ${appearanceHead(appearance)}
-  <style>${FRAME_STYLES}${rows ? BOARD_PLUGIN_ROW_STYLES : ""}</style>
+  <style>${FRAME_STYLES}${rows ? BOARD_PLUGIN_ROW_STYLES : ""}${CATALOG_FRAME_SCROLL}</style>
 </head>
 <body class="immersive-workbench mw-cond-page">
   ${renderIconSprite()}

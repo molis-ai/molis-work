@@ -1,4 +1,5 @@
 import type { RuntimeContextBindingPage } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createCatalogCommit, type CatalogCommit } from "./catalog-commit.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { createModelSecretPort } from "./configured-models.js";
@@ -7,6 +8,7 @@ import { assertStorageOwner, releaseHeldHomeSqlite, retainStorageOwner, type Sto
 import { acquireHomeOwner } from "./home-storage-lifetime.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
+import { readCatalogAccess } from "./team-catalog-access.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeProjectPlugins, installedProjectPlugins, pluginChanged } from "./effective-plugin-manifests.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
@@ -24,7 +26,7 @@ import { storedDirectoryAccess } from "./directory-access.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { resolveConfiguredHome } from "./product-home.js";
+import { installationDataRoot, resolveConfiguredHome } from "./product-home.js";
 import { LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -191,12 +193,13 @@ export class MolisWorkProjectCatalog {
     const space = ensureStorageSpace(homeDirectory), realHome = realpathSync.native(homeDirectory), outputsDirectory = path.join(realHome, "outputs");
     const registry = homeProjectPlugins(homeDirectory);
     this.projects = new ProjectsModule({
-      spaceId: space.spaceId,
+      spaceId: space.spaceId, spaceKind: space.kind,
       db, projects_directory: this.projectsDirectory,
       outputs_directory: outputsDirectory,
       // An account Home is `<root>/spaces/<space_id>`: a folder named for another device's directory stays out of the whole root (SSC-27).
-      root_home_directory: space.kind === "local" ? realHome : path.dirname(path.dirname(realHome)),
-      plugins: registry,
+      root_home_directory: space.kind === "local" ? realHome : installationDataRoot(realHome),
+      // A team create grants project creation only. Shared membership is an explicit team choice.
+      plugins: space.kind==='team'?{...registry,initial:()=>[]}:registry,
       directory_access: storedDirectoryAccess(homeDirectory),
     });
     this.runtimeContexts = createRuntimeContextModule({
@@ -399,7 +402,8 @@ export class MolisWorkProjectCatalog {
   async createProjectAndBindRuntimeContext(input: CreateAndBindRuntimeContextInput, beforeEffect: () => void = () => undefined): Promise<MolisWorkRuntimeContextResolution> {
     return notifyAfterAsync(this.homeDirectory, this.runtimeContexts.createProjectAndBindRuntimeContext(input, {
       registerProject: (record, eventType, actorId) => { beforeEffect(); this.projects.lifecycle.register(record, eventType, actorId); },
-      provisionCreatedProject: (input, commit) => this.projectFiles.provisionCreatedProject(input, commit, beforeEffect),
+      provisionCreatedProject: async (input, commit) =>
+        this.projectFiles.provisionCreatedProject(input, commit, await this.authorizeProjectCreation(beforeEffect)),
     }));
   }
   listRuntimeContextBindingEvents(
@@ -456,7 +460,17 @@ export class MolisWorkProjectCatalog {
   changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories {
     return notifyAfter(this.homeDirectory, this.projects.commands.changeDirectories(input));
   }
-  async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void): Promise<MolisWorkProjectRecord> { return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, beforeEffect)); }
+  async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void, author?: PermissionCaller): Promise<MolisWorkProjectRecord> {
+    const check = await this.authorizeProjectCreation(beforeEffect);
+    return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, check, author));
+  }
+
+  /** Local creation stages files before commit. A live Billing decision must precede both. */
+  private async authorizeProjectCreation(beforeEffect?: () => void): Promise<() => void> {
+    beforeEffect?.();
+    const access = await readCatalogAccess(this.homeDirectory);
+    return () => { beforeEffect?.(); access.requireWritable(); };
+  }
   /** The personal space, which every Home has from the catalog's first open: the same record each time. */
   async ensurePersonalSpace(actorId = LOCAL_PERSON_ACTOR_ID): Promise<MolisWorkProjectRecord> {
     const existing = this.projects.query.listPartitions().find(row => row.project_id === PERSONAL_SPACE_PROJECT_ID);
@@ -480,9 +494,9 @@ export class MolisWorkProjectCatalog {
     return notifyAfterAsync(this.homeDirectory, this.projectDeletion.deleteProject(input, options));
   }
 
-  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName?: string): MolisWorkProjectRecord {
+  renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName?: string, author?: PermissionCaller): MolisWorkProjectRecord {
     if (typeof projectId === "string" && projectId.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("个人空间不能改名");
-    return notifyAfter(this.homeDirectory, this.projects.commands.renameProject(projectId, displayName, actorId, expectedDisplayName));
+    return notifyAfter(this.homeDirectory, this.projects.commands.renameProject(projectId, displayName, actorId, expectedDisplayName, author));
   }
 
   /** Persisted page projection; callers must keep using listProjectPlugins for availability and command guards. */

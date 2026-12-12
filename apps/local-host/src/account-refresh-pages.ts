@@ -172,6 +172,18 @@ export class AccountRefreshPages {
     diagnostics.publish({ event: 'left', pageId });
   }
 
+  /** A Home change retires page bindings within the same Auth lease. */
+  revokeSpace(lease: Lease): void {
+    lease.assertCurrent();
+    const prepared = this.preparation?.lease.signal === lease.signal ? this.preparation.required : undefined;
+    if (prepared) this.clear('revoked');
+    for (const [id, page] of this.pages) {
+      if (page.lease.signal !== lease.signal) continue;
+      if (!prepared?.has(id)) this.emit(page, { type: 'revoked', preparation: null });
+      this.remove(id, page);
+    }
+  }
+
   close(): void {
     this.clear('revoked');
     for (const [id, page] of this.pages) this.remove(id, page);

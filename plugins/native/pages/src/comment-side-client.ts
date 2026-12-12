@@ -1,4 +1,5 @@
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiSideContext, UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesCommentThread } from "./contract.js";
@@ -14,16 +15,53 @@ export function mountComments(host: CommentSideHost): void {
   const q=<K extends keyof CommentElements>(name: K)=>root.querySelector('[data-comment-'+name+']') as CommentElements[K];
   const project=typeof host.projectId==='function'?host.projectId():host.projectId;
   const key='molis.pages.comments:'+project;
-  let saved: Record<string, unknown>={};try{saved=JSON.parse(localStorage.getItem(key)||'{}');}catch{/* A broken local draft does not replace server comments. */}
+  const teamDrafts = host.drafts?.teamRecovery ? host.drafts : undefined;
+  let saved: Record<string, unknown>={};
+  if (!teamDrafts) try{saved=JSON.parse(localStorage.getItem(key)||'{}');}catch{/* A broken local draft does not replace server comments. */}
   let context: UiSideContext|null=null, threads: readonly PagesCommentThread[]=[], handed=false, opening: CommentOpening|null=null;
   let epoch=0,active='',mode='comments',busy=false,loadSeq=0,notesSeq=0,lastOpening: string|null=null,loaded: string|null=null;
   const activePages=(saved.__active ||= {}) as Record<string,string>;
   const savedDraft=(key: string)=>saved[key] as CommentDraft|undefined;
-  const rememberActive=()=>{if(context){activePages[context.object_ref.id]=active;persist();}};
+  const activeKey = (id: string) => `pages-comment-active:${id}`;
+  const commentKey = (id: string) => `form-draft:pages-comment:${id}`;
+  const rememberActive=()=>{
+    if(!context) return;
+    const id=context.object_ref.id;
+    activePages[id]=active;
+    if(teamDrafts) void teamDrafts.write(activeKey(id), active).catch(draftFailed);
+    else persist();
+  };
   const draftKey=()=>context?.object_ref.id+':'+active;
   const draft=(): CommentDraft=>savedDraft(draftKey()) ?? (saved[draftKey()]={body:'',ai:false,reply_to:null,request_id:crypto.randomUUID()});
-  const persist=()=>{try{localStorage.setItem(key,JSON.stringify(saved));}catch{error(uiText.text('pages.comments.draft-unsaved'));}};
+  const persist=()=>{
+    if (!teamDrafts) try{localStorage.setItem(key,JSON.stringify(saved));}catch{draftFailed();}
+  };
+  const serialize = ({body, ...draft}: CommentDraft) => JSON.stringify({fields:{body}, original:{body:""}, draft});
+  const persistComment = () => {
+    if (!teamDrafts) { persist(); return; }
+    if (!context || !active) return;
+    const id = draftKey(), value = serialize(draft()), area = q('draft');
+    keepDraft([area], false);
+    void teamDrafts.write(commentKey(id), value).then(() => {
+      if (id === draftKey() && value === serialize(draft())) keepDraft([area], true);
+    }, draftFailed);
+  };
+  const restoreComment = async () => {
+    if (!teamDrafts || !context || !active) return;
+    const id = draftKey(), before = serialize(draft());
+    try {
+      const raw = await teamDrafts.read(commentKey(id));
+      if (!raw || draftKey() !== id || serialize(draft()) !== before) return;
+      const value = JSON.parse(raw) as {fields?: {body?: string}; draft?: Omit<CommentDraft, "body">};
+      if (typeof value.fields?.body !== "string" || typeof value.draft?.request_id !== "string") return;
+      saved[id] = {...value.draft, body: value.fields.body};
+      paintDraft();
+      keepDraft([q('draft')], true);
+    } catch { draftFailed(); }
+  };
   const error=(text: string)=>{q('error').textContent=text||'';q('error').hidden=!text;q('reload').hidden=!text;};
+  const draftFailed = () => error(uiText.text('pages.comments.draft-unsaved'));
+  if (teamDrafts) q('draft').name = 'body';
   const request=async<T>(address: string,body?: object,signal?: AbortSignal): Promise<T>=>{
     const url=address+(address.includes('?')?'&':'?')+'project_id='+encodeURIComponent(project);
     return molisWorkRequest<T>(url,{...(body===undefined?{}:{body}),signal,fallback:uiText.text('pages.error.request')});
@@ -33,6 +71,7 @@ export function mountComments(host: CommentSideHost): void {
   const needsSave=()=>!!context?.unsaved&&!(draft().ai&&draft().includeDraft&&draft().anchor?.kind!=='text');
   const paintDraft=()=>{
     const d=draft();if(q('draft').value!==d.body)q('draft').value=d.body;q('ai').setAttribute('aria-pressed',String(d.ai));
+    if (teamDrafts) q('draft').disabled = !active;
     q('reply').hidden = !d.reply_to;
     q('reply').textContent = d.reply_to ? uiText.text('pages.comments.reply-cancel') : '';
     q('form').hidden=mode!=='comments'||!context;
@@ -54,13 +93,13 @@ export function mountComments(host: CommentSideHost): void {
       const article=document.createElement('article'),head=document.createElement('div'),name=document.createElement('strong'),time=document.createElement('time'),body=document.createElement('p');
       name.textContent=uiText.text(message.author==='assistant'?'pages.comments.assistant':message.author==='annotation'?'pages.comments.annotation':'pages.comments.me');
       time.textContent=uiText.text("common.generated.formatted",{value:dateArg(message.created_at,"time")});time.dateTime=message.created_at;
-      body.textContent=message.body;head.append(name,time,button(uiText.text('pages.comments.reply'),()=>{draft().reply_to=message.message_id;persist();paintDraft();q('draft').focus();}));article.append(head,body);q('messages').append(article);
+      body.textContent=message.body;head.append(name,time,button(uiText.text('pages.comments.reply'),()=>{draft().reply_to=message.message_id;persistComment();paintDraft();q('draft').focus();}));article.append(head,body);q('messages').append(article);
     }
     if(!thread){const hint=document.createElement('p');hint.textContent=uiText.text(loaded!==context?.object_ref.id?'pages.comments.loading':'pages.comments.hint');q('messages').append(hint);}
     paintDraft();paintRun();
   };
-  const choose=(id: string)=>{active=id;rememberActive();handed=false;paint();};
-  const fresh=(markId: string|null,excerpt?: string)=>{handed=false;active=crypto.randomUUID();rememberActive();draft().anchor=markId?{kind:'text',mark_id:markId}:{kind:'document'};draft().excerpt=excerpt||'';persist();paint();};
+  const choose=(id: string)=>{active=id;rememberActive();handed=false;paint();void restoreComment();};
+  const fresh=(markId: string|null,excerpt?: string)=>{handed=false;active=crypto.randomUUID();rememberActive();draft().anchor=markId?{kind:'text',mark_id:markId}:{kind:'document'};draft().excerpt=excerpt||'';persistComment();paint();};
   const applyOpening=()=>{
     if(!opening||opening.open_id===lastOpening||opening.page_id!==loaded||opening.page_id!==context?.object_ref.id)return;
     const value=opening;lastOpening=value.open_id;opening=null;mode='comments';paintMode();
@@ -71,6 +110,11 @@ export function mountComments(host: CommentSideHost): void {
   const load=async(signal?: AbortSignal)=>{
     if(!context)return;const id=context.object_ref.id,seq=++loadSeq;
     try{
+      if (teamDrafts && !active) {
+        const restored = await teamDrafts.read(activeKey(id));
+        if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
+        if (!active && restored) { active = restored; paintDraft(); void restoreComment(); }
+      }
       const items = await readAllPages(pagePath(id), path => request<Page<PagesCommentThread>>(path, undefined, signal), signal);
       if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
       const top=q('discussion').scrollTop;
@@ -82,17 +126,18 @@ export function mountComments(host: CommentSideHost): void {
       error(commentErrorMessage(e));
     }
   };
-  q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persist();});
-  q('ai').addEventListener('click',()=>{draft().ai=!draft().ai;persist();paintDraft();});
-  q('include-draft').addEventListener('change',()=>{draft().includeDraft=q('include-draft').checked;persist();paintDraft();});
+  q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persistComment();});
+  q('ai').addEventListener('click',()=>{draft().ai=!draft().ai;persistComment();paintDraft();});
+  q('include-draft').addEventListener('change',()=>{draft().includeDraft=q('include-draft').checked;persistComment();paintDraft();});
   q('reload').addEventListener('click',()=>{error('');void load();if(mode==='notes')void notes();});
   q('new').addEventListener('click',()=>{fresh(null);q('draft').focus();});
-  q('reply').addEventListener('click',()=>{draft().reply_to=null;persist();paintDraft();});
+  q('reply').addEventListener('click',()=>{draft().reply_to=null;persistComment();paintDraft();});
   q('form').addEventListener('submit',event=>{event.preventDefault();void send();});
   q('draft').addEventListener('keydown',event=>{if(!event.isComposing&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();void send();}});
   const send=async()=>{
     if(busy||!context||needsSave()||!draft().body.trim())return;
     const id=context.object_ref.id,title=context.object_ref.title,threadId=active,d={...draft()},before=draftKey();busy=true;handed=false;paintRun();paintDraft();error('');
+    const expected = teamDrafts ? serialize(d) : null;
     try{
       const snapshot=d.ai&&d.includeDraft&&context.unsaved?await command({kind:'draft'}):null;
       const offer=d.ai?{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'pages'},
@@ -100,6 +145,7 @@ export function mountComments(host: CommentSideHost): void {
       if(!d.message_id){const data=await request<{thread: PagesCommentThread}>(pagePath(id),{thread_id:threadId,request_id:d.request_id,body:d.body,
         ...(d.reply_to?{reply_to:d.reply_to}:{}),anchor:d.anchor?.kind==='text'?{...d.anchor,excerpt:d.excerpt||''}:d.anchor||{kind:'document'}});
         d.message_id=data.thread.messages.find(m=>m.request_id===d.request_id)!.message_id;if(savedDraft(before)?.request_id===d.request_id)savedDraft(before)!.message_id=d.message_id;persist();
+        if(teamDrafts) void teamDrafts.compareAndSwap(commentKey(before), expected, null).catch(draftFailed);
       }
       // Handed to the Assistant, which offers 「让助理回复」; the page cannot start the reply itself (PG-057).
       if(offer){offer.thread.message_id=d.message_id;
@@ -120,14 +166,38 @@ export function mountComments(host: CommentSideHost): void {
   const notes=async(signal?: AbortSignal,preserveDrafts=false)=>{
     const id=context?.object_ref.id,seq=++notesSeq;if(!id)return;
     try{const data=await command({kind:'notes'});if(signal?.aborted||seq!==notesSeq||context?.object_ref.id!==id||mode!=='notes')return;
+      const noteKeys = data.notes.map(note => `note:${id}:${data.version}:${note.index}`);
+      const stored = teamDrafts ? await Promise.all(noteKeys.map(key => teamDrafts.read(key))) : [];
+      if(signal?.aborted||seq!==notesSeq||context?.object_ref.id!==id||mode!=='notes')return;
       const container=q('notes');
       if((preserveDrafts||signal)&&[...container.querySelectorAll('textarea')].some(area=>document.activeElement===area||Object.hasOwn(saved,area.dataset.draftKey!)))return;
       const top=container.scrollTop;
       container.replaceChildren();
       if(!data.notes.length){const hint=document.createElement('p');hint.textContent=uiText.text('pages.comments.no-notes');q('notes').append(hint);}
-      for(const note of data.notes){const label=document.createElement('label'),title=document.createElement('span'),area=document.createElement('textarea');title.textContent=note.text||uiText.text('pages.comments.blank-block');area.className='mw-input';area.rows=2;const noteKey='note:'+id+':'+data.version+':'+note.index;area.value=(saved[noteKey] as string|undefined)??note.note;area.addEventListener('input',()=>{saved[noteKey]=area.value;persist();});
+      for(const [index,note] of data.notes.entries()){
+        const label=document.createElement('label'),title=document.createElement('span'),area=document.createElement('textarea');
+        title.textContent=note.text||uiText.text('pages.comments.blank-block');area.className='mw-input';area.rows=2;
+        const noteKey=noteKeys[index]!;
+        area.value=(saved[noteKey] as string|undefined)??stored[index]??note.note;
+        area.addEventListener('input',()=>{
+          saved[noteKey]=area.value;
+          if(!teamDrafts) { persist(); return; }
+          const value = area.value;
+          keepDraft([area], false);
+          void teamDrafts.write(noteKey,value).then(() => {
+            if(area.value===value) keepDraft([area], true);
+          }, draftFailed);
+        });
         area.dataset.draftKey=noteKey;
-        label.append(title,area,button(uiText.text('pages.comments.save-note'),()=>{void command({kind:'save-note',index:note.index,version:data.version,note:area.value}).then(()=>{delete saved[noteKey];persist();return notes();}).catch(e=>error(commentErrorMessage(e)));}),button(uiText.text('pages.comments.discuss'),()=>{void command({kind:'discuss-note',index:note.index,version:data.version}).catch(e=>error(commentErrorMessage(e)));}));q('notes').append(label);}
+        label.append(title,area,button(uiText.text('pages.comments.save-note'),()=>{
+          const submitted=area.value;
+          void command({kind:'save-note',index:note.index,version:data.version,note:submitted}).then(async()=>{
+            if(saved[noteKey]===submitted) delete saved[noteKey];
+            if(teamDrafts) await teamDrafts.compareAndSwap(noteKey,submitted,null);
+            else persist();
+            return notes();
+          }).catch(e=>error(commentErrorMessage(e)));
+        }),button(uiText.text('pages.comments.discuss'),()=>{void command({kind:'discuss-note',index:note.index,version:data.version}).catch(e=>error(commentErrorMessage(e)));}));q('notes').append(label);}
       container.scrollTop=top;
     }catch(e){if(!signal?.aborted&&seq===notesSeq&&context?.object_ref.id===id)error(commentErrorMessage(e));}
   };

@@ -83,8 +83,8 @@
 | 文字引用（`TextRef`） | 存下来以后才显示的一句话：键加参数，或用户的原文（`literal`），不存译好的句子；平台绑上主人后叫 `OwnedTextRef`（`@molis-ai/molis-work-contracts/platform/ui`） | 无 | 存译文、存已格式化的日期和数字 |
 | 文字上下文 | 进程里装一次的「现在用哪种语言、去哪查词」，SDK 的 `t`、`say`、`format` 每次读它；由宿主装（`apps/local-host/src/ui-text-provider.ts`），测试用 `installTextForTest` | 无 | — |
 | 语言读取器 | 一个文字主人的语言文件在运行时的读口：哪种语言第一次用到才读那个文件，坏文件不抛（`pluginLocaleReader`，`packages/plugin-runtime/src/locale-packs.ts`） | 无 | — |
-| 基线文件 | `packages/design-system/resources/` 下的共同规格（`ui-spec.json`，有哪些令牌角色、哪些锁定）、内置皮肤（Soft Workbench、Folio）和字体方案；令牌的值只在这里 | 无 | 把 `palette.ts` 当来源（它只把值写成 CSS） |
-| 皮肤 | 一整套颜色、阴影、圆角、动效的值文件（`skins/<id>.json`）；内置 Soft Workbench 与 Folio，Home 保存选中的准确引用 | 外观设置里的皮肤 | Tray、Pill：第 16 批前只换圆角和控件高度的差量，已删除 |
+| 基线文件 | `packages/design-system/resources/` 下的共同规格（`ui-spec.json`，有哪些令牌角色、哪些锁定）、[内置皮肤](../design/DESIGN.md#appearance)和字体方案；令牌的值只在这里 | 无 | 把 `palette.ts` 当来源（它只把值写成 CSS） |
+| 皮肤 | 一整套颜色、阴影、圆角、动效的值文件（`skins/<id>.json`）；可选方案来自[皮肤资源](../../packages/design-system/resources/skins/)，Home 保存选中的准确引用 | 外观设置里的皮肤 | Tray、Pill：第 16 批前只换圆角和控件高度的差量，已删除 |
 | 字体方案 | 一套字族、字重、字距与离线字体的描述（`fonts/<id>.json`）；皮肤推荐一个 | 字体 | 字体栈（那是方案算出来的一个值） |
 | 展示快照 | 一页用的规格、皮肤、字体、语言的身份与问题，不带令牌值和译文（`UiEnvironmentSnapshot`，`resolveUiEnvironment` 算）；首屏与已打开入口共用 | 无 | — |
 | 成果（Artifact） | 人要留存、引用的固定版本与导入文件，存在成果库；类型在 Manifest 的 `artifacts.produces` 声明 | 成果 | 交给别的插件接着用的数据不是成果，叫过程项 |
@@ -304,7 +304,7 @@
 
 - 不再是项目的名字。2026-10 起 `board_id` 已改为 `project_id`（`docs/system/ARCHITECTURE.md` §2），文档里不再用 Board 指项目。
 - 代码里还剩的 Board 标识符指的是项目或目标资料库：多数是目标资料库（`GoalsBoardRecord`，表 `boards`）。表名 `boards` 按 2026-10-06 的决定保留（它是 Goals 的根记录，不是第二个身份）；其余标识符的改名见第 5 节。
-- 正当的别的用法，不属于改名范围：Goals 的**看板**视图（与列表、依赖画布并列，同一份 Goal 与关系的派生视图）；Agent 的**任务板、步骤板**（Prologue SDK 的概念，`plugins/native/coding/src/taskboard.ts`）；设计系统的**组件板**（`/__ui/catalog`，`DESIGN.md`）。
+- 正当的别的用法，不属于改名范围：Goals 的**看板**视图（与列表、依赖画布并列，同一份 Goal 与关系的派生视图）；Agent 的**任务板、步骤板**（Prologue SDK 的概念，`plugins/native/coding/src/taskboard.ts`）；设计系统的**组件板**（`/__ui/catalog`，`docs/design/DESIGN.md`）。
 
 ### 2.5 其他易混的词
 
@@ -463,7 +463,7 @@
 
 ## 4. 界面用词决定记录
 
-以下各项已由用户批准（U8 于 2026-11-04 批准，U1～U7 及 §4.1 于 2026-11-17 批准）。新增或修改用户可见文案时直接遵守本节结论，写作规范详见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md)。
+以下各项已由用户批准（U8 于 2026-11-04 批准，U1～U7 及 §4.1 于 2026-11-17 批准）。新增或修改用户可见文案时直接遵守本节结论，写作规范见[设计指南](../design/DESIGN.md#copy)。
 
 **U1　动作叫「能力」还是「动作」（2026-11-17 已批准）**
 
@@ -553,7 +553,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 - **五条校准标尺**：① **温和友好**（用「你」，禁用公文冷词 `此…` / `该…` / `予以` / `尚未` / `暂无` / `如需` / `已被拒绝` / `未能完成操作`；报错与中断交代「已有内容都保留着」）；② **克制不聒噪**（删 `您可以在` / `正在为您` / `本页面用于` / `请先确认` / `确定要…吗`，不说教不叠括号）；③ **用词精准、守住边界**（只读说只读、结果未知说不确定是否完成、停用不说删除、停止不说撤销）；④ **立场中性可靠**；⑤ **克制信息暴露**（主界面绝不裸露原始错误码 `MODEL_HTTP_ERROR` / `SYNC_*`、JSON 字段名 `result_subject` / `subject.read`、路径与开发命令，技术细节只入「诊断编号」与「设置 › 诊断」）。
 - **内部架构词不进日常界面**：`宿主`（改为 `Molis Work`、系统或直接写 `「设置 › …」`）、`Runtime payload`（改为 `安装文件`）、`超出宿主执行边界`（改为 `超出本次允许范围`）、`权威状态 / 投影`（直接说对象名、当前记录、列表或预览）、`幂等运行记录`（改为 `共用运行记录，不重复执行`）、`游标 / 世代 / 父子 Contract`（改为 `同步进度 / 版本 / 层级关联信息`）、`提供方 / 调用方 / 调用者`（改为 `当前已装的功能 / 当前功能 / 使用处`）、`已落盘 / 不会落盘 / 终端通道 / 对象挂载位`（改为 `已保存 / 不会保存 / 终端连接 / 关联内容区`）、指代项目关联文件夹的 `工作区 / 工作目录 / 输入目录 / 输出目录`（改为 `文件夹 / 关联的文件夹 / 默认工作目录 / 默认位置`）。
 - **AI 与工程概念词在日常界面一律转译成直白人话**：`Runtime / 运行时` → `外部 AI 工具 / 电脑上的 AI 工具 / 默认 AI 工具`；`Agent / 内置 Agent` → `AI / 助理 / 内置 AI`；`子代理 / 原子任务` → `子任务`；`Prompt / Runtime Prompt` → 日常说明写 `AI 指令说明 / 做事要求`、生图写 `画面描述`、专用编辑页写 `指令说明（提示词）`；`上下文 / 放进上下文 / 超出上下文窗口 / 整理上下文` → `参考内容 / AI 已收到 / 超出当前 AI 一次能读完的长度 / 浓缩早期对话记录`；裸 `tokens` → 首次说明写 `AI 字数额度（按字数折算为 tokens）`；`快照` → `当时的内容备份 / 已保存的文件版本 / 重新读取`；业务处的 `回执` → `执行结果 / 操作记录`；创作台 `能力板 / 替身 / 门禁 G1–G6 / 规格板 / 规格校验 / 功能合同 / 沙箱试运行` → `项目可供插件使用的功能 / 试运行模拟 / 自动检查 / 组件库 / 功能清单 / 安全试运行`；中文句子里不夹杂英文业务词（`新建 Goal → 新建目标`、`这条 Item → 这条消息`、`开 Thread → 发起话题`）。
-- **三语符号、大小写与核心术语**：中/日语引用按钮、菜单或对象名称统一用直角引号 `「…」`，英文用弯引号 `“…”` 与自然美式缩略（`isn’t` / `hasn’t` / `couldn’t`，美式拼写 `authorized` / `judgment` / `canceled`，全界面 Sentence case）；层级路径统一用 ` › `；日语正文用克制温和的 `です・ます` 敬体。常用核心三语对照如下（完整写作规范见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md)）：
+- **三语符号、大小写与核心术语**：中/日语引用按钮、菜单或对象名称统一用直角引号 `「…」`，英文用弯引号 `“…”` 与自然美式缩略（`isn’t` / `hasn’t` / `couldn’t`，美式拼写 `authorized` / `judgment` / `canceled`，全界面 Sentence case）；层级路径统一用 ` › `；日语正文用克制温和的 `です・ます` 敬体。常用核心三语对照如下（语言文件写法见[本地化指南](../../skills/molis-plugin-dev/text-and-appearance.md)）：
 
 | 概念 | 简体中文（`zh`） | 英文（`en`） | 日语（`ja`） |
 | --- | --- | --- | --- |

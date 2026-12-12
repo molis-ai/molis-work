@@ -1,12 +1,28 @@
-# Plugin UI Views (`srcdoc` Frame Contract)
+# Building a plugin view
 
-Read the root `DESIGN.md` for visual tokens, typography, alignment, and component craft.
+In the repository, use the [shared design guide](../../docs/design/DESIGN.md) for visual and interaction decisions. The steps below work with the installed SDK alone.
 
-## Frame & Interaction Rules
+## Choose the interaction
 
-- **Shared `srcdoc` runtime**: Plugin UIs render inside lazy `srcdoc` iframes with `molis-work-plugin-base.css` (`mw-*` classes and semantic CSS variables) already provided. Import UI helpers from `@molis-ai/molis-work-plugin-sdk/ui` — never import `@molis-ai/molis-work-design-system` or `@molis-ai/molis-work-ui-host`.
-- **Escape every interpolated string (`C-05`)**: Always wrap dynamic text, titles, notes, IDs, and error strings in `escapeHtml(...)` before inserting into HTML template strings.
-- **Dialogs & toasts**: Never call `window.confirm`, `window.alert`, or `window.prompt` (enforced by `pnpm lint:ci`). Use `host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })` ONLY for truly irreversible deletes or external sends; use `host.showToast(message, tone)` + direct save/undo for reversible edits.
-- **Drafts & focus preservation**: Connect non-trivial forms/editors to `formDraft` / `saveOnDraftFlush` (`@molis-ai/molis-work-plugin-sdk/page-drafts`) so 10-second `molis-work:draft-flush` preserves typed text across language switches and reloads. Restore focus/selection when re-rendering in place.
-- **Full-stage vs. side-panel views**: Keep both full-stage (`slot: "navigator"`) and compact side-panel (`slot: "side"`) layouts functional and uncluttered; let narrow containers stack cleanly without horizontal overflow.
-- **Distinguish 3 empty/failure states**: Always keep (1) project has no items yet, (2) active filters match zero items (with one-click Clear filters), and (3) read failed (with Retry, never claiming "empty") visually and semantically distinct.
+Start with one real record and the task it supports. A reader can open an article, a planner can move an item on a timeline, and a person changing one value can edit it in place. Use a table for comparing records or a form for related inputs that must be validated together. Avoid generating a field for every stored property.
+
+Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
+
+## Object presentation
+
+Use this only when another surface needs to show a plugin-owned object.
+
+1. In `presentation.objects`, use an existing subject or search kind. Declare field keys and roles once, with text references for labels. Map a status field to ring and attention states when relevant. Choose fields for supported `chip`, `row`, `card` and `peek` forms. A “form” here is a representation of an object, independent of any input fields.
+2. Supply the values reader with `definePresentationValuesAction` and `bindPresentationValuesHandler` from the SDK. Return only permitted fields for requested objects. Keep unavailable data out of the response and include `read_at` for stale values. Reference registered actions, preparing inputs via `input_from` and limiting visibility via `when` as needed. A rendered control carries no authority to execute.
+3. A receiving contribution declares `slots[].accepts_forms` in order from simple to rich. Check `validatePresentationDeclaration` and `presentationFormFields` from the SDK's `/presentation` export. Inspect the fallback when a requested representation is unavailable. Check the actual host slot and action path, including loss of access. In developer mode, compare against `/__ui/catalog?section=presentation-forms`.
+
+## Keep the frame contract
+
+- The host provides `molis-work-plugin-base.css`, `mw-*` controls and theme variables in the lazy `srcdoc` frame. Import UI helpers from the SDK. Never import the internal design system or UI host packages. Size the view to its container, including narrow and side slots.
+- Escape dynamic text and attributes with `escapeHtml` when composing HTML. Pass ordinary unescaped text to helpers that escape labels themselves. Supply only trusted markup to HTML slots. Keep state in the owning plugin and communicate through the host bridge.
+- Refresh in place. Preserve focus, selection, scroll, composition and drafts. Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
+- Keep required confirmation for irreversible or external effects. For a destructive action use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })`. Cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })`. Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`.
+
+## Exercise the result
+
+Try the primary task with keyboard and pointer. Check a long title, a narrow pane, light and dark appearance and a reachable last action. Distinguish first use, no matches and read failure with a relevant start, clear or retry action. Fail a save and retry. Check the retained input, visible result and absence of duplicate effects. For [copy](text-and-appearance.md), test the active locales. Report any simulated interactions separately.

@@ -123,6 +123,12 @@ export type ReplicaReceiveDisposition = 'ignore' | 'cursor' | 'acknowledge' | 'o
 export interface SqliteReplica extends SyncReplicaAdapter {
   /** Read-only observation for asynchronous Host preparation; receive always decides again in its transaction. */
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
+  /** Whether restoring the verified cloud head needs owner lifecycle admission. */
+  inspectRejectedUpload(key:string,operationId:string,current:SyncEvent|null):boolean;
+  /** Reconcile exactly one refused mutation without moving the collection cursor. */
+  reconcileRejectedUpload(key:string,operationId:string,current:SyncEvent|null):boolean;
+  /** Freeze a held local operation for cloud policy inspection. Never used for ordinary uploads. */
+  nextConflictedUpload(excludeKeys:readonly string[]):SyncMutation|null;
 }
 function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false, ownedLocally?: (key:string)=>boolean): {kind: ReplicaReceiveDisposition; through?: number} {
   if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new ActionError('sync.invalid_event', 'SYNC_INVALID_EVENT', {kind: 'internal'});
@@ -250,6 +256,41 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const settleReassert=(key:string,through:number)=>db.prepare('DELETE FROM replica_reasserts WHERE key=? AND through_seq<?').run(key,through);
   // Once this device's deletion is accepted, what the last copy carried beyond this version's fields goes with it.
   const settleDeletion=(key:string,value:unknown)=>{if(value===null){writeReplicaExtras(db,key,undefined);owner.onDeleteSettled?.(key);}};
+  const rejectedUpload=(key:string,operationId:string,current:SyncEvent|null)=>{
+    authorizeReplicaValue(owner,key,current?.value??null);
+    const row=db.prepare('SELECT operation,through_seq FROM replica_outbox WHERE key=?').get(key);
+    if(!row)return null;
+    const frozen=serial.read(row.operation,key,'outbox') as SyncMutation;
+    if(frozen.key!==key||frozen.operationId!==operationId)return null;
+    authorizeReplicaValue(owner,key,frozen.value);
+    const conflictRow=db.prepare('SELECT event FROM replica_conflicts WHERE key=?').get(key);
+    const observed=conflictRow?serial.read(conflictRow.event,key,'conflict') as SyncEvent:undefined;
+    if((current&&current.key!==key)||(current?.revision??0)<Math.max(head(key),frozen.base,observed?.revision??0))
+      throw syncError('conflict','sync.remote_rollback',{sync_key:key});
+    if(current&&observed?.revision===current.revision&&canonical(observed)!==canonical(current))
+      throw syncError('invalid','sync.receipt_mismatch',{sync_key:key});
+    const through=Number(row.through_seq);
+    const accepted=current?.operationId===operationId;
+    if(accepted&&canonical(frozen)!==canonical({key,operationId,base:current.base,value:current.value}))
+      throw syncError('invalid','sync.receipt_mismatch',{sync_key:key});
+    const newer=!!db.prepare('SELECT 1 FROM replica_changes WHERE key=? AND seq>? LIMIT 1').get(key,through);
+    return {through,accepted,newer,frozen};
+  };
+  const next=(options:Parameters<SyncReplicaAdapter['next']>[0],conflicted=false)=>replicaTransaction(db,()=>{
+    owner.authorize();
+    const eligible=(row:Record<string,SQLOutputValue>)=>!options?.excludeKeys?.includes(String(row.key))&&owner.canUpload?.(String(row.key))!==false;
+    const conflictFilter=`key ${conflicted?'IN':'NOT IN'} (SELECT key FROM replica_conflicts)`;
+    const frozen=db.prepare(`SELECT key,operation FROM replica_outbox WHERE ${conflictFilter} ORDER BY through_seq`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||(serial.read(row.operation,String(row.key),'outbox') as SyncMutation).value===null));
+    if(frozen){const mutation=serial.read(frozen.operation,String(frozen.key),'outbox') as SyncMutation;read(mutation.key,()=>mutation.value);return mutation;}
+    const row=db.prepare(`SELECT key,MAX(seq) AS seq FROM replica_changes WHERE ${conflictFilter} AND key NOT IN (SELECT key FROM replica_outbox) GROUP BY key ORDER BY MIN(seq)`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||read(String(row.key))===null));
+    if(!row)return null;
+    const key=String(row.key),seq=Number(row.seq);
+    const device=String(db.prepare('SELECT device FROM replica_state WHERE id=1').get()!.device);
+    const operation:SyncMutation={operationId:`${device}:${seq}`,key,base:head(key),value:read(key)};
+    owner.authorize();
+    db.prepare('INSERT INTO replica_outbox VALUES (?,?,?)').run(key,seq,serial.write(operation,key,'outbox'));
+    return operation;
+  });
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
@@ -259,6 +300,32 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     hasProjectChanges:projectId=>projectChanges(db,projectId,owner.authorize,owner.belongsToProject,serial),
     inspectReceive(event,options){return replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,event.key,event.value);const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent,owned);owner.authorize();return decision.kind;
+    });},
+    inspectRejectedUpload(key,operationId,current){return replicaTransaction(db,()=>{
+      const attempt=rejectedUpload(key,operationId,current);owner.authorize();
+      return !!attempt&&!attempt.accepted&&!attempt.newer;
+    });},
+    reconcileRejectedUpload(key,operationId,current){return replicaTransaction(db,()=>{
+      const attempt=rejectedUpload(key,operationId,current);
+      if(!attempt)return false;
+      if(attempt.accepted&&current){adapter.acknowledge(key,operationId,current.revision);return false;}
+      if(attempt.newer){
+        // Unfreeze only this refused operation. The newer state and its journal prefix are still pending.
+        db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
+        owner.authorize();return false;
+      }
+      const local=read(key),value=current?.value??null;
+      if(canonical(local)!==canonical(attempt.frozen.value))throw syncError('conflict','sync.state_changed',{sync_key:key});
+      if(canonical(local)!==canonical(value)){
+        db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)')
+          .run(key,'remote',serial.write(local,key,'recovery_local'),serial.write(current,key,'recovery_remote'));
+        apply({key,value},true);
+      }
+      db.prepare('DELETE FROM replica_changes WHERE key=? AND seq<=?').run(key,attempt.through);
+      db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
+      db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(key);
+      if(current)setHead(current);
+      owner.authorize();return true;
     });},
     acknowledge(key,operationId,revision){replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,key);if(!Number.isSafeInteger(revision)||revision<1)throw syncError('invalid','sync.receipt_revision_invalid');
@@ -270,20 +337,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);settleReassert(key,Number(out.through_seq));settleDeletion(key,mutation.value);
       db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=MAX(revision,excluded.revision)').run(key,revision);owner.authorize();
     });},
-    next(options) { return replicaTransaction(db,()=>{
-      owner.authorize();
-      const eligible=(row:Record<string,SQLOutputValue>)=>!options?.excludeKeys?.includes(String(row.key))&&owner.canUpload?.(String(row.key))!==false;
-      const frozen=db.prepare('SELECT key,operation FROM replica_outbox WHERE key NOT IN (SELECT key FROM replica_conflicts) ORDER BY through_seq').all().find(row=>eligible(row)&&(!options?.deletionsOnly||(serial.read(row.operation,String(row.key),'outbox') as SyncMutation).value===null));
-      if(frozen){const mutation=serial.read(frozen.operation,String(frozen.key),'outbox') as SyncMutation;read(mutation.key,()=>mutation.value);return mutation;}
-      const row=db.prepare(`SELECT key,MAX(seq) AS seq FROM replica_changes WHERE key NOT IN (SELECT key FROM replica_conflicts) AND key NOT IN (SELECT key FROM replica_outbox) GROUP BY key ORDER BY MIN(seq)`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||read(String(row.key))===null));
-      if(!row)return null;
-      const key=String(row.key),seq=Number(row.seq);
-      const device=String(db.prepare('SELECT device FROM replica_state WHERE id=1').get()!.device);
-      const operation:SyncMutation={operationId:`${device}:${seq}`,key,base:head(key),value:read(key)};
-      owner.authorize();
-      db.prepare('INSERT INTO replica_outbox VALUES (?,?,?)').run(key,seq,serial.write(operation,key,'outbox'));
-      return operation;
-    }); },
+    next:options=>next(options),
+    nextConflictedUpload:excludeKeys=>next({excludeKeys},true),
     receive(event,options) { replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,event.key,event.value);
       const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent,owned);

@@ -5,6 +5,7 @@ import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog, knowledgeCutPieces, knowledgeRef, locateSections, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeLocateDraftInput, openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 

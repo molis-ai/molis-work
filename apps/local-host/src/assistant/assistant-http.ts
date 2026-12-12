@@ -79,6 +79,8 @@ import { workPermissionHttp } from "./assistant-work-permission-http.js";
 import { handleAssistantSurfaceHttp } from "./assistant-surface-http.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
+import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "../team-page-drafts.js";
+import { markSyncUnchanged } from "../web-http.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
@@ -500,10 +502,21 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
   ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }, accountCurrent?: () => void): Promise<boolean> {
   const policyControl = authorizationSettingsControl(request, response, ports.localHost, accountCurrent);
   const requestControl = webEffectControl(request, response, ports.localHost, accountCurrent);
+  const composerDraft = url.pathname === "/api/assistant/composer-draft";
   // Uploads carry base64. Sending can carry a complete unsaved Pages draft, including UTF-8 and JSON escaping.
   const carriesMaterial = url.pathname.endsWith("/api/assistant/attachments") || url.pathname.endsWith("/api/assistant/send");
-  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: carriesMaterial ? 11_500_000 : 400_000,
+  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : carriesMaterial ? 11_500_000 : 400_000,
     async handle({ method, pathname, body }) {
+      if (composerDraft) {
+        const project = ports.projectRef;
+        if (method !== "POST" || !project || project.project_id === PERSONAL_SPACE_PROJECT_ID) return null;
+        if (!body || Array.isArray(body) || Object.keys(body).some(key => !["key", "value", "expected", "typedBase"].includes(key)))
+          throw assistantErrors.invalid("草稿无效");
+        markSyncUnchanged(response);
+        policyControl.assertCurrent();
+        return { status: 200, body: teamPageDraft(ports.homeDirectory,
+          { actor_id: WEB_ACTOR, plugin_id: "assistant", install_id: ASSISTANT_INSTALL_ID, project_id: project.project_id }, body) };
+      }
       const { service, store, surroundings } = assistantServiceFor(ports);
       const pagePartition = () => service.partitionOf(ports.projectRef);
       const parts = pathname.slice("/api/assistant/".length).split("/").map(decodeURIComponent);
@@ -648,7 +661,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       return { status: 200, body: written.result };
     },
     // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
-    write: (response, result) => writeDrawn(ports, response, result),
+    write: composerDraft ? writeNativePluginJsonResponse : (response, result) => writeDrawn(ports, response, result),
   });
 }
 

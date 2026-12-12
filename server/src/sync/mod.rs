@@ -12,6 +12,7 @@ mod policy;
 mod policy_store;
 mod protocol;
 mod quota;
+mod realtime;
 mod retention;
 mod round;
 mod routes;
@@ -19,10 +20,12 @@ mod schema;
 mod signed_identity;
 pub(crate) mod team;
 mod team_assets;
+pub(crate) use team::{Team, team_space_id};
+pub(crate) use team_assets::CATALOG;
 
 /// D1 may put the trigger message on either the exception or its cause. A binding
 /// in another JS realm can also return an exception without a local Error prototype.
-fn d1_message(error: &worker::Error) -> String {
+pub(crate) fn d1_message(error: &worker::Error) -> String {
     use wasm_bindgen::JsValue;
     use worker::js_sys::Reflect;
     let value: &JsValue = match error {

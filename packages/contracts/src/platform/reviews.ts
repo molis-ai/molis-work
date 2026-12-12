@@ -144,7 +144,7 @@ export interface ReviewRequest {
   readonly target: ReviewTarget;
   readonly summary: string;
   readonly requirements: readonly ReviewRequirement[];
-  readonly approver: { readonly kind: "person"; readonly actor_id?: string };
+  readonly approver: { readonly kind: "person"; readonly actor_id?: string; readonly minimum_people?: number };
   readonly choices: readonly {
     readonly id: string;
     readonly label: OwnedTextRef;

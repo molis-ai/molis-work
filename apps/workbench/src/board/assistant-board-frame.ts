@@ -12,6 +12,7 @@ import {
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT, ATTENTION_FACTORY_SCRIPT, renderWorkbenchBar, WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { catalogInlinePageText } from "./board-text.js";
+import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
 import type { AssistantBoardSamples } from "./assistant-board-samples.js";
 
 /**
@@ -71,7 +72,7 @@ export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions,
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-workbench.css">
   ${appearanceHead(appearance)}
-  <style>${FRAME_STYLES}</style>
+  <style>${FRAME_STYLES}${CATALOG_FRAME_SCROLL}</style>
 </head>
 <body class="immersive-workbench mw-asst-page">
   ${renderIconSprite()}

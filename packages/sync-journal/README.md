@@ -14,6 +14,8 @@
 
 `next({deletionsOnly:true})` 供满额同步挑选独立删除，其他记录继续排队。已冻结的正向 operation 不变形，不借较新的本机编辑改写不确定的请求；新的变化在原回执确认后再生成下一份 operation。筛选不清日志、不推进游标、不跨 owner 判断是否删除。
 
+`nextConflictedUpload` freezes a held operation for trusted policy inspection. `reconcileRejectedUpload` compares that exact frozen operation with the verified current head under the owner's authorization and transaction. It keeps newer journal entries, seals the discarded owner value through the existing recovery serializer, and preserves the download cursor. A point-read rollback does not call the owner's acknowledged-deletion hook.
+
 `hasReplicaBodies` 检查该技术日志的待发送、冲突及恢复正文是否仍存在，供可信密钥 owner 使用，不解密或创建业务数据。
 
 ## 开发要求

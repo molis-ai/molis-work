@@ -29,7 +29,7 @@ export function carryKeptVersions(home: string, object: { readonly kind: string;
       const rows = fixedVersionRows(targetDb as unknown as FixedVersionsDatabase);
       targetDb.exec("BEGIN IMMEDIATE");
       try {
-        for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert(version);
+        for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert({ ...version, local_refs_json: null });
         // One pinned there before these arrived took a number they already had.
         rows.renumber(object.kind, object.id);
         targetDb.exec("COMMIT");

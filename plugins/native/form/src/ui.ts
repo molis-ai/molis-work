@@ -100,7 +100,6 @@ export function renderFormWorkbench(_model: FormUiModel): string {
         </details>
       </div>
       <p class="form-status-note" data-form-note role="status" aria-live="polite" hidden></p>
-      <p class="form-status-note" data-form-publication-note hidden></p>
       <div class="form-workspace" data-form-pane="editor">
         <div class="form-identity">
           <label class="form-field">${uiText("form.field.title")}<input class="mw-input" data-form-title autocomplete="off"></label>

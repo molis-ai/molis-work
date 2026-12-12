@@ -1,5 +1,5 @@
 import { syncRefusal } from './fixtures/sync-refusal.js';
-import {openDatasetStore, openFormStore, openLingguangStore, openPptStore} from "./fixtures/plugin-sync-stores.js";
+import {openDatasetStore, openFormStore, openLingguangStore, openPptStore, ownerSyncFixture} from "./fixtures/plugin-sync-stores.js";
 import {partitionLibraryFile} from "./fixtures/plugin-home-stores.js";
 interface TestEnvelope {spaceId:string;record:Record<string,unknown>;children:Record<string,Record<string,unknown>[]>}
 import type {TestContext} from "node:test";
@@ -15,7 +15,7 @@ import type {SyncEvent,SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/
 import {FormStore} from '@molis-ai/molis-work-plugin-form';
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
-import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { createPptPlugin, PPT_DATABASE, PPT_PLUGIN_ID, PptStore } from "@molis-ai/molis-work-plugin-ppt";
 
 
 
@@ -100,25 +100,19 @@ test('Lingguang restores completed conversation turns, ordering and workflow ide
   a.discard([spark.id]);f.send(ra,rb);assert.equal(b.get(spark.id).status,'discarded');assert.equal(rb.next(),null);
 });
 
-function storedPublication(file: string, table: "datasets" | "presentations", id: string, value: { revision: number } | { artifact: string }): void {
-  const db = new DatabaseSync(file);
-  try {
-    if ("revision" in value) {
-      // Original disk state retained by a build interrupted between its separate writes.
-      db.prepare(`UPDATE ${table} SET publication_pending_json=? WHERE id=?`).run(JSON.stringify({ version: 1, source_version: value.revision, actor_id: "alice" }), id);
-    } else {
-      db.prepare(`UPDATE ${table} SET publication_pending_json=NULL, artifact_id=?, artifact_version=1, version=version+1 WHERE id=?`).run(value.artifact, id);
-    }
-  } finally { db.close(); }
-}
-
-test('Publication is never transferred or overwritten, and missing fixed artifacts wait then retry',t=>{
-  const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
-  const p=a.create({});
-  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: p.version });assert.throws(()=>ra.next(),syncRefusal('sync.publication_pending'));
-  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { artifact: 'ppt-'+p.id });f.ready(false);f.send(ra,rb);assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.get(p.id),/找不到/);
-  f.ready(true);rb.retryWaiting!();assert.equal(b.get(p.id).artifact_version,1);assert.equal(rb.counts().conflicts,0);
-  storedPublication(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: b.get(p.id).version });a.update(p.id,{title:'远端改动'});f.send(ra,rb);assert.equal(rb.counts().conflicts,1);assert.throws(()=>rb.resolve(rb.conflicts()[0]!.key,'remote'),syncRefusal('sync.publication_pending'));assert.ok(b.get(p.id).publication_pending);
+test("PPT sync delivers slides and colors independently of fixed versions", t => {
+  const f = fixture(t), a = f.open(openPptStore, 0), b = f.open(openPptStore, 1);
+  const ra = a.replica(f.context), rb = b.replica(f.context);
+  const { id } = a.create({ title: "稿件" });
+  const edited = a.update(id, { slides: [{ title: "计划", notes: "讲者备注", bullets: ["一", "二"] }], color_primary: "#abc123" });
+  f.ready(false);
+  f.send(ra, rb);
+  assert.deepEqual(rb.conflicts(), []);
+  assert.deepEqual(b.get(id).slides, edited.slides);
+  assert.equal(b.get(id).color_primary, "#abc123");
+  b.update(id, { title: "新标题" });
+  f.send(rb, ra);
+  assert.equal(a.get(id).title, "新标题");
 });
 
 test('Invalid fields, wrong space, cross-project collisions and oversized payloads do not partially apply',t=>{
@@ -168,15 +162,21 @@ test('SLIM-08 decision 105: fields this version does not know stay out of the li
 });
 
 test('Decision 105: a copy lacking declared fields keeps this device\'s values; a new record takes column defaults, and one without a required field waits as a conflict',t=>{
-  const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
+  const f = fixture(t), a = f.open(openPptStore, 0), ra = a.replica(f.context);
+  // Simulate a newer PPT receiver with a declared default. The current deck no longer has any defaulted publication columns.
+  const plugin = createPptPlugin();
+  const schema = PPT_DATABASE.schema.replace("color_primary TEXT NOT NULL", "color_primary TEXT NOT NULL DEFAULT '#123456'");
+  const receiver = ownerSyncFixture(f.homes[1]!, { ...plugin, manifest: { ...plugin.manifest, databases: { partition: { ...PPT_DATABASE, schema } } } }, "project");
+  t.after(() => receiver.close());
+  const b = new PptStore(receiver.sql, "project"), rb = receiver.replica(f.context);
   const p=a.create({title:'方案'});a.update(p.id,{description:'两台都有的说明'});f.send(ra,rb);
   a.update(p.id,{title:'新标题'});const m=ra.next()!,older=wire(m.value);delete older.record.description;delete older.record.color_primary;
   const revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:older});
   assert.deepEqual(rb.conflicts().map(c=>c.reason),[]);assert.deepEqual([b.get(p.id).title,b.get(p.id).description],['新标题','两台都有的说明']);
   // A record this device has never seen: columns with a default take it.
-  const q=a.create({title:'新稿'}),n=ra.next()!,fresh=wire(n.value);delete fresh.record.artifact_id;delete fresh.record.artifact_version;
+  const q=a.create({title:'新稿'}),n=ra.next()!,fresh=wire(n.value);delete fresh.record.color_primary;
   const second=f.nextRevision();ra.receive({...n,revision:second});rb.receive({...n,revision:second,value:fresh});
-  assert.equal(rb.counts().conflicts,0);assert.equal(b.get(q.id).artifact_version,0);
+  assert.equal(rb.counts().conflicts,0);assert.equal(b.get(q.id).color_primary,"#123456");
   // `description` is NOT NULL without a default: such a record is held, nothing of it written, and the full copy settles it.
   const r=a.create({title:'第三稿'});a.update(r.id,{description:'说明'});const o=ra.next()!,lacking=wire(o.value);delete lacking.record.description;
   const third=f.nextRevision();ra.receive({...o,revision:third});rb.receive({...o,revision:third,value:lacking});
@@ -252,13 +252,16 @@ test('Owner rollback rolls back child and root sync journal entries together',t=
   assert.equal(ra.next(),null);assert.notEqual(a.get(form.id).title,'never commit');
 });
 
-test('Dataset historical publication status is preserved as history, never resumed on the target',t=>{
-  const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
-  const d=a.create({}),file=partitionLibraryFile(f.homes[0]!,'project', DATASET_PLUGIN_ID);
-  storedPublication(file, 'datasets', d.id, { revision: d.version });const saved=a.saveVersion(d.id,'发布时快照');
-  storedPublication(file, 'datasets', d.id, { artifact: 'dataset-'+d.id });f.send(ra,rb);
-  assert.deepEqual(b.versionPage(d.id, {}).items[0],saved);assert.equal(b.get(d.id).publication_pending,undefined);
-  b.rollback(d.id,saved.id);assert.equal(b.get(d.id).publication_pending,undefined);
+test('Dataset snapshots can travel and roll back without waiting for the fixed-version collection', t => {
+  const f = fixture(t), a = f.open(openDatasetStore, 0), b = f.open(openDatasetStore, 1);
+  const table = a.create({ title: "初稿" });
+  const saved = a.saveVersion(table.id, "快照");
+  a.update(table.id, { title: "修改稿" });
+  f.ready(false);
+  f.send(a.replica(f.context), b.replica(f.context));
+  assert.equal(b.get(table.id).title, "修改稿");
+  assert.deepEqual(b.versionPage(table.id, {}).items, [saved]);
+  assert.equal(b.rollback(table.id, saved.id).title, "初稿");
 });
 
 test('Form rejects a tampered captured answer and a child ID owned by another form atomically',t=>{

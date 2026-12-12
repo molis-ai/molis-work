@@ -458,7 +458,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 `skills.body.read` 原样返回作者正文，包括 `~~project tracker` 等已声明的类别占位符。`connections` 在正文之外给出匹配的类别、占位符、可选账号和选择状态。在支持提问的工作中，多账号待选时还会有 `question_id`。账号显示名只作为本轮资料，不能拼回方法或用作授权。自动选择的文本预算同时计算正文与账号资料。
 
-用户选择重新提问时，先按会话、轮次和问题核对原卡已关闭。用 SDK 的 `questionDraftMaterial` 从已保存的卡片生成只读资料，启动时传 `reask: true`、`task: QUESTION_REASK.task`，把资料放在 `text_materials`。宿主选用 `system:agent-host/question.reask`。草稿未提交、未确认，不构成本人输入证明或授权。显示文字从词条读取，不能代替任务。
+重新提问只能在工作空闲时开启新的一轮。要是另一轮仍在运行，保留原草稿，等它结束后再试。不能把重新提问当作补充、打断、排队或回答。先按会话、轮次和问题核对原卡已关闭。用 SDK 的 `questionDraftMaterial` 从已保存的卡片生成只读资料，启动时传 `reask: true`、`task: QUESTION_REASK.task`，把资料放在 `text_materials`。宿主选用 `system:agent-host/question.reask`。草稿未提交、未确认，不构成本人输入证明或授权。显示文字从词条读取，不能代替任务。
 
 `agent.work_policies: true` 表示角色和委派角色使用宿主登记的五段可改写工作策略。宿主逐段解析，按完整主人和标识记录使用。插件无需复制它们，声明也不授予任务板或其他工具权限。
 

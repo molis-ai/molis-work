@@ -765,8 +765,6 @@ function checkSendRequest(body: Record<string, unknown>): void {
         if (body.written_by !== undefined && body.written_by !== "page") throw assistantErrors.invalid("written_by 只能是 page");
         if (body.target !== undefined && body.target !== "answer" && body.target !== "steer") throw assistantErrors.invalid("target 只能是 answer 或 steer");
         if (body.auto_skills !== undefined && body.auto_skills !== false) throw assistantErrors.invalid("auto_skills 只能是 false（这一轮不用自动技能）");
-        // A re-ask names a closed question of an existing work, and is not an answer: refused before any work is made or touched.
-        if (body.reask !== undefined && (!body.work_id || body.target === "answer" || body.about !== undefined)) throw assistantErrors.invalid("重新问只能用在已有的工作上，不能同时作为回答或指向一条输入");
         // A correction names the input it corrects, in a work that has one; it is a supplement, never an answer. Only the id's
         // shape is checked: the runtime keeps `about` as a pointer without looking it up (D34), so an id that is not one of this
         // session's inputs names nothing, and the receipt shows 「更早的一条」.

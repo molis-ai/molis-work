@@ -309,6 +309,8 @@ export class AssistantDispatch {
     assertRoundToAddress(Boolean(latest), intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("上一轮有结果未确认的操作，需要先核对", { action: "打开这项工作核对" });
+      // Never turn an unconfirmed draft or the translated button label into a supplement for another round.
+      if (intent?.reask) throw assistantErrors.state("请等当前一轮结束后再重新问，原来的草稿还在");
       const outcome = await this.inputs.deliver(intent?.answer_to ? await adapter.read(latest.ref) : latest, text, materials, context, { answer: control => inAssistantWorkEffect(adapter, inputEffect, () => adapter.control(latest.ref, control)), send: async input => {
           await authority.beforeStart?.();
           const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };

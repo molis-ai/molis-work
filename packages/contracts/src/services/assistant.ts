@@ -546,6 +546,7 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * refuses them (`assistant.state`).
    */
   delivery?: AgentSteerMode;
+  /** A new turn for a closed question on an idle work. It never steers, answers or queues behind another round. */
   reask?: AgentQuestionReask;
   /** `false`: 「这次不用技能」 (SKL-11) — the round this Send starts picks no Skill by itself; named ones still go. That round only; no setting changes. */ auto_skills?: false;
   /** Identifies the content of this attempt when recovering a lost Send with the same request_id. Echoed only for the attempt that claimed it. */

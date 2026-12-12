@@ -232,6 +232,10 @@ export class AssistantService {
    * outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
+    // D37. A re-ask starts a new round. Refuse mixed targets before claiming the request or touching a work.
+    if (input?.reask !== undefined && (!input.work_id || input.target !== undefined || input.about !== undefined || input.delivery !== undefined)) {
+      throw assistantErrors.invalid("重新问只能在已有工作上开始新的一轮，不能同时回答、补充或排队");
+    }
     const author = writtenBy ?? input?.written_by ?? (input?.reask !== undefined ? "host" : undefined);
     const text = input?.reask !== undefined ? readWorkbenchText("workbench.agent-question-card.ask-again", caller.reply_locale ?? this.ports.lastLocale?.()) : checkText(input?.text, "要发送的内容");
     if (input?.work_id && input.work_item_id !== undefined) assertSameWorkItem(this.store.get(this.actorId, input.work_id), workItemIdOf(input.work_item_id));
@@ -306,7 +310,7 @@ export class AssistantService {
       if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
       if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("请在原评论内继续这项讨论");
       if (created && input.executor_session_id) work = await adoptSession(this.store, this.actorId, work, await this.dispatcher.executorOf(work), input.executor_session_id, assertInput);
-      if (!writtenBy && !input.written_by && work.executor.kind === "assistant") {
+      if (!author && work.executor.kind === "assistant") {
         inputHold = this.continuations.begin(work, text, draftCurrent()); work = inputHold.work; savedDraft = work.draft_revision;
         const previous = stillCurrent; stillCurrent = () => inputHold!.current() && (!previous || previous());
       }

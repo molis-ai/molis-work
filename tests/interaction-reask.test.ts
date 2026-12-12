@@ -52,9 +52,11 @@ async function assistant(t: import("node:test").TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `interaction-reask-${name}-`));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const bodies: string[] = [];
+  let askNext = true;
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
-    return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的。");
+    if (askNext) { askNext = false; return reply({ name: "ask-user", input: ASKED }); }
+    return reply(undefined, "好的。");
   });
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
@@ -74,7 +76,7 @@ async function assistant(t: import("node:test").TestContext, name: string) {
     return { workId: sent.work.work_id, runId: view.rounds[0]!.run_id!, pending: view.rounds[0]!.awaiting_input[0]! };
   };
   const closed = (workId: string, pendingId: string) => until(async () => (await service.read(workId)).rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === pendingId && item.answerable === false), "the closed card");
-  return { bodies, service, store, asked, closed, reopen: async () => { await current.adapter.close(); current = await open(); } };
+  return { bodies, service, store, asked, closed, askNext() { askNext = true; }, reopen: async () => { await current.adapter.close(); current = await open(); } };
 }
 
 /** After 「请 AI 重新问」: the new round carried the question and the draft, marked; the old card stays closed and takes no answer. */
@@ -122,6 +124,32 @@ test("D5: a question a restart parked, its round closed instead of answered, is 
   await reasked(fixture, workId, runId, pending.pending_id);
 }));
 
+test("D37: a closed card cannot feed its unconfirmed draft into a different active round or its queue", { timeout: 60_000 }, t => inAssistantPage("ja", async () => {
+  const f = await assistant(t, "overlap");
+  const { workId, runId, pending } = await f.asked();
+  await f.reopen();
+  const old = (await f.service.recovery(workId)).rounds.find(round => round.run_id === runId)!;
+  await f.service.closeInterrupted(workId, { run_id: runId, version: old.version });
+  await f.closed(workId, pending.pending_id);
+  const draft = { n0: "never-confirmed-123" };
+  f.store.update("web-user", workId, null, { question_drafts: { [pending.pending_id]: draft } }, false);
+  const reask = { work_id: workId, written_by: "page" as const, text: "", reask: { run_id: runId, pending_id: pending.pending_id } };
+  for (const delivery of ["after-run", "interrupt", "next-boundary"] as const) {
+    await assert.rejects(f.service.send({ ...reask, request_id: randomUUID(), delivery }, { project_ref: project }), { code: "assistant.invalid" });
+  }
+  f.askNext();
+  const next = await f.service.send({ work_id: workId, request_id: randomUUID(), text: "別の相談" }, { project_ref: project });
+  const waiting = await until(async () => (await f.service.read(workId)).rounds.find(row => row.run_id === next.run_id && row.awaiting_input.length), "the other question");
+  const count = f.bodies.length;
+  await assert.rejects(f.service.send({ ...reask, request_id: randomUUID() }, { project_ref: project }), { code: "assistant.state" });
+  const after = await f.service.read(workId);
+  assert.deepEqual(after.rounds.find(row => row.run_id === next.run_id)?.awaiting_input, waiting.awaiting_input);
+  assert.equal(after.rounds.length, 2);
+  assert.equal(f.bodies.length, count);
+  assert.ok(!f.bodies.some(body => body.includes(draft.n0)));
+  assert.deepEqual(f.store.get("web-user", workId).question_drafts?.[pending.pending_id], draft);
+}));
+
 test("D5: re-asking an open question, or one that is not this work's, is refused and starts nothing", { timeout: 60_000 }, async t => {
   const fixture = await assistant(t, "refused");
   const { workId, runId, pending } = await fixture.asked();
@@ -149,7 +177,8 @@ test("D5: the HTTP send refuses a re-ask without a work, or one that is also an 
   const send = (body: object) => fetch(server.origin + "/api/assistant/send", { method: "POST", body: JSON.stringify({ request_id: randomUUID(), text: "", written_by: "page", ...body }),
     headers: { origin: server.origin, "content-type": "application/json", "x-molis-work-control-token": server.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
   const reask = { run_id: "run-1", pending_id: "p1" };
-  for (const body of [{ reask, scope: PERSONAL_SPACE_PROJECT_ID }, { reask, work_id: "w1", target: "answer" }, { reask, work_id: "w1", about: "input-1" }]) {
+  for (const body of [{ reask, scope: PERSONAL_SPACE_PROJECT_ID }, { reask, work_id: "w1", target: "answer" }, { reask, work_id: "w1", about: "input-1" },
+    { reask, work_id: "w1", target: "steer" }, { reask, work_id: "w1", delivery: "after-run" }]) {
     const refused = await send(body);
     assert.equal(refused.status, 400, JSON.stringify(body));
     assert.equal((await refused.json() as { code?: string }).code, "assistant.invalid");

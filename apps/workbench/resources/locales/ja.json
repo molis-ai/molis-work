@@ -9141,6 +9141,7 @@
     "workbench.discussion.quoting": "{author} を引用：{text}",
     "workbench.discussion.reply-quote": "引用",
     "workbench.discussion.sent-refresh-failed": "送信済みです。メッセージ一覧を更新できませんでした。",
+    "workbench.discussion.message-unavailable": "このメッセージは表示できません。",
     "workbench.discussion.request-failed": "送信できませんでした。もう一度お試しください。",
     "workbench.discussion.return-bottom": "下部の会話に戻す",
     "workbench.discussion.search-empty": "一致するメッセージはありません",

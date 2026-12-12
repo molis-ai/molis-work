@@ -69,3 +69,62 @@ test("Project discussion retries a lost acknowledgement once per message and ref
   assert.notEqual(ids[2], ids[3], "a new intentional send gets a fresh id");
   assert.deepEqual(await page.evaluate("readMessages()"), ["confirmed", "same content", "same content"]);
 });
+
+test("Project discussion locates the original beyond two pages and keeps the selected window until Latest", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate(`(async () => {
+    const post = (route, body) => imRequest(roomPath + route, {body:{client_id:crypto.randomUUID(),...body}});
+    const {message} = await post('/messages', {body:'original source'});
+    const {thread} = await post('/threads', {title:'Topic',source_message_id:message.id});
+    globalThis.sourceId = message.id;
+    globalThis.topicId = thread.id;
+    for (let i=1; i<=100; i++) await post('/messages', {body:'following ' + i});
+    await molisWorkDiscussion.openInBottom(thread.id);
+    await molisWorkDiscussion.dockRight();
+  })()`);
+  const latest = "[data-discussion-dock-latest]";
+  const jump = "[data-discussion-dock-jump-source]";
+  const stream = "document.querySelector('[data-discussion-dock-messages]')";
+  await page.click(jump);
+  await page.wait(`${stream}.querySelector('[data-highlight=true]')?.dataset.message === sourceId`);
+  assert.ok(await page.evaluate(`(() => {
+    const box = ${stream}.getBoundingClientRect(), row = ${stream}.querySelector('[data-message]').getBoundingClientRect();
+    return row.top >= box.top && row.bottom <= box.bottom;
+  })()`));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  assert.ok(await page.evaluate(`${stream}.querySelector('[data-message]').dataset.message === sourceId`));
+  await page.click(latest);
+  await page.wait(`${stream}.querySelectorAll('[data-message]').length === 50 && ${stream}.lastElementChild.textContent.includes('following 100')`);
+
+  // A late history request cannot overwrite the topic selected in the meantime.
+  await page.evaluate(`(async () => {
+    await molisWorkDiscussion.openInBottom(topicId);
+    await molisWorkDiscussion.dockRight();
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      const response = await imRequest(path, options);
+      if (path.includes('&before=')) {
+        await new Promise(resolve => { globalThis.releaseHistory = resolve; });
+        globalThis.returnedHistory = true;
+      }
+      return response;
+    }, imRequest);
+  })()`);
+  await page.click(jump);
+  await page.wait("!!globalThis.releaseHistory");
+  await page.evaluate("molisWorkDiscussion.openInBottom(topicId)");
+  await page.evaluate("releaseHistory()");
+  await page.wait("globalThis.returnedHistory");
+  assert.ok(await page.evaluate(`molisWorkDiscussion.target().threadId === topicId && !${stream}.querySelector('[data-highlight]')`));
+
+  await page.evaluate(`(async () => {
+    await molisWorkDiscussion.dockRight();
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      const result = await imRequest(path, options);
+      if (path.includes('&before=')) result.messages = result.messages.filter(m => m.id !== sourceId);
+      return result;
+    }, imRequest);
+  })()`);
+  await page.click(jump);
+  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.message-unavailable')");
+  assert.equal(await page.evaluate(`${stream}.querySelectorAll('[data-message]').length`), 50);
+});

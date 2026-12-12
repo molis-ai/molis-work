@@ -271,6 +271,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     unread: {},
     target: { kind: "main", threadId: "" },
     messages: [],
+    before: null,
+    locate: "",
     sourceMessage: null,
     quote: null,
     subjects: [],
@@ -463,7 +465,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
 
   const paintStream = (scrollEl, emptyEl, latestBtn) => {
     if (!scrollEl) return;
-    const wasFollowing = scrollEl.dataset.follow !== "detached";
+    const wasFollowing = state.before === null && scrollEl.dataset.follow !== "detached";
     const prevTop = scrollEl.scrollTop;
     const existing = new Map([...scrollEl.querySelectorAll(":scope > [data-message]")].map((node) => [node.dataset.message, node]));
     if (emptyEl) emptyEl.hidden = state.messages.length > 0 || Boolean(state.error);
@@ -588,7 +590,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       if (state.quote) dockQuoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body });
     }
     const dockInput = document.querySelector("[data-discussion-dock-input]");
-    if (dockInput && document.activeElement !== dockInput && dockInput.dataset.draftFor !== draftKey()) {
+    if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
       dockInput.value = readDraft();
       dockInput.dataset.draftFor = draftKey();
       dockInput.toggleAttribute("data-draft-kept", true);
@@ -632,30 +634,60 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     } catch { if (lastRead.get(key) === last.id) lastRead.delete(key); }
   };
 
+  const highlight = (id) => {
+    for (const node of document.querySelectorAll('.mw-disc-scroll > [data-message="' + CSS.escape(id) + '"]')) {
+      node.dataset.highlight = "true";
+      if (node.checkVisibility()) node.scrollIntoView({ block: "center" });
+      setTimeout(() => { delete node.dataset.highlight; }, 1800);
+    }
+  };
+
   const refreshMessages = async () => {
     if (!state.room) return;
-    const mine = ++state.seq;
-    const threadId = state.target.threadId;
-    const [page, readState, threadState] = await Promise.all([
-      imApi(roomPath(threadId) + "/messages?limit=50"),
-      imApi("/rooms/" + encodeURIComponent(state.room.id) + "/read").catch(() => null),
-      threadId ? imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads/" + encodeURIComponent(threadId)).catch(() => null) : Promise.resolve(null),
-    ]);
-    if (mine !== state.seq) return;
-    state.error = "";
-    state.retryRefresh = false;
-    state.messages = page?.messages || [];
-    if (readState?.unread) state.unread = readState.unread;
-    state.sourceMessage = threadState?.context?.at(-1) || null;
-    paintAll();
-    const visible = state.bottomActive || (state.dockedRight && document.body?.dataset.sideOpen === "true");
-    if (visible && state.messages.length) void markRead();
+    const mine = ++state.seq, key = draftKey();
+    const current = () => mine === state.seq && key === draftKey();
+    const threadId = state.target.threadId, locate = state.locate;
+    const path = roomPath(threadId) + "/messages?limit=50";
+    const read = before => imApi(path + (before === null ? "" : "&before=" + encodeURIComponent(before)));
+    let before = state.before;
+    try {
+      const [initial, readState, threadState] = await Promise.all([
+        read(before),
+        imApi("/rooms/" + encodeURIComponent(state.room.id) + "/read").catch(() => null),
+        threadId ? imApi(roomPath(threadId)).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (!current()) return;
+      // Keep only the matching window. Background refreshes use the same cursor until "Latest".
+      let page = initial;
+      while (locate && !page.messages.some(m => m.id === locate) && page.has_more) {
+        const next = page.next_before;
+        if (next == null || (before !== null && next >= before)) break;
+        before = next;
+        page = await read(before);
+        if (!current()) return;
+      }
+      const missing = locate && !page.messages.some(m => m.id === locate);
+      state.locate = "";
+      state.before = missing ? null : before;
+      state.messages = (missing ? initial : page).messages;
+      state.error = missing ? say("message-unavailable") : "";
+      state.retryRefresh = false;
+      if (readState?.unread) state.unread = readState.unread;
+      state.sourceMessage = threadState?.context?.at(-1) || null;
+      paintAll();
+      if (locate && !missing) highlight(locate);
+      const visible = state.bottomActive || (state.dockedRight && document.body?.dataset.sideOpen === "true");
+      if (visible && state.before === null && state.messages.length) void markRead();
+    } catch (error) {
+      if (current()) throw error;
+    }
   };
 
   const refreshRoom = async () => {
     if (!state.room) return;
-    const info = await imApi("/rooms/" + encodeURIComponent(state.room.id));
-    state.error = "";
+    const room = state.room.id, project = projectId();
+    const info = await imApi("/rooms/" + encodeURIComponent(room));
+    if (room !== state.room?.id || project !== projectId()) return;
     state.room = info.room || state.room;
     state.members = info.members || [];
     state.threads = info.threads || [];
@@ -730,6 +762,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       state.members = [];
       state.threads = [];
       state.unread = {};
+      state.seq++;
+      state.before = null;
+      state.locate = "";
       state.messages = [];
       state.sourceMessage = null;
       state.quote = null;
@@ -768,13 +803,25 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     return state.booting;
   };
 
-  const selectTarget = async (threadId) => {
+  const selectTarget = async (threadId, messageId = "") => {
     const nextId = threadId || "";
     const changed = state.target.threadId !== nextId;
     state.target = { kind: nextId ? "thread" : "main", threadId: nextId };
-    if (changed) state.quote = null;
+    const target = state.target;
+    state.seq++;
+    state.before = null;
+    state.locate = messageId;
+    for (const stream of document.querySelectorAll("[data-discussion-messages], [data-discussion-dock-messages]")) stream.dataset.follow = "following";
+    if (changed) {
+      state.quote = null;
+      state.messages = [];
+      state.sourceMessage = null;
+      paintAll();
+    }
     try {
-      if (await ensureReady()) await refreshMessages();
+      const ready = await ensureReady();
+      if (target !== state.target) return;
+      if (ready) await refreshMessages();
       else paintAll();
     } catch (error) {
       setError(errorText(error));
@@ -830,6 +877,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
         if (state.quote === quote) state.quote = null;
         state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
         setError("");
+        state.locate = "";
+        state.before = null;
         paintAll();
         reloadAfterSend();
       }
@@ -838,15 +887,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     return entry.pending;
   };
 
-  const jumpToSource = async () => {
-    const srcId = state.sourceMessage?.id;
-    if (!srcId) return;
-    await selectTarget("");
-    for (const node of document.querySelectorAll('[data-message="' + CSS.escape(srcId) + '"]')) {
-      node.dataset.highlight = "true";
-      node.scrollIntoView({ block: "center" });
-      setTimeout(() => { delete node.dataset.highlight; }, 1800);
-    }
+  const jumpToSource = () => {
+    if (state.sourceMessage?.id) return selectTarget("", state.sourceMessage.id);
   };
 
   const bindScroll = (scrollEl, latestBtn) => {
@@ -854,11 +896,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     scrollEl.dataset.discScrollBound = "1";
     scrollEl.addEventListener("scroll", () => {
       const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-      const following = gap <= 48;
+      const following = state.before === null && gap <= 48;
       scrollEl.dataset.follow = following ? "following" : "detached";
-      if (following && latestBtn) latestBtn.hidden = true;
+      if (latestBtn) latestBtn.hidden = following;
     }, { passive: true });
     latestBtn?.addEventListener("click", () => {
+      if (state.before !== null) { void selectTarget(state.target.threadId); return; }
       scrollEl.dataset.follow = "following";
       scrollEl.scrollTop = scrollEl.scrollHeight;
       latestBtn.hidden = true;
@@ -937,7 +980,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
           const rows = (res?.items || []).map((m) => {
             const b = el("button", "mw-disc-topic-item", (m.author?.display_name || "") + ": " + (m.body || ""));
             b.type = "button";
-            b.addEventListener("click", () => { void selectTarget(m.thread_id || ""); searchResults.hidden = true; });
+            b.addEventListener("click", () => { void selectTarget(m.thread_id || "", m.id); searchResults.hidden = true; });
             return b;
           });
           if (res?.next_cursor) {

@@ -10,6 +10,10 @@ export const answers = { type: "object", additionalProperties: text } as const;
 
 export const createInput = object({ title: text }, []);
 export type FormCreate = InferActionInput<typeof createInput>;
+/**
+ * `read_version` is the form version the page or tool read; a question list saved with it keeps what was added or changed after it.
+ * `edited` names the questions the person added or changed since that read; without it, every sent question that differs counts.
+ */
 export const updateInput = object({ ...identity, read_version: version, edited: array(text), title: text, description: text, questions: array(questionInput) }, ["id"]);
 export type FormUpdate = InferActionInput<typeof updateInput>;
 export const submitInput = object({ ...identity, answers, request_id: { ...id, maxLength: 200 }, source: { enum: ["preview", "fill"] } }, ["id", "answers"]);

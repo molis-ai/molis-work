@@ -9,6 +9,10 @@ export const slideFields = { id: text, ...outlineSlide.properties, order: { type
 
 export const createInput = object({ title: text }, []);
 export type PptCreate = InferActionInput<typeof createInput>;
+/**
+ * `read_version` is the deck version the page or tool read; slides saved with it keep what was added or changed after it.
+ * `edited` names the slides the person added or changed since that read; without it, every sent slide that differs counts.
+ */
 export const updateInput = object({ ...identity, read_version: version, edited: array(text), title: text, description: text, color_primary: color, color_background: color, color_text: color,
-    slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]);
+  slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]);
 export type PptUpdate = InferActionInput<typeof updateInput>;

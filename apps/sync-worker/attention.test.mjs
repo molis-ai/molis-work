@@ -1,5 +1,5 @@
-import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
 import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
+import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -29,7 +29,7 @@ test('PCSYNC-01/11/15/22 Inbox dispositions use actual Host registry and Rust/D1
  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:p.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('inbox'),actor_id:'alice'});});
  // The person turned Inbox on in each Home (batch 113 P3): its connections:use is agreed as that enable records it, which writing the
  // catalog directly does not, or Inbox does not start.
- for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,['inbox']);
+ for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,[builtinPluginUuid('inbox')]);
  const runtimes=await Promise.all(homes.map(home=>runtimePersonalSync(home,space,check,{accessToken:async()=>'alice',authOrigin:'https://auth.example.test'})));t.after(async()=>{try{for(const runtime of runtimes)await runtime.close();}finally{rmSync(root,{recursive:true,force:true});}});const clients=runtimes.map(runtime=>runtime.sync);t.after(()=>clients.forEach(c=>c.close()));
  await Promise.all(clients.map(client=>client.refreshCatalog()));
  const selected=clients[0].status().collections.find(row=>row.selection.collection_id==='attention');assert.ok(selected,JSON.stringify(clients[0].status()));assert.equal(clients[0].policy().selections.length,0,'new collection does not grant consent');

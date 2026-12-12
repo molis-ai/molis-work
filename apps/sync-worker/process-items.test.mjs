@@ -47,7 +47,9 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
     project: catalog.listProjects().find(row => row.project_id === project.project_id),
     plugins: catalog.listProjectPlugins(project.project_id),
   }));
-  assert.ok(received.project); assert.equal(received.plugins.includes(codingManifest.plugin_uuid), false, 'process items never turn the producing plugin on');
+  assert.ok(received.project);
+  assert.ok(!received.plugins.includes(codingManifest.plugin_uuid));
+  assert.ok(!received.plugins.includes('artifacts'));
   const target = new LocalProjectDatabase(received.project.database_path); t.after(() => target.close());
   const restored = openProjectVersionStores(target);
   assert.deepEqual(restored.processItems.query.getArtifactVersion(project.project_id, { artifact_id: id, version: 1 }).payload, { text });

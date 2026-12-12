@@ -1,5 +1,4 @@
 import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
-import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import {feedManifest} from '@molis-ai/molis-work-plugin-feed';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,14 +17,14 @@ test('PCSYNC-01/11/17/22 Source descriptions use actual Host registry and Rust/D
  const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(n=>join(root,n));homes.forEach(h=>ensureStorageSpace(h,space));
  const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
  t.after(()=>{for(const [name,value]of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(value===undefined)delete process.env[name];else process.env[name]=value;});t.mock.method(globalThis,'fetch',cloud.transport);
- const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Portable source project',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return project;});
+ const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Portable source project',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:feedManifest.plugin_uuid,actor_id:'alice'});return project;});
  const source=new LocalProjectDatabase(p.database_path);t.after(()=>source.close());const sourceFeedDb=feedDatabaseOf(source.db,p.project_id),owner=new SourcesModule(fromProjectConnection(sourceFeedDb)),now='2026-10-18T00:00:00.000Z';
  const record={project_id:p.project_id,source_id:'saved-source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:'Saved source',description:'Business description',status:'active',enabled:true,origin:'molis_work',config:{connection_id:'never-share-device-connection'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:null},connection_ref:'never-share-device-reference',account_label:'Never share account label',last_sync_at:null,last_outcome:null,last_error_code:null,imported_at:now,updated_at:now};
  // A realistic retained status history makes the selected owner graph use common JSON/R2 content chunks.
  for(let n=0;n<600;n++)owner.commands.save({...record,description:'Saved description '+n});
  // The other device explicitly opens the known project before passive synchronization discovery.
- await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{await c.ensureSyncedProject({project_id:p.project_id,display_name:p.display_name,actor_id:'alice'},()=>{});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});});
- for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,['feed']);
+ await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{await c.ensureSyncedProject({project_id:p.project_id,display_name:p.display_name,actor_id:'alice'},()=>{});c.addProjectPlugin({project_id:p.project_id,plugin_id:feedManifest.plugin_uuid,actor_id:'alice'});});
+ for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,[feedManifest.plugin_uuid]);
  for(const home of homes)runtimes.push(await runtimePersonalSync(home,space,()=>{},{authOrigin:'https://auth.example.test',accessToken:async()=>'alice'}));
  const clients=runtimes.map(runtime=>runtime.sync);
  const select=id=>{const collection=feedManifest.sync.collections.find(row=>row.id===id);assert.ok(collection);return {plugin_uuid:feedManifest.plugin_uuid,collection_id:id};};

@@ -6,15 +6,16 @@ import type { IntegrationReceipt, PreparedPlan, RuntimeIntegrationPlan, RuntimeI
 import { replaceTextFile, restoreTextSnapshot, textWriteMatches } from "./runtime-installation-files.js";
 import { changeMcpClientCredential } from "../mcp-client-credentials.js";
 
-// The resident host has one process; confirmations from separate service objects share this target queue.
+// A configuration can be shared by two Homes, and one Home's receipt can move between two configuration paths.
 const confirmations = new Map<string, Promise<unknown>>();
 
-export async function serializeRuntimeConfirmation<T>(target: string, apply: () => Promise<T>): Promise<T> {
-  const previous = confirmations.get(target);
-  const pending = (previous ?? Promise.resolve()).catch(() => undefined).then(apply);
-  confirmations.set(target, pending);
+export async function serializeRuntimeConfirmation<T>(targets: readonly string[], apply: () => Promise<T>): Promise<T> {
+  const pending = Promise.allSettled(targets.map(target => confirmations.get(target))).then(apply);
+  for (const target of targets) confirmations.set(target, pending);
   try { return await pending; }
-  finally { if (confirmations.get(target) === pending) confirmations.delete(target); }
+  finally {
+    for (const target of targets) if (confirmations.get(target) === pending) confirmations.delete(target);
+  }
 }
 
 interface ApplyPorts {

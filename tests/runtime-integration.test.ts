@@ -314,6 +314,51 @@ test("runtime integration follows the registered Codex and OpenCode roots from d
   });
 });
 
+test("M14: a copied configuration needs confirmation at its new location, and the old removal loses ownership", async () => {
+  await withFixture(async fixture => {
+    const first = join(fixture.directory, "first"), second = join(fixture.directory, "second");
+    const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome, runtimeExecutables: { codex: null } };
+    const old = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: first }, validateConnection: () => true });
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const moved = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: second },
+      validateConnection: async () => { entered.resolve(); await release.promise; return true; } });
+    const confirm = (service: RuntimeIntegrationService, plan: { plan_id: string }) =>
+      service.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "confirmed" });
+    const a = join(first, "config.toml"), b = join(second, "config.toml");
+    const receipt = join(fixture.home, "runtime-integrations", "codex.json");
+    await mkdir(first);
+    await writeFile(a, 'model = "keep"\n');
+    assert.equal((await confirm(old, await old.prepare("codex", "connect"))).status, "connected");
+    const removeA = await old.prepare("codex", "remove");
+    const installed = await readFile(a), previous = await readFile(receipt);
+    await mkdir(second);
+    await writeFile(b, installed);
+    assert.equal((await moved.detect("codex")).connection_state, "needs_repair");
+    assert.equal((await moved.prepare("codex", "remove")).status, "conflict");
+    const plan = await moved.prepare("codex", "connect");
+    assert.equal(plan.status, "ready");
+    assert.deepEqual(plan.changes.map(change => change.kind), ["ownership_receipt"]);
+    assert.ok(plan.changes[0].after.includes(b));
+    assert.deepEqual(await readFile(receipt), previous);
+    assert.deepEqual(await readFile(b), installed);
+    const repairing = confirm(moved, plan);
+    await Promise.race([entered.promise, repairing]);
+    const removing = confirm(old, removeA);
+    release.resolve();
+    assert.equal((await repairing).status, "connected");
+    assert.equal((await removing).status, "stale");
+    assert.equal((await confirm(moved, plan)).status, "already_connected");
+    assert.equal((await moved.detect("codex")).connection_state, "connected");
+    assert.equal((await old.detect("codex")).connection_state, "needs_repair");
+    assert.deepEqual(await readFile(b), installed);
+    assert.equal(JSON.parse(await readFile(receipt, "utf8")).config_path, b);
+    assert.equal((await confirm(moved, await moved.prepare("codex", "remove"))).status, "removed");
+    assert.doesNotMatch(await readFile(b, "utf8"), /molis-work/);
+    assert.match(await readFile(b, "utf8"), /keep/);
+    assert.deepEqual(await readFile(a), installed);
+  });
+});
+
 test("Codex App user data is sufficient detection when no codex CLI is on PATH", async () => {
   await withFixture(async (fixture) => {
     await mkdir(join(fixture.userHome, ".codex"), { recursive: true });

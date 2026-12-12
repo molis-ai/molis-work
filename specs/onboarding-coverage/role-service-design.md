@@ -68,7 +68,7 @@ CREATE TABLE character_adoptions (           -- 模板采用回执：同键重�
 | `characters.versions.restore@1`（新） | 两支闭合：原件 `{ version: PersonalCharacterVersionRef, expected_revision: number }`；成员 `{ version: ProjectCharacterVersionRef, expected_revision: string, expected_original_version }` → `{ role }` | 存成新的一版，不盖掉之后的修改；历史上跟随的节如今取不到当时内容时，在项目里覆盖该节还原（合同 §2 表） |
 | `characters.defaults.set@1`（新） | `CharacterDefaultSelection` → `{ defaults }` | 个人层只收个人原件，项目层收成员、助理或 `null`（沿用） |
 | `characters.roles.resolve@1`（新，查询） | `{ selection?: CharacterTaskSelection }` → `{ effective, selection, title? }` | 任务开始时调用一次：给有效值、要存在任务上的稳定选择（`CharacterTaskSelection`）和标题；不给正文（插件不需要角色的指令）；本次另选不能用时拒绝并说原因 |
-| `characters.kit.report@1`（改） | 不变 | 能力包目录的「你的角色」：每个原件一条（作用范围 Home，用量 = 几个项目在用），本项目每个成员一条（作用范围本项目，来源写跟随／改过哪一节，版本 `member_version`）；来源字段沿 `kit-report` 现有的 `role` 引用，不改合同 |
+| `characters.kit.report@1`（改） | 不变 | 能力包目录的「你的角色」：每个原件一条（作用范围 Home），本项目每个成员一条（作用范围本项目，版本 `member_version`）；不报说明那行小字（用户 2026-12-12 定：原来的「几个项目在用」「本项目改过：…」是拼好的中文，换语言也显示中文，去掉）；来源字段沿 `kit-report` 现有的 `role` 引用，不改合同 |
 | `characters.usages@1`（改） | 不变 | 某个能力在哪些角色里被用：读原件当前版本和本项目成员的有效内容，不再读发布物 |
 
 `characters.list@1` 与 `characters.runnable@1` 删去（合同阶段一，一个 PR 改完消费者）：它们只服务「先发布、再按发布物选」，新的选法由 `roles.list`／`roles.resolve` 给。`characters.publish@1` 保留，作用改述为「把当前原件存进成果库」。`characters.launch@1`、`execution@1`、`publications.file@1` 用发布物运行本机 Agent，属于本机运行的高级路径，照旧。
@@ -154,6 +154,6 @@ CREATE TABLE character_adoptions (           -- 模板采用回执：同键重�
 | ROLE-11 | 别的项目或别人的成员、版本引用一律拒绝（`S-character-role-scope`）；选角色不扩权：超出执行方式的工具在选择时就标不能选、开始时拒绝 |
 | ROLE-12 | 模板采用：新建与复用、同请求重放原回执、复用使原创建者的解除凭据失效、并发解除与复用只有一个成功（RSC-C03 运行时部分） |
 | ROLE-13 | 一次 `roles.list` 给出选择器与设置页要的全部；开始任务只一次 `roles.resolve`（调用次数） |
-| ROLE-15 | 能力包目录读到原件（Home、几个项目在用）与本项目成员（本项目、跟随／改过哪一节）；`usages` 按有效内容报 |
+| ROLE-15 | 能力包目录读到原件（Home）与本项目成员（本项目），不带说明小字；`usages` 按有效内容报 |
 | ROLE-16 | 调用方不能钉版本：停用的角色开新会话被拒；同一会话沿用上一轮的版本；成员引用与原件不配对被拒（`S-character-role-scope`） |
 | ROLE-14 | [界面] 选择器、项目设置、全局设置、抽屉照方案 C 定样，三宽、中英、深浅，键盘与焦点照 README 的焦点规则；本人看实物验收 |

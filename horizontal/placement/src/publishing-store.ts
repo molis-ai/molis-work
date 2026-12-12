@@ -41,6 +41,14 @@ CREATE TABLE IF NOT EXISTS push_reference_versions (
   withdrawn_at TEXT,
   PRIMARY KEY (reference_id, version_uuid)
 );
+-- A retry on this device must use the same version even after a new choice. This is not a read grant.
+CREATE TABLE IF NOT EXISTS push_copy_requests (
+  reference_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  version_uuid TEXT NOT NULL,
+  PRIMARY KEY (reference_id, request_id),
+  FOREIGN KEY (reference_id, version_uuid) REFERENCES push_reference_versions(reference_id, version_uuid) ON DELETE CASCADE
+);
 `;
 
 /** What publishing needs of a partition's main library. */
@@ -123,6 +131,14 @@ export function publishingReferences(db: PublishingDatabase, partitionId: string
   return {
     get,
     list: (): PushReference[] => (db.prepare(`${REFERENCE} ORDER BY v.published_at DESC, r.reference_id`).all() as ReferenceRow[]).map(referenceOf),
+    copyVersion(referenceId: string, requestId: string) {
+      const row = db.prepare("SELECT version_uuid FROM push_copy_requests WHERE reference_id = ? AND request_id = ?")
+        .get(referenceId, requestId) as { version_uuid: string } | undefined;
+      return row?.version_uuid;
+    },
+    rememberCopy(referenceId: string, requestId: string, versionUuid: string) {
+      db.prepare("INSERT INTO push_copy_requests (reference_id, request_id, version_uuid) VALUES (?, ?, ?)").run(referenceId, requestId, versionUuid);
+    },
     /** Newest first. */
     versions(referenceId: string): PushReferenceVersion[] {
       const owner = get(referenceId)?.version.owner;

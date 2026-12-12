@@ -222,9 +222,9 @@ export const publishingActions = {
     title: "换到另一版", description: "让项目里的这条引用改用发布给它的另一版；引用本身不变，项目里对它的关联都还在。",
     input_schema: object({ project_id: projectRef, reference_id: uuidText, version_uuid: uuidText }), output_schema: object({ reference: referenceView }) } } as ActionDefinition<PublishedItemInput, { reference: PushReference }>,
   saveCopy: { capability_id: "placement.references.save-copy", operation: "command", action: { ...write,
-    title: "在项目里另存一份", description: "用发布的一版在项目里新建一个自己的对象继续修改，并记下来源；之后与原件互不影响。相同 request_id 重试不会重复新建。",
+    title: "在项目里另存一份", description: "另存打开的那一版，项目里的副本可独立编辑。传入打开时的 version_uuid，省略时取首次请求的当前版。重试沿用同一 request_id。",
     input_schema: object({ project_id: projectRef, reference_id: uuidText, version_uuid: uuidText, request_id: id }, ["project_id", "reference_id", "request_id"]),
-    output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, open }) } } as ActionDefinition<PublishedItemInput, { object: PlacedObject; title: string; open: PlacementOpen }>,
+    output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, open }) } } as ActionDefinition<PublishedItemInput & { request_id: string }, { object: PlacedObject; title: string; open: PlacementOpen }>,
 };
 
 /** Frozen, owner-interpreted saved data. No execution or storage handle is a transferable asset. */

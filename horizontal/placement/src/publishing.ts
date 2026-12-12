@@ -164,7 +164,8 @@ export class PublishingService {
 
   /** Opens the version the reference points at, or another one published here, read-only through its owner. */
   async open(caller: ActionExecutionContext, partitionId: string, referenceId: string, versionUuid?: string): Promise<OpenedPublication> {
-    const { reference, version, publisher, artifact } = this.offered(partitionId, referenceId, versionUuid);
+    const { reference, version, publisher, artifact } = this.ports.read(partitionId, db =>
+      this.offered(publishingReferences(db, partitionId), referenceId, versionUuid));
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.preview_action);
     const lineages = version.version.snapshot.related_lineages;
     const related = lineages?.length ? this.ports.read(partitionId, db => {
@@ -192,10 +193,18 @@ export class PublishingService {
 
   /** The project's own object made from a version; from here on the two have nothing to do with each other. The same request makes one. */
   async saveCopy(caller: ActionExecutionContext, partitionId: string, referenceId: string, requestId: string, versionUuid?: string): Promise<{ object: PlacedObject; title: string; open: PlacementOpen }> {
-    const { reference, version, publisher, artifact } = this.offered(partitionId, referenceId, versionUuid);
+    await caller.beforeEffect();
+    // Bind the request before asking the plugin to write. Even a lost reply cannot retarget a retry.
+    const { reference, version, publisher, artifact } = this.ports.write(partitionId, db => {
+      const references = publishingReferences(db, partitionId);
+      const bound = references.copyVersion(referenceId, requestId);
+      if (bound && versionUuid && bound !== versionUuid) throw new ActionError("actions.input_invalid", "这次另存请求已指定另一版");
+      const offered = this.offered(references, referenceId, bound ?? versionUuid);
+      if (!bound) references.rememberCopy(referenceId, requestId, offered.version.version.asset_uuid);
+      return offered;
+    });
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.continue_action);
     if (!owner) throw publishingErrors.publish_plugin_off("这个项目没有启用能另存这类内容的插件");
-    await caller.beforeEffect();
     const { open } = await owner.client.invoke(owner.caller, owner.action, { artifact, request_id: requestId }) as ArtifactContinueResult;
     const object = { kind: reference.kind, id: open.id, project_id: partitionId };
     this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid });
@@ -204,9 +213,11 @@ export class PublishingService {
   }
 
   /** A version this reference offers and this project may read; the reference alone, which anyone in the project could have written, is not enough. */
-  private offered(partitionId: string, referenceId: string, versionUuid?: string) {
-    const { reference, versions } = this.reference(partitionId, referenceId);
-    const version = versions.find(item => item.version.asset_uuid === (versionUuid ?? reference.version.asset_uuid));
+  private offered(references: ReturnType<typeof publishingReferences>, referenceId: string, versionUuid?: string) {
+    const reference = references.get(referenceId);
+    if (!reference) throw publishingErrors.reference_missing("这个项目里没有这条引用");
+    const partitionId = reference.partition_id;
+    const version = references.versions(referenceId).find(item => item.version.asset_uuid === (versionUuid ?? reference.version.asset_uuid));
     if (!version) throw publishingErrors.reference_missing("这条引用没有这一版");
     if (version.withdrawn_at !== null) throw publishingErrors.publish_withdrawn("发布人已撤回这一版");
     if (!this.ports.grants.readable(partitionId, version.version.asset_uuid)) throw publishingErrors.reference_unreadable("这一版没有发布到这个项目，或还没同步到这台电脑");

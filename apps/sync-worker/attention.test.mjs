@@ -1,3 +1,4 @@
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {AttentionDispositions,attentionContentDigest} from '@molis-ai/molis-work-module-attention-resumption';
-import {inboxManifest} from '@molis-ai/molis-work-plugin-inbox';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {LocalProjectDatabase,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
 import {syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
@@ -20,16 +20,16 @@ test('PCSYNC-01/11/15/22 Inbox dispositions use actual Host registry and Rust/D1
  const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(n=>join(root,n));homes.forEach(h=>ensureStorageSpace(h,space));
  const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
  t.after(()=>{for(const [name,value]of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(value===undefined)delete process.env[name];else process.env[name]=value;});t.mock.method(globalThis,'fetch',cloud.transport);
- const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Saved Inbox',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:inboxManifest.plugin_uuid,actor_id:'alice'});return project;});
+ const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Saved Inbox',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('inbox'),actor_id:'alice'});return project;});
  const source=new LocalProjectDatabase(p.database_path);t.after(()=>source.close());const owner=new AttentionDispositions(source.db);
  const at='2026-11-08T00:00:00.000Z';
  const digest=n=>attentionContentDigest({subject_type:'feed_item',subject_id:'saved-item-'+n,reason:'manual',detail:{source_id:'source'},status:'open'});
  for(let n=0;n<320;n++){owner.record(p.project_id,FEED_OWNER,'entry-'+n,{status:n%2===0?'done':'open',seen_revision:1,seen_incarnation:'inc-'+n,content_digest:digest(n),by:'alice',at});}
  const check=()=>{};
- await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:p.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:p.project_id,plugin_id:inboxManifest.plugin_uuid,actor_id:'alice'});});
+ await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:p.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('inbox'),actor_id:'alice'});});
  // The person turned Inbox on in each Home (batch 113 P3): its connections:use is agreed as that enable records it, which writing the
  // catalog directly does not, or Inbox does not start.
- for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,[inboxManifest.plugin_uuid]);
+ for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,[builtinPluginUuid('inbox')]);
  const runtimes=await Promise.all(homes.map(home=>runtimePersonalSync(home,space,check,{accessToken:async()=>'alice',authOrigin:'https://auth.example.test'})));t.after(async()=>{try{for(const runtime of runtimes)await runtime.close();}finally{rmSync(root,{recursive:true,force:true});}});const clients=runtimes.map(runtime=>runtime.sync);t.after(()=>clients.forEach(c=>c.close()));
  await Promise.all(clients.map(client=>client.refreshCatalog()));
  const selected=clients[0].status().collections.find(row=>row.selection.collection_id==='attention');assert.ok(selected,JSON.stringify(clients[0].status()));assert.equal(clients[0].policy().selections.length,0,'new collection does not grant consent');

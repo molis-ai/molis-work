@@ -13,6 +13,8 @@ export interface DeclaredSceneRule {
   readonly scene_id: string;
   /** Set when the scene's recommendations are the offers other plugins declare, whose targets only the composition root can name. */
   readonly recommendation_source?: "subject-offers";
+  /** The owner assembles this rule's options and kinds from the currently effective scene declarations. */
+  readonly joined?: boolean;
   readonly rule: ActionSceneDefaultRule;
 }
 
@@ -75,23 +77,34 @@ export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredScen
 
 /**
  * Fills in the option targets a declared rule still lacks, as the composition root can name them now: a scene whose recommendations
- * are other plugins' offers may be registered before those plugins are, so a target found later is added then. Only the declared row
- * (its declarer's id) is touched, only option keys it still has and has no target for, and a target already written is never changed:
- * a declared rule is fixed, so there is no person's edit to keep. Returns the keys of the rules that changed.
+ * are other plugins' offers may be registered before those plugins are. A joined rule also follows its effective declarations:
+ * a retained option keeps its target and a withdrawn option loses its mapping. Only the declaring owner's row is eligible.
  */
 export function completeDeclaredRuleTargets(db: DatabaseSync, rules: readonly DeclaredSceneRule[], sceneMap: (rule: DeclaredRuleSubject) => JudgmentRuleSceneMap): string[] {
   const changed: string[] = [];
-  for (const { declarer, scene_id, recommendation_source, rule } of rules) {
-    const row = db.prepare("SELECT id, criteria_json, subject_kinds_json, scene_map_json FROM functions WHERE function_key = ?").get(rule.function_key) as
-      { id: string; criteria_json: string; subject_kinds_json: string | null; scene_map_json: string | null } | undefined;
-    if (!row || row.id !== declaredRuleId(declarer, rule.function_key)) continue;
-    const option_keys = (JSON.parse(row.criteria_json) as { key: string }[]).map(criterion => criterion.key);
+  for (const { declarer, scene_id, recommendation_source, joined, rule } of rules) {
+    const id = declaredRuleId(declarer, rule.function_key);
+    const row = db.prepare("SELECT criteria_json, subject_kinds_json, scene_map_json, model, instructions FROM functions WHERE id = ? AND function_key = ?").get(id, rule.function_key) as
+      { criteria_json: string; subject_kinds_json: string; scene_map_json: string | null; model: string; instructions: string } | undefined;
+    if (!row) continue;
+    const criteria = joined ? rule.options : JSON.parse(row.criteria_json) as ActionSceneDefaultRule["options"];
+    const subject_kinds = joined ? rule.subject_kinds : JSON.parse(row.subject_kinds_json) as string[];
+    const option_keys = criteria.map(criterion => criterion.key);
     const current = (row.scene_map_json ? JSON.parse(row.scene_map_json) : {}) as Record<string, string>;
-    const subject: DeclaredRuleSubject = { function_key: rule.function_key, scene_id, subject_kinds: row.subject_kinds_json ? JSON.parse(row.subject_kinds_json) as string[] : rule.subject_kinds,
-      option_keys, ...(recommendation_source ? { recommendation_source } : {}) };
+    const subject: DeclaredRuleSubject = { function_key: rule.function_key, scene_id, subject_kinds, option_keys, ...(recommendation_source ? { recommendation_source } : {}) };
     const added = Object.entries(sceneMap(subject)).filter(([key]) => option_keys.includes(key) && !Object.hasOwn(current, key));
-    if (!added.length) continue;
-    db.prepare("UPDATE functions SET scene_map_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...current, ...Object.fromEntries(added) }), new Date().toISOString(), row.id);
+    const definitionChanged = joined && (JSON.stringify(criteria) !== row.criteria_json || JSON.stringify(subject_kinds) !== row.subject_kinds_json);
+    if (!definitionChanged && !added.length) continue;
+    const now = new Date().toISOString();
+    if (definitionChanged) {
+      const retained = Object.entries(current).filter(([key]) => option_keys.includes(key));
+      const hash = hashFunctionConfig({ primitive: "choice", criteria, model: row.model, instructions: row.instructions });
+      db.prepare(`UPDATE functions SET criteria_json = ?, subject_kinds_json = ?, scene_map_json = ?,
+        last_preview_json = CASE WHEN config_hash = ? THEN last_preview_json END, config_hash = ?, updated_at = ? WHERE id = ?`)
+        .run(JSON.stringify(criteria), JSON.stringify(subject_kinds), JSON.stringify(Object.fromEntries([...retained, ...added])), hash, hash, now, id);
+    } else {
+      db.prepare("UPDATE functions SET scene_map_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...current, ...Object.fromEntries(added) }), now, id);
+    }
     changed.push(rule.function_key);
   }
   return changed;

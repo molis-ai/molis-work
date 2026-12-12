@@ -1,11 +1,12 @@
 /**
- * How the ExtensionHost process starts: confined twice, so that plugin code in it can read its own code and nothing else, and can
+ * How the default ExtensionHost process starts: confined twice, so that plugin code in it can read its own code and nothing else, and can
  * neither write a file, open a connection, nor start a program (C-02, C-03, C-04, C-06).
  *
  * - Node's permission model, on every platform: `--permission` with reads allowed under the code roots only, workers allowed (one per
  *   plugin), no child processes, no addons, no writes.
  * - On macOS, Seatbelt around the whole process as well: no network, no file write, no fork, and reads limited to Node itself, its
  *   libraries and the code roots. It holds even where Node's own checks do not reach (an addon, a bug in Node).
+ * - On Linux, a separate network namespace for every tier. The network tiers reach the Host forwarder through a mounted Unix socket.
  *
  * The environment is empty (`host-relay.ts`): the process inherits no variable, so no secret.
  *
@@ -22,6 +23,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { installationDataRoot } from "../product-home.js";
+import { FORWARDER_SOCKET_ROOT_PREFIX, forwarderSocketRoot } from "./network-forwarder.js";
 import { seatbeltCredentialDenials } from "./seatbelt-credentials.js";
 
 const execFileAsync = promisify(execFile);
@@ -51,13 +53,18 @@ export interface LocalAccessPolicy {
 
 export interface ExtensionHostLaunchOptions {
   readonly localAccess?: LocalAccessPolicy;
+  /** The Home's already-listening network forwarder, the only outbound destination on macOS. */
+  readonly forwarderPort?: number;
+  /** The Home forwarder's Unix socket for Linux network tiers. */
+  readonly forwarderSocket?: string;
   readonly home?: string;
   /** Linked projects whose existing credential files need Linux mount masks. */
   readonly workspaceRoots?: readonly string[];
 }
 
+/** The Linux sandbox every tier runs in: `bwrap` only (user decision 2026-12-12; `unshare -rn` cannot mask a path). */
 export interface LinuxNetworkSandbox {
-  readonly tool: "bwrap" | "unshare";
+  readonly tool: "bwrap";
   readonly command: string;
 }
 
@@ -206,6 +213,7 @@ export function seatbeltProfile(paths: {
   readonly libraries: readonly string[];
   readonly roots: readonly string[];
   readonly localAccess?: LocalAccessPolicy;
+  readonly forwarderPort?: number;
   readonly protectedPaths?: readonly string[];
 }): string {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
@@ -246,15 +254,14 @@ export function seatbeltProfile(paths: {
         "(allow file-read-metadata)",
         "(deny file-write*)",
       ].join("\n");
-  const networkRules = paths.localAccess?.network
-    ? [
-        // macOS Seatbelt SBPL `(remote ip ...)` only accepts `*` or `localhost` (rejects IPv4 literals like 169.254.169.254);
-        // so outbound stays open here. Sockets the plugin opens itself do not pass the Host's C-04 checks: a known gap that
-        // batch 129-4 closes by giving the granted worker only a Host forwarder (decision 94).
-        "(allow network-outbound)",
-        "(deny network-inbound)",
-      ].join("\n")
-    : "(deny network*)";
+  let networkRules = "(deny network*)";
+  if (paths.localAccess?.network) {
+    const port = paths.forwarderPort;
+    if (port === undefined || !Number.isInteger(port) || port < 1 || port > 65_535) {
+      throw new ActionError("extension_host.runtime_unavailable", "The network tier requires a listening Host forwarder", { kind: "unavailable" });
+    }
+    networkRules += `\n(allow network-outbound (remote ip "localhost:${port}"))\n(deny network-inbound)`;
+  }
   return `(version 1)
 (deny default)
 (allow process-exec (literal ${JSON.stringify(paths.node)}))
@@ -274,18 +281,17 @@ export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION
     : roots.map(root => `--allow-fs-read=${root}`);
   return [
     "--permission", ...fsArgs, "--allow-worker", "--disable-warning=SecurityWarning",
+    ...(localAccess?.network ? ["--use-env-proxy"] : []),
     "--disable-proto=throw", "--no-addons", join(directory, "extension-host.js"),
   ];
 }
 
 /**
- * Pure Linux sandbox wrapper builder (tested on all platforms).
- * - Fails closed (`extension_host.runtime_unavailable`) whenever OS isolation is required and unavailable:
- *   - `!localAccess?.network` requires `bwrap --unshare-net` or `unshare -rn` (Node 24 `--permission` does not isolate network, C-04).
- *   - `localAccess?.files` requires `bwrap` to mask installation data and credential paths (C-03).
- * - Only `{ network: true }` without `files` may run with Node `--permission` alone (reads confined to code roots, zero file writes).
+ * Linux sandbox wrapper builder (tested on all platforms).
+ * - Every tier runs under `bwrap` (user decision 2026-12-12): it isolates the network, hides where the machine keeps Unix sockets, brings
+ *   up the sandbox's loopback for the network tiers' relay and masks C-03 paths for the files tiers. Without it, nothing starts.
  * - Under `bwrap` with `localAccess?.files`, masks every existing `C-03` protected directory with `--tmpfs <dir>` and every existing
- *   protected file with `--ro-bind /dev/null <file>`. Code roots are mounted read-only, with their own credential masks applied last.
+ *   protected file with `--ro-bind /dev/null <file>`. Code roots are mounted read-only before their own credential masks.
  *   Linux mount masks cover concrete paths found at launch (see S-extension-host-isolation).
  */
 export function linuxIsolatedLaunch(
@@ -294,66 +300,141 @@ export function linuxIsolatedLaunch(
   directory: string,
   sandbox: LinuxNetworkSandbox | null,
   localAccess?: LocalAccessPolicy,
-  options?: { readonly roots?: readonly string[]; readonly protectedPaths?: readonly string[] },
+  options?: {
+    readonly roots?: readonly string[];
+    readonly protectedPaths?: readonly string[];
+    readonly forwarderSocket?: string;
+    /** Where every forwarder socket of this Host lives (`forwarderSocketRoot`): masked whole in a tier granted `local:files`. */
+    readonly forwarderSocketRoot?: string;
+    /** Where this machine's programs keep their sockets at run time (`linuxRuntimeDirectories`): masked whole in every tier. */
+    readonly socketDirectories?: readonly string[];
+    /**
+     * The temporary directories (`linuxTemporaryDirectories`): masked whole in a tier without `local:files`; in a tier granted it, the
+     * person's files there stay theirs to reach, and only the Molis Work forwarder socket directories inside them are masked.
+     */
+    readonly temporaryDirectories?: readonly string[];
+    /** The person's linked projects: in a tier granted `local:files`, shown again (writable) where a socket directory mask covers them. */
+    readonly workspaces?: readonly string[];
+  },
 ): ExtensionHostLaunch {
-  const needNetIsolation = !localAccess?.network;
   const needFsMask = Boolean(localAccess?.files);
-  if (!needNetIsolation && !needFsMask) return { command: node, args: nodeArgs, cwd: directory };
-  if (!sandbox) {
+  if (sandbox?.tool !== "bwrap") {
     throw linuxSandboxUnavailable(
-      needFsMask
-        ? "Granting local:files on Linux requires bubblewrap (bwrap) with unprivileged user namespaces enabled to mask installation data and credential paths."
-        : "Linux network isolation requires bubblewrap (bwrap --unshare-net) or unshare (-rn) with unprivileged user namespaces enabled.",
+      "Plugins on Linux run only under bubblewrap (bwrap) with unprivileged user namespaces enabled: it isolates the network, hides this machine's Unix sockets and masks installation data and credential paths.",
     );
   }
-  if (needFsMask && sandbox.tool !== "bwrap") {
-    throw linuxSandboxUnavailable(
-      "Granting local:files on Linux requires bubblewrap (bwrap) to mask installation data and credential paths.",
-    );
+  const forwarderSocket = localAccess?.network ? options?.forwarderSocket : undefined;
+  if (localAccess?.network && (!forwarderSocket || !isAbsolute(forwarderSocket))) {
+    throw linuxSandboxUnavailable("The network tier requires a listening Host forwarder Unix socket.");
   }
-  if (sandbox.tool === "bwrap") {
-    const rootBind = localAccess?.files ? ["--bind", "/", "/"] : ["--ro-bind", "/", "/"];
-    const maskArgs: string[] = [];
-    if (needFsMask) {
-      const rawProtected = options?.protectedPaths?.length ? options.protectedPaths : protectedLocalRoots();
-      const protectedCanonical = [...new Set(rawProtected.map(canonicalRoot))];
-      const maskedDirs: string[] = [];
-      const maskedFiles: string[] = [];
-      for (const protectedPath of protectedCanonical) {
-        const stat = lstatSync(protectedPath, { throwIfNoEntry: false });
-        if (stat?.isDirectory()) maskedDirs.push(protectedPath);
-        else if (stat) maskedFiles.push(protectedPath);
-      }
-      const exposedRoots = [...new Set((options?.roots ?? []).map(canonicalRoot))].filter(existsSync);
-      const inCode = (path: string) => exposedRoots.some(root => within(path, root));
-      for (const dir of maskedDirs.filter(dir => !inCode(dir))) maskArgs.push("--tmpfs", dir);
-      for (const root of exposedRoots) maskArgs.push("--ro-bind", root, root);
-      for (const dir of maskedDirs.filter(inCode)) maskArgs.push("--tmpfs", dir);
-      for (const file of maskedFiles) {
-        const hiddenByDir = maskedDirs.some(dir => within(file, dir) && (inCode(dir) || !inCode(file)));
-        if (!hiddenByDir) maskArgs.push("--ro-bind", "/dev/null", file);
-      }
+  const rootBind = needFsMask ? ["--bind", "/", "/"] : ["--ro-bind", "/", "/"];
+  const maskArgs: string[] = [];
+  if (needFsMask) {
+    const rawProtected = options?.protectedPaths?.length ? options.protectedPaths : protectedLocalRoots();
+    const protectedCanonical = [...new Set(rawProtected.map(canonicalRoot))];
+    const maskedDirs: string[] = [];
+    const maskedFiles: string[] = [];
+    for (const protectedPath of protectedCanonical) {
+      const stat = lstatSync(protectedPath, { throwIfNoEntry: false });
+      if (stat?.isDirectory()) maskedDirs.push(protectedPath);
+      else if (stat) maskedFiles.push(protectedPath);
     }
-    return {
-      command: sandbox.command,
-      args: [
-        ...(needNetIsolation ? ["--unshare-net"] : []),
-        "--die-with-parent",
-        "--unshare-pid",
-        ...rootBind,
-        "--dev", "/dev",
-        "--proc", "/proc",
-        ...maskArgs,
-        "--", node, ...nodeArgs,
-      ],
-      cwd: directory,
-    };
+    const exposedRoots = [...new Set((options?.roots ?? []).map(canonicalRoot))].filter(existsSync);
+    const inCode = (path: string) => exposedRoots.some(root => within(path, root));
+    for (const dir of maskedDirs.filter(dir => !inCode(dir))) maskArgs.push("--tmpfs", dir);
+    for (const root of exposedRoots) maskArgs.push("--ro-bind", root, root);
+    for (const dir of maskedDirs.filter(inCode)) maskArgs.push("--tmpfs", dir);
+    for (const file of maskedFiles) {
+      const hiddenByDir = maskedDirs.some(dir => within(file, dir) && (inCode(dir) || !inCode(file)));
+      if (!hiddenByDir) maskArgs.push("--ro-bind", "/dev/null", file);
+    }
   }
+  const forwarderDir = forwarderSocket ? dirname(forwarderSocket) : undefined;
+  // A plugin granted `local:files` writes as the person, and the person owns the sockets: hidden whole from it, they can be neither
+  // removed nor replaced. The network tier then shows its own forwarder's directory again, read-only: connecting to a socket needs no
+  // write to its file system, and a socket on a read-only mount cannot be unlinked or swapped.
+  const socketRoot = needFsMask ? options?.forwarderSocketRoot : undefined;
+  // A network namespace keeps no path-named Unix socket out, and Node's permission model does not either: a plugin that could reach
+  // the person's session bus, a container daemon or a key agent could have it act outside the sandbox, network included (C-04,
+  // C-06). Every tier hides where programs keep them; code roots inside those places (a test Home under the temporary directory) come
+  // back read-only.
+  const isDirectory = (dir: string) => lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === true;
+  const temporaryDirs = [...new Set((options?.temporaryDirectories ?? []).map(canonicalRoot))].filter(isDirectory);
+  // In a tier granted `local:files`, the temporary directories hold the person's files too: there, only the forwarder socket
+  // directories of every Molis Work Host on this machine are hidden (those present at launch; this Host's own always is).
+  const forwarderRootsInTemporary = needFsMask
+    ? temporaryDirs.flatMap(dir => {
+      try {
+        return readdirSync(dir, { withFileTypes: true })
+          .filter(entry => entry.isDirectory() && entry.name.startsWith(FORWARDER_SOCKET_ROOT_PREFIX))
+          .map(entry => join(dir, entry.name));
+      } catch { return []; }
+    })
+    : [];
+  const socketDirs = [...new Set([...(options?.socketDirectories ?? []), ...(needFsMask ? forwarderRootsInTemporary : temporaryDirs)].map(canonicalRoot))]
+    .filter(isDirectory);
+  const runtimeMasks = socketDirs.flatMap(dir => ["--tmpfs", dir]);
+  const underMask = (path: string) => existsSync(path) && socketDirs.some(dir => within(path, dir));
+  const workspaceBack = needFsMask
+    ? [...new Set((options?.workspaces ?? []).map(canonicalRoot))].filter(underMask).flatMap(path => ["--bind", path, path])
+    : [];
+  // A code root may not exist yet when the process starts: the confined tier starts with the Host for the built-in plugins, before any
+  // package is installed into `plugin-packages`. Under a mask it would then stay hidden for good, so its nearest existing directory
+  // below the mask is shown again instead (the Home, where a test keeps one under the temporary directory); as a bind, whatever is
+  // installed later is there too. Nothing is made on disk, and Node's permission model still reads only the code roots.
+  const shownAgain = (root: string): string | undefined => {
+    const mask = socketDirs.find(dir => within(root, dir));
+    if (!mask) return undefined;
+    for (let path = root; path !== mask && within(path, mask); path = dirname(path)) if (isDirectory(path)) return path;
+    return undefined;
+  };
+  const codeBack = [...new Set([...new Set([...(options?.roots ?? []), directory].map(canonicalRoot))]
+    .map(shownAgain).filter((path): path is string => path !== undefined))]
+    .flatMap(path => ["--ro-bind", path, path]);
   return {
     command: sandbox.command,
-    args: ["-rn", "--", node, ...nodeArgs],
+    args: [
+      "--unshare-net",
+      "--die-with-parent",
+      "--unshare-pid",
+      ...rootBind,
+      "--dev", "/dev",
+      "--proc", "/proc",
+      ...runtimeMasks,
+      ...workspaceBack,
+      ...codeBack,
+      ...maskArgs,
+      ...(socketRoot ? ["--tmpfs", socketRoot] : []),
+      ...(forwarderDir ? ["--ro-bind", forwarderDir, forwarderDir] : []),
+      "--", node, ...nodeArgs,
+      ...(forwarderSocket ? [`--forwarder-socket=${forwarderSocket}`] : []),
+    ],
     cwd: directory,
   };
+}
+
+/** Existing directories among `candidates`, canonical, each once, an outer one standing for those inside it. */
+function outermostDirectories(candidates: readonly (string | undefined)[]): string[] {
+  const found = candidates
+    .filter((path): path is string => typeof path === "string" && isAbsolute(path))
+    .map(canonicalRoot)
+    .filter(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+  const unique = [...new Set(found)];
+  return unique.filter(path => !unique.some(other => other !== path && within(path, other)));
+}
+
+/**
+ * Where programs on this machine keep their path-named Unix sockets at run time: `/run`, with the person's `XDG_RUNTIME_DIR` (the
+ * session bus, `docker.sock`, systemd, key agents). Sockets under the person's home directory are not covered: see
+ * S-extension-host-isolation.
+ */
+export function linuxRuntimeDirectories(): string[] {
+  return outermostDirectories(["/run", "/var/run", process.env.XDG_RUNTIME_DIR]);
+}
+
+/** The temporary directories, where key agents, display servers and other Molis Work Hosts keep sockets too: `/tmp`, `/var/tmp`, this Host's own. */
+export function linuxTemporaryDirectories(): string[] {
+  return outermostDirectories(["/tmp", "/var/tmp", tmpdir()]);
 }
 
 let linuxSandboxProbe: Promise<LinuxNetworkSandbox | null> | undefined;
@@ -370,13 +451,6 @@ async function detectLinuxNetworkSandbox(): Promise<LinuxNetworkSandbox | null> 
         return { tool: "bwrap" as const, command: candidate };
       } catch { /* try next */ }
     }
-    for (const candidate of ["/usr/bin/unshare", "/bin/unshare"]) {
-      if (!existsSync(candidate)) continue;
-      try {
-        await execFileAsync(candidate, ["-rn", "--", "/bin/true"], { env: {}, timeout: 2_000, killSignal: "SIGKILL" });
-        return { tool: "unshare" as const, command: candidate };
-      } catch { /* try next */ }
-    }
     return null;
   })();
   return linuxSandboxProbe;
@@ -386,9 +460,8 @@ async function detectLinuxNetworkSandbox(): Promise<LinuxNetworkSandbox | null> 
  * Validate the roots before constructing either OS launch, so each caller gets the same installation boundary.
  * - On macOS (`darwin`): Seatbelt `sandbox-exec` + Node `--permission` + `--no-addons` + empty env (double confinement),
  *   protecting installation data and the shared C-03 credential paths under `local:files`.
- * - On Linux (`linux`, user approval 2026-12-08 superseding 2026-12-06 #19): fails closed with `extension_host.runtime_unavailable`
- *   when OS isolation is unavailable — requires `bwrap --unshare-net` or `unshare -rn` when network is not granted, and requires `bwrap`
- *   when `local:files` is granted to mask protected directories and existing credential paths via mount namespaces.
+ * - On Linux (`linux`, user approvals 2026-12-08 and 2026-12-12): every tier runs under `bwrap`, and without it fails closed with
+ *   `extension_host.runtime_unavailable`.
  * - On all other platforms (e.g. `win32`): fails closed with `extension_host.unsupported_platform`.
  */
 export async function extensionHostLaunch(
@@ -411,18 +484,23 @@ export async function extensionHostLaunch(
     const protectedPaths = localAccess?.files ? protectedLocalRoots(installationRoot) : undefined;
     return {
       command: "/usr/bin/sandbox-exec",
-      args: ["-p", seatbeltProfile({ node, libraries, roots, ...(localAccess ? { localAccess } : {}), ...(protectedPaths ? { protectedPaths } : {}) }), node, ...nodeArgs],
+      args: ["-p", seatbeltProfile({ node, libraries, roots, localAccess, protectedPaths, forwarderPort: options.forwarderPort }), node, ...nodeArgs],
       cwd,
     };
   }
   if (process.platform === "linux") {
     const node = await fs.realpath(process.execPath);
-    const sandbox = !localAccess?.network || localAccess?.files ? await detectLinuxNetworkSandbox() : null;
+    const sandbox = await detectLinuxNetworkSandbox();
     const workspaces = options.workspaceRoots?.filter(root => !installationRoot || !within(canonicalRoot(root), installationRoot)) ?? [];
     const protectedPaths = localAccess?.files && sandbox?.tool === "bwrap"
       ? await linuxProtectedPaths([...roots, ...workspaces], protectedLocalRoots(installationRoot))
       : undefined;
-    return linuxIsolatedLaunch(node, nodeArgs, cwd, sandbox, localAccess, { roots, ...(protectedPaths ? { protectedPaths } : {}) });
+    return linuxIsolatedLaunch(node, nodeArgs, cwd, sandbox, localAccess, {
+      roots, protectedPaths, forwarderSocket: options.forwarderSocket, socketDirectories: linuxRuntimeDirectories(),
+      temporaryDirectories: linuxTemporaryDirectories(), workspaces,
+      // Every files tier hides the forwarder sockets, whether or not this Home has started a forwarder yet (`forwarderSocketRoot`).
+      ...(localAccess?.files ? { forwarderSocketRoot: forwarderSocketRoot() } : {}),
+    });
   }
   throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { kind: "unavailable" });
 }

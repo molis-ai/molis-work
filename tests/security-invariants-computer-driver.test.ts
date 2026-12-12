@@ -219,6 +219,14 @@ test("C-07 S-25 password managers, Keychain, system authorization, payment and b
     { bundle_id: "com.apple.systempreferences", name: "System Settings" },
     { bundle_id: "com.cmbchina.MPBBank", name: "招商银行" },
     { bundle_id: "com.paypal.PPClient", name: "PayPal" },
+    // A person on ja or zh-Hant: bundle ids this list does not know, so the app's own name decides.
+    { bundle_id: "jp.example.mufg-app", name: "三菱UFJ銀行" },
+    { bundle_id: "jp.example.trade-app", name: "楽天証券" },
+    { bundle_id: "tw.example.cathay-app", name: "國泰世華銀行" },
+    { bundle_id: "jp.example.vault-app", name: "パスワード" },
+    { bundle_id: "jp.ne.paypay.iosapp", name: "PayPay" },
+    { bundle_id: "jp.example.crypto-app", name: "ビットフライヤー" },
+    { bundle_id: "hk.example.pay-app", name: "雲閃付" },
     // Molis Work's own desktop app, named by its bundle id: the window title here says nothing about Molis Work.
     { bundle_id: "com.molis.work", name: "Workbench" },
   ];

@@ -36,3 +36,23 @@ export interface AssetRef {
 export function isAssetUuid(value: unknown): value is AssetUuid {
   return isUuid(value);
 }
+
+/** The kept bytes of one asset: its identity, what they are, and whether this machine has them (`local: false`: known, not fetched yet). */
+export interface AssetBlobInfo {
+  readonly asset_uuid: AssetUuid;
+  readonly sha256: string;
+  readonly size: number;
+  readonly media_type: string;
+  readonly local: boolean;
+}
+
+/**
+ * An asset's bytes as the platform hands them out after checking who reads: for one call, and never the file's path. `stream` gives them in
+ * order and fails at the end when they are not the bytes that were kept (`sha256`); `bytes` is the same read gathered, for content that is
+ * small by nature. Either stops when the call is cancelled or the right to read is taken back (C-09).
+ */
+export interface BlobHandle {
+  readonly info: AssetBlobInfo;
+  stream(): AsyncIterable<Uint8Array>;
+  bytes(): Promise<Uint8Array>;
+}

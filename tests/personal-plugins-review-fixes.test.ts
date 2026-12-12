@@ -115,10 +115,10 @@ async function listenDispatcher(
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
   // The device bridge credential stays out of every snapshot: tests/security-invariants-home-backup.test.ts HB-06 and HB-09.
   assert.deepEqual(homeStores().stores.map(store => store.path).sort(), [
-    "spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials",
+    "spaces", "storage-space.json", "config/native-session-token",
     "home", "observation", "search", "sync",
     "projects", "outputs", "logs", "backups", "plugin-packages",
-    "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
+    "blobs", "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
     "artifacts", "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
     "browser", "plugin-files", "cache",
     "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",

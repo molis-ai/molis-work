@@ -7,13 +7,14 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, createMcpClientProof, LocalActionGatewayClient, mcpClientCredentialPath } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, LocalActionGatewayClient, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host";
+import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 const TOKEN = "security-invariants-gateway-0123456789abcdef";
@@ -58,7 +59,7 @@ test("D0071-02 S-07 client proofs reject body identities, forged claims, foreign
   const forged = Buffer.from(JSON.stringify({ ...claims, client_id: "runtime:someone-else" })).toString("base64url");
   assert.equal((await post(`mcp1.${forged}.${parts[2]}`)).status, 403);
   assert.equal((await post(createMcpClientProof(home, clientId, home + "-other", null))).status, 403);
-  const credential = JSON.parse(readFileSync(mcpClientCredentialPath(home, clientId), "utf8")) as { secret: string };
+  const credential = JSON.parse(readExistingSecret(home, mcpClientCredentialRef(clientId))!) as { secret: string };
   const expired = Buffer.from(JSON.stringify({ ...claims, expires_at: Date.now() - 1 })).toString("base64url");
   const signature = createHmac("sha256", Buffer.from(credential.secret, "hex")).update(expired).digest("hex");
   assert.equal((await post(`mcp1.${expired}.${signature}`)).status, 403, "a correctly signed expired proof is refused");
@@ -243,19 +244,22 @@ test("S-07 the gateway knows the operation from its header before it reads the b
   assert.equal(log(), "", "no operation ran, so no row was written");
 });
 
-// D0071-03: no malformed registration becomes an identity, and reads do not repair it.
-test("D0071-03 S-07 credential reads refuse links, wide permissions, wrong versions and invalid client names", async t => {
-  const { home } = await startResidentHost(t), client = "runtime:codex", file = mcpClientCredentialPath(home, client);
-  const original = readFileSync(file, "utf8");
-  await chmod(file, 0o644);
-  assert.throws(() => createMcpClientProof(home, client, home, null), { code: "actions.forbidden" });
-  assert.equal(readFileSync(file, "utf8"), original);
-  await chmod(file, 0o600);
-  await writeFile(file, JSON.stringify({ ...JSON.parse(original), schema_version: 2 }));
-  assert.throws(() => createMcpClientProof(home, client, home, null), { code: "actions.forbidden" });
-  await rm(file); const other = join(home, "target-private.json"); await writeFile(other, original, { mode: 0o600 }); await symlink(other, file);
+// D0071-03: no malformed registration becomes an identity, and reads do not repair it (129-3: the registration is a sealed secret store entry).
+test("D0071-03 S-07 S-mcp-client-credentials credential entries of another version, another Home or another client, unreadable entries and invalid client names are refused", async t => {
+  const { home } = await startResidentHost(t), client = "runtime:codex", ref = mcpClientCredentialRef(client), store = createLazyFileSecretStore(home);
+  const original = readExistingSecret(home, ref)!, vault = join(home, "security", "secrets.json");
+  for (const change of [{ schema_version: 2 }, { home_id: "0".repeat(64) }, { client_id: "runtime:claude" }, { extra: true }]) {
+    store.delete(ref); store.put(ref, JSON.stringify({ ...JSON.parse(original), ...change }));
+    const sealed = readFileSync(vault, "utf8");
+    assert.throws(() => createMcpClientProof(home, client, home, null), { code: "actions.forbidden" }, JSON.stringify(change));
+    assert.throws(() => changeMcpClientCredential(home, client, "connect"), { code: "actions.forbidden" }, JSON.stringify(change));
+    assert.equal(readFileSync(vault, "utf8"), sealed, "a refused entry is left as it was, not repaired");
+  }
+  // An entry the Home's key cannot open is refused the same way.
+  const file = JSON.parse(readFileSync(vault, "utf8")) as { entries: Record<string, string> };
+  file.entries[ref] = Buffer.from(JSON.stringify({ v: 1, alg: "aes-256-gcm", iv: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "AAAA" })).toString("base64");
+  await writeFile(vault, JSON.stringify(file), { mode: 0o600 });
   assert.throws(() => createMcpClientProof(home, client, home, null), { code: "actions.forbidden" });
   assert.throws(() => changeMcpClientCredential(home, client, "connect"), { code: "actions.forbidden" });
-  assert.equal(readFileSync(other, "utf8"), original);
-  assert.throws(() => mcpClientCredentialPath(home, "runtime:\ud800"), { code: "actions.forbidden" });
+  for (const name of ["runtime:\ud800", "agent:prologue", " runtime:codex", ""]) assert.throws(() => mcpClientCredentialRef(name), { code: "actions.forbidden" }, name);
 });

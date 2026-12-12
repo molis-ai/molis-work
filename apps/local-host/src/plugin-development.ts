@@ -97,13 +97,14 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     if (!contribution) throw new Error("Plugin 启动后没有返回 contribution");
     let health: PluginDevelopmentResult["health"];
     let poll: PluginDevelopmentResult["poll"];
-    if (contribution.kind === "integration") {
+    const source = definition.manifest.integrations?.find(entry => entry.kind === "source");
+    if (source) {
       // One source with no account: the run shows what the plugin does with nothing bound to it.
-      const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
+      const { connector_driver } = contribution.sources![source.integration_id]!({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
       health = await connector_driver.health(control);
       poll = await connector_driver.poll({ cursor: null }, control);
     } else {
-      health = { ok: true, status: "connected", message: "App plugin started" };
+      health = { ok: true, status: "connected", message: "Plugin started" };
       poll = { ok: true, mode: "live", events: [], cursor_after: null };
     }
     const rendered_ui = options.ui.list().filter(value => value.plugin_id === definition.manifest.plugin_uuid)

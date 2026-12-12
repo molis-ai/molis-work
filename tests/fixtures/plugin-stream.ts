@@ -21,7 +21,7 @@ export function streamProbe(scope: "home" | "project" = "home") {
     route: async (_request: PluginRouteRequest): Promise<PluginRouteResponse> => ({ status: 200, body: { value: "direct" } }),
   };
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: id, name: "Stream probe", kind: "app",
+    manifest: { plugin_uuid: id, name: "Stream probe",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "Store the action's result" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
@@ -30,7 +30,7 @@ export function streamProbe(scope: "home" | "project" = "home") {
         { route_id: "direct", method: "POST", path: "/direct", stream: "ndjson", max_body_bytes: 36_000_000 }] },
     async start(context) {
       contexts.push(context);
-      return { kind: "app", actions: [{ ...action, handle(caller) { seen.push(caller); return behavior.action(caller, context); } }],
+      return { actions: [{ ...action, handle(caller) { seen.push(caller); return behavior.action(caller, context); } }],
         routes: [bindPluginActionRoute(context, action, () => ({}), "run"), bindPluginActionRoute(context, action, () => ({}), "json"),
           { route_id: "direct", handle(request) { requests.push(request); return behavior.route(request); } }] };
     },

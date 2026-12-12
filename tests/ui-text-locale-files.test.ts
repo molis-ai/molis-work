@@ -110,17 +110,17 @@ test("FSS-53 reading a bad file while running does not throw: no pack, and the p
 
 test("FSS-70 a plugin's words are strict unless its parsed Manifest is a content pack: the language file has no say, and neither does a caller", () => {
   const withMarkup = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "<b> {count}" }) };
-  for (const kind of ["app", "integration", "native"]) assert.deepEqual(codes(manifestOf({ kind }), withMarkup), ["ui.locale_markup"], kind);
+  assert.deepEqual(codes(manifestOf(), withMarkup), ["ui.locale_markup"]);
   const marked = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "<b> {count}" }, { contentPack: true }) };
   assert.deepEqual(codes(manifestOf(), marked), ["ui.locale_markup"], "a language file cannot claim to be a content pack: its words are still checked for markup");
-  assert.deepEqual(codes(manifestOf({ kind: "content" }), withMarkup), [], "the manifest of a content pack");
+  assert.deepEqual(codes(manifestOf({ entrypoints: [] }), withMarkup), [], "the manifest of a content pack");
   assert.equal(pluginLocaleReader(manifestOf(), reader(withMarkup))!.pack("en"), null, "the running side has the same rule");
-  assert.ok(pluginLocaleReader(manifestOf({ kind: "content" }), reader(withMarkup))!.pack("en"));
+  assert.ok(pluginLocaleReader(manifestOf({ entrypoints: [] }), reader(withMarkup))!.pack("en"));
 });
 
 test("FSS-70 a content pack's word goes through createTextReader escaped once, and .text gives it as written", () => {
   const files = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "R&D {count}", "notes.main.pic": "<img onerror=x>" }), "locales/zh.json": packText("zh", { "notes.main.saved": "研发 {count}", "notes.main.pic": "图" }) };
-  const pack = pluginLocaleReader(manifestOf({ kind: "content" }), reader(files))!.pack("en")!;
+  const pack = pluginLocaleReader(manifestOf({ entrypoints: [] }), reader(files))!.pack("en")!;
   const say = createTextReader({ packs: [pack], locale: "en" });
   const picture = tryOwnedTextRef({ key: "notes.main.pic" }, WORDS)!;
   assert.equal(say(picture), "&lt;img onerror=x&gt;");
@@ -128,7 +128,7 @@ test("FSS-70 a content pack's word goes through createTextReader escaped once, a
 });
 
 test("FSS-70 a package with a placeholder that is no name is refused for a content pack too", () => {
-  assert.deepEqual(codes(manifestOf({ kind: "content" }), { ...GOOD, "locales/zh.json": packText("zh", { "notes.main.saved": "{foo bar}" }) }), ["ui.locale_placeholder"]);
+  assert.deepEqual(codes(manifestOf({ entrypoints: [] }), { ...GOOD, "locales/zh.json": packText("zh", { "notes.main.saved": "{foo bar}" }) }), ["ui.locale_placeholder"]);
 });
 
 // Everything below reads a real project directory.

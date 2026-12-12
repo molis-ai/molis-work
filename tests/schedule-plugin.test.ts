@@ -276,7 +276,6 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
       goals: [],
       relations: [],
       goal_tree_proposals: [],
-      
     },
     project: { project_id: "project-schedule", display_name: "闹钟" },
     projects: [{ project_id: "project-schedule", display_name: "闹钟" }],
@@ -388,7 +387,6 @@ async function startedSchedule() {
       assert.equal(job, "schedule-reconcile"); work = callback; return { done: Promise.resolve(), cancel: unused };
     } },
   } } as never);
-  if (started.kind !== "app") throw new Error("expected app contribution");
   assert.ok(work);
   return {
     told: () => told, stopping: () => { stopping = true; }, revokeOnRegister: () => { revokeOnRegister = true; },

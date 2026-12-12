@@ -22,16 +22,16 @@ import { homeProbePlugin, probePlugin } from "./fixtures/probe-plugin.js";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 function manifest(pluginId = "62cafdef-3146-422c-9f75-e67835ffaa86"): PluginManifest {
-  return { plugin_uuid: pluginId, name: "In-process fixture", kind: "app",
+  return { plugin_uuid: pluginId, name: "In-process fixture",
     publisher: { publisher_id: "inproc" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
 /** A definition whose code runs in the Host's process (`execution` left at its default), counting how often that code was started. */
 function inProcessDefinition(value = manifest(), starts: string[] = []): PluginDefinition {
-  return { manifest: value, async start() { starts.push("start"); return { kind: "app", views: [] }; }, async stop() {} };
+  return { manifest: value, async start() { starts.push("start"); return { views: [] }; }, async stop() {} };
 }
 const sandboxedDefinition = (value = manifest()): PluginDefinition =>
-  ({ manifest: value, execution: "sandbox", async start() { return { kind: "app", views: [] }; }, async stop() {} }) as PluginDefinition;
+  ({ manifest: value, execution: "sandbox", async start() { return { views: [] }; }, async stop() {} }) as PluginDefinition;
 
 /** Everything an install may leave behind, so a refusal can be shown to leave none of it. */
 function observed(admit?: Set<PluginDefinition>) {
@@ -58,7 +58,7 @@ for (const state of ["running", "disabled"] as const) {
     if (state === "disabled") await h.runtime.stop(install.install_id);
     let starts = 0;
     const target: PluginDefinition = { ...inProcessDefinition({ ...manifest(), name: "In-process fixture, replacement" }),
-      async start() { starts++; h.privateData.value = "upgraded"; return { kind: "app", views: [] }; } };
+      async start() { starts++; h.privateData.value = "upgraded"; return { views: [] }; } };
     const before = h.snapshot(), contribution = h.runtime.contribution(install.install_id);
     await assert.rejects(h.runtime.upgrade({ install_id: install.install_id, definition: target }), code("plugin.in_process_denied"));
     assert.equal(starts, 0, "the unadmitted code never starts");

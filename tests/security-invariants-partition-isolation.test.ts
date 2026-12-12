@@ -164,12 +164,12 @@ test("UPP-21 a use waiting for an instance that is stopped while it starts gets 
 
 function partitionNotes(): PluginDefinition {
   return {
-    manifest: { plugin_uuid: PLUGIN, name: "Partition notes", kind: "app",
+    manifest: { plugin_uuid: PLUGIN, name: "Partition notes",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration } },
-    async start() { return { kind: "app" }; },
+    async start() { return {}; },
   } as PluginDefinition;
 }
 
@@ -1042,7 +1042,6 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
       const db = context.services?.database;
       assert.ok(db, "per-partition instance receives services.database");
       return {
-        kind: "app",
         views: [],
         actions: [bindActionHandler(writeNoteAction, async (input, caller) => {
           await db.transaction(caller.beforeEffect, tx => {
@@ -1202,7 +1201,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   };
   const projDef: PluginDefinition = {
     manifest: {
-      plugin_uuid: "ee026aed-7932-416d-8406-34027162ad58", name: "PItems", kind: "app",
+      plugin_uuid: "ee026aed-7932-416d-8406-34027162ad58", name: "PItems",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [
         { permission: "storage:private", reason: "private" },
@@ -1216,7 +1215,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
       const pdb = context.services?.database;
       assert.ok(pdb, "database is bound");
       return {
-        kind: "app", views: [], actions: [bindActionHandler(writeItem, async (input, caller) => {
+        views: [], actions: [bindActionHandler(writeItem, async (input, caller) => {
           await pdb.transaction(caller.beforeEffect, tx => {
             tx.run("INSERT INTO pitems (item_id, owner_partition) VALUES (?, ?)", [input.id, context.project_id!]);
           });
@@ -1261,7 +1260,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     });
     return {
       manifest: {
-        kind: "app", plugin_uuid: pluginId, name: version === "1.0.0" ? pluginId : `${pluginId} (${version})`,
+        plugin_uuid: pluginId, name: version === "1.0.0" ? pluginId : `${pluginId} (${version})`,
         publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [
@@ -1280,7 +1279,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
         ...extra,
       },
       async start() {
-        return { kind: "app", actions: [bindActionHandler(read, () => ({ values: [] })), bindActionHandler(write, () => ({ values: [] }))] };
+        return { actions: [bindActionHandler(read, () => ({ values: [] })), bindActionHandler(write, () => ({ values: [] }))] };
       },
     };
   };
@@ -1552,7 +1551,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const thirdPartyDecl: PartitionPluginDatabaseDeclaration = { version: 1, schema: `CREATE TABLE items (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
     read_permission: "dormant:read", write_permission: "dormant:write" };
   const thirdPartyManifest: PluginManifest = {
-    plugin_uuid: thirdPartyId, name: "Dormant Tasks", kind: "app",
+    plugin_uuid: thirdPartyId, name: "Dormant Tasks",
     publisher: { publisher_id: "third" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

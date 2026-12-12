@@ -121,9 +121,8 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
 export function pluginDueFor(home: string | undefined, scope: PartitionPluginScope | undefined, manifest: PluginManifest, instance: Instance, assertActive: () => void): PluginDueClient | undefined {
   if (!scope || home === undefined) return undefined;
   const matchesScope = scope.plugin_id === manifest.plugin_uuid && scope.install_id === instance.install_id;
-  if (!manifest.databases?.partition) {
-    if (manifest.kind !== "app" || !matchesScope) return undefined;
-  } else if (!matchesScope) {
+  if (!matchesScope) {
+    if (!manifest.databases?.partition) return undefined;
     throw new ActionError("actions.forbidden", "到期登记只给这个分区里的这个插件");
   }
   const owner: DueEntryOwner = { install_id: scope.install_id, plugin_id: scope.plugin_id, partition_id: scope.partition_id };

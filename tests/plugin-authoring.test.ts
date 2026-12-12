@@ -17,7 +17,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 function manifest() {
   return {
-    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", name: "Notes", kind: "integration",
+    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", name: "Notes",
     publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "分享用户选择的笔记" }],
@@ -40,7 +40,7 @@ test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and 
   const file = join(directory, "manifest.json");
   const role = { role_id: "reviewer", name: "Reviewer" };
   const agent = { roles: [role], prompts: [{ prompt_id: role.role_id, version: 1 }] };
-  const authored = { ...manifest(), kind: "app", entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], agent };
+  const authored = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], agent };
   writeFileSync(join(directory, "index.mjs"), "export default {};");
   mkdirSync(join(directory, "prompts"), { recursive: true });
   writeFileSync(join(directory, "prompts/reviewer.md"), "Review each item carefully.\n");
@@ -186,7 +186,7 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("create --kind app escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { timeout: 120_000 }, async t => {
+test("create escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { timeout: 120_000 }, async t => {
   const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
   const work = await mkdtemp(join(tmpdir(), "molis-authoring-app-e2e-"));
   t.after(() => rm(work, { recursive: true, force: true }));
@@ -195,7 +195,6 @@ test("create --kind app escapes --name markup, packs bundled index.mjs + prompts
   const created = await createPluginProject({
     directory: projectDir,
     name: 'Field <Tracker>  & "App"',
-    kind: "app",
   });
   const pluginId = created.plugin_id;
   // 决定 91: the manifest keeps the name exactly as typed; only the locale copy below is fitted to the HTML-safe locale format (C-05).
@@ -210,8 +209,8 @@ test("create --kind app escapes --name markup, packs bundled index.mjs + prompts
 
   const bundlePath = join(work, "field-tracker.bundle.json");
   const bundle = await packPluginProject(projectDir, bundlePath);
-  assert.equal(bundle.payload.manifest.kind, "app");
-  assert.equal("version" in bundle.payload.manifest, false, "app plugin manifest is versionless");
+  assert.equal("kind" in bundle.payload.manifest, false);
+  assert.equal("version" in bundle.payload.manifest, false, "plugin manifest is versionless");
   const packedFiles = new Map(bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
   assert.ok(packedFiles.has("manifest.json"));
   assert.ok(packedFiles.has("index.mjs"));
@@ -222,7 +221,7 @@ test("create --kind app escapes --name markup, packs bundled index.mjs + prompts
   assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-contracts"'), false, "contracts imports are bundled into self-contained index.mjs");
 
   const sampleBundle = await packPluginProject(join(repoRoot, "examples/plugin-sample"), join(work, "sample.bundle.json"));
-  assert.equal(sampleBundle.payload.manifest.kind, "app");
+  assert.ok(sampleBundle.payload.manifest.integrations?.some(entry => entry.kind === "source"));
   assert.equal("version" in sampleBundle.payload.manifest, false);
   const sampleIndex = Buffer.from(sampleBundle.payload.files.find(file => file.path === "index.mjs")!.content_base64, "base64").toString("utf8");
   assert.equal(sampleIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false);
@@ -260,6 +259,6 @@ test("create --kind app escapes --name markup, packs bundled index.mjs + prompts
     if (after.delivered_count >= 1) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert.equal(after.delivered_count, 1, "DueTimer woke installed external app plugin in ExtensionHost and fired onDue");
+  assert.equal(after.delivered_count, 1, "DueTimer woke installed external plugin in ExtensionHost and fired onDue");
   assert.equal(after.last_entry_key, "due-e2e-1");
 });

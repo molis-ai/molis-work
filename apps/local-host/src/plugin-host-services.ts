@@ -13,7 +13,7 @@ import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js
 import { pluginPageActions } from "./plugin-page-actions.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { pluginErrors, type PluginDatabase, type PluginDefinition, type PluginManifest, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors, type PluginDatabase, type PluginDefinition, type PluginManifest, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactClient, ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
@@ -238,14 +238,14 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
 
 /**
  * The definition's words for the text tools while the session is open (specs/font-and-skin-system/a-section-contract.md §8.3): answers how to take them back.
- * A content plugin has no code of its own and does not enter `t`'s index; `say` still finds its words.
+ * A plugin without a code entrypoint does not enter `t`'s index; `say` still finds its words.
  */
 export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePacks">, definition: PluginDefinition, activation: PluginInstance): (() => void) | undefined {
   const reader = options.localePacks?.(definition) ?? installedLocalePacks(definition);
   if (reader === null) return undefined;
   installHostUiText();
   if (reader.owner !== definition.manifest.plugin_uuid) throw new Error("语言文件的主人与运行的插件声明不符");
-  return registerPluginText(reader, { activation, t: definition.manifest.kind !== "content" });
+  return registerPluginText(reader, { activation, t: !declaresOnly(definition.manifest) });
 }
 
 const producingView = new WeakMap<import("@molis-ai/molis-work-contracts/platform/ui").UiContribution, PluginInstance>();
@@ -258,7 +258,7 @@ export function pluginViewText(view: import("@molis-ai/molis-work-contracts/plat
 
 /** Views returned by start() have the same activation boundary as those registered through services.ui. */
 export function pluginTextViews(contribution: PluginContribution, activation: PluginInstance): PluginContribution {
-  if (contribution.kind !== "app" || !contribution.views?.length) return contribution;
+  if (!contribution.views?.length) return contribution;
   return { ...contribution, views: contribution.views.map(view => {
     const bound = { ...view, render(request: Parameters<typeof view.render>[0]) {
       if (!pluginActivationOpen(activation)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");

@@ -26,7 +26,7 @@ const IMAGE = { read_permission: "image:read", write_permission: "image:write", 
 /** A Manifest that declares image generation, with `permissions` declared (all four by default). */
 function imageManifest(pluginId: string, options: { permissions?: readonly string[] } = {}): PluginManifest {
   const permissions = options.permissions ?? [IMAGE.read_permission, IMAGE.write_permission, IMAGE.generate_permission, "model:invoke"];
-  return { plugin_uuid: pluginId, name: "image port", kind: "app", publisher: { publisher_id: "example" },
+  return { plugin_uuid: pluginId, name: "image port", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "probe" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     image_generation: IMAGE } as PluginManifest;
@@ -54,11 +54,11 @@ test("BL-491 RAC-2631 a Manifest that declares image generation without each per
   const home = platformHome(tmpdir());
   for (const missing of [IMAGE.read_permission, IMAGE.write_permission, IMAGE.generate_permission, "model:invoke"]) {
     const manifest = imageManifest(OTHER, { permissions: [IMAGE.read_permission, IMAGE.write_permission, IMAGE.generate_permission, "model:invoke"].filter(item => item !== missing) });
-    const definition: PluginDefinition = { manifest, async start() { return { kind: "app", views: [], actions: [] }; } };
+    const definition: PluginDefinition = { manifest, async start() { return { views: [], actions: [] }; } };
     assert.throws(() => pluginImageGenerationFor(home, definition, startContext(OTHER, []), manifest.image_generation, () => {}), refused("plugin.declaration_invalid"), missing);
   }
   const bare = { ...imageManifest(OTHER) }; delete (bare as { image_generation?: unknown }).image_generation;
-  assert.equal(pluginImageGenerationFor(home, { manifest: bare, async start() { return { kind: "app", views: [], actions: [] }; } }, startContext(OTHER, []), undefined, () => {}), undefined,
+  assert.equal(pluginImageGenerationFor(home, { manifest: bare, async start() { return { views: [], actions: [] }; } }, startContext(OTHER, []), undefined, () => {}), undefined,
     "a plugin that declares no image generation is given no client");
 });
 
@@ -76,7 +76,7 @@ async function rig(t: test.TestContext) {
   // Images-style generation reaches only keyed HTTPS services (decision 98): a real HTTPS server under the fixture's own CA and DNS.
   const origin = provider.origin, url = `${origin}/v1`;
   const manifest = imageManifest(PLUGIN);
-  const definition: PluginDefinition = { manifest, async start() { return { kind: "app", views: [], actions: [] }; } };
+  const definition: PluginDefinition = { manifest, async start() { return { views: [], actions: [] }; } };
   const grants = manifest.permissions.map(entry => entry.permission);
   const context = startContext(PLUGIN, grants);
   const client = pluginImageGenerationFor(platformHome(home), definition, context, manifest.image_generation, () => {});

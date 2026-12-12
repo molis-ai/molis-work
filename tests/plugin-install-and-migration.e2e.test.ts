@@ -91,7 +91,6 @@ export default {
     const db = context.services.database;
     const ownerFiles = context.services.ownerFiles;
     return {
-      kind: "app",
       views: [],
       actions: [
         {
@@ -191,7 +190,6 @@ export default {
       return heldReader;
     };
     return {
-      kind: "app",
       views: [],
       actions: [
         {

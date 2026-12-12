@@ -261,7 +261,7 @@ test("RAC-572 --check fails on one plugin dependency too many or too few in each
   // Every built-in plugin package declares a registration today, so the one too many is a plugin package that does not.
   const unlisted = { path: "plugins/native/unlisted", name: "@molis-ai/molis-work-plugin-unlisted" };
   const packages = [...WORKSPACE_PACKAGES, unlisted];
-  const unlistedFile = { [`${unlisted.path}/package.json`]: `${JSON.stringify({ name: unlisted.name, "molis-work": { kind: "native-plugin" } }, null, 2)}\n` };
+  const unlistedFile = { [`${unlisted.path}/package.json`]: `${JSON.stringify({ name: unlisted.name, "molis-work": { kind: "plugin" } }, null, 2)}\n` };
   const plugins = packages.filter(entry => entry.path.startsWith("plugins/native/")).map(entry => entry.name);
   const { text, platformText } = pluginRegistry(tree(), WORKSPACE_PACKAGES);
   const imported = (file: string) => new Set([...(file === CATALOG_FILE ? text! : platformText!).matchAll(/from "([^"]+)\/registration";/g)].map(match => match[1]));

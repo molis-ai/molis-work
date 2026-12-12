@@ -141,7 +141,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     plugin_uuid: pluginId,
     name,
     summary: "与内置 Coding 共享同一 coding 记忆场景的独立测试插件。",
-    kind: "app",
     memory_scene: scene,
     publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -274,7 +273,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
         },
       ];
       return {
-        kind: "app",
         actions: handlers,
         routes: [{
           route_id: "altcoder.sessions.run",

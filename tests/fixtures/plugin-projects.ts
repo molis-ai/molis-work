@@ -17,13 +17,13 @@ export function projectsProbe(name = "projectsprobe", declare = true) {
     action: { title: "exist", description: "Ask the Host's projects service", kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions, subject_kinds: [], scheduling: "concurrent",
       input_schema: { type: "object", required: ["ids"], properties: { ids: { type: "array" } } } } };
   const client = (): PluginProjectsClient => contexts.at(-1)?.services?.projects ?? assert.fail("no projects service");
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Ask whether projects exist" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [exist] },
     async start(context) {
       contexts.push(context);
-      return { kind: "app", views: [], actions: [{ ...exist, handle: (_caller, input) => client().exist((input as { ids: string[] }).ids) }] };
+      return { views: [], actions: [{ ...exist, handle: (_caller, input) => client().exist((input as { ids: string[] }).ids) }] };
     } };
   return { id, definition, permissions, contexts, exist, client,
     /** The service is a platform service for a plugin of the Host's build, which holds every permission it declares; the fixture stands in for one. */

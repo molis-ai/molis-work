@@ -41,7 +41,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   };
   const route = (route_id: string, method: "GET" | "POST") => ({ route_id, method, path: `/${route_id}`, permission: "storage:private" });
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: id, name, kind: "app",
+    plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "本机页面与原始文件测试声明" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions,
@@ -49,7 +49,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   }, async start(context) {
     contexts.push(context);
     const key = (request: PluginRouteRequest) => ({ key: String((request.body as { key?: unknown } | undefined)?.key ?? request.query.key ?? "") });
-    return { kind: "app", actions: actions.map(item => ({ ...item, handle: (caller: ActionExecutionContext, input: Input) => behavior[item.capability_id]!(context, input, caller) })),
+    return { actions: actions.map(item => ({ ...item, handle: (caller: ActionExecutionContext, input: Input) => behavior[item.capability_id]!(context, input, caller) })),
       routes: [
         bindPluginActionRoute(context, source, request => ({ url: String((request.body as Input).url) }), "source"),
         // The import: the Host's entry may put the chosen file on this request; the plugin names only its own record key.

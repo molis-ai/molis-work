@@ -4,7 +4,7 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { declaresOnly, pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import { SKILL_LIMITS } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { parsePluginPackage, pluginPackageDigest, type ReleasePackages } from '@molis-ai/molis-work-plugin-runtime';
@@ -44,7 +44,7 @@ export function releasePackages(directory: string, ids: ReadonlySet<string>): Re
         if (raw === undefined) return false;
         const bundle = parsePluginPackage(JSON.parse(raw));
         const { manifest } = readKeptPackage(bundle.payload);
-        return manifest.kind === 'content' && manifest.plugin_uuid === id && pluginPackageDigest(bundle.payload) === digest;
+        return declaresOnly(manifest) && manifest.plugin_uuid === id && pluginPackageDigest(bundle.payload) === digest;
       } catch (error) { throw refusal(error); }
     },
   };
@@ -91,7 +91,7 @@ export async function readBundledPackages(directory: string): Promise<{ packages
     try {
       const bundle = parsePluginPackage(JSON.parse(await readRegularFile(path.join(directory, file))));
       const { manifest, localePacks } = readKeptPackage(bundle.payload);
-      if (manifest.kind !== 'content') throw pluginErrors.declaration_invalid('随安装包带上的只能是只有声明的插件（kind: "content"）');
+      if (!declaresOnly(manifest)) throw pluginErrors.declaration_invalid('随安装包带上的内容包只能包含没有代码入口的插件');
       if (file !== `${manifest.plugin_uuid}.json`) throw pluginErrors.package_invalid(`随包插件的文件要叫 ${manifest.plugin_uuid}.json`);
       packages.push({ file, bundle, manifest, localePacks });
     } catch (error) { refused.push({ file, error: refusal(error) }); }

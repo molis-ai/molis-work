@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {CHOOSER_CLIENT_SCRIPT:source}=await import(pathToFileURL(resolve('apps/workbench/src/arrival/chooser-client.ts')));
+const from=source.indexOf('const SETTLE_MS'),to=source.indexOf('const paintSelection',from);assert.ok(from>=0&&to>from);
+globalThis.t={text:key=>key};
+async function inspect(cached,fails){
+ const attempted=[],painted=[],rows=[],notes=[];
+ const req=async url=>{attempted.push(url);if(fails)throw Error('fixture reopen');return {html:'今日的新项目进展',summary:{waiting:0}}};
+ req.show=(node,err)=>notes.push(err.message);
+ const load=new Function('state','readCache','setBrief','paintRow','show','fill','nameOf','molisWorkRequest','$','writeCache',source.slice(from,to)+';return loadBrief;')({selected:'B'},()=>cached,(html)=>painted.push(html),x=>rows.push(x),(x)=>painted.push(x),(kind)=>kind,x=>x,req,()=>({}),()=>{});
+ await load('B',{immediate:true});
+ return {attempted,painted,rows,notes};
+}
+const old={html:'旧简报：今日有三件待决定',summary:{waiting:3},at:1};
+const failed=await inspect(old,true),cold=await inspect(null,true),newer=await inspect(old,false);
+assert.deepEqual(failed.painted,[old.html]);assert.equal(failed.notes.length,0);assert.deepEqual(failed.rows,[{waiting:3}]);
+assert.deepEqual(cold.painted,['loading','error']);assert.deepEqual(cold.notes,['fixture reopen']);
+assert.deepEqual(newer.painted,[old.html,'今日的新项目进展']);assert.deepEqual(newer.rows,[{waiting:3},{waiting:0}]);console.log(JSON.stringify({failed,cold,newer}));

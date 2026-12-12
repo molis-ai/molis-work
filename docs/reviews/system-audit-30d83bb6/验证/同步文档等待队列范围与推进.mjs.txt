@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {createSyncDocument} from '<AUDIT_TREE>/packages/plugin-sdk/dist/index.js';
+import {createAtomicFileDocument} from '<AUDIT_TREE>/packages/storage/dist/index.js';
+const root=process.env.MOLIS_WORK_HOME;
+assert.ok(root.startsWith('<TMPDIR>/mwa-rootcasesfinish-run.'));
+for(const others of [19,20]){
+ const file=join(root,'project-'+others+'.json');
+ let ready=false,scoped=false,calls=[];
+ const doc=()=>createSyncDocument({spaceId:'sample',storage:createAtomicFileDocument(file,()=>{}),authorize:()=>{},authorizeKey(_data,key){if(scoped && key!=='selected')throw Object.assign(new Error('in another group'),{kind:'forbidden'});},
+ initial:()=>({}),validate:x=>x,observe:data=>new Map(Object.entries(data)),read:(data,k)=>data[k]??null,
+ apply(data,key,value){calls.push(key);if(!ready)throw Object.assign(new Error('needs material'),{details:{sync_waiting:true}});data[key]=value;}});
+ const writer=doc();
+ const keys=[...Array.from({length:others},(_,i)=>'outside-'+i),'selected'];
+ for(const [i,key] of keys.entries())writer.replica.receive({operationId:'material-'+i,key,base:0,revision:i+1,value:'ready '+i});
+ assert.equal(writer.replica.conflicts().length,others+1);
+ ready=scoped=true;calls=[];
+ for(let step=0;step<3;step++)doc().replica.retryWaiting();
+ const result={otherWaiting:others,applied:calls,visible:doc().replica.conflicts().map(x=>x.key),selected:doc().read().selected??null};
+ console.log(JSON.stringify(result));
+ assert.equal(result.selected===null,others===20);
+ assert.deepEqual(calls,others===20?[]:['selected']);
+}

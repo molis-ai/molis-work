@@ -1,0 +1,7 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"reported":false,"hostCoverage":{"input":"unknown","output":"reported","cached_input":"unknown","cache_creation":"unknown","cost_usd":"unknown"},"roundText":"使用量が不完全か推定を含みます：部分调用用量未知，已知小计不代表完整用量、入力不明、出力 7（記録済み）、キャッシュ読み込み不明、キャッシュ書き込み不明、料金不明","sessionFields":["1","0 tokens","7 tokens","不明：サービス側から料金情報が返されませんでした"],"uncertain":1,"diagnostics":{"input":0,"output":7,"cached_input":0}}
+{"reported":true,"hostCoverage":{"input":"reported","output":"reported","cached_input":"unknown","cache_creation":"unknown","cost_usd":"unknown"},"roundText":"入力 0、出力 7、キャッシュ読み込み不明、キャッシュ書き込み不明、料金不明","sessionFields":["1","0 tokens","7 tokens","不明：サービス側から料金情報が返されませんでした"],"uncertain":0,"diagnostics":{"input":0,"output":7,"cached_input":0}}
+{"code":"MODEL_NETWORK_FAILED","safeMessage":"fetch failed","category":"network"}
+{"code":"MODEL_NETWORK_FAILED","safeMessage":"The network connection timed out.","category":"time-limit"}
+{"code":"MODEL_AUTH","safeMessage":"Unauthorized","category":"auth"}
+{"code":"MODEL_AUTH","safeMessage":"Authentication request timed out.","category":"time-limit"}

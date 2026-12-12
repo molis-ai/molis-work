@@ -1,0 +1,10 @@
+{"childComputedStyle":["100","200"],"parentSnapshotLabels":["html","body","button#parent","iframe#sample"],"detectedChildChanges":0,"detectedOuterChanges":[["button#parent","100","200"]]}
+✔ 原视觉样式快照对同一页面的外层和子页面是否均能识别独立样式变化 (1525.611917ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1655.391125

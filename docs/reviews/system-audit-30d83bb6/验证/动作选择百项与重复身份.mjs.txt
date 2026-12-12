@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+import {resolve} from 'node:path';
+const {parseExactActionReferences} = await import(pathToFileURL(resolve('packages/contracts/dist/platform/actions.js')));
+for (const length of [0, 1, 100, 101, 201]) {
+  const input = Array.from({length}, (_, i) => ({capability_id:'sample.read.'+i,provider_id:'sample.owner'}));
+  assert.deepEqual(parseExactActionReferences(input),input);
+  console.log(length,'项通过，顺序和两项身份字段正确');
+}
+const one = {capability_id:'sample.read',provider_id:'sample.owner'};
+assert.deepEqual(parseExactActionReferences([{...one,version:0}]),[one]);
+assert.throws(()=>parseExactActionReferences([one,one]), {code:'actions.reference_invalid'});
+console.log('忽略历史 version 字段；重复项仍拒绝');

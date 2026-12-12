@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+分区与 D6/D1：项目甲新建的原话存、读保持首尾空格和换行，乙列表为空；两个本机窗口均带 v1，后存命中 v3。改过后撤销拒绝，明确普通删除可带旧版。
+原 ID 取消并重新 prepare 不同正文后，旧结构化命名结果实际写进新草稿，保存后从库读回得到旧标题和类型配新正文。
+同库重启插件再以已成功的草稿 ID 准备、整理：真实公开动作又调用一次模型，最终仍从数据库返回既有记录且不给第二个撤销凭据，业务行没有重复。
+完整 capture 页面方法与真实公开动作相连。合成计时超过 120 秒而本人未取消，页面自行发送 cancel_capture；随后受控服务返回合法答案，数据库仍为空，手动草稿标示超时。
+同一草稿在有效期最后一秒正常开始命名，合成时钟前移两秒后返回合格结果，实际报已失效，数据库仍为空。模型调用仅花两秒。
+待补充记录的详情编辑器重载前，即使调用页面自己的 remember，补写的第二句仍丢失；点击详情内“全部”回到列表后再重载则保留。
+先打开已保存记录 A（读取中），随后选待补记录 B，B 先显示；A 查询完成把当前页改回 A 并退出 B 编辑器。
+同一分区 A、B 同时打开同一未完成草稿。A 确认放弃后本机列表为空，B 下次正常重绘写回它手里的旧列表，重新挂载又出现刚放弃的草稿。
+同一分区两个真实 SDK DraftStore 共用 CAS 端口。窗口 B 加上一张图后，窗口 A 点击旧图的移除按钮，操作成功但重新读取仍有旧图和新图。实际走了 Issues 点击处理与 SDK 的重读重算。
+同一场景下窗口 B 再加入一张图，窗口 A 提交其所见问题。prepare 只收到 A 看到的旧图，共享截图草稿却被清成空，B 新图既没随 A 发出，重新打开也没有。

@@ -1,0 +1,13 @@
+import sys,json
+from pathlib import Path
+c=Path('plugins/official-integrations/catalog')
+history={}
+for n in sys.argv[1:]:
+ d=c/('providers/'+n if n!='base' else '')
+ x=[json.loads((d/'locales'/(l+'.json')).read_text()) for l in ('zh','en','ja')]
+ assert len({p['owner'] for p in x})==1 and all(p['format_version']==1 and p['locale']==l for p,l in zip(x,['zh','en','ja']))
+ print(n, x[0]['owner'],*map(lambda p:len(p['messages']),x))
+ for k in dict.fromkeys(k for p in x for k in p['messages']):
+  triple=tuple(p['messages'].get(k) for p in x);s=k.split('.',1)[1]
+  print(s,'⇒', ('同 '+history[triple]) if triple in history else ' | '.join(str(v) for v in triple))
+  history.setdefault(triple,k)

@@ -1,0 +1,8 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+INPUT {"statement_units":3610,"statement_exact":true,"note_exact":true,"subject_revision":"2","link_count":1}
+WORK_BRIEF {"current_revision":"3","same_id":true,"full_statement":true,"get_has_link":true,"reader_has_link":false,"reader_has_note":false,"distinct_subjects":1}
+METHOD {"en_points_to_task_grants":true,"tools":["find-capabilities","read-capability","change-capability","ask-user"]}
+SAME_TIME {"changed_focus":"这一批先看抽检","state":"paused","owner_enabled":false}
+PAUSE_OVER_DUE {"prior_result":"上一次复查正常","prior_run":"2026-12-12T19:58:56.482Z","new_due":"2026-12-14T19:58:55.482Z","prior_state":"paused","after_due_state":"done","task_enabled":false}
+CLOSE_RETRY {"first_reported":true,"second_reported":false,"remains":true,"task_enabled":true,"close_events":1}
+UI_FIELD_EDIT {"only_outer_whitespace":true,"nonblank_change_recognized":true}

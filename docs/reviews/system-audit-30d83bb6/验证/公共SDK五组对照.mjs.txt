@@ -1,0 +1,68 @@
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+const root=process.cwd(),pkg=(p)=>import(pathToFileURL(join(root,p)));
+const {EditorState,TextSelection}=await pkg('plugins/native/pages/node_modules/prosemirror-state/dist/index.js');
+const {pagesSchema}=await pkg('plugins/native/pages/dist/schema.js'), {readPagesFocus}=await pkg('plugins/native/pages/dist/focus.js');
+const {prepareSearchFragmentOffers,searchActions}=await pkg('packages/contracts/dist/services/search.js');
+for(const selected of ['initializeDocumentConfiguration','initializeDocumentConfigurationState','synchronizeDocumentConfigurationAndLocalChanges','特定個人情報保護評価書','個人情報']){
+ const doc=pagesSchema.nodeFromJSON({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:selected}]}]}),state=EditorState.create({doc,selection:TextSelection.create(doc,1,1+selected.length)});
+ const focus=readPagesFocus(state); const material={request_id:'select',fragment:{object:{kind:'demo',id:'demo'},granularity:focus.granularity,targets:focus.targets}};
+ const direct=prepareSearchFragmentOffers({...material,fragment:{...material.fragment,granularity:'word'}}),fromEditor=prepareSearchFragmentOffers(material);
+ console.log(JSON.stringify({case:'local-search-offer',selected,length:selected.length,granularity:focus.granularity,fromEditor:fromEditor.map(x=>x.input),authorReportedWord:direct.map(x=>x.input),queryMaximum:searchActions.query.action.input_schema.properties.query.maxLength??null}));
+}
+const {formatDate}=await pkg('packages/plugin-sdk/dist/ui/message-format.js');
+for(const at of ['0001-03-15','0099-12-31','0100-01-01','0001-03-15T00:00:00Z','2024-02-29','2024-02-30']){
+ const issues=[];const result=formatDate(at,'date','en-US',{time_zone:'UTC',problem:x=>issues.push(x)});
+ console.log(JSON.stringify({case:'date',at,result,expectedDate:new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(at)),issues}));
+}
+const sdk=await pkg('packages/plugin-sdk/dist/index.js');
+const uuid='db001a37-7e84-48e6-b0b2-259f1e62095b',publisher={publisher_id:'example'},sk=sdk.skillFromFolder(new Map([['SKILL.md',Buffer.from('---\nname: notes\ndescription: Organize notes.\napplies_to: both\n---\n\nSort the notes.\n')]]));
+const common={plugin_uuid:uuid,name:'Meeting Notes',scope:'project',publisher,skills:[sk]},locales={default:'en',available:['en','ja'],text_prefix:'meeting'};
+function locale(tag,word){return {path:'locales/'+tag+'.json',content_base64:Buffer.from(JSON.stringify({format_version:1,owner:uuid,locale:tag,messages:{'meeting.app.name':word}})).toString('base64')}}
+const d=sdk.contentPackageDraft({...common,locales});for(const [key,fn]of [
+ ['one-step plain',()=>sdk.contentPackagePayload(common)],
+ ['one-step locales',()=>sdk.contentPackagePayload({...common,locales})],
+ ['draft plus files',()=>sdk.completeContentPackagePayload({...d,files:[...d.files,locale('en','Meetings'),locale('ja','会議')]},publisher)]
+]){try{const r=fn();console.log(JSON.stringify({case:'author-package',key,paths:r.files.map(f=>f.path)}))}catch(e){console.log(JSON.stringify({case:'author-package',key,code:e.code,details:e.details}))}}
+const {DatabaseSync}=await import('node:sqlite'),db=new DatabaseSync(join(process.env.MOLIS_WORK_HOME,'regular-text-field.sqlite'));db.exec('CREATE TABLE entries(id INTEGER PRIMARY KEY, note TEXT)');
+const {assertActionInput}=await pkg('packages/kernel/dist/action-schema.js');
+for(const [field,label,raw]of [[{type:['string','null']},'nullable','null'],[{type:['string','null']},'nullable','"第一章"'],[{type:['string','null']},'nullable','123'],[{type:'string'},'string','null'],[{type:'string'},'string','"第一章"'],[{type:'number'},'number','123']]){
+ const ref={capability_id:'notes.save',provider_id:'example'},schema={type:'object',properties:{note:field},required:['note']},v={...ref,operation:'command',provider:{provider_id:ref.provider_id,title:'Notes'},action:{title:'Save note',description:'Save note',kind:'operation',effect:'local_write',subject_kinds:[],permissions:[],audiences:['agent'],input_schema:schema},availability:{available:true}};
+ const check=(_v,input)=>assertActionInput(schema,input);
+ let storedId=null;const authority={discover:async()=>[v],check,invoke:async(_ref,input)=>{storedId=db.prepare('INSERT INTO entries(note) VALUES(?)').run(input.note).lastInsertRowid;return {id:String(storedId)}}};
+ const ports={store:{update:(c,_r,patch)=>({...c,...patch,revision:c.revision+1})},authority:async()=>authority,readSubject:async()=>null,now:()=>new Date(),timeZone:'UTC',refuse:(reason,message)=>Object.assign(Error(message),{reason})};
+ const card=await sdk.draftActionCard('field-'+label+raw,{title:'Save',summary:'Save current text',reference:ref,input:{note:label==='number'?1:'original'},editable:['note']},[v],{...ports,check});
+ try{const ran=await sdk.runActionCard(card,{revision:card.revision,values:{note:raw}},ports);console.log(JSON.stringify({case:'literal-text-card',schema:label,raw,status:ran.status,stored:db.prepare('SELECT note FROM entries WHERE id = ?').get(storedId)?.note,actionInput:ran.input}));}catch(e){console.log(JSON.stringify({case:'literal-text-card',schema:label,raw,rejected:e.reason,invoked:storedId!==null}));}
+}
+db.close();
+const ui=await pkg('packages/plugin-sdk/dist/ui.js');
+const restore=ui.installTextForTest({locale:'en-US',packs:[]});
+for (const at of ['0099-12-31','0001-03-15','0100-01-01','0001-03-15T00:00:00Z']){
+ for(const time_zone of ['UTC','America/New_York']) console.log(JSON.stringify({case:'date-public',at,time_zone,html:ui.format.date(at,'date',{time_zone}),text:ui.formatDate(at,'date','en-US',{time_zone})}));
+}
+restore();
+
+const {getCatalogSpec}=await pkg('plugins/official-integrations/catalog/dist/catalog.js');
+const {FEED_ITEMS_SCHEMA_SQL}=await pkg('plugins/native/feed/dist/store/items/schema.js');
+const {FeedRecords}=await pkg('plugins/native/feed/dist/store/items/records.js');
+const {FeedIngest}=await pkg('plugins/native/feed/dist/store/items/ingest.js');
+const {FeedGoalLinks}=await pkg('plugins/native/feed/dist/store/items/goal-links.js');
+const {fromPluginTransaction}=await pkg('plugins/native/feed/dist/store/sql.js');
+const file=join(process.env.MOLIS_WORK_HOME,'source-times.sqlite'), db2=new DatabaseSync(file);
+db2.exec(FEED_ITEMS_SCHEMA_SQL);
+const tx = Object.fromEntries(['all','get','run'].map(method=>[method,(stmt,params=[])=>db2.prepare(stmt)[method](...params)]));
+const observedAt='2026-12-10T08:00:00.000Z', importedAt='2026-12-10T08:00:03.000Z', suppliedAt='2018-02-01T14:30:00.000Z';
+const ingest=new FeedIngest(new FeedRecords(fromPluginTransaction(tx),new FeedGoalLinks({get:()=>null}),{now:()=>new Date(importedAt)}),{});
+for (const [name,body] of [
+ ['sharepoint',{value:[{id:'site1',displayName:'Archive of 2018',createdDateTime:suppliedAt,lastModifiedDateTime:suppliedAt}]}],
+ ['sharepoint',{value:[{id:'site2',displayName:'Archive of unknown date'}]}],
+ ['onedrive',{value:[{id:'site3',name:'Dated file',lastModifiedDateTime:suppliedAt}]}]
+]){
+ const items=getCatalogSpec(name).feed.read(body,{locale:'en'}),provider={sync:async()=>({ok:true,items,cursor:{read:true},mode:'live'})};
+ const binding=sdk.pollingIntegrationBinding({manifest:{plugin_uuid:uuid},provider,now:()=>new Date(observedAt)});
+ const raw=(await binding.connector_driver.poll({}, {beforeEffect:async()=>{},current:()=>{}})).events[0],sig=binding.signal_adapter.toSignalDraft(raw,{project_id:'demo',source_id:name});
+ db2.exec('BEGIN');const row=ingest.ingest({project_id:'demo',source_id:name,source_kind:'connector',source_label:name,external_id:items[0].externalId,title:items[0].title,summary:items[0].summary,occurred_at:items[0].occurredAt??raw.occurred_at});db2.exec('COMMIT');
+ console.log(JSON.stringify({case:'source-clock',name,provider:body.value[0],mapped:items[0].occurredAt??null,rawOccurred:raw.occurred_at,signalOccurred:sig.occurred_at,signalObserved:sig.observed_at,saved:row.created}));
+}
+db2.close();const read2=new DatabaseSync(file,{readOnly:true});console.log(JSON.stringify({case:'source-clock-reopen',rows:read2.prepare('SELECT external_id, source_created_at, source_updated_at, imported_at FROM feed_items ORDER BY external_id').all()}));read2.close();

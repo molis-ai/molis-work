@@ -1,0 +1,9 @@
+import assert from 'node:assert/strict';import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';
+globalThis.t={text:k=>k};
+const {bindSessionsClientEvents}=await import(pathToFileURL(resolve('apps/workbench/src/browser/sessions/client-events.ts')));
+const node=(v='')=>({listeners:{},value:v,querySelector(){return null},closest(){return null},hasAttribute(){return false},addEventListener(k,f){this.listeners[k]=f}});
+const search=node('へん'),inside=node('へん'),root=node(),attr=node();
+inside.hasAttribute=k=>k==='data-detail-query';root.querySelector=()=>({hidden:false});
+const calls=[];bindSessionsClientEvents({root,searchInput:search,detail:{row:{session_key:'s'}},attrDialog:attr},{openSession:(k,q)=>calls.push(['detail',k,q]),searchTool:()=>calls.push(['tool'])});
+for(const target of [inside,search])for(const isComposing of [true,false]){let prevented=false;root.listeners.keydown({target,key:'Enter',isComposing,preventDefault(){prevented=true}});console.log(JSON.stringify({target:target===inside?'detail':'tool',isComposing,prevented,call:calls.at(-1)}));assert.equal(prevented,true);}
+assert.equal(calls.length,4);

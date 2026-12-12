@@ -1,0 +1,6 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+wire-shared sha256 611c45ae2fe63abf5f13efae9c3c4c2bfe11488a9ad5e98188cce7cd11aa4748
+{"frame":"authentication_error","code":"MODEL_HTTP_ERROR","safeMessage":"The model provider rejected the request (auth-invalid).","providerReason":"auth-invalid","category":"model-error"}
+{"frame":"context_length_exceeded","code":"MODEL_HTTP_ERROR","safeMessage":"The model provider rejected the request (context-overflow).","providerReason":"context-overflow","category":"model-error"}
+{"frame":"rate_limit_error","code":"MODEL_HTTP_ERROR","safeMessage":"The model provider rejected the request.","retryable":true,"category":"model-error"}
+{"cachedBefore":{"input":0,"output":0},"cachedAfter":{"input":0,"output":0},"hostAfter":{"input":12,"output":9}}

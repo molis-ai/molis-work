@@ -1,0 +1,17 @@
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const local=p=>import(pathToFileURL(resolve(p)));
+const {withPageText}=await local('tests/fixtures/page-text.ts');
+const {renderPrimitiveCatalog,resolveCatalogSay}=await local('tooling/design-board/dist/index.js');
+const glossary=resolveCatalogSay();
+const target='workbench.catalog-board.dp.of-long-title';
+for(const page of ['overview','icons','display','all']){
+ const seen=new Map();
+ const body=withPageText('en',[],()=>renderPrimitiveCatalog({page,say:(key,args)=>{seen.set(key,(seen.get(key)??0)+1);return glossary(key,args)}}));
+ const hasBody=body.includes('id="overflow" data-primitive="overflow"');
+ const sample={page,calls:[...seen.values()].reduce((a,b)=>a+b,0),keys:seen.size,overflowTitleLookups:seen.get(target)??0,overflowSectionPresent:hasBody,resultBytes:Buffer.byteLength(body)};
+ console.log(JSON.stringify(sample));
+ assert.equal(hasBody,page==='display'||page==='all');
+ assert.ok(sample.overflowTitleLookups>0);
+}

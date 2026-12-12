@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+bundled 同 UUID 的两个不同目录均成功，留下的包 beta ；不同 UUID 对照 gamma ；最终文件数 2
+system 同 UUID 的两个不同目录均成功，留下的包 beta ；不同 UUID 对照 gamma ；最终文件数 2

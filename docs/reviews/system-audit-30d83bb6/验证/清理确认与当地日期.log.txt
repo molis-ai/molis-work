@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+TZ America/Los_Angeles 当地日界 2026-11-12T08:00:00.000Z 服务端范围 2026-11-12T00:00:00.000Z 2026-11-12T23:59:59.999Z A 按当地范围/日期框 0 1
+本人看到的上次预览 <strong>1 KB</strong><span>约 1 条</span> 全部项目预览尚在等待 true 确认可点击 true 实际隔离 SQLite 删除数 3 剩余记录 0
+本人选择 11 月 12 日；当地 11 日 17:00 被删，12 日 12:00 被删，12 日 21:00 被保留。剩余记录 ID [ 'local-evening' ]

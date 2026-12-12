@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+KN_LIFE {"pendingState":"pending","aborted":true,"after":"pending","lateTitleStored":false,"reopened":"pending","afterKick":"新整理","day":"2026-11-13"}
+✔ 后台整理关闭后保留待整理项，重新打开后才接受新结果 (9.937708ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 180.524917

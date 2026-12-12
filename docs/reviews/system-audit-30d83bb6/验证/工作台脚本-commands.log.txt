@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"catalog":[["A","notes.read"],["B","notes.read"],["C","notes.list"]],"afterSelectingAandB":["A"],"afterDistinctCapability":["A","C"],"destination":"B","carriedAfterProjectSwitch":["A","C"]}

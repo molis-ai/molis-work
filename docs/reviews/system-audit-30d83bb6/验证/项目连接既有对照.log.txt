@@ -1,0 +1,19 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ RAC-1521 rejecting a candidate project is refused for a not-candidate and for an already bound Session; a real candidate is rejected (200.5155ms)
+✔ RAC-1522 BLIND-14 workspace_default requires a workspace before any effect, and with one binds future sessions while respecting session override and unbind (164.240292ms)
+✔ RAC-1814 create-and-bind from a Runtime with only a project directory makes the directory a member of the new project, binds no Session, and replays the same project for the same key (105.835333ms)
+✔ D0253: binding and event pages retain all projects and narrow inside the owning query (350.60875ms)
+✔ W1-18-SESSION-CONFIRM-01 a fresh Session in a folder linked to one Project connects to it without writing a binding (user decision 2026-12-10) (170.138458ms)
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+✔ W1-18-SESSION-CONFIRM-01 formal MCP connects through the one linked folder, restores that Session, and cannot resurrect an unbound connection (1495.278084ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4493.135791

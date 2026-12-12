@@ -1,0 +1,21 @@
+import sys,json
+from pathlib import Path
+p=Path(sys.argv[1])
+rr=[json.loads(line) for line in p.read_text().splitlines() if line.startswith('{')]
+of=lambda k:[r for r in rr if r['case']==k]
+mem=of('memory-labels')
+assert mem[0]['requested']==41 and mem[0]['listed']==40 and not mem[0]['validUnicode'] and mem[1]['last']['title']=='Title 41'
+short,long,ok=of('public-page-selection')
+assert short['copyMatches'] and not short['captureMatches'] and not short['captureTruncated']
+assert long['inputLength']>long['copyLength'] and not long['copyIsWellFormed'] and long['captureTruncated'] and ok['captureMatches']
+clip=of('panel-select-all-copy')[0]
+assert clip['selectCommand']==['selectAll'] and clip['clipboard']==['Previous subset'] and clip['readSelectionRequests']==0
+tool=of('external-mcp-descriptor')[0]
+assert tool['structurallyEqual'] and not any(tool[k] for k in ['resultWellFormed','marker','fullSuffixPresent','fingerprintEqual'])
+dup=of('duplicate-import-target')[0]
+assert len(dup['reported'])==len(dup['history'])==2 and len(dup['exported'])==1
+mix=of('prompt-updated-after-preview')[0]
+assert mix['selected']==2 and mix['skipped']==['base_mismatch'] and [v['body'] for v in mix['saved']]==['Saved'] and mix['effective']=='New default 2'
+scene=of('scene-list')
+assert all(r['builtinAudienceAccepted'] for r in scene) and [r['state'] for r in scene if r['externalAudienceAccepted']]==['running']
+print('通过，已核对记忆标签、短长选区、全选复制、工具说明、Schema 摘要、同键导入、确认前换版和场景历史例外。')

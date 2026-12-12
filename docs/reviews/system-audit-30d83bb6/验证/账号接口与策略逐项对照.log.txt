@@ -1,0 +1,186 @@
+参数索引：形状、类型、上下限、必选；接口行引用这些组。
+0 query clientId True {"$ref":"./schemas.json#/$defs/Id"}
+1 header X-Auth-Initiator-Proof True {"$ref":"./schemas.json#/$defs/OpaqueSecret"}
+2 path transactionId True {"$ref":"./schemas.json#/$defs/Id"}
+3 path challengeId True {"$ref":"./schemas.json#/$defs/Id"}
+4 header Idempotency-Key True {"type":"string","minLength":16,"maxLength":128}
+5 path bindingId True {"$ref":"./schemas.json#/$defs/Id"}
+6 query limit optional {"type":"integer","minimum":1,"maximum":100,"default":20}
+7 query cursor optional {"type":"string","minLength":1,"maxLength":2048}
+8 query status optional {"type":"string","enum":["ACTIVE","DISABLED"]}
+9 query q optional {"type":"string","minLength":0,"maxLength":128}
+10 query hasPermission optional {"type":"string","enum":["true","false"]}
+11 query capability optional {"$ref":"./schemas.json#/$defs/PlatformCapability"}
+12 path userId True {"$ref":"./schemas.json#/$defs/Id"}
+13 query include optional {"type":"string","enum":["permissions"]}
+14 header If-None-Match optional {"type":"string"}
+15 path capability True {"$ref":"./schemas.json#/$defs/Id"}
+16 path applicationId True {"$ref":"./schemas.json#/$defs/Id"}
+17 path clientId True {"$ref":"./schemas.json#/$defs/Id"}
+18 path tenantId True {"$ref":"./schemas.json#/$defs/Id"}
+19 query include optional {"type":"string","enum":["members","recentAudit","members,recentAudit","recentAudit,members"]}
+20 path membershipId True {"$ref":"./schemas.json#/$defs/Id"}
+21 path invitationId True {"$ref":"./schemas.json#/$defs/Id"}
+22 path transferId True {"$ref":"./schemas.json#/$defs/Id"}
+23 query tenantId optional {"$ref":"./schemas.json#/$defs/Id"}
+24 query category optional {"type":"string","enum":["account","tenant","app"]}
+25 query operation optional {"$ref":"./schemas.json#/$defs/Id"}
+26 query actorUserId optional {"$ref":"./schemas.json#/$defs/Id"}
+27 query targetId optional {"$ref":"./schemas.json#/$defs/Id"}
+28 query result optional {"type":"string","enum":["SUCCEEDED","DENIED"]}
+29 query from optional {"type":"string","format":"date-time"}
+30 query to optional {"type":"string","format":"date-time"}
+31 path scopeId True {"$ref":"./schemas.json#/$defs/RolePolicyScopeId"}
+32 path handle True {"$ref":"./schemas.json#/$defs/Id"}
+33 query transactionId True {"$ref":"./schemas.json#/$defs/Id"}
+34 query state True {"type":"string","minLength":16,"maxLength":512}
+35 query result True {"type":"string","enum":["VERIFIED","CANCELLED","FAILED"]}
+参数组合 [[0], [1], [], [2, 1], [2, 3, 1], [4], [5, 4], [6, 7, 8, 9, 10, 11], [12, 13, 14], [12, 4], [12, 6, 7], [12, 15, 4], [6, 7, 8, 9], [16, 14], [16, 4], [16, 6, 7], [17, 14], [17, 4], [6, 7], [18], [18, 4], [18, 19, 14], [18, 6, 7], [18, 20, 4], [18, 21, 4], [21, 4], [22, 4], [6, 7, 23, 24, 25, 26, 27, 28, 29, 30, 9, 14], [14], [31, 4], [32], [33, 34, 35]]
+认证组合 [[], [{'bearerAuth': []}, {}], [{'bearerAuth': []}], [{'productSession': []}]]
+差异 []
+get /api/v1/auth/capabilities getLoginCapabilities API-02 s0 p0 LoginCapabilitiesResponse
+post /api/v1/auth/login/password loginPassword API-02 s0 p1 LoginResultResponse
+post /api/v1/auth/verification-codes sendLoginVerification API-02 s0 p1 LoginVerificationResponse
+post /api/v1/auth/login/code loginCode API-02 s0 p1 LoginResultResponse
+post /api/v1/auth/transactions createTransaction API-02 s1 p2 TransactionCreatedResponse REAUTH BIND REPLACE
+get /api/v1/auth/transactions/{transactionId} getTransaction API-02 s0 p3 TransactionViewResponse
+post /api/v1/auth/transactions/{transactionId}/challenges createChallenge API-02 s0 p3 ChallengeCreatedResponse
+post /api/v1/auth/transactions/{transactionId}/challenges/{challengeId}/verify verifyChallenge API-02 s0 p4 VerificationResultResponse
+post /api/v1/auth/transactions/{transactionId}/password verifyPassword API-02 s0 p3 VerifiedResultResponse
+post /api/v1/auth/transactions/{transactionId}/email-signup signUpEmail API-02 s0 p3 VerifiedResultResponse
+post /api/v1/auth/transactions/{transactionId}/phone signInPhone API-02 s0 p3 VerifiedResultResponse
+post /api/v1/auth/transactions/{transactionId}/code signInCode API-02 s0 p3 VerifiedResultResponse
+post /api/v1/auth/transactions/{transactionId}/complete completeTransaction API-02 s0 p3 TransactionCompleteResultResponse
+post /api/v1/auth/transactions/{transactionId}/cancel cancelTransaction API-02 s0 p3 TransactionCancelResultResponse
+post /api/v1/auth/transactions/{transactionId}/providers/google/start startGoogle API-02 s0 p3 ProviderStartResultResponse
+post /api/v1/auth/transactions/{transactionId}/providers/github/start startGitHub API-02 s0 p3 ProviderStartResultResponse
+post /api/v1/auth/management-handoffs createManagementHandoff API-02 s2 p2 ManagementHandoffViewResponse
+post /api/v1/auth/management-handoffs/approve approveManagementHandoff API-02 s2 p2 ManagementHandoffViewResponse
+post /api/v1/auth/token exchangeToken API-02 s0 p2 TokenSetResponse
+get /api/v1/users/me getMe API-03 s2 p2 MeViewResponse
+patch /api/v1/users/me/profile updateProfile API-03 s2 p5 UserViewResponse
+get /api/v1/users/me/login-methods listLoginMethods API-03 s2 p2 LoginMethodsViewResponse
+post /api/v1/users/me/reauthentications createReauthentication API-03 s2 p2 TransactionCreatedResponse
+post /api/v1/users/me/login-methods/bind bindMethod API-03 s2 p5 LoginMethodsViewResponse
+post /api/v1/users/me/login-methods/{bindingId}/replace replaceMethod API-03 s2 p6 LoginMethodsViewResponse
+post /api/v1/users/me/login-methods/{bindingId}/unlink unlinkMethod API-03 s2 p6 LoginMethodsViewResponse
+post /api/v1/users/me/password/change changePassword API-03 s2 p5 PasswordChangeResultResponse
+post /api/v1/auth/password-reset/complete resetPassword API-03 s0 p1 PasswordResetResultResponse
+get /api/v1/sessions/current getCurrentSession API-04 s2 p2 SessionViewResponse
+post /api/v1/sessions/current/activity recordActivity API-04 s2 p2 SessionViewResponse
+post /api/v1/sessions/current/logout logoutCurrent API-04 s1 p5 CurrentLogoutResultResponse
+post /api/v1/sessions/logout-all logoutAll API-04 s1 p5 GlobalLogoutResultResponse
+get /api/v1/platform/users listPlatformUsers API-10 s2 p7 PlatformUserPageResponse
+get /api/v1/platform/users/{userId} getPlatformUser API-10 s2 p8 PlatformUserResponse 304
+patch /api/v1/platform/users/{userId}/email setPlatformUserEmail API-10 s2 p9 PlatformUserResponse
+patch /api/v1/platform/users/{userId}/status setPlatformUserStatus API-10 s2 p9 PlatformUserResponse
+get /api/v1/platform/users/{userId}/permissions listPlatformPermissions API-10 s2 p10 PlatformPermissionPageResponse
+patch /api/v1/platform/users/{userId}/permissions/{capability} setPlatformPermission API-10 s2 p11 PlatformPermissionResponse
+get /api/v1/platform/environments listPlatformEnvironments API-10 s2 p2 PlatformEnvironmentListResponse
+get /api/v1/platform/applications listApplications API-10 s2 p12 PlatformApplicationPageResponse
+post /api/v1/platform/applications createApplication API-10 s2 p5 PlatformApplicationResponse
+get /api/v1/platform/applications/{applicationId} getApplication API-10 s2 p13 PlatformApplicationResponse 304
+patch /api/v1/platform/applications/{applicationId} updateApplication API-10 s2 p14 PlatformApplicationResponse
+get /api/v1/platform/applications/{applicationId}/clients listLoginClients API-10 s2 p15 PlatformLoginClientPageResponse
+post /api/v1/platform/applications/{applicationId}/clients createLoginClient API-10 s2 p14 PlatformLoginClientResponse
+get /api/v1/platform/clients/{clientId} getLoginClient API-10 s2 p16 PlatformLoginClientResponse 304
+patch /api/v1/platform/clients/{clientId} updateLoginClient API-10 s2 p17 PlatformLoginClientResponse
+get /api/v1/tenants listMyTenants API-05 s2 p18 MyTenantsPageResponse
+post /api/v1/tenants createMyTenant API-05 s2 p5 TenantViewResponse
+get /api/v1/tenant-creation-policy getTenantCreationPolicy API-05 s2 p2 TenantCreationPolicyViewResponse
+get /api/v1/tenants/{tenantId} getTenant API-05 s2 p19 TenantViewResponse
+patch /api/v1/tenants/{tenantId} updateTenant API-05 s2 p20 TenantViewResponse
+post /api/v1/platform/tenants createTenant API-05 s2 p5 PlatformTenantViewResponse
+get /api/v1/platform/tenants listPlatformTenants API-05 s2 p12 PlatformTenantViewPageResponse
+get /api/v1/platform/tenants/{tenantId} getPlatformTenant API-05 s2 p21 PlatformTenantViewResponse 304
+post /api/v1/platform/tenants/{tenantId}/disable disableTenant API-05 s2 p20 PlatformTenantViewResponse
+post /api/v1/platform/tenants/{tenantId}/enable enableTenant API-05 s2 p20 PlatformTenantViewResponse
+get /api/v1/platform/tenants/{tenantId}/members listPlatformTenantMembers API-05 s2 p22 MembershipPageResponse
+post /api/v1/platform/tenants/{tenantId}/transfer-owner transferPlatformTenantOwner API-05 s2 p20 PlatformTenantViewResponse
+get /api/v1/tenants/{tenantId}/members listMembers API-05 s2 p22 MembershipPageResponse
+patch /api/v1/tenants/{tenantId}/members/{membershipId}/role updateMemberRole API-05 s2 p23 MembershipResponse
+post /api/v1/tenants/{tenantId}/members/{membershipId}/remove removeMember API-05 s2 p23 MembershipResponse
+post /api/v1/tenants/{tenantId}/leave leaveTenant API-05 s2 p20 MembershipResponse
+post /api/v1/tenants/{tenantId}/invitations createInvitation API-05 s2 p20 InvitationResponse
+get /api/v1/tenants/{tenantId}/invitations listTenantInvitations API-05 s2 p22 InvitationPageResponse
+post /api/v1/tenants/{tenantId}/invitations/{invitationId}/revoke revokeInvitation API-05 s2 p24 InvitationResponse
+get /api/v1/invitations listMyInvitations API-05 s2 p18 InvitationPageResponse
+post /api/v1/invitations/{invitationId}/accept acceptInvitation API-05 s2 p25 InvitationAcceptResultResponse
+post /api/v1/invitations/{invitationId}/decline declineInvitation API-05 s2 p25 InvitationResponse
+post /api/v1/tenants/{tenantId}/ownership-transfers createOwnershipTransfer API-05 s2 p20 OwnershipTransferResponse
+get /api/v1/ownership-transfers listOwnershipTransfers API-05 s2 p18 OwnershipTransferPageResponse
+post /api/v1/ownership-transfers/{transferId}/accept acceptOwnershipTransfer API-05 s2 p26 TransferAcceptResultResponse
+post /api/v1/ownership-transfers/{transferId}/cancel cancelOwnershipTransfer API-05 s2 p26 OwnershipTransferResponse
+get /api/v1/tenants/{tenantId}/audit-events listTenantAudit API-06 s2 p22 AuditEventPageResponse
+get /api/v1/platform/audit-events listPlatformAudit API-06 s2 p27 AuditEventPageResponse 304/缓存由响应选
+get /api/v1/role-policies listRolePolicies API-10 s2 p28 RolePolicyListResponse 304
+get /api/v1/platform/role-policies listPlatformRolePolicies API-10 s2 p28 PlatformRolePolicyListResponse 304
+patch /api/v1/platform/role-policies/{scopeId} publishRolePolicy API-10 s2 p29 PlatformRolePolicyViewResponse
+get /api/account/auth/capabilities productLoginCapabilities API-08 s3 p2 LoginCapabilitiesResponse
+post /api/account/auth/login/password productLoginPassword API-08 s3 p2 ProductLoginResultResponse
+post /api/account/auth/verification-codes productSendLoginVerification API-08 s3 p2 LoginVerificationResponse
+post /api/account/auth/login/code productLoginCode API-08 s3 p2 ProductLoginResultResponse
+get /api/account/session productSession API-08 s3 p2 AccountViewResponse
+post /api/account/auth/transactions productCreateTransaction API-08 s3 p2 ProductTransactionViewResponse
+post /api/account/reauthentications productCreateReauthentication API-08 s3 p2 ProductTransactionViewResponse
+get /api/account/auth/transactions/{handle} productGetTransaction API-08 s3 p30 ProductTransactionViewResponse
+post /api/account/auth/transactions/{handle}/submit productSubmit API-08 s3 p30 ProductSubmitResultResponse
+post /api/account/auth/transactions/{handle}/resend productResend API-08 s3 p30 ProductTransactionViewResponse
+post /api/account/auth/transactions/{handle}/cancel productCancel API-08 s3 p30 ProductTransactionViewResponse
+get /api/account/auth/callback productCallback API-08 s0 p31 ProductCallbackResultResponse
+post /api/account/activity productActivity API-08 s3 p2 SessionViewResponse
+post /api/account/logout productLogout API-08 s3 p5 ProductLogoutResultResponse
+patch /api/account/profile productUpdateProfile API-08 s3 p5 UserViewResponse
+get /api/account/login-methods productListLoginMethods API-08 s3 p2 LoginMethodsViewResponse
+get /api/account/me product_getMe API-08 s3 p2 MeViewResponse
+post /api/account/login-methods/bind productBindMethod API-08 s3 p5 LoginMethodsViewResponse
+post /api/account/login-methods/{bindingId}/replace productReplaceMethod API-08 s3 p6 LoginMethodsViewResponse
+post /api/account/login-methods/{bindingId}/unlink productUnlinkMethod API-08 s3 p6 LoginMethodsViewResponse
+post /api/account/password/change productChangePassword API-08 s3 p5 PasswordChangeResultResponse
+post /api/account/password/reset productResetPassword API-08 s3 p2 PasswordResetResultResponse
+get /api/account/platform/users product_listPlatformUsers API-08 s3 p7 PlatformUserPageResponse
+get /api/account/platform/users/{userId} product_getPlatformUser API-08 s3 p8 PlatformUserResponse 304
+patch /api/account/platform/users/{userId}/email product_setPlatformUserEmail API-08 s3 p9 PlatformUserResponse
+patch /api/account/platform/users/{userId}/status product_setPlatformUserStatus API-08 s3 p9 PlatformUserResponse
+get /api/account/platform/users/{userId}/permissions product_listPlatformPermissions API-08 s3 p10 PlatformPermissionPageResponse
+patch /api/account/platform/users/{userId}/permissions/{capability} product_setPlatformPermission API-08 s3 p11 PlatformPermissionResponse
+get /api/account/platform/environments product_listPlatformEnvironments API-08 s3 p2 PlatformEnvironmentListResponse
+get /api/account/platform/applications product_listApplications API-08 s3 p12 PlatformApplicationPageResponse
+post /api/account/platform/applications product_createApplication API-08 s3 p5 PlatformApplicationResponse
+get /api/account/platform/applications/{applicationId} product_getApplication API-08 s3 p13 PlatformApplicationResponse 304
+patch /api/account/platform/applications/{applicationId} product_updateApplication API-08 s3 p14 PlatformApplicationResponse
+get /api/account/platform/applications/{applicationId}/clients product_listLoginClients API-08 s3 p15 PlatformLoginClientPageResponse
+post /api/account/platform/applications/{applicationId}/clients product_createLoginClient API-08 s3 p14 PlatformLoginClientResponse
+get /api/account/platform/clients/{clientId} product_getLoginClient API-08 s3 p16 PlatformLoginClientResponse 304
+patch /api/account/platform/clients/{clientId} product_updateLoginClient API-08 s3 p17 PlatformLoginClientResponse
+get /api/account/tenants product_listMyTenants API-08 s3 p18 MyTenantsPageResponse
+post /api/account/tenants product_createMyTenant API-08 s3 p5 TenantViewResponse
+get /api/account/tenant-creation-policy product_getTenantCreationPolicy API-08 s3 p2 TenantCreationPolicyViewResponse
+get /api/account/tenants/{tenantId} product_getTenant API-08 s3 p19 TenantViewResponse
+patch /api/account/tenants/{tenantId} product_updateTenant API-08 s3 p20 TenantViewResponse
+post /api/account/platform/tenants product_createTenant API-08 s3 p5 PlatformTenantViewResponse
+get /api/account/platform/tenants product_listPlatformTenants API-08 s3 p12 PlatformTenantViewPageResponse
+get /api/account/platform/tenants/{tenantId} product_getPlatformTenant API-08 s3 p21 PlatformTenantViewResponse 304
+post /api/account/platform/tenants/{tenantId}/disable product_disableTenant API-08 s3 p20 PlatformTenantViewResponse
+post /api/account/platform/tenants/{tenantId}/enable product_enableTenant API-08 s3 p20 PlatformTenantViewResponse
+get /api/account/platform/tenants/{tenantId}/members product_listPlatformTenantMembers API-08 s3 p22 MembershipPageResponse
+post /api/account/platform/tenants/{tenantId}/transfer-owner product_transferPlatformTenantOwner API-08 s3 p20 PlatformTenantViewResponse
+get /api/account/tenants/{tenantId}/members product_listMembers API-08 s3 p22 MembershipPageResponse
+patch /api/account/tenants/{tenantId}/members/{membershipId}/role product_updateMemberRole API-08 s3 p23 MembershipResponse
+post /api/account/tenants/{tenantId}/members/{membershipId}/remove product_removeMember API-08 s3 p23 MembershipResponse
+post /api/account/tenants/{tenantId}/leave product_leaveTenant API-08 s3 p20 MembershipResponse
+post /api/account/tenants/{tenantId}/invitations product_createInvitation API-08 s3 p20 InvitationResponse
+get /api/account/tenants/{tenantId}/invitations product_listTenantInvitations API-08 s3 p22 InvitationPageResponse
+post /api/account/tenants/{tenantId}/invitations/{invitationId}/revoke product_revokeInvitation API-08 s3 p24 InvitationResponse
+get /api/account/invitations product_listMyInvitations API-08 s3 p18 InvitationPageResponse
+post /api/account/invitations/{invitationId}/accept product_acceptInvitation API-08 s3 p25 InvitationAcceptResultResponse
+post /api/account/invitations/{invitationId}/decline product_declineInvitation API-08 s3 p25 InvitationResponse
+post /api/account/tenants/{tenantId}/ownership-transfers product_createOwnershipTransfer API-08 s3 p20 OwnershipTransferResponse
+get /api/account/ownership-transfers product_listOwnershipTransfers API-08 s3 p18 OwnershipTransferPageResponse
+post /api/account/ownership-transfers/{transferId}/accept product_acceptOwnershipTransfer API-08 s3 p26 TransferAcceptResultResponse
+post /api/account/ownership-transfers/{transferId}/cancel product_cancelOwnershipTransfer API-08 s3 p26 OwnershipTransferResponse
+get /api/account/tenants/{tenantId}/audit-events product_listTenantAudit API-08 s3 p22 AuditEventPageResponse
+get /api/account/platform/audit-events product_listPlatformAudit API-08 s3 p27 AuditEventPageResponse 304/缓存由响应选
+get /api/account/role-policies product_listRolePolicies API-08 s3 p28 RolePolicyListResponse 304
+get /api/account/platform/role-policies product_listPlatformRolePolicies API-08 s3 p28 PlatformRolePolicyListResponse 304
+patch /api/account/platform/role-policies/{scopeId} product_publishRolePolicy API-08 s3 p29 PlatformRolePolicyViewResponse

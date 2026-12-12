@@ -1,0 +1,18 @@
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+import {TodoStore} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+test('分页读取全部可关联待办时逐次统计库返回的行数',()=>{
+ for(const n of [50,100,200]) {
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'index-'));const original=openTodoStore(home);try {
+ const access={actor:'user' as const,actorId:'audit'};original.inTransaction(()=>{for(let i=0;i<n;i++)original.create({title:'交接记录 '+i},access)});
+ const native=original.database(),scan=[],body=[];
+ const watch=new TodoStore({get:(...args)=>native.get(...args),run:(...args)=>native.run(...args),all:(sql,args)=>{const rows=native.all(sql,args);(sql.includes('FROM todo_items')&&!sql.includes('JOIN')?scan:body).push(rows.length);return rows;}});
+ let cursor=null,ids=[];do{const part=watch.listPage(access,'all','','2026-10-05',{cursor});ids.push(...part.items.map(x=>x.id));cursor=part.next_cursor;}while(cursor);
+ console.log(JSON.stringify({n,pages:scan.length,indexRows:scan.reduce((a,b)=>a+b,0),bodyRows:body.reduce((a,b)=>a+b,0),distinct:new Set(ids).size}));
+ assert.equal(new Set(ids).size,n);assert.equal(body.reduce((a,b)=>a+b,0),n);
+ }finally{original.close();}
+ }
+});

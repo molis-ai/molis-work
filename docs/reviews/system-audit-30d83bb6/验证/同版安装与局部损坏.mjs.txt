@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import {mkdtemp,mkdir,writeFile,rm,chmod,stat,access} from "node:fs/promises";
+import {constants} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {spawnSync} from "node:child_process";
+import {installMolisWorkHome} from "@molis-ai/molis-work-app-local-host";
+
+const temp=await mkdtemp(path.join(tmpdir(),"mwa-same-release-"));
+const src=path.join(temp,"source"), home=path.join(temp,"home");
+const sourceFiles={
+ "package.json":JSON.stringify({name:"ordinary-install-fixture",version:"0.5.0",type:"module",dependencies:{"ordinary-dep":"1.0.0"}}),
+ "skills/molis-plugin-dev/SKILL.md":"# Plugin help\n",
+ "dist/mcp/server.js":"export {};\n",
+ "dist/web/server.js":"export {};\n",
+ "dist/cli/main.js":"import value from 'ordinary-dep'; console.log(value);\n",
+ "node_modules/ordinary-dep/package.json":JSON.stringify({name:"ordinary-dep",version:"1.0.0",type:"module",exports:"./index.js"}),
+ "node_modules/ordinary-dep/index.js":"export default 'installed-and-running';\n"
+};
+try {
+ for(const [rel,contents] of Object.entries(sourceFiles)){
+   const p=path.join(src,rel);await mkdir(path.dirname(p),{recursive:true});await writeFile(p,contents);
+ }
+ const install=()=>installMolisWorkHome({homeDirectory:home,sourceDirectory:src});
+ const first=await install(), program=first.launchers.cli;
+ const run=()=>spawnSync(program,[],{env:{PATH:path.dirname(process.execPath)+":/usr/bin:/bin",MOLIS_WORK_HOME:home},encoding:"utf8",cwd:temp});
+ assert.equal(first.status,"installed");assert.equal(run().stdout.trim(),"installed-and-running");
+ const good=await install();assert.equal(good.status,"unchanged");
+ await chmod(program,0o644);
+ const modeRetry=await install();assert.equal(modeRetry.status,"unchanged");await assert.rejects(access(program,constants.X_OK));assert.equal(run().error.code,"EACCES");
+ console.log("启动器正文相同但无执行位",modeRetry.status,"执行结果 EACCES");
+ await chmod(program,0o755);assert.equal(run().status,0);
+ await rm(path.join(first.release_directory,"node_modules/ordinary-dep/index.js"));
+ const depRetry=await install();assert.equal(depRetry.status,"unchanged");assert.equal(run().status,1);
+ assert.match(run().stderr,/ERR_MODULE_NOT_FOUND/);
+ console.log("声明的运行依赖缺入口",depRetry.status,"执行结果 ERR_MODULE_NOT_FOUND");
+ await rm(path.join(first.release_directory,"dist/cli/main.js"));
+ const repaired=await install();assert.equal(repaired.status,"repaired");assert.equal(run().stdout.trim(),"installed-and-running");
+ console.log("对照：缺顶层入口",repaired.status,"启动成功");
+}finally{await rm(temp,{recursive:true,force:true});}
+

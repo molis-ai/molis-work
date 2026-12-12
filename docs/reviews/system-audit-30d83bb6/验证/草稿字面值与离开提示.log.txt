@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+讨论 "null" 提示次数 0 允许离开 true
+讨论 "{}" 提示次数 0 允许离开 true
+讨论 "[]" 提示次数 0 允许离开 true
+讨论 "0" 提示次数 1 允许离开 false
+讨论 "普通草稿" 提示次数 1 允许离开 false
+意见 "null" 提示次数 0 允许离开 true
+意见 "{}" 提示次数 0 允许离开 true
+意见 "[]" 提示次数 0 允许离开 true
+意见 "0" 提示次数 1 允许离开 false
+意见 "普通草稿" 提示次数 1 允许离开 false
+同一份临时 Storage 的正常退出清理后，物理键数 0

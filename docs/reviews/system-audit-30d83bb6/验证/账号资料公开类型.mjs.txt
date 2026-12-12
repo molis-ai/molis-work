@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,writeFileSync,symlinkSync,readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {spawnSync,execFileSync} from 'node:child_process';
+const root=process.cwd();
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const where=mkdtempSync(join(tmpdir(),'account-dto-'));
+const deps=join(where,'node_modules','@molis-ai');
+mkdirSync(deps,{recursive:true});
+symlinkSync(resolve(root,'packages/contracts'),join(deps,'molis-work-contracts'));
+const code = [
+  'import type {ProfileUpdateRequest} from "@molis-ai/molis-work-contracts/services/account";',
+  'const noFields: ProfileUpdateRequest={expectedVersion:0};',
+  'const nickname: ProfileUpdateRequest={expectedVersion:0,displayName:"春"};',
+  'const clearAvatar: ProfileUpdateRequest={expectedVersion:0,avatarDataUrl:null};',
+  'export {noFields,nickname,clearAvatar};'
+].join('\n');
+const source=join(where,'profile.mts');
+writeFileSync(source,code);
+function tsc() {
+ return spawnSync(process.execPath,[resolve(root,'node_modules/typescript/bin/tsc'),'--noEmit','--strict','--module','nodenext','--skipLibCheck',source],{encoding:'utf8'});
+}
+const accepted=tsc();
+assert.equal(accepted.status,0,accepted.stdout+accepted.stderr);
+writeFileSync(source,code.replace('{expectedVersion:0};','{};'));
+const bad=tsc();assert.notEqual(bad.status,0);
+const {validateNamed}=await import(pathToFileURL(resolve(root,'horizontal/account/dist/upstream/validate.js')));
+const bodies=[{expectedVersion:0},{expectedVersion:0,displayName:'春'},{expectedVersion:0,avatarDataUrl:null},{}];
+const recognized=bodies.map(v=>validateNamed('ProfileUpdateRequest',v));
+assert.deepEqual(recognized,[false,true,true,false]);
+const guard=spawnSync(process.execPath,['horizontal/account/scripts/check-contracts.mjs'],{cwd:root,encoding:'utf8'});
+assert.equal(guard.status,0,guard.stderr);
+console.log('独立作者通过公开类型检查：只有版本、设置日文/汉字昵称、清除头像均可编译；缺版本的控制样本被拒。');
+console.log('同树 Auth schema 验证（仅版本、设置昵称、清空头像、无版本）:',JSON.stringify(recognized));
+console.log('来源摘要及既有 DTO 生成一致性命令退出',guard.status,'；无网络请求。');
+

@@ -1,0 +1,153 @@
+apps/local-host/README.md	已通读	1–104 行按组件根、单 Home 写锁、公开地址和运行时示例核对。实际装配 peer 为 project-host、web-server 与 desktop/web-host，README 不是另一个配置来源。
+apps/local-host/src/automation-recommender/index.ts	已通读	1–153 行。scan 调项目读取端口和模型，已判断与未答候选分开缓存；同一进程的后台扫描也取可保存令牌，挤出第 65 份报告。首次缺判的报告与后台重试给不同缺口。已在隔离端口实测。
+apps/local-host/src/automation-recommender/preferences.ts	已通读	1–111 行。保存偏好按人、项目及实例分行，以原文件与当前身份比较写，去重同一建议并支持项目删除。超出 10000 行拒绝，旧文件保留。受控扫描通过 readAutomationPreferences 读回。
+apps/local-host/src/automation-recommender/report-document.ts	已通读	1–60 行。按运行时语言生成报告标题、分类、前提、风险和证据。保存分支对 Markdown 元字符转义，遇缺口附行，空结果与部分完成可以同时呈现。
+apps/local-host/src/automation-recommender/scan.ts	已通读	1–228 行。工作区能力提供目录和文件，扫描声明路径、依赖、Git 主机及已配置项，逐次复核范围；目录、字节或证据达预算会记 gap，不把文件正文交报告。
+apps/local-host/src/judgment-rules-http/routes.ts	已通读	1–89 行。以 method、路径正则和参数名映射 Functions 路由，初始化要求所有具体 handler 就绪，匹配失败留给后续路由。非法编码交空参数，由 handler 核输入。
+apps/local-host/src/person-settings/index.ts	已通读	1–213 行。以安装和键保存个人配置，setMany 在一次 SQLite 事务中处理并拒绝重复键；可同步的 preference 通过插件身份映射本机安装，secret_ref/local_path 有专属留存边界，写后按安装刷新。
+vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz	仅检索	核归档 131 成员、SHA-512 锁、SHA-256 与 package.json 0.2.2。复查 dist/client、hosted、embedded 与意图协议的请求、取消/结果，并与 AnySearch Host 适配器交叉核对。未把每个 .map/.d.ts 当作独立实现逐行审读。
+vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz	仅检索	核归档 876 成员、SHA-512 锁与 package.json rc.4、五组 exports。读 model/core/adapter、model/plugin/{anthropic,openai}-compatible 与宿主冻结预算、模型实际组请求的分支；Anthropic 在明确思考时将调用方 400 提为 1025，可离线复核。其他内部模块未逐行核。
+vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz	仅检索	核归档 305 成员、SHA-512 锁及 package.json 0.4.1 公开出入口。核 AnySearch search/batch、limit warnings、RSS 目录、存储分页及 Host 传输边界，未把所有外部实现／映射声称为已通读。
+scripts/account-authentication.test.mjs	已通读	1–106 行。从独立凭据服务源码准备模拟账户和短信验证码，用临时浏览器核注册、登录、退出和切换后的会话主体；不以页面文案单独判断身份。
+scripts/account-high.test.mjs	已通读	1–79 行。本地高风险账户流程覆盖重新启动和授权中断等业务状态。测试比对个人服务响应、浏览器事件及重新登录后的当前身份；真凭据未使用。
+scripts/account-installation.test.mjs	已通读	1–78 行。以同一隔离 Home 和已保留端口重启 Host，检查安装与当前账号在重启前后可见、浏览器持有的会话与安装控制作用域分开。
+scripts/account-management.test.mjs	已通读	1–146 行。账户管理脚手架建立本地授权、回调与再次认证，按实际会话核资料和变更结果；夹具另开不同账号对照，本批静态阅读。
+scripts/account-medium.test.mjs	已通读	1–137 行。中风险账户交互用真实表单和清晰的页面状态等待，观察退出、重新登录及重启后的会话，不把代理返回的页面事件当作个人资料本身。
+scripts/account-provider.test.mjs	已通读	1–178 行。把模拟 OAuth 提供方和回调接入统一账户，检查授权及选回后对本机主体的结果。服务、临时目录和代理在结束时释放。
+scripts/account-rapid-cycle.test.mjs	已通读	1–94 行。快速切换和退出把旧 cookie、令牌列为过往会话，仍以哪个账号真正可用作验收。串行交替和被退休会话的后续结果分别有断言。
+scripts/account-tenants.test.mjs	已通读	1–144 行。多租户夹具生成不同人、授权及管理场景；验当前租户识别、别的账户和操作后的状态，最后保存测试证据并释放本地资源。
+scripts/agent-approval-diagnostic.mjs	已通读	1–281 行。审批诊断读取固定仓库、执行记录、评论和审核身份，核 commit 与有效节点登记再算状态。调用方区分读取与显式发布，未执行远程动作。
+scripts/agent-approval-publisher.mjs	已通读	1–267 行。发布器按 PR 串行更新状态及说明，发布前重检 head；合并队列逐个核成员和相应审核，所有 GitHub 写入仅静态检查。
+scripts/agent-approval-squash-proof.mjs	已通读	1–159 行。压缩合并的谱系证明先验时间与 force-push 记录，再在临时 Git 数据中核对应文件树；明确不可验证时不返回有效证明。
+scripts/audit-ui-copy.mjs	已通读	1–411 行。文案审计将源码中的注释、字面量与翻译包分开，按语种与允许规则报告每条问题。词表扫描不能证明每句话准确，规则未当作产品验收。
+scripts/bench-coding-long-session.mts	已通读	1–227 行。生成可重复的长 Coding 会话和大文件，通过真实工作台会话读取、浏览器性能采样及对照计时；假模型及本机读基准的边界有明示。
+scripts/bench-personal-sync/account.mjs	已通读	1–33 行。个人同步基准的本机账号准备器用测试租约和真实管理器完成回调，断言地址、当前用户和空间相符。
+scripts/bench-personal-sync/plans.mjs	已通读	1–75 行。同步计划成本夹具为策略、事件、正文索引填入合成 SQLite 数据，检查 EXPLAIN 下会用索引的关键读取路径，不等价于线上耗时。
+scripts/bench-personal-sync/poll.mjs	已通读	1–65 行。同步设置轮询在临时库和本机路由统计请求、开库数量、JSON 字节与耗时；可指定采样次数，并在退出时关服务与目录。
+scripts/bench-personal-sync/settings.mjs	已通读	1–85 行。设置基准以轻量 DOM、真页面脚本和模拟返回驱动连续刷新，采样节点变化与延迟分布；不把它当成真实浏览器渲染。
+scripts/bench-personal-sync/transfer.mjs	已通读	1–142 行。端到端同步基准比较空闲、40 项写入和 20 份大正文，核真实收发策略状态与对端结果，正文与元数据分别计量后汇总分位数。
+scripts/bench-personal-sync/worker.mjs	已通读	1–121 行。用内存／SQLite 实现基准所需的 D1、R2 和限流接口，记录存取与摘要；这一层是云环境替身，测量说明须保留这个边界。
+scripts/build-builtin-plugins.mjs	已通读	1–359 行。构建时发现各包登记、内联本版词库、合并入口、剔除旧文件并核禁用模块。产物属构建目录，投入发布前仍有来源与版本检查。
+scripts/build-workspace.mjs	已通读	1–255 行。拓扑排序包和依赖、逐字节摘要输入，但 dist 摘要只取文件名、大小和取整毫秒时间；相同输入时用输出摘要判可否跳过重建。
+scripts/central-account.test.mjs	已通读	1–150 行。基础账户集成核对上游合同哈希、手机号登录、同一安装多分区与跨产品登出；使用显式源码位置和临时环境，没有运行真供应商。
+scripts/check-package-boundaries.mjs	已通读	1–477 行。工作区包图、入口、动态导入和 Host/插件职责边界由同一工具校验；AST 还核连接器端口形态及共享定义，列可定位问题。
+scripts/check-secrets.mjs	已通读	1–338 行。新增行密钥检查以 Git 已跟踪差异、精确例外和按行规则收集问题；报告使用类型及定位。静态核读取范围与失败处理。
+scripts/ci-linux-probe.mjs	已通读	1–148 行。Linux 专项定义按标签选用例，运行中持续落报告，取消或信号会标明中止；脚手架状态与各文件实际判定分开。
+scripts/ci-linux-probe/run.mjs	已通读	1–179 行。给每个测试尝试分配一次性的当前用户目录和应用数据目录，输出解析出通过、跳过与失败并记录可重试原因；部分运行会保留状态。
+scripts/client-literals.mjs	已通读	1–60 行。重复客户端字符串仅在已有函数内提取共享常量，避开公开属性和指令序言。工件压缩先经 esbuild 再逐量池化，再压缩输出。
+scripts/dev-efficiency-audit.mjs	已通读	1–1132 行。开发效率审计从指定会话日志按工具事实分类读、写、测试与等待；逐条、压缩日志两种读法，阈值属于报告口径；未读实际个人会话。
+scripts/evaluation/home-guard.mts	已通读	1–131 行。评估工具用真实路径核隔离 scratch Home 及允许的输出目录，负责在结束时处理临时文件及报告脱敏；未调用真实 Home 检查。
+scripts/evaluation/runner.mts	已通读	1–252 行。通过真实评估动作登记样本、凭证、检查结果，比较两个阶段的通过／不确定并生成可重复摘要，最后关闭使用的模型环境。
+scripts/evaluation/stand-in-server.mts	已通读	1–126 行。本机 stand-in 按 fixture 返回可控 JSON 或流式消息，登记到隔离模型库；模拟模型可验证工程编排，不能证明真实模型判断。
+scripts/evaluation/suite.mts	已通读	1–333 行。规范用例逐项指定样本、期待、证据／人工审核标志及预期结论，覆盖工件演化、外部影响和未知项，用于评测运行器比对。
+scripts/evaluation/workload.mts	已通读	1–405 行。用正经项目、文档、Agent 会话、持有动作及重放装配评估数据，失败/取消有明确状态；种子与主动对外连接的任务分开配置。
+scripts/gates/README.md	已通读	1–172 行。门禁索引列出模块、不可变依据、数据主人、测试和命令。规范覆盖标识默认作报告，原生、词包及包边界另有真实执行入口。
+scripts/gates/native-checks.mjs	已通读	1–180 行。针对已有工具链和变更文件运行 Rust、Swift 的解析和格式核验，区分工具不可用与源码错误；只读核适用条件。
+scripts/gates/page-assets-baseline.mjs	已通读	1–115 行。按基线 SHA 与度量工具身份复用工作流产物；找不到可信匹配时在独立基线工作树构建测量，并在结束时释放临时范围。
+scripts/gates/page-assets-measure.mjs	已通读	1–141 行。按实际返回的页面及引入资源测大小、压缩和阶段，聚合独立的资源测点，入参携带工作目录和版本。
+scripts/gates/page-assets-policy.mjs	已通读	1–137 行。解析页面资源预算、测量键和例外，比较基线与本次实测，明确哪些回归阻断；不能把缺某个测量项当作达标。
+scripts/gates/page-assets.mjs	已通读	1–90 行。资源门禁聚合当前测量、已构建基线和预算规则，提供报告／失败状态；构建与度量所有权仍在对应模块。
+scripts/gates/platform-plugin-imports.mjs	已通读	1–169 行。平台导入审计扫描明确的工作区源码与生成入口，限定注册依赖的具体子路径，按文件列出越界调用，外层形成报告。
+scripts/gates/platform-plugin-names.mjs	已通读	1–216 行。从真实清单和登记声明取包名、UUID、正式集成身份，识别平台源码中的私有名称；受控例外按文件计数核对。
+scripts/gates/project-sqlite-driver.mjs	已通读	1–101 行。从源码、内嵌脚本和运行命令识别项目 SQLite 驱动依赖，区分第三方和测试入口，最终返回文件位置供门禁处理。
+scripts/gates/security-invariants.mjs	已通读	1–787 行。从现有不变量表解析代码符号与测试引用，再对照 TS/Rust 和 CI 作业条件核谁实际运行。是证据指针检查，未执行被列示的拒绝测试。
+scripts/gates/spec-coverage.mjs	已通读	1–319 行。从在用、归档规范与快照中提取验收编号，防重占，核测试提到的编号；普通报告与 strict 失败分开，编号命中不证明行为。
+scripts/gates/table-owners.mjs	已通读	1–252 行。解析 SQL 字面量、分区及共享表登记和包主人，报告同名、缺归属、共享许可冲突；动态拼 SQL 依赖显式登记核查。
+scripts/gates/test-assert-matchers.mjs	已通读	1–136 行。使用 TypeScript AST 找断言别名及拒绝表达式，区分字符串消息匹配、无拒绝依据与结构化匹配；对非测试文件不当作业务调用。
+scripts/gates/translations.d.mts	已通读	1–31 行。给翻译门禁暴露 scanFile / scanTree 的快照、作业结果与诊断类型；对应 JS 实现另有逐文件记录，两侧签名与实际用途相符。
+scripts/gates/translations.mjs	已通读	1–662 行。建模源码的翻译函数别名、包／连接器所有者及数据资源，核公开键、重复、参数和默认语种；死键单独报告，扫描不判译文意思。
+scripts/generate-plugin-registry.mjs	已通读	1–263 行。从注册合同与包的公开 register 出口生成目录和装配源码，--check 将设计结果与工作树字节相较，显式执行写入才覆盖生成件。
+scripts/inspect-module-graph.mjs	已通读	1–95 行。解析模块的相对导入、解析实际源码后建图，计算强连通分量，分别报告循环及超出范围的依赖；输出不改包图。
+scripts/machine-slot.mjs	已通读	1–353 行。所有工作树共享机槽队列，依压力和预算分配，核占用者 PID 与标记，取消／释放会移出票据。当前定向用例使用它的 test 槽。
+scripts/memory-evaluation.mts	已通读	1–73 行。记忆评估总入口记录 preflight、进行中的尝试、已完成样本及最终报告，外部调用与本机夹具分开，最后关闭尝试日志。
+scripts/memory-evaluation/baseline.mts	已通读	1–110 行。从基准提交、已安装 SDK 与实际 build 源摘要判断两臂是否可比；有未跟踪或变更的源会写入证据，分开对照 B2 准备条件。
+scripts/memory-evaluation/environment.mts	已通读	1–136 行。为每个记忆评估臂建隔离 Home、固定时钟、种子会话和记忆库，支持注入检索失败与统计真实读回，结束释放 adapter。
+scripts/memory-evaluation/model-replay.mts	已通读	1–123 行。将生产模型会话的原始调度、完成状态和取回引用压成一次样本结果。发生派发结果未知的调用列出，未发生的不能算作已评估。
+scripts/memory-evaluation/network-observation.mts	已通读	1–124 行。在发送前将尝试写入并同步日志，观察受控请求与回复流；fixture 的本机调用单列，断连和错误在证据中说明。
+scripts/memory-evaluation/originals.mts	已通读	1–86 行。为每个原始样本创建真正的本机运行引用和来源，受控 SSE 回复作为模型替身留档；未结束的会话在清理阶段取消。
+scripts/memory-evaluation/paired-latency.mts	已通读	1–283 行。按冷、热及重新打开运行时的配对种子测延迟，固定本机模型单独记录拒绝及每次到达，汇总分位数、选择和缺样。
+scripts/memory-evaluation/replay.mts	已通读	1–56 行。逐个记忆样本比较需要、允许、禁止的种子及可见文字，再按准备好的臂运行；可复现的事实选择与模型质量分开。
+scripts/memory-evaluation/report.mts	已通读	1–111 行。从观察到的样本、真实 Provider 调用和未运行项生成 JSON、Markdown 报告，按来源分别统计 token；缺用量如实列出。
+scripts/memory-evaluation/request-observation.mts	已通读	1–41 行。从真正发送的模型请求拆出文字段、消息位置、分词数与带入的记忆；只计请求证据中能观察的字段。
+scripts/memory-evaluation/scale.mts	已通读	1–127 行。按设定规模种记忆，比较冷/热查询、查询顺序和内存缓存，按样本汇总耗时与资料选择；输入种子不代表真实用户历史。
+scripts/memory-evaluation/sequence-replay.mts	已通读	1–174 行。用连续会话覆盖记忆形成、偏好调整、重开及迟到证据，按每个观察点保留源对话与已派发请求；两条臂在各自环境执行。
+scripts/package-owners.mjs	已通读	1–284 行。依包注册、成熟度和明确团队映射生成 CODEOWNERS 与事实源列表；核对声明和文件中真实所有者，外部组织身份未作现场验证。
+scripts/preflight-env.mjs	已通读	1–92 行。读取开发环境工具与版本、项目所需目录和代理条件，聚合成预检报告；错误、可选项和提示不等价于实际跑完工程门禁。
+scripts/preview-functions.mts	已通读	1–61 行。建立判断函数的隔离预览数据与服务，由本机页面验证候选配置；明确预览使用的模型与样例主体，未启动预览设备。
+scripts/run-evaluation.mts	已通读	1–229 行。解析评估模式、迭代与临时 Home，写出脱敏报告并以完成状态决定退出；重复运行比较独立生成的摘要，不复用本次输入答案。
+scripts/run-tests/pool.mjs	已通读	1–175 行。测试池读历史耗时和标记，调度有浏览器、重负载和一般用例，失败后留未开始项和已运行结果；完成后原子更新耗时文件。
+scripts/test-imports/edits.mjs	已通读	1–54 行。根据选中的目标重写 import specifier/命名引用，按偏移倒序应用，重新解析验证；避免变更未入计划的源码。
+scripts/test-imports/exports.mjs	已通读	1–64 行。用 TypeScript checker 找真正导出的符号及别名，生成可公开导入的子路径反查表，供自动分析对齐源码和构建入口。
+scripts/test-imports/graph.mjs	已通读	1–205 行。从快照识别包的 src/dist 闭包、入口和运行期依赖并遍历，给每个测试列出拆分与跨边界路径。
+scripts/test-imports/parse.mjs	已通读	1–84 行。解析 import、export、动态导入和加载形式，记录 literal 位置、类型专用标记与命名绑定，后续编辑用原语法节点。
+scripts/test-imports/plan.mjs	已通读	1–123 行。按测试共享依赖用并查集合并，择现有公开路由或标为需要人工处理；已明确留在 dist 的组有独立规则。
+scripts/test-imports/refs.mjs	已通读	1–87 行。收集各测试的引用点、消费位置和已擦除的类型导入，方便对照改写后是否仍会在运行时加载。
+scripts/test-imports/report.mjs	已通读	1–83 行。把键、剩余闭包与规则形成明细、文字和台账，区分需要增加根依赖和可以用现有出口的变更。
+scripts/test-imports/run.mjs	已通读	1–126 行。在内存尝试修订，重新跑依赖分析再核没有新增分裂，才写指定文件。不能找到等价 public 入口的留在既有引用位置。
+scripts/verify-model.mjs	已通读	1–119 行。独立模型验证 CLI 读取明确的本地配置，按 OpenAI／Anthropic 组请求并从实际回复中提取内容、用量与错误；本批只读源码，未打开配置或联网。
+scripts/visual-compare.mjs	已通读	1–202 行。视觉比较器由 SHA 或指定基线树分别采两版，按画面名称、尺寸、像素差和结构化样式差生成报告，差异阈值为比较口径。
+scripts/visual/browser-baseline.mjs	已通读	1–181 行。用临时项目记录浏览器里页面切换、标记、加载和下一帧，采集冷／热路径与宿主成本；Chrome 与设备未在此审查执行。
+scripts/visual/http-baseline.mjs	已通读	1–120 行。在本地实际 HTTP 读健康、项目页和资源，分别量冷／热／条件请求，核 304 无正文；退出清临时连接与 Home。
+scripts/visual/png.mjs	已通读	1–90 行。实现仅接本基准所需 RGB/RGBA PNG 格式的编码、解码及像素差，尺寸、交错、行滤镜异常分别判断；视觉比较器是消费者。
+scripts/visual/styles.mjs	已通读	1–45 行。比较基线与本次提取的计算样式、路径与节点，用缺失、新增、值变化还原差异；JSON 结构与像素报告并列。
+scripts/workspace-packages.mjs	已通读	1–743 行。平台、横向、插件及工具包的责任/成熟度/依赖登记表，由工作区与包清单双向核对，文件归属是多个构建与门禁的事实源。
+scripts/worktree-new.mjs	已通读	1–428 行。初始化隔离工作树时校验分支、lane、目标提交及缓存可复用性，按实际配置与哈希决定是否复用构建，未执行 Git 变更。
+packages/design-system/src/arrival-motion-client.ts	已通读	1–164 行。首页到达动效按真实页面可见性、鼠标、焦点、暂停和系统减少动态来控制。离场取消动画与可见性观察，文字仍由页面原始标记提供。
+packages/design-system/src/browser/craft-finish.ts	已通读	1–272 行。前端只给真实用户触发的展开、选择、切栏增加过渡，从原 DOM 取对象，不负责更改业务选择；检查页面观察、重复切换和减少动态路径。
+packages/design-system/src/browser/on-demand-help.ts	已通读	1–569 行。按需帮助从当前页面词条或内容主人取得解释，使用 textContent 生成面板。弹层、侧栏和工具提示独立处理 Escape、返回与焦点恢复。
+packages/design-system/src/composer-styles.ts	已通读	1–167 行。输入器的附件、接收方、菜单、状态和休息态样式。核到窄屏、短视窗、大量附件的滚动/换行以及操作范围；组件与工作台共用。
+packages/design-system/src/context-toolbar.ts	已通读	1–221 行。基于编辑器真实选区定位上下文工具栏，按当前动作绘菜单，支持方向键、Esc 与回到原编辑区，重绘后按原键恢复焦点。
+packages/design-system/src/icons.ts	已通读	1–339 行。统一导出应用图标名称、来源组件和可内联的 SVG symbol；名字映射与清单、渲染和 sprite 路径相连，未涉及网络素材。
+packages/design-system/src/input-receipts-client.ts	已通读	1–361 行。收集本轮补充输入的回执、撤回、更正和播报，使用稳定操作键与原对象。短引用按 UTF-16 截断有既有发现，此处沿用对应证据。
+packages/design-system/src/palette.ts	已通读	1–168 行。浅深主题提供唯一语义颜色和焦点、图层、动画变量，组件依这些 CSS 自定义属性取色；不影响存储和动作身份。
+packages/design-system/src/primitives/arrival.ts	已通读	1–151 行。到达页的阶段、材料文件组、简介、目标和最近事项均由传入的状态渲染，按钮名称、去向与本地化文案由调用方给。
+packages/design-system/src/primitives/capability-pack.ts	已通读	1–327 行。能力包详情、选择、问答、复盘与列表样式和渲染器，操作控件与状态文本分开；核同组件的导航及小屏可读性分支。
+packages/design-system/src/primitives/home-page-adoption.ts	已通读	1–184 行。首页编辑时的比较、采用栏、检查列表和冲突行，基于传入差异与选择拼装语义控件；真实采用须页面向主人提交。
+packages/design-system/src/primitives/index.ts	已通读	1–135 行。原语公开总入口重导出各组 render 与对应类型，给工作台／插件消费；逐组核能力、恢复、目录和导航等归属，未引入运行时注册。
+packages/design-system/src/primitives/recovery-parts.ts	已通读	1–144 行。集中组合恢复清单、尝试及结果卡片和记忆撤销等样式，区分等待、错误和就绪视觉状态；返回源码字符串给共享样式生成。
+packages/design-system/src/primitives/session-sources.ts	已通读	1–181 行。会话资料来源、权限列表和历史记录条目的标记及样式，明确来源身份、状态和更早记录；页面传原文与当前语言。
+packages/design-system/src/styles/arrival-components.ts	已通读	1–149 行。到达页面的品牌字、文件行、项目简介及无目标状态随主题和屏宽布局，原语名与实际渲染类一一对应。
+packages/design-system/src/styles/buttons.ts	已通读	1–131 行。定义按钮焦点、忙碌、禁用、主次和危险状态以及退出动效，检查同一按钮交互状态的选择器优先级和减少动态。
+packages/design-system/src/styles/charts.ts	已通读	1–90 行。定义柱形图、对照线、火花线、比例和图例，使用主题语义色和可换行的标签；图表数据仍由消费程序提供。
+packages/design-system/src/styles/coss-controls.ts	已通读	1–204 行。统一对话框、菜单、输入、popover 和基础按钮的焦点与进入动画，处理减少动态和点击态；由 visual-foundation 引入。
+packages/design-system/src/styles/craft-finish.ts	已通读	1–1713 行。工作台最终样式覆盖横跨壳、项目导航、助理、媒体查询、输入区、弹层和减少动态。分段核每个视图宽度、停靠和输入类的实际声明。
+packages/design-system/src/styles/desktop-titlebar.ts	已通读	1–151 行。桌面标题栏与沉浸文档按窗口宽度分配返回、标题和系统按钮，媒体与减少动态分支覆盖同一框架；未实测桌面窗口。
+packages/design-system/src/styles/diff-view.ts	已通读	1–81 行。差异原语样式按行类型区分新增、删除和对照，有并排及堆叠、不可打印空白等状态。符号及正文由实际差异产生。
+packages/design-system/src/styles/directory-ledger.ts	已通读	1–301 行。目录账本与树的桌面／小屏规则控制选中、名称、子项和滚动，桌面模式下保留键盘焦点线。共享的表面入口拼入输出。
+packages/design-system/src/styles/foundation.ts	已通读	1–452 行。基础 CSS 定义布局主题变量、打印颜色、项目壳、导航树和不同层级，静态主题与页面状态配合，后方样式可按实际需求覆盖。
+packages/design-system/src/styles/interaction-texture.ts	已通读	1–256 行。交互纹理层给焦点、选择、行动反馈、不同对象状态和设置类别配统一颜色，减少动态时保留静态反馈。
+packages/design-system/src/styles/interaction.ts	已通读	1–269 行。通用交互原语 CSS 包括选项、对象定位、日期/日历、证据和步骤状态，窄屏保留正文换行与可操作空间。
+packages/design-system/src/styles/list-stage.ts	已通读	1–112 行。插件舞台的列表／详情、选择、返回及窄屏切换，按当前 stage 的真实数据状态决定显示，焦点和选中分开设置。
+packages/design-system/src/styles/look-parts.ts	已通读	1–91 行。外观、卡片、预览明细、证据列表及色样输出，响应式网格及文字换行作用于设计板和真实设置视图。
+packages/design-system/src/styles/micro-interactions.ts	已通读	1–259 行。基础键盘反馈、分段选择器及搜索结果按状态同步真实 DOM，Ctrl/Cmd+Enter 交创建表单前检查 composing、229 和 defaultPrevented。
+packages/design-system/src/styles/navigation-ownership.ts	已通读	1–123 行。导航树和设置入口的大小、优先级及缩窄时的折叠状态，按壳的实际布局选择器生效，未固化业务入口。
+packages/design-system/src/styles/presentation.ts	已通读	1–87 行。对象展示字段、状态、行、可折叠操作和媒体布局，窄处允许换行；共用呈现协议对应的类名，来源仍拥有文案与值。
+packages/design-system/src/styles/primitives-dir.ts	已通读	1–273 行。统一目录行、选择线、视觉焦点和末尾动作区域。多布局声明按层次匹配，列表文字与图标、当前选中均有独立样式。
+packages/design-system/src/styles/primitives-plugin.ts	已通读	1–578 行。插件表单、徽章、按钮组、弹层、过滤与表格等原语样式，核可用/禁用、触控/键盘、小屏及减少动态路径。
+packages/design-system/src/styles/primitives.ts	已通读	1–457 行。工作台基础原语组合字体、提示、OTP、滑动条、分页和设计目录，并将插件原语样式并入；未向客户端新增业务状态。
+packages/design-system/src/styles/settings-rows.ts	已通读	1–145 行。设置区、分组行、展开选择、帮助和对象操作的排版，标题/说明/行动区可分行，对窄屏与图标留出实际空间。
+packages/design-system/src/styles/skill-packs.ts	已通读	1–116 行。技能的多行摘要、用途、状态、列表及详情采用共享结构，聚焦态与展示数据解耦，小屏改为单面板。
+packages/design-system/src/styles/workspace-panes.ts	已通读	1–148 行。工作区内容、树、文档与调宽手柄的断点和停靠方式，图谱与当前列表有不同可见性；供桌面与网页同一层消费。
+tooling/design-board/src/catalog-capability-packs.ts	已通读	1–263 行。组件板能力包样张按同一设计系统绘正在做、角色、技能、重放对照及保存状态，分别演示空、有变更和未启用。样例不替代动作实施。
+tooling/design-board/src/catalog-composer.ts	已通读	1–215 行。复用生产输入器原语和词包绘输入、菜单、附件、正在发送、恢复等样例；样张嵌入扩展不写用户草稿。
+tooling/design-board/src/catalog-composition.ts	已通读	1–139 行。把列表、摘要、动作区、并排组合及纵横分区层次示于同一板，统一消费共享原语和当前语种，静态数据标作样例。
+tooling/design-board/src/catalog-controls.ts	已通读	1–303 行。按钮、选择、表单、反馈、日历等按正常、无效、暂不可用组合展示，使用真实组件输出和本地化键；无业务库写入。
+tooling/design-board/src/catalog-language.ts	已通读	1–219 行。语言、表面色、配对关系、动效语法的演示面板，文案与原语分别走 catalogLanguage 的当前 reader、共享设计 token。
+tooling/design-board/src/catalog-patterns.ts	已通读	1–235 行。按真实原语组合按钮组、标签、拖放、数据排行和表格，使用样例数据比较缺省、选中、加载和无结果时的输出。
+tooling/design-board/src/catalog-skill-packs.ts	已通读	1–201 行。技能包条目地区分用途、状态、列表／细节、修复及禁用样例，操作按钮与结构同业务页但无真实发布和安装副作用。
+tooling/design-board/src/catalog-stage.ts	已通读	1–197 行。舞台列表和详情在多宽度、窗口失焦、重排和选择时的样板，wrapper 只提供状态与版式，不持有项目或安装。
+tooling/design-board/src/interaction-example.ts	已通读	1–126 行。问答、操作预览、过期、更正和下一步示例测试共用交互原语；输入及显示的样例状态由 catalog 选择，词条真实读取。
+tooling/gates/README.md	已通读	1–212 行。列出门禁如何在本地或 CI 执行、谁拥有测试与证据及哪些报告不阻断，逐节和 scripts/gates 同名实现对照，未执行 CI。
+tooling/roadmap-panorama/2026-12-10-认领板差异核对.md	已通读	1–82 行。按 41 个旧板与现行路线行差异留出处、主语、处置及例外，其中 37 项改名、3 项缺行、1 项合并；只记历史锚点，未联网授予当前状态。
+tooling/roadmap-panorama/data.py	已通读	1–449 行。手编路线资料含 FINAL 与阶段标志、逐批说明、硬依赖、部分依赖、排序及移动映射；生成程序导入，依赖/决定与当前交付证据分开。
+tooling/roadmap-panorama/reviewed-inputs.json	已通读	1–1642 行。原始签列含 445 组跨批约束、42 组团队、138 通用段、361 例外、76 子句和 2 门禁，键、摘要及列表类型逐组对照生成入口。摘要是复核点，不说明某批已完成。
+tooling/roadmap-panorama/template.html	已通读	1–837 行。全景页面处理嵌入 JSON、最新进展、列表／矩阵视图、主题及详情交互。逐组核谁解释批次状态和额外备注，数据日期影响展示证据。
+apps/workbench/resources/locales/catalog/en.json	已通读	组件板原文与三语 2,293 键逐句读完（含各复数形），25 组实值、词义和界面状态对应组件、工作台、Coding、协作标本的调用。词典从本地 catalog 子包登记；复核波形、图表数值与可访问名字、样本快捷键、撤销/子任务/采用的界面合同。第二个风险图轴名、读屏名互换，实际 HTML 已验。
+apps/workbench/resources/locales/catalog/ja.json	已通读	组件板原文与三语 2,293 键逐句读完（含各复数形），25 组实值、词义和界面状态对应组件、工作台、Coding、协作标本的调用。词典从本地 catalog 子包登记；复核波形、图表数值与可访问名字、样本快捷键、撤销/子任务/采用的界面合同。示例的十人规则包含边界，其他语言使用严格大于。
+apps/workbench/resources/locales/catalog/zh.json	已通读	组件板原文与三语 2,293 键逐句读完（含各复数形），25 组实值、词义和界面状态对应组件、工作台、Coding、协作标本的调用。词典从本地 catalog 子包登记；复核波形、图表数值与可访问名字、样本快捷键、撤销/子任务/采用的界面合同。对照显示风险图第二格为高影响中可能性，与原坐标一致。
+apps/workbench/resources/locales/en.json	已通读	工作台 9,046 个键全部逐句与另外两种语言及复数形对读，424 功能组复核直接或同组消费者，另有三语逐键行号明细；复核系统设置、审批、首次引导、计数、CLI、展示标本与原生消息。检查器弯引号、失效账号“keeps working”、长期 lifespan 缺项、快照凭据和截断预览固定 Pages。
+apps/workbench/resources/locales/ja.json	已通读	工作台 9,046 个键全部逐句与另外两种语言及复数形对读，424 功能组复核直接或同组消费者，另有三语逐键行号明细；复核系统设置、审批、首次引导、计数、CLI、展示标本与原生消息。连接使用处与能力列表把合计误报额外数、检查器弯引号、源账号任务、快照分级及截断提示。
+apps/workbench/resources/locales/zh.json	已通读	工作台 9,046 个键全部逐句与另外两种语言及复数形对读，424 功能组复核直接或同组消费者，另有三语逐键行号明细；复核系统设置、审批、首次引导、计数、CLI、展示标本与原生消息。检查器弯引号、失效账号仍可用、快照忽略登录凭据与截断预览误指 Pages。
+plugins/native/coding/locales/en.json	已通读	逐句核实中英日 2,331 个键及全部复数形，125 组，独立明细记录三语行号与直接或同组消费者。英文计划帮助的 none 与编辑器不一致；MCP 参数示例含弯引号，原样交 JSON.parse 拒绝；能力、角色与 MCP 生效时长写短。
+plugins/native/coding/locales/ja.json	已通读	逐句核实中英日 2,331 个键及全部复数形，125 组，独立明细记录三语行号与直接或同组消费者。日文角色和能力提示正确使用「次のターンから」，MCP 却说「次のターンのみ」；计划编辑写「なし」与控件冲突。
+plugins/native/coding/locales/zh.json	已通读	逐句核实中英日 2,331 个键及全部复数形，125 组，独立明细记录三语行号与直接或同组消费者。中文计划提示仍让人手填「无」，MCP、能力与角色都把会话选择描述成仅生效一轮。

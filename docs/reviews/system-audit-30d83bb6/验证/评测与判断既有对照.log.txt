@@ -1,0 +1,20 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+EV_RUBRIC {"result":[["a","passed"],["b","passed"],["c","failed"],["d","unknown"]],"verdict":"failed","records":1}
+EV_METRICS {"whole":"passed","metrics":{"passed":1,"failed":1,"unknown":0},"den":2}
+EV_DUP {"before":[["delivery","failed","failed"],["execution","unknown","unknown"]],"after":[["delivery","failed","passed"],["execution","unknown","passed"]],"reviews":1,"overall":"passed"}
+JR_HASH {"v1":"48d6e1818a3901ed1df646eb08d137e5ef69421e71945898c5f561ff3d4da2c7","v2":"c72e5beb1dfa997d2e0fb4a37307bd144357c3bd9e1295ea95b5bef0d69311f6","rawInstructions":"判断是否和客户交货相关","result":"48d6e1818a3901ed1df646eb08d137e5ef69421e71945898c5f561ff3d4da2c7","stored":"c72e5beb1dfa997d2e0fb4a37307bd144357c3bd9e1295ea95b5bef0d69311f6","exactLongBody":true}
+JR_NUM {"score":{"score":8.5,"legend":["低","高"]},"noul":{"noul":1.75},"outcomes":["ok","ok"]}
+✔ 仅写互相矛盾的 rubric，和有字段及人工项比对 (57.8455ms)
+✔ 在旧规则上等待的结果和同一条 SQLite 历史的配置哈希 (55.301375ms)
+✔ 数值判断的公共调用接受不在可用范围的已类型化数据 (47.1585ms)
+✔ EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unheld expired records become unknown, plus 6-stage compare & metrics split (71.346416ms)
+✔ PWA-52 OCL-04: delivery rubrics use the reply body and keep missing evidence unknown (19.15175ms)
+✔ D-16 update takes a patch, and null or empty fields are refused with nothing changed (71.207042ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5208.661709

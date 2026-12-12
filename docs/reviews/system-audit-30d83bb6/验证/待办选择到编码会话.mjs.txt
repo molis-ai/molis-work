@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const from=name=>import(pathToFileURL(resolve(name)));
+const {codingProductHost}=await from("tests/fixtures/coding-product-host.ts");
+const {TODO_PLUGIN_ID}=await from("plugins/native/todo/dist/index.js");
+const {COMPOSER_PICK_OUTPUT_SCHEMA}=await from("packages/contracts/dist/platform/composer.js");
+const {assertActionInput}=await from("packages/kernel/dist/index.js");
+const {codingManifest}=await from("plugins/native/coding/dist/index.js");
+test("public Todo source can feed Coding the picked title and another saved long todo leaves other matches available", {timeout:60000}, async t=>{
+  const f=await codingProductHost(t,()=>{throw Error("no Coding model should run");},{plugins:["coding","todo"]});
+  const pid=f.project.project_id, todos="/api/plugins/"+TODO_PLUGIN_ID+"/items", coding="/api/plugins/"+codingManifest.plugin_uuid+"/sessions";
+  const created=await f.call(pid,coding,{title:"周五复盘"});assert.equal(created.status,200);
+  const session=coding+"/"+created.body.session.session_id;
+  const sources=await f.call(pid,"/api/composer/sources",{layer:"ai"});assert.equal(sources.status,200);
+  const offered=sources.body.sources.find(one=>one.capability_id==="todo.composer.pick"); assert.ok(offered);
+  const pick=query=>f.call(pid,"/api/composer/pick",{layer:"ai",capability_id:offered.capability_id,provider_id:offered.provider_id,query,limit:20});
+  const titleA="周五例会";const titleB="周五"+"材".repeat(997)+"𠮷";const titleC="周五"+"材".repeat(999);
+  const add=async title=>{const x=await f.call(pid,todos,{title});console.log(JSON.stringify({addCodePoints:[...title].length,status:x.status,stored:x.body.item?.title===title,error:x.body.error??null}));assert.ok([200,201].includes(x.status));return x.body.item;};
+  await add(titleA); const good=await add(titleB);
+  const before=await pick("周五");assert.equal(before.status,200,JSON.stringify(before.body).slice(0,120));
+  const confirmed=before.body.items.find(one=>one.ref.subject.id===good.id);assert.equal(confirmed.title,titleB);
+  const saved=await f.call(pid,session,{materials:[{ref:confirmed.ref,title:confirmed.title}]},undefined,"PATCH");
+  console.log(JSON.stringify({sameQueryBefore:before.status,itemsBefore:before.body.items.length,receivedFullTitle:true,codingSave:saved.status,reason:saved.body.error??null}));
+  await add(titleC);
+  const after=await pick("周五"), separate=await pick(titleA);
+  let outputMatches=true; try { assertActionInput(COMPOSER_PICK_OUTPUT_SCHEMA,after.body); } catch { outputMatches=false; }
+  console.log(JSON.stringify({longestPicked:[...((after.body.items??[]).find(row=>row.title===titleC)?.title??"")].length,outputMatches,sameQueryAfter:after.status,matchesAfter:after.body.items?.length??null,codeAfter:after.body.code??null,separateQuery:separate.status,separateItems:separate.body.items?.length??null,requests:f.requests.length}));
+  assert.equal(f.requests.length,0);
+  assert.ok(saved.status===200 && after.status===200 && (after.body.items??[]).some(r=>r.title===titleA) && separate.status===200);
+});

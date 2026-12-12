@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const ds = await import(pathToFileURL(resolve('packages/design-system/dist/index.js')).href);
+const read = path => readFile(resolve(path), 'utf8');
+const author = await read('docs/design/kit/build.mjs');
+const tracked = await read('docs/design/kit/kit.css');
+const block = author.slice(author.indexOf('const css = ['), author.indexOf('].filter(Boolean).join'));
+assert.ok(block.length > 200 && block.length < 3000);
+const names = [...block.matchAll(/\bds\.([A-Z][A-Z_]+)\b/g)].map(m => m[1]);
+const selected = names.filter(n => typeof ds[n] === 'string').map(n => ds[n]).join('\n');
+const missing = names.filter(n => typeof ds[n] !== 'string');
+assert.deepEqual(missing.sort(), ['CAPABILITY_PACK_BOARD_STYLES','SKILL_PACK_BOARD_STYLES']);
+for (const [name,selector] of [['SKILL_PACK_STYLES','.mw-item.mw-item--stack {'], ['CAPABILITY_PACK_STYLES','.mw-list-detail[data-sticky-detail] .mw-list-detail__detail {']]) {
+  assert.ok(tracked.includes(selector), 'checked-in fixture supplies '+selector);
+  assert.ok(ds[name].includes(selector), 'current owner '+name+' supplies '+selector);
+  assert.ok(!selected.includes(selector), 'requested style exports no longer supply '+selector);
+  console.log(name, 'tracked=true current_owner=true builder_selected=false');
+}
+assert.ok(/processFold\("",/.test(block) && /renderPaletteTokens\("light"\)/.test(block));
+console.log('Missing public export names', missing.join(', '));

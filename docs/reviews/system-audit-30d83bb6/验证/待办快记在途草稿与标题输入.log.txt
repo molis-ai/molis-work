@@ -1,0 +1,27 @@
+secure context true
+{"typed":"门店二的交接","after":"","payload":["门店一的盘点"],"pasted":"备料  \n  交接","notes":"备料  \n  交接","title":"备料 交接"}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   after: '',
+-   after: '门店二的交接',
+    notes: '备料  \n  交接',
++   title: '备料 交接'
+-   title: '备料  \n  交接'
+  }
+
+    at file://<TMPDIR>/mwa-todo71-dom-secure.mjs:27:79 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: { after: '', notes: '备料  \n  交接', title: '备料 交接' },
+  expected: { after: '门店二的交接', notes: '备料  \n  交接', title: '备料  \n  交接' },
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

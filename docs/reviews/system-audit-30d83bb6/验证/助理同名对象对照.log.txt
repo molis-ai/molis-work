@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"order":["A"],"selected":"A"}
+{"order":["A","B"],"selected":"A"}
+{"order":["B","A"],"selected":"B"}
+unknown remains plain text

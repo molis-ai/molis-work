@@ -1,0 +1,38 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[{"query":"a档","path":"a-归档.md","expected":true,"offered":true},{"query":"🦊档","path":"🦊-归档.md","expected":true,"offered":false},{"query":"🦊档","path":"🦊档案.md","expected":true,"offered":true},{"query":"📄档","path":"📄文档.md","expected":true,"offered":false},{"query":"🐈档","path":"🦊-归档.md","expected":false,"offered":false}]
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
++ [
++   {
++     expected: true,
++     offered: false,
++     path: '🦊-归档.md',
++     query: '🦊档'
++   },
++   {
++     expected: true,
++     offered: false,
++     path: '📄文档.md',
++     query: '📄档'
++   }
++ ]
+- []
+
+    at <anonymous> (<TMPDIR>/mwa-matching61.mjs:10:42) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [
+    { query: '🦊档', path: '🦊-归档.md', expected: true, offered: false },
+    { query: '📄档', path: '📄文档.md', expected: true, offered: false }
+  ],
+  expected: [],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

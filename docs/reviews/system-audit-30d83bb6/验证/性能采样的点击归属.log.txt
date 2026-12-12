@@ -1,0 +1,69 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{
+  "unobscured": {
+    "landed": "pages",
+    "recorded": "pages",
+    "timing": [
+      24,
+      8
+    ]
+  },
+  "occluded": {
+    "landed": "other",
+    "recorded": "pages",
+    "timing": [
+      24,
+      8
+    ]
+  },
+  "original": [
+    [
+      "base-1.json",
+      "a79bb26204bd8c27cc15296ea0d5ab1c9f30a1a1",
+      0,
+      12,
+      0,
+      72
+    ],
+    [
+      "base-2.json",
+      "a79bb26204bd8c27cc15296ea0d5ab1c9f30a1a1",
+      0,
+      12,
+      0,
+      64
+    ],
+    [
+      "base-3.json",
+      "a79bb26204bd8c27cc15296ea0d5ab1c9f30a1a1",
+      0,
+      12,
+      0,
+      72
+    ],
+    [
+      "branch-1.json",
+      "a79bb26204bd8c27cc15296ea0d5ab1c9f30a1a1",
+      13,
+      12,
+      0,
+      40
+    ],
+    [
+      "branch-2.json",
+      "a79bb26204bd8c27cc15296ea0d5ab1c9f30a1a1",
+      13,
+      12,
+      0,
+      32
+    ],
+    [
+      "branch-3.json",
+      "a79bb26204bd8c27cc15296ea0d5ab1c9f30a1a1",
+      13,
+      12,
+      0,
+      40
+    ]
+  ]
+}

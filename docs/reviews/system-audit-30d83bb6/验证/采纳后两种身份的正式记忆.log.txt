@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"when":"fresh","observerUsedByNegative":0,"owner":1,"matchedOriginal":true}
+{"when":"reopened","observerUsedByNegative":0,"owner":1,"matchedOriginal":true}
+✔ same legitimate positive adoption, two read views (39.49275ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 386.109625

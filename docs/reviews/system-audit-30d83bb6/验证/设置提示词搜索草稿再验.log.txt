@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"rowStillVisible":true,"original":"Original","previousDraft":"私の編集中テキスト","after":"Original","writes":0}

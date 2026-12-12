@@ -1,0 +1,341 @@
+{
+  "base": null,
+  "changes": [
+    {
+      "path": "plugins/native/dataset/locales/ja.json",
+      "status": "M"
+    }
+  ],
+  "packages": [
+    "plugins/native/dataset"
+  ],
+  "ui": [],
+  "storage": [],
+  "full": [],
+  "tests": [
+    {
+      "file": "tests/affected-tests.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/artifact-compare-moved.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/builtin-plugin-composition.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/coding-companion-stages.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/coss-control-language.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/creative-artifact-promote.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/creative-promote-authority.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/dataset-actions.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/dataset-mcp.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/document-pin-after-move.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/document-plugins-error-model.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/manifest-presentation-fields.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/observation-coverage-plan.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/package-maturity-vocabulary.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/package-owners.test.mjs",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/plugin-client-bundles.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native/dataset)"
+        }
+      ]
+    },
+    {
+      "file": "tests/plugin-client-request.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/plugin-registry-generation.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/plugin-storage-dependency.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/primitive-catalog-bar.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/project-deletion-owners.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "readme",
+          "detail": "plugins/native/dataset 改动后必跑"
+        }
+      ]
+    },
+    {
+      "file": "tests/prompt-registration.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/security-invariants-partition-isolation.test.ts",
+      "kind": "unit",
+      "marks": [
+        "darwin"
+      ],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/shelf-jelly-cognia-images-error-model.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/soft-workbench-refinement.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/ui-text-locale-files.test.ts",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    },
+    {
+      "file": "tests/workbench-registration-boundaries.test.mjs",
+      "kind": "unit",
+      "marks": [],
+      "reasons": [
+        {
+          "code": "reads-folder",
+          "detail": "plugins/native/dataset/locales/ja.json (the test names the folder plugins/native)"
+        }
+      ]
+    }
+  ],
+  "uncovered": [],
+  "notes": [
+    "plugins/native/dataset/locales/ja.json: 146 tests reach it only through shared helpers (tests/fixtures/page-text-packs.ts); not selected, --wide selects them",
+    "plugins/native/dataset README Owner 列名与跨 Form 转表改动加跑: tests/content-owner-regressions.test.ts (not selected; run them when your change is in that area, or pass --readme-extras)",
+    "plugins/native/dataset: 137 tests import it or are named for it, so only the ones that read the changed files or names are selected (--wide selects all 137)"
+  ],
+  "checks": [
+    {
+      "command": "pnpm boundary:check",
+      "why": "package boundaries, READMEs and owners"
+    },
+    {
+      "command": "pnpm health:check",
+      "why": "the guardrails: security-invariant records, table owners, test import splits, generated registry, vendored archives, interface words"
+    },
+    {
+      "command": "node scripts/check-secrets.mjs",
+      "why": "before you push"
+    }
+  ],
+  "limits": {
+    "packageTests": 40,
+    "symbolTests": 25,
+    "routeScanLines": 120
+  }
+}

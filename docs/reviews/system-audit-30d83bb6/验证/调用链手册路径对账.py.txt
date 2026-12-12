@@ -1,0 +1,16 @@
+"""核对 CALL-CHAINS 的完整仓内反引号文件路径。文字中引用已删历史文件也保留在清单。"""
+from pathlib import Path
+import re,subprocess,collections
+sha="30d83bb6d8d9f54885dd7d20f3117787511968e1"
+assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==sha
+tree=set(subprocess.check_output(["git","-c","core.quotepath=false","ls-tree","-r","--name-only",sha],text=True).splitlines())
+rows=[]
+source="docs/system/CALL-CHAINS.md"
+for i,line in enumerate(Path(source).read_text().splitlines(),1):
+ for p in re.findall(r"`([^`]+)`",line):
+  if not re.fullmatch(r"(?:apps|packages|horizontal|modules|plugins|server|tests|scripts|tooling|specs|docs)/[-\w./]+\.(?:ts|mjs|js|json|rs|ya?ml|md|sh|toml)",p):continue
+  matches=sorted(k for k in tree if k.rsplit('/',1)[-1]==p.rsplit('/',1)[-1]) if p not in tree else []
+  rows.append((str(i),p,'受检树有此路径' if p in tree else '受检树无此路径',' | '.join(matches)))
+print('行号\t文中完整路径\tGit 树核对\t同文件名候选（未认定替代）')
+for row in rows:print('\t'.join(row))
+

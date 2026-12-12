@@ -1,0 +1,51 @@
+run-tests: 4 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/4] ok    tests/personal-sync.test.ts  2.4s  3/3 tests
+✔ an unavailable collection does not block unrelated selected collections (212.229208ms)
+✔ lost upload receipt retries exactly once and does not overwrite a newer local edit (230.27025ms)
+✔ upload preparation runs only for selected uploads and isolates an unavailable derived-history key (266.53825ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2384.083875
+
+[2/4] ok    tests/sync-blob-window.test.ts  0.2s  1/1 tests
+✔ independent 1 MiB sources share four upload slots and reuse durable receipts (28.951375ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 198.87975
+
+[3/4] ok    tests/sync-status-selection.test.ts  0.2s  1/1 tests
+✔ sync status lists unselected collections without reading their business adapter (6.233667ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 186.464167
+
+[4/4] ok    tests/sync-item-isolation.test.ts  0.3s  2/2 tests
+✔ PCSYNC-14 temporarily unavailable incoming items persist across restart and recover without blocking healthy downloads (32.570792ms)
+✔ PCSYNC-14 a newer head retires a deferred download rather than reviving stale content (8.34825ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 259.058083
+
+
+run-tests: 4 of 4 files passed in 0.1 min (1 at a time)
+slowest: tests/personal-sync.test.ts 2.4s, tests/sync-item-isolation.test.ts 0.3s, tests/sync-blob-window.test.ts 0.2s, tests/sync-status-selection.test.ts 0.2s

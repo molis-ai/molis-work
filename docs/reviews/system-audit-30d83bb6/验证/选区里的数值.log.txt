@@ -1,0 +1,10 @@
+{"source":["3.5 毫米线材下单","-5 °C 保存样本","1. 核对箱数"],"prepared":["5 毫米线材下单","5 °C 保存样本","核对箱数"],"afterReopen":["5 毫米线材下单","5 °C 保存样本","核对箱数"],"proposalState":"pending"}
+✔ ordinary leading decimals and negative numbers in the selected plan lose their sign or integer when the proposed steps are saved (20.568709ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1587.038292

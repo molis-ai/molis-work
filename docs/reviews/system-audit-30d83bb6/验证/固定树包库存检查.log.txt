@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+Package inventory holds 66 packages, all matching the code.

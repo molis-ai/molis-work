@@ -1,0 +1,38 @@
+# coding: utf-8
+from pathlib import Path
+import sys,json,re
+base=Path('plugins/content/planning-methods/skills')
+def read(p):
+ s=p.read_text().splitlines(); d={'m':[],'pre':[]}; section='pre'
+ for i,line in enumerate(s):
+  if not line:continue
+  if p.name=='SKILL.md' and i<=6:
+   d['m'].append(line);continue
+  if line.startswith('## '):
+   section=line[3:];d[section]=[];continue
+  if line in ('| area | label | question |','| rule_id | statement | direction_hint |','| --- | --- | --- |'):continue
+  if line.startswith('|'):v=[c.strip() for c in line.strip('|').split('|')];d[section].append(v)
+  else:d[section].append(line)
+ return d
+zhsec=['pre','规划路径','必须覆盖','依赖规则','完成证据','收口检查','常见误拆','怎样用这份方法']
+ensec=['pre','Planning path','Required coverage','Dependency rules','Completion evidence','Closeout checks','Common mistakes','How to use this method']
+want=sys.argv[1:]
+for id in want:
+ zz=read(base/id/'SKILL.md'); ee=read(base/id/'SKILL.en.md')
+ assert set(zz)==set(zhsec+['m']) and set(ee)==set(ensec+['m'])
+ print('\n',id)
+ for idx,(zs,es) in enumerate(zip(zhsec,ensec)):
+  a,b=zz[zs],ee[es]; assert len(a)==len(b), (id,zs)
+  if idx==0:
+   print(' · '.join(a),' / ',' · '.join(b))
+   print('metadata:', ' '.join(zz['m'][1:-1]))
+  elif idx in (2,3):
+   assert all(isinstance(i,list) for i in a+b)
+   for l,r in zip(a,b):
+    assert l[0]==r[0]
+    print(' | '.join(l+([r[1]] if idx==3 and l[2]==r[2] else r[1:])))
+  elif idx==7:
+   if (a,b)!=(read(base/'work-build-change'/'SKILL.md')[zs],read(base/'work-build-change'/'SKILL.en.md')[es]):print('closing:',a,b)
+  else:
+   for l,r in zip(a,b): print(l,' / ',r)
+

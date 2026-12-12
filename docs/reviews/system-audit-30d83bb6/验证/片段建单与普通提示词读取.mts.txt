@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {bindActionClient} from '<AUDIT_TREE>/packages/contracts/dist/platform/actions.js';
+import {ActionService} from '<AUDIT_TREE>/packages/kernel/dist/index.js';
+import {createTodoActionHandlers, todoActions, todoOrganizeActions as org,todoDateActions,ownTodoStores,todoManifest,TODO_ACTION_PERMISSIONS} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+import {simulatedPrincipal} from '<AUDIT_TREE>/tests/fixtures/principals.ts';
+function fixture(t, reply) {
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'audit-')),store=openTodoStore(home,undefined,'personal');
+ const service=new ActionService(), opts={...ownTodoStores(run=>run(store)),today:()=>'2026-10-05', completeText:reply};
+ service.registerProvider({provider:{provider_id:todoManifest.plugin_uuid,plugin_id:todoManifest.plugin_uuid,title:'待办',kind:'plugin'},definitions:[...todoManifest.actions],handlers:createTodoActionHandlers(opts)});
+ const as=(audience)=>bindActionClient(service,()=>({actor_id:'audit',project_id:'personal',audience,principal:simulatedPrincipal(audience),permissions:[...TODO_ACTION_PERMISSIONS]}));
+ t.after(()=>store.close());return {me:as('user'),agent:as('agent')};
+}
+const mat=(text)=>({title:'本人选定的交接记录',text,received_at:'2026-10-05T09:00:00+08:00'});
+const row=(title,excerpt,change={})=>({ref:'c1',kind:'request',owner:{who:'你',stated:true},title,evidence:[{material:1,excerpt}],...change});
+const answer=(...candidates)=>JSON.stringify({candidates,reference_only:[]});
+const inspect=(name,a)=>console.log(name,JSON.stringify(a));
+const frag=(request_id,text)=>({request_id,fragment:{object:{kind:'note',id:'audit',title:'交接本'},granularity:'blocks',targets:text.map(text=>({kind:'block',text}))}});
+test('两个不同的选区建单请求各自创建一项，复发只重放自身',async t=>{
+ const {me}=fixture(t,async()=>{throw Error('未请求模型')});
+ const both=async (id,text)=>{const r=await me.invoke(todoActions.fragmentOffers,frag('x'.repeat(160)+id,[text])); const v=await me.invoke(todoActions.create,r.offers[0].input);return [v.item.id,v.item.title,v.replayed]};
+ const rows=[await both('A','核对一店日结'),await both('B','核对二店日结'),await both('B','核对二店日结')];
+ console.log(JSON.stringify(rows));assert.notEqual(rows[0][0],rows[1][0]);assert.deepEqual(rows.map(x=>x[1]),['核对一店日结','核对二店日结','核对二店日结']);assert.equal(rows[2][0],rows[1][0]);
+});
+test('选取连续三个块后，写入备注并回读，保留中间空行与缩进',async t=>{
+ const {me}=fixture(t,async()=>{throw Error('未请求模型')});const parts=['联系供货商','', '    要求确认送货窗口'];
+ const r=await me.invoke(todoActions.fragmentOffers,frag('selection-spacing',parts));
+ const v=await me.invoke(todoActions.create,r.offers[0].input);const read=await me.invoke(todoActions.get,{id:v.item.id});console.log(JSON.stringify([read.item.title,read.item.notes,read.item.sources[0].excerpt]));
+ assert.equal(read.item.notes,parts.join('\n'));assert.equal(read.item.sources[0].excerpt,parts.join('\n'));
+});
+import {readLocalizedMarkdown,readPackagedPrompts} from '<AUDIT_TREE>/packages/plugin-sdk/dist/index.js';
+test('普通插件提示词的两处包读取入口按同一规则收取正文',()=>{
+ const prompt_id='daily.review',directory=new URL('file:///prompts/'),manifest={agent:{prompts:[{prompt_id}]}};
+ const samples=['a'.repeat(20_000),'a'.repeat(20_001),''];
+ const rows=samples.map(s=>{let n;try{n=readLocalizedMarkdown(directory,prompt_id,[],()=>s).body.length}catch{n=null}
+ const e=readPackagedPrompts(manifest,new Map([['prompts/'+prompt_id+'.md',new TextEncoder().encode(s)]]));return [s.length,n,e.prompts[0]?.body.length??null,e.problems.length]});
+ console.log(JSON.stringify(rows));assert.deepEqual(rows,[[20000,20000,20000,0],[20001,20001,20001,0],[0,0,0,0]]);
+});
+

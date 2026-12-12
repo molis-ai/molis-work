@@ -1,0 +1,29 @@
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile, ZIP_DEFLATED
+base=Path('<TMPDIR>/mwa-rootcasesfinish-office-columns.xlsx')
+spread='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+docrel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+pkgrel='http://schemas.openxmlformats.org/package/2006/relationships'
+def column(n):
+    chars=''
+    while n:
+        n,r=divmod(n-1,26)
+        chars=chr(65+r)+chars
+    return chars
+def row(i,data):
+    return '<row r="%d">'%i+''.join('<c r="%s%d" t="inlineStr"><is><t>%s</t></is></c>'%(column(pos),i,v) for pos,v in data)+'</row>'
+def relationship(typ,target):
+    return '<Relationships xmlns="%s"><Relationship Id="rId1" Type="%s/%s" Target="%s"/></Relationships>'%(pkgrel,docrel,typ,target)
+headers=[(1,'业务项目')]+[(i+1,'门店%d'%i) for i in range(1,81)]
+sheet='<worksheet xmlns="%s"><sheetData>%s%s%s</sheetData></worksheet>'%(spread,row(1,headers),row(2,[(1,'早班'),(3,'早班核对')]),row(3,[(1,'晚班'),(81,'晚班核对')]))
+with ZipFile(base,'w',ZIP_DEFLATED) as z:
+    z.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+    z.writestr('_rels/.rels',relationship('officeDocument','xl/workbook.xml'))
+    z.writestr('xl/workbook.xml','<workbook xmlns="%s" xmlns:r="%s"><sheets><sheet name="轮班" sheetId="1" r:id="rId1"/></sheets></workbook>'%(spread,docrel))
+    z.writestr('xl/_rels/workbook.xml.rels',relationship('worksheet','worksheets/sheet1.xml'))
+    z.writestr('xl/worksheets/sheet1.xml',sheet)
+with ZipFile(base) as z:
+    vals={e.attrib['r']:''.join(e.itertext()) for e in ET.fromstring(z.read('xl/worksheets/sheet1.xml')).iter('{%s}c'%spread)}
+    assert (vals['C1'],vals['C2'],vals['CC1'],vals['CC3'])==('门店2','早班核对','门店80','晚班核对')
+    print('源工作簿 C1/C2/CC1/CC3', vals['C1'],vals['C2'],vals['CC1'],vals['CC3'])

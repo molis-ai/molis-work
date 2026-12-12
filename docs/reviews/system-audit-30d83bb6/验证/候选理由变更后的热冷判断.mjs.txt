@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const local=p=>import(pathToFileURL(resolve(p)));
+const {createContextualJudgmentService}=await local('apps/local-host/dist/contextual/judgment-service.js');
+const {defineFragmentOffersAction}=await local('packages/contracts/dist/platform/action-fragments.js');
+const {judgmentQuestions,contextualCandidates}=await local('packages/kernel/dist/contextual.js');
+const provider={provider_id:'sample.review',title:'Review'};
+const focus={context_id:'review-section',plugin_id:'sample.review',activity:'selecting',granularity:'range',object:{kind:'doc',id:'doc1'},targets:[{kind:'text_range',role:'paragraph',text:'季度销售总结'}]};
+let hint='做一份销售小结';
+const view=(capability_id,action,operation)=>({capability_id,action,operation,provider,availability:{available:true}});
+function directory(){
+ const def=defineFragmentOffersAction('review.offers',['doc'],'review',[],[{offer_id:'analyze',title:'分析',intent:'understand',apply:'result',hint,action:{capability_id:'review.run'},granularities:['range']}]);
+ return [view('review.offers',def.action,'query'),view('review.run',{title:'分析',effect:'read',scope:'project',subject_kinds:['doc'],input_schema:{type:'object'}},'query')];
+}
+const create=()=>{
+ const seen=[];
+ const service=createContextualJudgmentService({directory:async()=>directory(),evaluate:async({questions})=>{
+  const criteria=questions.next.criteria;
+  const [key,description]=Object.entries(criteria)[0];
+  seen.push(description);const probability=description.includes('毛利')?.88:.22;
+  return {basis:'replay',body:{answers:{next:{choice:key,probabilities:{[key]:probability}},surface:{choice:'none'}}}};
+ }});
+ return {service,seen};
+};
+const req={pane_id:'work',focus};const first=create();const a=await first.service.judge(req,'me');const repeating=await first.service.judge(req,'me');
+assert.equal(first.seen.length,1);assert.deepEqual(repeating.judgment,a.judgment);
+hint='只比较毛利';
+const current=judgmentQuestions(contextualCandidates(directory(),focus),focus).next.criteria;
+const b=await first.service.judge(req,'me');
+const fresh=create();const c=await fresh.service.judge(req,'me');
+console.log(JSON.stringify({initial:first.seen,candidateNow:current,warm:b.judgment.next,cold:c.judgment.next,fresh:fresh.seen}));
+assert.deepEqual(b.judgment.next,c.judgment.next,'相同当前声明应得到相同结果');
+

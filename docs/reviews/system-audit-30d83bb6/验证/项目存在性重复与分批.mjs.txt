@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {createPluginProjectsClient} from '<AUDIT_TREE>/packages/plugin-runtime/dist/projects.js';
+import {withOriginState} from '<AUDIT_TREE>/modules/shelf/dist/surface/part.js';
+const batches=[];
+const projects=createPluginProjectsClient({async existing(ids){batches.push(ids.length);return new Set(ids);}}, {assertActive(){},requireGrant(){}});
+assert.deepEqual(await projects.exist(Array(200).fill('p')), {p:true});
+await assert.rejects(projects.exist(Array(201).fill('p')),{code:'plugin.projects_input_invalid'});
+assert.deepEqual(batches,[1]); console.log(JSON.stringify({distinct:1,received200:'p=true',received201:'plugin.projects_input_invalid',portBatches:batches}));
+batches.length=0;
+const materials=Array.from({length:401},(_,i)=>({item_id:'x'+i,artifact_source:{project_id:'p'+i}}));
+const out=await withOriginState({materials,results:[]},projects);assert.equal(out.materials.length,401);assert.ok(out.materials.every(it=>it.origin_project_deleted===false));assert.deepEqual(batches,[200,200,1]);console.log(JSON.stringify({different:401,portBatches:batches,knownExisting:out.materials.length}));

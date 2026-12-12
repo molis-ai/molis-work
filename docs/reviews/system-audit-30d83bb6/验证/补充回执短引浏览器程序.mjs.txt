@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const mod=file=>import(pathToFileURL(resolve(file)));
+const {openGoalBrowser,sharedGoalChrome}=await mod('tests/fixtures/goal-browser.ts');
+const {INPUT_RECEIPTS_CLIENT_SCRIPT}=await mod('packages/design-system/dist/index.js');
+const chrome=sharedGoalChrome();
+test('回执里能读到完整的第十二个图标', {timeout:45000}, async t=>{
+ const b=await openGoalBrowser(t,'empty',undefined,null,undefined,undefined,{chrome}); assert.ok(b);
+ await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/'},b.sessionId));
+ const value=await b.evaluate(`(() => {
+   const owner=document.createElement('aside');document.body.append(owner);
+   const ui=(${INPUT_RECEIPTS_CLIENT_SCRIPT})(globalThis.t.text);
+   const input='今日工作交接记录第十一🧑任务';
+   const turn={turn_id:'t1',kind:'user',text:input,steer:{id:'s1',state:'received'}};
+   owner.append(ui.line(owner,turn,{run_id:'r1'}));
+   const link=ui.link(owner,'s1');owner.append(link);
+   return {label:link.innerText,wellFormed:link.innerText.isWellFormed(),regular:ui.line(owner,{...turn,text:'今日交接',turn_id:'t2',steer:{id:'s2',state:'read'}},{run_id:'r1'})!==null&&ui.link(owner,'s2').innerText};
+ })()`);
+ console.log(JSON.stringify(value));
+ assert.deepEqual(value,{label:'关于补充「今日工作交接记录第十一🧑…」',wellFormed:true,regular:'关于补充「今日交接」'});
+});

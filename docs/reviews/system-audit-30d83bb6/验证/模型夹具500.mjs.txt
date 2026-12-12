@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+const {loopbackModel} = await import(pathToFileURL(resolve("packages/test-kit/dist/loopback-model.js")));
+test("the model fixture sends a response when its callback reports a dropped connection",async t=>{
+  const url=await loopbackModel(t,async()=>{throw Object.assign(new TypeError("fetch failed"),{cause:Object.assign(new Error("socket hang up"),{code:"ECONNRESET"})});});
+  const result=await fetch(url,{method:"POST",body:"{}"});
+  assert.equal(result.status,500);
+  const body=await result.text();
+  assert.equal(body,"TypeError: fetch failed");
+  console.log(JSON.stringify({originalFixtureStatus:result.status,body}));
+});

@@ -1,0 +1,26 @@
+import {mkdtempSync,mkdirSync,writeFileSync,symlinkSync,readFileSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+const req=createRequire(join(process.cwd(),'package.json'));
+const ts=req('typescript');
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const base=mkdtempSync('<TMPDIR>/mwa-author-sdk109-');
+mkdirSync(join(base,'node_modules/@molis-ai'),{recursive:true});
+symlinkSync(resolve('packages/plugin-sdk'),join(base,'node_modules/@molis-ai/molis-work-plugin-sdk'));
+const methods=['defineBackgroundTasksAction','defineWorkEventsAction','defineSubjectContextAction','defineDueRemindersAction'];
+const ev=[];
+for(const example of ['handbook','current']){
+ const file=join(base,example+'.mts');const args=[
+ ['"demo.tasks"', '["note"]','"Tasks"','["demo:read"]'],['"demo.events"','["note"]','"Events"','["demo:read"]'],['"demo.subject.read"','"note"','"Note"','["demo:read"]'],['"demo.reminders.window"','["note"]','"Reminders"','["demo:read"]']];
+ let body='import { '+methods.join(', ')+' } from "@molis-ai/molis-work-plugin-sdk";\n';
+ for(let i=0;i<methods.length;i++){const p=[...args[i]];if(example==='handbook')p.splice(1,0,'1');body+=methods[i]+'('+p.join(', ')+');\n';}
+ if(example==='handbook')body+='import {RUNS_UPCOMING_LIMIT, RUNS_MISSED_LIMIT} from "@molis-ai/molis-work-plugin-sdk";\n';
+ writeFileSync(file,body);
+ const prog=ts.createProgram([file],{module:ts.ModuleKind.NodeNext,moduleResolution:ts.ModuleResolutionKind.NodeNext,target:ts.ScriptTarget.ES2022,skipLibCheck:true,noEmit:true,strict:true});
+ const ds=ts.getPreEmitDiagnostics(prog);for(const d of ds){const l=d.file?.getLineAndCharacterOfPosition(d.start||0).line??-1;ev.push([example,l+1,d.code]); console.log(example,l+1,d.code,ts.flattenDiagnosticMessageText(d.messageText,' '))}
+ if(example==='current')assert.deepEqual(ds,[]);else{for(let line=2;line<=6;line++)assert(ds.some(d=>d.file?.getLineAndCharacterOfPosition(d.start??0).line===line-1));}
+ console.log(example,'errors',ds.length);
+}
+

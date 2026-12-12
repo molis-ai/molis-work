@@ -1,0 +1,13 @@
+from pathlib import Path
+from urllib.parse import urlsplit,unquote
+import re,json,sys
+root=Path.cwd()
+docs=["docs/horizontal/automation-recommender.md","docs/horizontal/connector-host.md","docs/horizontal/knowledge.md","docs/horizontal/listener-host.md","docs/horizontal/search.md","docs/modules/attention-resumption.md","docs/modules/automation.md","docs/modules/identity-team-access.md","docs/modules/projects.md","docs/modules/signals.md","docs/modules/sources.md","docs/archive/README.md","docs/decisions/README.md","docs/platform/README.md","docs/prompts/README.md","docs/design/archive/assistant-cards/README.md","docs/design/archive/plugin-settings-adoption/README.md","docs/reviews/daily-quality/2026-11-08-medium-gates.md","docs/reviews/page-asset-allowances-review-2026-11-11.md"]
+for f in docs:
+ for n,line in enumerate(Path(f).read_text().splitlines(),1):
+  for value in re.findall(r'\]\(([^ )]+)\)',line):
+   u=urlsplit(value)
+   if not u.path or u.scheme or u.netloc:continue
+   p=(root/f).parent/unquote(u.path)
+   if not p.exists(): print(json.dumps({"source":f,"line":n,"link":value},ensure_ascii=False))
+

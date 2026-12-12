@@ -1,0 +1,16 @@
+from pathlib import Path
+import os,json,tempfile,subprocess
+repo=Path.cwd()
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+decision=Path('specs/post-anticorruption-roadmap/reference/decisions.md').read_text().splitlines()[704]
+p=Path('specs/agent-approval/spec.md')
+assert '彻底删除原' in decision and 'AI 低风险代批' in decision
+assert '彻底删除' in p.read_text().splitlines()[2]
+with tempfile.TemporaryDirectory(dir='/private/tmp') as tmp:
+ home=Path(tmp)/'home';home.mkdir();m=Path(tmp)/'molis';m.mkdir()
+ node='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node'
+ run=subprocess.run([node,'scripts/check-spec-coverage.mjs','--json'],cwd=repo,env={**os.environ,'HOME':str(home),'MOLIS_WORK_HOME':str(m)},capture_output=True,check=True)
+ s=next(s for s in json.loads(run.stdout)['specs'] if s['file']==str(p))
+ claims=[v for v in s['criteria'] if v['id']=='APR-12']
+ assert [(c['line'],c['retired']) for c in claims]==[(122,False),(257,False)]
+ for c in claims: print(c['line'],c['retired'],len(c['tests']),c['text'])

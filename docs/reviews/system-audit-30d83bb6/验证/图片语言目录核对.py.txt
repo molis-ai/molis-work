@@ -1,0 +1,8 @@
+import json,sys
+from pathlib import Path
+args=list(map(int,sys.argv[1:]));p=Path('plugins/native/images/locales')
+maps=[json.loads((p/(tag+'.json')).read_text()) for tag in ('zh','en','ja')]
+keys=sorted(set.union(*(set(row['messages']) for row in maps)))
+if args[0]==0: print(len(keys),[(row.get('format_version'),row.get('owner'),row.get('locale'),len(row['messages'])) for row in maps])
+for idx,k in enumerate(keys):
+ if args[0]<=idx<args[1]:print(idx,k.removeprefix('images.'),' | '.join(json.dumps(row['messages'].get(k),ensure_ascii=False) for row in maps))

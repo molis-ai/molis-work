@@ -1,0 +1,63 @@
+from pathlib import Path
+import re,sqlite3,collections
+root=Path('tests/fixtures/goal-event-history')
+srcs=['imported','mixed','approved','approved-completed']
+modes='IMAC'
+allstmt={}
+for source in srcs:
+    current=''; result=[]
+    for no,line in enumerate((root/(source+'.sql')).read_text().splitlines(keepends=True),1):
+        if not current: begin=no
+        current+=line
+        if sqlite3.complete_statement(current):
+            result.append((begin,no,current.strip()))
+            current=''
+    assert not current.strip()
+    allstmt[source]=result
+decls=[[s for a,b,s in rows if s.startswith('CREATE')] for rows in allstmt.values()]
+assert all(x==decls[0] for x in decls)
+def compress_white(s):
+    return ' '.join(s.split())
+groups=collections.defaultdict(list)
+for a,b,stmt in allstmt['imported']:
+    if not stmt.startswith('CREATE'):continue
+    flat=compress_white(stmt)
+    m=re.match(r'CREATE (TABLE|(?:UNIQUE )?INDEX|TRIGGER) ("?)(\w+)\2 (.*)',flat)
+    ty,_,name,body=m.groups()
+    operands={}
+    if ty!='TABLE':
+        mat=re.search(r'\bON ("?)(\w+)\1', body)
+        assert mat,(ty,name,body)
+        target=mat.group(2)
+        operands['tab']=target
+        body=re.sub(r'(?<![\w])'+re.escape(target)+r'(?![\w])','~tab',body)
+    for pref in set(re.findall(r'sync_[a-f0-9]{28}',body)):
+        operands['svc']=pref
+        body=body.replace(pref,'~svc')
+    if ty=='TRIGGER':
+        mat=re.search(r'\b(INSERT|UPDATE|DELETE)\b',body)
+        op=mat.group()
+        operands['op']=op
+        body=body[:mat.start()]+'~op'+body[mat.end():]
+        rows=set(re.findall(r'\b(NEW|OLD)\.',body))
+        if len(rows)==1:
+            val=rows.pop()
+            operands['row']=val
+            body=re.sub(r'\b'+val+r'\.', '~row.',body)
+    restored=body
+    for k,v in reversed(operands.items()):restored=restored.replace('~'+k,v)
+    assert restored==m.group(4)
+    groups[(ty,body)].append((a,b,name,operands))
+output=[]
+for (ty,body),uses in groups.items():
+    output+=[' '.join([ty,body])]
+    for a,b,name,ops in uses:
+        output.append(f'  {a}-{b} {name}'+(' '+','.join(f'{k}={v}' for k,v in ops.items()) if ops else ''))
+Path('<TMPDIR>/mwa-rootcasesfinish-history-ddl.txt').write_text('\n'.join(output)+'\n')
+dml=collections.defaultdict(list)
+for i,src in enumerate(srcs):
+    for a,b,s in allstmt[src]:
+        if not s.startswith('CREATE'): dml[s].append(f'{modes[i]}{a}'+(':'+str(b) if a!=b else ''))
+out=[' '.join(positions)+' '+s for s,positions in dml.items()]
+Path('<TMPDIR>/mwa-rootcasesfinish-history-dml.txt').write_text('\n'.join(out)+'\n')
+print(len(groups),len(output),len('\n'.join(output)),len(out),len('\n'.join(out)))

@@ -1,0 +1,20 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ Coding A2 a command's name is its file's, one folder down as folder:name, nothing deeper or hidden (0.361875ms)
+✔ Coding A2 front matter gives only a description and an argument hint; a broken one, a long file or bytes are unreadable (0.409625ms)
+✔ Coding A2 the description and argument hint the author wrote are kept whole (decision 91) (0.181292ms)
+✔ Coding A2 $ARGUMENTS is replaced as typed, every time; a command that names none gets the words after a blank line (0.062083ms)
+✔ Coding A2 the first of a name is kept: the project's before the person's, .molis before .claude (0.101041ms)
+✔ Coding A2 the / menu groups commands by where they are from, teaches an empty group, marks an unreadable one, and closes with the note (0.373959ms)
+✔ Coding A2 the box draws the board's command chip and prompt: the command and where it is from, × naming it, the prompt folded and escaped (0.143667ms)
+✔ MLC-09 a plugin's own item parts pass; any one of them may be left out (0.953583ms)
+✔ MLC-09 a declaration naming another's action, a hand-made shape, another kind or an unknown part is refused (0.247792ms)
+✔ MLC-09 the service's check is the SDK's: the same parts pass and fail (0.088ms)
+✔ MLC-09 Goals is one source among others: its Manifest declares create and next for goal through the same rule (0.264625ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 224.506917

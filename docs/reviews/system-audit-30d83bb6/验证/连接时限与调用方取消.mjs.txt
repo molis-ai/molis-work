@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const {sendPublicHttps} = await import(pathToFileURL(resolve('apps/local-host/src/public-https.ts')));
+const held=new Promise(()=>{}), timers=[];
+const builtin=AbortSignal.timeout;
+try {
+  AbortSignal.timeout=ms=>{const timer=new AbortController();timers.push({ms,timer});return timer.signal;};
+  for (const mode of ['host-timer','caller-cancel']) {
+    const caller=new AbortController(); let lookups=0;
+    const pending=sendPublicHttps({url:new URL('https://fixture.invalid/'),method:'GET',headers:{},signal:caller.signal,redirect:'manual',
+      current(){},lookup(){lookups++;return held;},failure:kind=>Object.assign(new Error(kind),{code:kind})});
+    assert.equal(lookups,1);
+    const current=timers.at(-1);assert.equal(current.ms,15000);
+    if(mode==='host-timer') current.timer.abort(); else caller.abort(Object.assign(new Error('caller cancelled'),{code:'cancelled'}));
+    await assert.rejects(pending, {code:mode==='host-timer'?'timeout':'cancelled'});
+    console.log(JSON.stringify({mode,scheduledMs:current.ms,callerAborted:caller.signal.aborted,resolverAnswers:0,requestsToNetwork:0}));
+  }
+} finally {AbortSignal.timeout=builtin;}

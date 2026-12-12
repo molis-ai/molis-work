@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { mkdtemp } from 'node:fs/promises';
+
+const fromHost = createRequire(resolve('horizontal/agent-host/package.json'));
+const {createNodeHost} = await import(fromHost.resolve('@prologue/sdk/node'));
+const {createRuntime} = await import(fromHost.resolve('@prologue/sdk'));
+const {createConversationBoards,workPaths} = await import(pathToFileURL(resolve('horizontal/agent-host/dist/adapters/prologue-conversation-board.js')));
+const sdk = await createRuntime({app:{appId:'91c6d46f-8a3d-4ac0-82bf-23e496af0487',appVersion:'1.0.0'},host:createNodeHost({storageRoot:await mkdtemp('<TMPDIR>/mwa-a5-sdk.')}),preset:'local-agent'});
+try {
+  const session = await sdk.sessions.create();
+  const id = session.ref.id;
+  const index = { read:async key=>key===id?{ref:session.ref,title:'简短聊天',owner:{project_id:'p'}}:undefined };
+  const scopes = new Map();
+  const store = {load:async p=>structuredClone(scopes.get(p)??{}),save:async (p,items)=>scopes.set(p,structuredClone(items))};
+  let live = false;
+  const boards = createConversationBoards(sdk,index,store,()=>live);
+  const own = await boards.open(id), project = await boards.projectBoard('p'), paths=workPaths('查看 src/label.ts');
+  const check = (step,expected)=>{const counts=[sdk.boards.get(own).nodes.length,sdk.boards.get(project).nodes.length];assert.deepEqual(counts,expected);console.log(step,JSON.stringify({conversation:counts[0],project:counts[1]}));};
+  check('before round',[0,0]);
+  live = true;
+  await boards.project.begin(id,{run_id:'sample',task:'普通查看',directory:'/fixture',paths},()=>{});
+  check('live ordinary round, no conversation cell',[0,1]);
+  for(const [request,hit] of [['src/label.ts',true],['src/周报.ts',false],['src/日本語.ts',false],['src/index.zig',false],['src/Dockerfile',false]]) {
+    await boards.project.touch(id,request);
+    const parsed = workPaths('查看 '+request);
+    const {items,overlaps} = await boards.project.read('p',{directory:'/fixture',paths:parsed});
+    assert.equal(items[0].paths.includes(request),true);
+    assert.equal(overlaps.some(row=>row.paths.includes(request)),hit);
+    const explicit = await boards.project.read('p',{directory:'/fixture',paths:[request]});
+    assert.deepEqual(explicit.overlaps.map(row=>row.paths),[[request]]);
+    console.log('probe',JSON.stringify({request,parsed,alreadyRecorded:true,overlaps:overlaps.map(row=>row.paths),structured:explicit.overlaps.map(row=>row.paths)}));
+  }
+  live = false;
+  await boards.project.ended(id);
+  check('round ended, no unfinished conversation cell',[0,0]);
+  await sdk.boards.add({ref:own,expectedVersion:sdk.boards.get(own).version,nodes:[{id:'open',title:'整理',dependsOn:[],onFailure:'block-for-human',assignee:session.ref}]});
+  await boards.project.sync('p',id);
+  check('idle round with an unfinished conversation cell',[1,1]);
+} finally { await sdk.shutdown(); }

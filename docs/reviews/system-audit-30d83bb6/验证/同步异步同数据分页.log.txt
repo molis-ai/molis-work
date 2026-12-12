@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"chunk":1000,"sync":[200000,0,199999],"error":null,"asyncRead":[200000,0,199999]}
+{"chunk":200000,"sync":null,"error":"RangeError","asyncRead":[200000,0,199999]}

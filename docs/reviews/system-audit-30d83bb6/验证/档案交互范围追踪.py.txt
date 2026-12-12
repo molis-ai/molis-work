@@ -1,0 +1,33 @@
+from pathlib import Path
+def lines(path, begin, end):
+    return '\n'.join(Path(path).read_text().splitlines()[begin-1:end])
+old='docs/design/archive/ui-renewal-2026-09-21/demo/flow.js'
+assert 'return false' in lines(old,52,61)
+assert 'const stored = persist()' in lines(old,225,227)
+s=lines(old,229,236)
+assert s.index('persist();') < s.index('已保存在本地样例') and 'if (!persist' not in s
+print('九月样张：失败返回 false；稿件检查 returned flag，成果依然显示已存。')
+p='docs/design/screen-polish/archive/focus-proto.js'
+assert 'items = []' in lines(p,121,122)
+assert '回车会把它建成一件新事项' in lines(p,128,128)
+assert 'if (it)' in lines(p,190,190) and 'else' not in lines(p,190,190)
+assert 'pick(S.idx)' in lines(p,273,273)
+print('归档焦点切换：无匹配为空候选；Enter 只会选择现有项。')
+p='docs/design/screen-polish/helm.js'
+a=lines(p,374,374); assert 'S.free = true' in a and '不带这件事项' in a
+assert 'S.topic && !S.free' in lines(p,222,222)
+assert 'S.ev || S.topic || "project"' in lines(p,43,43)
+b=lines(p,277,293); assert 'const key = fkey()' in b and 'thread(key)' in b and 'S.free' not in b
+assert 'S.topic === key' in b and 'T[key].ev.splice' in b and 'S.spawn[key]' in b
+assert 'S.topic = k' in lines(p,258,258) and 'S.free = false' in lines(p,258,258)
+print('第十三版：去除事项标记只写 free；文本进当前事项线程，模拟任务仍写该事项。')
+p='docs/design/jelly-slim/jelly-slim.js'
+a=lines(p,65,74); split=a.index('for (const se of SERIES())'); assert 'S.deleted.has(it.id)' in a[:split] and 'S.deleted' not in a[split:] and 'se.skip' in a[split:]
+assert 'S.deleted.add(S.panel?.id)' in lines(p,247,247) and 'S.deleted.clear()' in lines(p,248,248)
+print('Jelly 样张：每个删除动作写一条 id，撤销清空整组；循环展开不看 deleted。')
+p='docs/design/batch-37-workbench/b37.js'
+assert 'setTimeout' in lines(p,252,260) and 'undoFn()' in lines(p,248,253)
+assert 'S.held[S.currentItem].push(removed)' in lines(p,864,869) and 'S.currentItem = null' in lines(p,835,836) and 'toast(' not in lines(p,836,836)
+assert 'id="toasts"' in lines('docs/design/batch-37-workbench/index.html',27,29) and 'id="app"' in lines('docs/design/batch-37-workbench/index.html',26,26)
+assert 'null:' not in lines(p,227,240)
+print('37 样张：移出事项的回调再次寻址当前事项，回到项目首页保留旧回执且当前事项为空。')

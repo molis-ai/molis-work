@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const read=(p:string)=>import(pathToFileURL(resolve(p)).href);
+const {LOCAL_PERSON_ACTOR_ID}=await read('packages/contracts/dist/platform/actions.js');
+const {PLUGIN_DATA_EXPORT_PERMISSION,PLUGIN_PACKAGE_FILES,pluginDataActions}=await read('packages/contracts/dist/platform/plugin.js');
+const {pluginInstallActions}=await read('apps/local-host/dist/index.js');
+const {packageAuthor,codeBundle}=await read('tests/fixtures/code-package.ts');
+const {sandboxTimeout,operationsOf,person,ref}=await read('tests/fixtures/home-sandbox.ts');
+const {openTestHome}=await read('tests/fixtures/test-home.ts');
+/** An offered action by the last part of its id (`notes.list` for `<plugin>.notes.list`): a code package's actions carry no `local_id`. */
+const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
+  const view = views.find(item => item.capability_id.endsWith('.' + name));
+  assert.ok(view, `${name} is offered`);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
+};
+
+// Audit #7 (PEQ-09): built-in and installed third-party plugins both expose their declared business data
+// sections through `plugins.data.sections@1` and read-only `plugins.data.export@1` in the same format.
+
+for(const numberAsText of ["9007199254740991","9007199254740993"]) {
+const ownTable="sample_trial_notes";
+const THIRD_PARTY_ID = "5e66b395-880b-4d92-bfcc-971e584be24b";
+const SCHEMA = "CREATE TABLE tp_items (id INTEGER PRIMARY KEY, label INTEGER NOT NULL); CREATE TABLE sample_replica_notes (id INTEGER PRIMARY KEY, label INTEGER NOT NULL);".replaceAll("sample_replica_notes",ownTable);
+const ACTIONS = { add: "exportable.items.add", list: "exportable.items.list" } as const;
+const DATABASE = { version: 1, schema: SCHEMA, read_permission: "tp:read", write_permission: "tp:write" };
+const FILES = { entries: [{ name: "notes", kind: "directory" as const }], read_permission: "owner-files:read", write_permission: "owner-files:write" };
+const CODE = `const ADD = ${JSON.stringify(ACTIONS.add)}, LIST = ${JSON.stringify(ACTIONS.list)};
+const bytesOf = base64 => Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+export default {
+  start(context) {
+    const services = context.services;
+    return { kind: "app", views: [], actions: [
+      { capability_id: ADD, version: 1, handle: async (caller, input) => {
+        await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); tx.run("INSERT INTO sample_replica_notes(label) VALUES (?)", [input.label]); });
+        if (input.fileBase64) await services.ownerFiles.write(writer => { writer.mkdir("notes"); writer.writeFile("notes/hello.txt", bytesOf(input.fileBase64), "create"); });
+        return true;
+      } },
+      { capability_id: LIST, version: 1, handle: () =>
+        services.database.all("SELECT CAST(id AS TEXT) AS id, CAST(label AS TEXT) AS label FROM sample_replica_notes ORDER BY id").map(row => ({ id: String(row.id), label: String(row.label) })) },
+    ] };
+  },
+};
+`.replaceAll("sample_replica_notes",ownTable);
+
+/** A code package that keeps its items in its own partition library (`databases.partition`) and a note in its declared files (`owner_files`). */
+function exportablePackage(): PluginPackageBundle {
+  return codeBundle(packageAuthor(), (files: PackageFiles, manifest: PluginManifest) => {
+    const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
+    Object.assign(manifest, {
+      name: "Exportable Notes",
+      permissions: ["storage:private", DATABASE.read_permission, DATABASE.write_permission, FILES.read_permission, FILES.write_permission]
+        .map(permission => ({ permission, reason: "导出样例" })),
+      databases: { partition: DATABASE },
+      owner_files: FILES,
+      actions: [
+        { capability_id: ACTIONS.add, operation: "command", action: { ...common, title: "Add an item", description: "Keep one more item.", kind: "operation", effect: "local_write",
+          permissions: ["storage:private", DATABASE.write_permission, FILES.write_permission],
+          input_schema: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"] },
+          output_schema: { type: "boolean" } } },
+        { capability_id: ACTIONS.list, operation: "query", action: { ...common, title: "List items", description: "Read the items.", kind: "query", effect: "read",
+          permissions: ["storage:private", DATABASE.read_permission], input_schema: { type: "object", properties: {} },
+          output_schema: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } } } },
+      ],
+    });
+    files[PLUGIN_PACKAGE_FILES.entry] = CODE;
+  }, { pluginId: THIRD_PARTY_ID });
+}
+
+
+test("业务表整数导出 "+numberAsText, sandboxTimeout, async t => {
+  const home = await openTestHome(t);
+  const projectA = await home.createProject("Export A");
+
+  const projectClient = home.host.actionClient(projectA.reference);
+  const homeClient = home.host.homeActionClient();
+
+  const installCaller = { ...person(), project_id: projectA.project_id };
+  const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: exportablePackage() }) as { preview_id: string };
+  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const prefixA = `/projects/${encodeURIComponent(projectA.project_id)}`;
+  const overview = await home.web.get<{ plugins: Array<{ plugin_id: string; install_id: string }> }>(`${prefixA}/api/plugin-trust/overview`);
+  assert.ok(overview.plugins.find(row => row.plugin_id === THIRD_PARTY_ID)?.install_id, "installing granted every declared permission");
+
+  const projectCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectA.project_id,
+    permissions: ["storage:private", DATABASE.read_permission, DATABASE.write_permission, FILES.read_permission, FILES.write_permission, PLUGIN_DATA_EXPORT_PERMISSION],
+  };
+  const homeCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
+    permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
+  };
+
+  // Write one row into the installed third-party plugin's project database and one declared owner file.
+  const views = await operationsOf(projectClient, projectCaller, THIRD_PARTY_ID);
+
+
+  const put=await operate(projectClient,projectCaller,views,"items.add",{label:numberAsText});assert.equal(put,true);
+  const readable=await operate(projectClient,projectCaller,views,"items.list",{});assert.deepEqual(readable,[{id:"1",label:numberAsText}]);
+  let status="ok",out,detail;
+  try {const result=await projectClient.invoke(projectCaller,ref(pluginDataActions.export),{plugin_id:THIRD_PARTY_ID,project_id:projectA.project_id}) as any;out=result.sections.flatMap(s=>s.items).map(t=>[t.table,t.rows.map(r=>String(r.label))]);}
+  catch(e){status=e.code??e.name;detail=e.message;}
+  console.log(JSON.stringify({stored:numberAsText,ordinaryRead:readable[0].label,status,detail,out}));
+  if(numberAsText==="9007199254740991") {assert.equal(status,"ok");assert.deepEqual(out.map(x=>x[1][0]),[numberAsText,numberAsText]);}
+  else assert.ok(status!=="ok"||out[0][1][0]!==numberAsText);
+});
+}

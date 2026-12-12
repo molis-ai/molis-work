@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const realFetch = globalThis.fetch.bind(globalThis);
+let receipts = 0;
+globalThis.fetch = async (url, init) => {
+  const isAdopt = typeof url === 'string' && new URL(url).hostname === '127.0.0.1'
+    && /^\/api\/onboarding\/context\/[\w-]+\/adopt$/.test(new URL(url).pathname) && init?.method === 'POST';
+  if (!isAdopt) return realFetch(url, init);
+  const input = JSON.parse(init.body);
+  assert.equal(input.take, '4195638c-0ef3-4d89-9f95-e97baad5e8c8');
+  if (process.env.AUDIT_TAKE === 'unselected') delete input.take;
+  const res = await realFetch(url, {...init, body:JSON.stringify(input)});
+  const receipt = await res.clone().json();
+  receipts++;
+  const result = receipt.take_result;
+  console.log(JSON.stringify({round:receipts,selected:!!input.take,status:res.status,phase:receipt.phase,opened:result?.open?.item_id??null,materials:result?.materials??0,of:result?.of??0,notTaken:result?.not_taken??null}));
+  return res;
+};
+await import(pathToFileURL(resolve('tests/context-onboarding-batch33.test.ts')).href);
+process.once('beforeExit', ()=>assert.equal(receipts,2));

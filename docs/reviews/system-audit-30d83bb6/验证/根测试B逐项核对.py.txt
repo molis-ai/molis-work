@@ -1,0 +1,17 @@
+from pathlib import Path
+import csv, subprocess, collections, hashlib
+report=Path("<AUDIT_DIR>/逐文件阅读明细.tsv")
+scope=Path('<TMPDIR>/mwa-tests-b91.scope').read_text().splitlines()
+rows=list(csv.reader(open('<TMPDIR>/mwa-tests-b91.tsv'),delimiter='\t'))
+table=list(csv.DictReader(report.open(),delimiter='\t'))
+potential=sorted((r['Git 路径'] for r in table if r['Git 路径'].startswith('tests/') and r['Git 路径']>'tests/goals-project-database-refusal.test.ts' and r['阅读状态']!='已通读'),key=lambda p:p.encode())
+assert [r[0] for r in rows]==scope and len(scope)==len(set(scope))==155 and all(len(r)==3 and len(r[2])>15 for r in rows)
+if potential[:155]!=scope: print('公开表已推进，按事先固定范围交叉复核')
+else: print('公开表的锚点后前155项及顺序均一致')
+by={r['Git 路径']:r for r in table}
+for n in scope:
+    assert subprocess.check_output(['git','rev-parse','HEAD:'+n],text=True).strip()==by[n]['Git blob SHA']
+assert sum(int(by[n]['文本行']) for n in scope)==63432
+print('条目',len(scope),'合计行',sum(int(by[n]['文本行']) for n in scope),'逐个 blob 校验',len(scope))
+print('首', scope[0], '末',scope[-1])
+print(subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip())

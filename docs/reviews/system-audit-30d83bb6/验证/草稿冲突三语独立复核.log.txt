@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+en another window just changed this draft; retrying keeps what’s here | stored before retry=second window; after retry=this window
+zh 另一个窗口刚改过这份草稿，重试会用这里的内容覆盖 | stored before retry=second window; after retry=this window
+ja 別の画面でこの下書きが変更されました。再試行するとここの内容で上書きします | stored before retry=second window; after retry=this window

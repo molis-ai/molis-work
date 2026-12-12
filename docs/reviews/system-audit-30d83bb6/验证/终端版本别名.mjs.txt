@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';import {mkdirSync,writeFileSync,mkdtempSync} from 'node:fs';import {join,resolve} from 'node:path';import {pathToFileURL} from 'node:url';
+const {resolveNvmBinDirectory}=await import(pathToFileURL(resolve('horizontal/runtime-host/dist/index.js')));
+const root=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'versions-')),bin=join(root,'versions','node','v24.15.0','bin'),aliases=join(root,'alias');
+mkdirSync(bin,{recursive:true});mkdirSync(aliases);writeFileSync(join(bin,'node'),'fixture',{mode:0o755});
+for(const n of [1,8,9]){
+ writeFileSync(join(aliases,'default'),'layer1');
+ for(let k=1;k<=n;k++)writeFileSync(join(aliases,'layer'+k),k===n?'24.15.0':'layer'+(k+1));
+ const out=resolveNvmBinDirectory(root);assert.equal(out,n<=8?bin:undefined);
+ console.log(n,'个无循环别名，找到指定可执行文件',out===bin);
+}

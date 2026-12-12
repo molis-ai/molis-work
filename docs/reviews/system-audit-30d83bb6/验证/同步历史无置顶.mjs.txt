@@ -1,0 +1,34 @@
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const db=new DatabaseSync(':memory:');
+db.exec('PRAGMA foreign_keys=ON');
+db.exec(readFileSync('server/migrations/0001_sync.sql','utf8'));
+const space='personal_fixture', ns='notes_fixture';
+db.prepare('INSERT INTO sync_policy VALUES(?,1,?,?,?)').run(space,'{}',JSON.stringify([ns]),'[]');
+db.prepare('INSERT INTO sync_quota VALUES(?,?)').run(space,1000000);
+const write=db.prepare(readFileSync('server/src/sync/insert_event.sql','utf8'));
+const queries=[...readFileSync('server/src/sync/history.rs','utf8').matchAll(/db\.prepare\("([^"\n]+)"\)/g)].map(m=>m[1]);
+const lookup=queries.find(q=>q.startsWith('SELECT p.key,h.revision AS currentRevision'));
+assert.ok(lookup);
+const key='note-one';
+let head=0;
+for(let i=0;i<30;i++){
+ const data={note:'会议记录🙂',sequence:i}, json=JSON.stringify(data),operation='save-'+i;
+ const hash=createHash('sha256').update(JSON.stringify([key,head,data,[],'write'])).digest('hex');
+ const args=[space,ns,operation,key,head,json,'[]',1,hash,'write',null];
+ const bindings=Object.fromEntries(args.map((value,i)=>['?'+(i+1),value]));
+ const row=write.get(bindings);assert.ok(row?.revision);
+ head=row.revision;
+}
+const rows=db.prepare('SELECT revision,value FROM sync_events WHERE key=? ORDER BY revision').all(key);
+const receipts=db.prepare('SELECT count(*) AS n FROM sync_receipts').get().n;
+const pins=db.prepare('SELECT count(*) AS n FROM sync_history_pins').get().n;
+const discovered=db.prepare(lookup).all(space,ns,'').map(({key,currentRevision,versions})=>({key,currentRevision,versions}));
+assert.equal(rows.length,2);assert.deepEqual(rows.map(r=>JSON.parse(r.value).sequence),[0,29]);
+assert.equal(receipts,30);assert.equal(pins,0);
+assert.deepEqual(discovered,[{key,currentRevision:head,versions:1}]);
+console.log(JSON.stringify({edits:30,head,remaining:rows.length,retainedEditIndices:rows.map(r=>JSON.parse(r.value).sequence),receipts,pins,discovered}));
+db.close();

@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"first":"<button>处理 A</button>","empty":"<p>没有待处理项</p>","returned":"<p>没有待处理项</p>","expected":"<button>处理 A</button>","waiting":"1"}
+✔ <TMPDIR>/mwa-wb77-stack.mjs (199.388834ms)
+{"messages":[{"type":"ready"}],"respondedToVisibility":true,"requestedDeadlineMs":10000,"outcome":"late"}
+✔ <TMPDIR>/mwa-wb77-static.mjs (189.00475ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 391.351458

@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const root=process.argv[2];
+const load=file=>import(pathToFileURL(join(root,"plugins/native/jelly/dist",file+".js")));
+const {createJellyActionHandlers}=await load("actions");
+const {JELLY_DATABASE,JellyStore,rollJellySeriesOverview}=await load("store");
+const {armJellyWindow,jellyWindowNeeded,jellyDue}=await load("overview");
+const {jellyAddDays,jellyWeekday}=await load("calendar");
+const sql=new DatabaseSync(":memory:");
+sql.exec(JELLY_DATABASE.schema);
+const tx=Object.fromEntries(["get","all","run"].map(method=>[method,(query,params=[])=>sql.prepare(query)[method](...params)]));
+const store=new JellyStore(tx);
+const stores={read:fn=>fn(store),write:async(c,fn)=>{await c.beforeEffect();sql.exec("BEGIN");try{const out=fn(store);sql.exec("COMMIT");return out}catch(e){sql.exec("ROLLBACK");throw e}}};
+const handlers=createJellyActionHandlers(stores,{invalidate(){}});
+const call=(cap,input)=>handlers.find(b=>b.capability_id==="jelly."+cap).handle({beforeEffect:()=>{}},input);
+const row=id=>tx.get("select row_id,starts_at,ends_at,remind_at,time_zone from molis_overview_rows where kind='event' and row_id=?",[id]);
+const result=(label,value)=>console.log(JSON.stringify({label,...value}));
+const note=(await call("note.save",{title:"École",body:"Table  中文  ΔΗΜΟΣ\n末行"})).note;
+const saved=(await call("note.get",{id:note.id})).note;
+assert.equal(saved.title,"École");assert.equal(saved.body,"Table  中文  ΔΗΜΟΣ\n末行");
+const hits={};
+for (const query of ["École","ΔΗΜΟΣ","Table","table","中文"]) hits[query]=(await call("note.list",{query})).items.filter(n=>n.id===note.id).length;
+assert.deepEqual(Object.values(hits),[0,0,1,1,1]);result("pasted-title-body",{hits});
+for(const date of ["2027-03-13","2027-03-14"]){
+ const zones={};
+ for(const processZone of ["UTC","America/Los_Angeles"]){
+  process.env.TZ=processZone;
+  const id="event-"+date+"-"+(processZone==="UTC"?"utc":"pacific");
+  try{const {item}=await call("item.create",{item:{id,title:"评审",kind:"event",start_date:date,start_time:150,end_time:210,time_zone:"America/New_York",reminder_minutes:0}});
+  const r=row(item.id);assert.ok(r);zones[processZone]={start:r.starts_at,end:r.ends_at,reminder:r.remind_at};
+  const cal=await call("calendar.list",{start:date,end:date});assert.equal(cal.items.find(i=>i.id===item.id).start_time,150);}
+  catch(e){zones[processZone]={code:e.code,message:e.message};assert.equal(tx.get("SELECT id FROM jelly_items WHERE id=?",[id]),undefined);assert.equal(row(id),undefined); }
+ }
+ if (date.endsWith("13"))assert.deepEqual(zones.UTC,zones["America/Los_Angeles"]);else{assert.equal(zones.UTC.start,"2027-03-14T02:30:00.000Z");assert.equal(zones["America/Los_Angeles"].code,"actions.input_invalid")}
+ result("gap-"+date,{zones});
+}
+process.env.TZ="UTC";
+const today=new Date().toISOString().slice(0,10), orig=jellyAddDays(today,7), target=jellyAddDays(orig,147);
+const {series}=await call("series.create",{series:{title:"季度回访",weekdays:[jellyWeekday(orig)],start_date:orig,until:orig,time_zone:"UTC",reminder_minutes:10,start_time:540,end_time:600}});
+await call("series.update",{id:series.id,original_date:orig,scope:"onlyThis",patch:{start_date:target}});
+const key=series.id+"@"+orig;
+assert.equal(row(key),undefined);
+const dayAfter=jellyAddDays(orig,1), nextWindow=jellyAddDays(target,-5);
+const at=day=>Date.parse(day+"T12:00:00Z");
+rollJellySeriesOverview(tx,at(dayAfter));
+const dueTrace=[];
+const pendingKeys=[];
+const due={list:()=>({items:pendingKeys.map(entry_key=>({entry_key})),next_cursor:null}),register(entry){dueTrace.push("register");pendingKeys.splice(0,pendingKeys.length,entry.entry_key)},cancel(key){dueTrace.push("cancel");pendingKeys.splice(pendingKeys.indexOf(key),1)}};
+armJellyWindow(tx,due,true,at(orig));armJellyWindow(tx,due,true,at(dayAfter));
+assert.deepEqual(dueTrace,["register","cancel"]);
+assert.equal(jellyWindowNeeded(tx,nextWindow),false);
+const calendar=(await call("calendar.list",{start:target,end:target})).items.find(i=>i.series_id===series.id);
+assert.equal(calendar.start_date,target);assert.equal(row(key),undefined);
+const expectedReminder=target+"T08:50:00.000Z";
+assert.equal(jellyDue(tx,"event:"+key,expectedReminder).reminder,null);
+rollJellySeriesOverview(tx,at(nextWindow));
+assert.equal(row(key).remind_at,expectedReminder);assert.equal(jellyDue(tx,"event:"+key,expectedReminder).reminder.title,"季度回访");
+result("moved-after-until",{orig,target,nextWindow,dueTrace,calendarDate:calendar.start_date,neededInWindow:false,preRollRow:false,manualRollReminder:row(key).remind_at});
+sql.close();

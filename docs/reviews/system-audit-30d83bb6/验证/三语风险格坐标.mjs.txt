@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+assert.match(process.env.MOLIS_WORK_HOME,/^\/(?:private\/)?tmp\//);
+const {severityGridSection}=await import(pathToFileURL(join(process.cwd(),"tooling/design-board/dist/catalog-controls.js")));
+for(const l of ["en","zh","ja"]){
+ const {messages}=JSON.parse(await readFile(join(process.cwd(),"apps/workbench/resources/locales/catalog",l+".json"),"utf8"));
+ const label=messages["workbench.catalog-board.ds.sev-axes-label-2"];
+ const html=severityGridSection((k,v={})=>messages[k].replace(/\{(\w+)\}/g,(_,p)=>v[p]));
+ const gridList=[...html.matchAll(/aria-label="([^"]+)"[^>]*><span class="mw-severity-grid__cells" aria-hidden="true">((?:<i[^>]*><\/i>){9})<\/span><span class="mw-severity-grid__axes"/g)];
+ assert.equal(gridList.length,2); const grid=gridList[1];
+ assert.equal(grid[1],label); const cells=[...grid[2].matchAll(/<i([^>]*)><\/i>/g)].map(m=>m[1]);
+ assert.deepEqual(cells.map((c,i)=>c.includes("is-lit")?i:null).filter(i=>i!==null),[1]);
+ console.log(l,label,"| lit at row 3 from bottom, column 2 from left");
+}

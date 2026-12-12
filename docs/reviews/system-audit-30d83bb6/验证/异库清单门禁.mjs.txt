@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {join,dirname,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {mkdtempSync,writeFileSync,mkdirSync,readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+const {CATALOG_FILE,PLATFORM_FILE,pluginRegistry,pluginRegistryProblems}=await import(pathToFileURL(resolve('scripts/generate-plugin-registry.mjs')));
+const health=resolve('scripts/check-health-gates.mjs');
+test('在另一个含生成清单的仓库核对清单是否与正式生成器一致',()=>{
+ const tmp=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'repo-'));
+ const put=(f,s)=>{mkdirSync(dirname(join(tmp,f)),{recursive:true});writeFileSync(join(tmp,f),s)};
+ const snap={files:[CATALOG_FILE,PLATFORM_FILE],read(f){try{return readFileSync(join(tmp,f),'utf8')}catch{return null}}};
+ const registry=pluginRegistry(snap,[]);assert.deepEqual(registry.problems,[]);
+ put(CATALOG_FILE,registry.text);put(PLATFORM_FILE,registry.platformText);
+ assert.equal(spawnSync('git',['init','-q'],{cwd:tmp}).status,0);
+ assert.equal(spawnSync('git',['add','-A'],{cwd:tmp}).status,0);
+ for (const state of ['fresh','stale']){
+   if(state==='stale')put(CATALOG_FILE,registry.text+'\n// old release label\n');
+   const truth=pluginRegistryProblems(snap,[]);const processResult=spawnSync(process.execPath,[health,'--root',tmp],{encoding:'utf8'});
+   console.log(JSON.stringify({state,owner:truth,exit:processResult.status,stdout:processResult.stdout.trim(),stderr:processResult.stderr.slice(-400)}));
+   assert.equal(truth.some(x=>x.includes(CATALOG_FILE)),state==='stale');assert.equal(processResult.status,0);assert.match(processResult.stdout,/Guardrails passed:.*plugin registry/);
+ }
+});

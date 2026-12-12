@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"provider_id":"installed.books","actions":{"list":{"capability_id":"books.content.list"},"read":{"capability_id":"books.content.read"},"receive":{"capability_id":"books.content.receive"}}}
+zh 已保存的「读取」功能（v{version}）现在不可用。原有配置已保留，请检查对应插件或重新配置这个站点。
+en The saved “read” action (v{version}) isn’t available anymore. Your saved setup is kept — check the plugin or reconfigure this step.
+ja 保存済みの「読み取り」機能（v{version}）は現在利用できません。元の設定はそのまま残っていますので、対象プラグインを確認するかこのステップを再設定してください。

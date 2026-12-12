@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readdir,stat} from 'node:fs/promises';
+import {fstatSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
+const {runServer}=await import(pathToFileURL(resolve('apps/server/src/main.ts')));
+const root=await mkdtemp(join(process.env.MOLIS_WORK_HOME,'server-')), ports={};
+const state=join(root,'state'),config=join(root,'config.json');await writeFile(config,'{"wrong_key":[]}');
+const count=()=>process.stdout.listenerCount('error'),before=count(); 
+const a=await runServer([],ports),b=await runServer(['servre'],ports);
+console.log('空命令',a,'拼错的子命令',b,'stdout 上保留的额外 error 监听器',count()-before);
+assert.equal(a,'done');assert.equal(b,'done');assert.equal(count()-before,2);
+try {await runServer(['--help'],ports);assert.fail('should reject');}catch(e){assert.equal(e.code,'ERR_PARSE_ARGS_UNKNOWN_OPTION'); console.log('显式 --help 结果',e.code);}
+for(let i=0;i<3;i++)await assert.rejects(runServer(['serve','--state',state,'--config',config,'--host-home',root],ports),/config.projects/);
+const dbpath=join(state,'server.sqlite'),{ino,dev}=await stat(dbpath);let opened=0;
+for(let i=3;i<200;i++){try{const held=fstatSync(i);if(held.ino===ino&&held.dev===dev)opened++;}catch{}}
+const db=new DatabaseSync(dbpath,{readOnly:true});const members=db.prepare('select count(*) as n from mw_members').get().n;db.close();
+console.log('无效配置三次，已留下 owner.json', (await readdir(state)).includes('owner.json'),'持久成员数',members,'当下仍开着的数据库描述符',opened);
+assert.equal(members,1);
+

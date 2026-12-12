@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const read=x=>import(pathToFileURL(resolve(x)));
+const {FunctionsStore}=await read('modules/judgment-rules/src/store.ts');
+const {FUNCTIONS_STORE_BASELINE}=await read('modules/judgment-rules/src/store-schema.ts');
+const {FUNCTIONS_CLIENT_RECORDS_PART:script}=await read('apps/workbench/src/judgment-rules/client-records.ts');
+const lo=script.indexOf('const savingById ='),hi=script.indexOf('const queueSave =',lo);
+assert.ok(lo>=0 && hi>lo);
+async function run(latest,waitFirst) {
+ const db=new DatabaseSync(':memory:');db.exec(FUNCTIONS_STORE_BASELINE.schema);
+ const store=new FunctionsStore(db);const record=store.create({name:'原名'});
+ const statuses=[],patches=[];let release;
+ const gate=new Promise(resolve=>{release=resolve});
+ const write=async (method,path,patch)=>{
+   patches.push(patch);
+   if(patches.length===1) await gate;
+   return {function:store.update(record.id,patch)};
+ };
+ const rig=new Function('record','write','notify',`let sel=record,editRevision=0,saveTick=0,dirty=false,savedBody={name:record.name},savedUses=null,form=record.name;
+ const draftBody=()=>({name:form}),SCENE_FIELDS=[],sayStatus=notify,saysWhatItDecides=()=>false,rememberRecord=()=>{},clearUnfilled=()=>{},titleEl={},renderPreview=()=>{},paintTrial=()=>{},paintUses=()=>{},showNote=()=>{},loadList=async()=>{};
+ ${script.slice(lo,hi)}
+ return {edit(value){form=value;editRevision++;dirty=true;return saveDraft()},snapshot(){return {field:form,dirty}}};`)(record,write,x=>statuses.push(x));
+ const first=rig.edit('临时名'); if(waitFirst){release();await first}
+ const second=rig.edit(latest); release(); await Promise.all([first,second]);
+ const result={...rig.snapshot(),stored:store.get(record.id).name,lastStatus:statuses.at(-1),patches};
+ store.close();return result;
+}
+const race=await run('原名',false),serial=await run('原名',true),different=await run('新名',false);
+assert.equal(race.stored,'临时名');assert.equal(race.field,'原名');assert.equal(race.dirty,false);assert.ok(race.lastStatus.endsWith('.saved'));assert.deepEqual(race.patches,[{name:'临时名'},{}]);
+assert.equal(serial.stored,'原名');assert.equal(different.stored,'新名');console.log(JSON.stringify({race,serial,different}));

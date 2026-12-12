@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import test from 'node:test';
+import {pathToFileURL} from 'node:url';
+const load = file => import(pathToFileURL(resolve(file)).href);
+const {seedDemoGoals} = await load('tests/fixtures/demo-seed.ts');
+const {goalApplicationFor} = await load('tests/fixtures/goal-application.ts');
+const {LocalProjectDatabase, DEMO_PROJECT_ID} = await load('apps/local-host/dist/index.js');
+
+test('重复装载样本后重新读取本次自建目标', async t => {
+  const temp = await mkdtemp('<TMPDIR>/mwa-goals-fixture-');
+  t.after(() => rm(temp, {force:true, recursive:true}));
+  const file = join(temp,'molis-work.sqlite');
+  const own = 'MY-FIXTURE-GOAL';
+  const inspect = add => {
+    const store = new LocalProjectDatabase(file);
+    try {
+      const app = goalApplicationFor(store, DEMO_PROJECT_ID);
+      if(add) app.goalEvents.createIntent({project_id:DEMO_PROJECT_ID,goal_id:own,title:'本轮手工加的计划',actor_id:'person',actor_kind:'user',idempotency_key:'add-once'});
+      const ids = app.snapshot(DEMO_PROJECT_ID).goals.map(goal=>goal.goal_id);
+      return {rows:ids.length, sample:ids.includes('V1'), own:ids.includes(own)};
+    } finally {store.close();}
+  };
+  await seedDemoGoals(file);
+  const first = inspect(false);
+  const before = inspect(true);
+  assert.equal(first.sample,true);
+  assert.equal(first.own,false);
+  assert.equal(before.own,true);
+  assert.equal(before.rows,first.rows+1);
+  console.log(JSON.stringify({first,before}));
+  let result, location;
+  try {await seedDemoGoals(file);result='seeded';} catch (error) {result=error?.code ?? error?.message; location=String(error?.stack).split('\n').filter(line=>line.includes('demo-seed.ts')||line.includes('goals-sample-seed.ts')).map(line=>line.trim()); }
+  const after = inspect(false);
+  console.log(JSON.stringify({second:result,after,location}));
+  assert.equal(result,'acceptance.invalid');
+  assert.deepEqual(after,before);
+});
+
+test('仅含原样本的库也可按同一方式重复调用', async t => {
+  const temp = await mkdtemp('<TMPDIR>/mwa-goals-fixture-control-');
+  t.after(() => rm(temp, {force:true, recursive:true}));
+  const file = join(temp,'molis-work.sqlite');
+  await seedDemoGoals(file);
+  await assert.rejects(seedDemoGoals(file), error => {
+    console.log(JSON.stringify({controlSecond:error?.code, location:String(error?.stack).split('\n').filter(line=>line.includes('demo-seed.ts')||line.includes('goals-sample-seed.ts')).map(line=>line.trim())}));
+    return error?.code === 'acceptance.invalid';
+  });
+});

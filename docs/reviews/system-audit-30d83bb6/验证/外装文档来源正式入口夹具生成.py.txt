@@ -1,0 +1,22 @@
+from pathlib import Path
+p=Path.cwd()
+source=(p/'tests/artifact-document-import.test.ts').read_text()
+s=source[source.index('test("RAC-2426'):].replace('const connected = await sources();','''const connected = await sources();
+    assert.equal(builtinDocumentDriverFor("docimport"), undefined);
+    assert.ok(builtinDocumentDriverFor("notion"));
+    const actual=await client.invoke({...caller,permissions:[...artifactsActions.importExternal.action.permissions]},artifactsActions.importExternal,{source:"docimport",url:"https://docs.example.invalid/brief",connection_id:connection}).then(()=>({unexpected:true}),error=>({code:error.code,message:error.message}));
+    console.log(JSON.stringify({listed:connected.offered.find(item=>item.source==="docimport")?.title,connected:connected.sources.docimport,read:actual}));
+    assert.equal(actual.code,"actions.input_invalid");
+    const web=await serveTestHost(null,{home,host});try{
+      const response=await fetch(web.origin+"/projects/"+project.project_id+"/api/artifacts/import",{method:"POST",headers:{origin:web.origin,"content-type":"application/json","x-molis-work-control-token":web.controlToken,"x-molis-work-idempotency-key":randomUUID()},body:JSON.stringify({source:"docimport",url:"https://docs.example.invalid/brief",connection_id:connection})});
+      const error=await response.json();console.log(JSON.stringify({http:response.status,code:error.code,detail:error.error}));assert.equal(response.status,400);assert.equal(error.code,"artifacts.document.source_invalid");
+    }finally{await web.close();}''')
+s='''import assert from "node:assert/strict";
+import test from "node:test";
+import {mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {randomUUID} from "node:crypto";
+''' + '\n'.join('import {'+names+'} from "'+ str(p/rel)+'";' for names,rel in [
+('openMolisWorkProjectCatalog','apps/desktop/dist/index.js'),('MolisWorkLocalHost,withConnectorConnections,homeIntegrationRegistry,molisWorkHostProjectReference','apps/local-host/dist/index.js'),('builtinDocumentDriverFor','apps/local-host/dist/builtin-drivers.js'),('artifactsActions','modules/artifacts/dist/index.js'),('serveTestHost','tests/fixtures/test-home.ts'),('typedActionClient','tests/fixtures/typed-actions.ts')])+'\n'+s
+Path('<TMPDIR>/mwa-rootcasesfinish-extdoc.mts').write_text(s)

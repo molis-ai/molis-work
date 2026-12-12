@@ -1,0 +1,6 @@
+300 BMP {"accepted":true,"kept":true}
+301 BMP {"accepted":false,"code":"plugin.declaration_invalid","message":"方法 notes 需要适用说明（300 字以内）"}
+151 emoji {"accepted":false,"code":"plugin.declaration_invalid","message":"方法 notes 需要适用说明（300 字以内）"}
+omitted summary {"descriptionUnits":301,"summaryUnits":300,"sourceIntact":true}
+methods, description, argument_hint accepted 129 1025 81
+role preview [{"prompt_id":"reviewer","title":"Reviewer","excerpt":"Check the notes."}]

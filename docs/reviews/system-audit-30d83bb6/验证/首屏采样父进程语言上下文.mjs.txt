@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { mkdirSync,mkdtempSync,writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { withFirstScreenHost } from "<AUDIT_TREE>/scripts/first-screen/host.mjs";
+import { activeUiLocale } from "<AUDIT_TREE>/packages/plugin-sdk/dist/ui/text.js";
+const root=mkdtempSync(join(tmpdir(),"first-screen-seed-refusal-"));
+mkdirSync(join(root,"dist/web"),{recursive:true});
+writeFileSync(join(root,"dist/web/server.js"),"");
+const slot=Symbol.for("molis.work.ui-text.v1");
+globalThis[slot]={locale:()=>"ja"};
+const before=activeUiLocale();
+assert.equal(before,"ja");
+await assert.rejects(withFirstScreenHost(root,{signal:new AbortController().signal},()=>assert.fail("no server expected")),/seed failed/);
+const after=activeUiLocale();
+console.log(JSON.stringify({before,after,hasProvider:Object.hasOwn(globalThis,slot)}));
+assert.equal(after,null);
+

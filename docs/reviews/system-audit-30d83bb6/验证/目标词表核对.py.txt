@@ -1,0 +1,13 @@
+import json,sys
+from pathlib import Path
+D={l:json.loads(Path('plugins/native/goals/locales/'+l+'.json').read_text())['messages'] for l in ['en','zh','ja']}
+def val(x):
+ if isinstance(x,str):return x
+ return json.dumps(x,ensure_ascii=False,separators=(',',':'))
+a,b=map(int,sys.argv[1:3])
+group=''
+for n,k in enumerate(D['en'],1):
+ if not a<=n<=b: continue
+ p='.'.join(k.split('.')[:-1])
+ if group!=p:print('#'+p);group=p
+ print(str(n)+' '+ ' / '.join(val(D[lang][k]) for lang in D))

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {mkdtempSync} from 'node:fs';
+const read=p=>import(pathToFileURL(resolve(p)).href);
+const {ChromeHarness}=await read('packages/test-kit/dist/browser/index.js');
+const {PROJECT_SETTINGS_CLIENT_SCRIPT}=await read('apps/workbench/dist/scripts/project-settings.js');
+const chrome=await ChromeHarness.start(mkdtempSync(join(process.env.HOME,'runtime-picker-')));
+if(!chrome)throw Error('Chrome unavailable');
+try{
+ const tab=await chrome.page();
+ await tab.evaluate(`(()=>{globalThis.t={text:k=>k};globalThis.molisWorkRequest=async id=>{
+  if(id==='err/api/project-settings/runtime')throw new Error('controlled load failure');
+  const who=id.split('/')[0];
+  const rows=['r1',...(who==='two'?['r2']:[])].map(runtime_id=>({runtime_id,display_name:runtime_id}));
+  return {revision:'observed',runtimes:rows,selected:who==='default'?null:who==='missing'?'gone':'r1',problem:who==='missing'?'not available':null};
+ };for(const who of ['default','pinned','two','missing','err']){
+  const section=document.createElement('section');section.hidden=true;section.dataset.projectRuntime='';section.dataset.runtimePrefix=who;section.innerHTML='<select></select><small class="settings-form-error" hidden></small>';document.body.appendChild(section);
+ }})()`);
+ await tab.evaluate(PROJECT_SETTINGS_CLIENT_SCRIPT);
+ const rows=await tab.evaluate(`[...document.querySelectorAll('[data-project-runtime]')].map(root=>({state:root.dataset.runtimePrefix,visible:root.getClientRects().length>0,choice:root.querySelector('select').value,choices:root.querySelector('select').options.length,errorVisible:!root.querySelector('small').hidden}))`);
+ console.log(JSON.stringify(rows));
+ assert.deepEqual(rows.map(x=>x.visible),[false,false,true,true,false]);
+ assert.deepEqual(rows.slice(1,4).map(x=>x.choice),['r1','r1','gone']);
+ assert.equal(rows.at(-1).errorVisible,false);
+}finally{await chrome.close()}

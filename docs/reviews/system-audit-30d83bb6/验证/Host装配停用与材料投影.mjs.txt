@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import {PartitionPluginAssembly} from './apps/local-host/src/partition-plugin-assembly.ts';
+import {extractMaterialText} from './apps/local-host/src/material-text.ts';
+import {readMaterialSource} from './apps/local-host/src/material-source-providers.ts';
+import {installHostUiText} from './apps/local-host/src/ui-text-provider.ts';
+installHostUiText();
+const gates=Array.from({length:4},()=>({entered:Promise.withResolvers(),resume:Promise.withResolvers()}));let observations=0,starts=0;
+const kit=new PartitionPluginAssembly({home:process.env.MOLIS_WORK_HOME,partitioned:()=>true,installation:()=>({install_id:'install-a'}),members:async()=>{const g=gates[observations++];if(g){g.entered.resolve();await g.resume.promise;}return ['reader-a']},start:async()=>{starts++;return {stop:async()=>{}}}});
+const first=kit.acquire('reader-a','p-a','open');const rejected=assert.rejects(first,{code:'actions.plugin_unavailable'});for(const g of gates){await g.entered.promise;assert.equal(await kit.sweep(),0);g.resume.resolve()}await rejected;assert.equal(starts,0);const next=await kit.acquire('reader-a','p-a','open');assert.equal(starts,1);next.release();await kit.close();console.log('分区读取',JSON.stringify({membersStayedEnabled:true,emptySweeps:4,firstStarted:false,retryStarted:true}));
+const html='<article><p>工作空间ID：<strong>work</strong>bench</p><table><tr><td>一季度</td><td>120元</td></tr><tr><td>二季度</td><td>180元</td></tr></table></article>';
+const up=extractMaterialText(Buffer.from(html),'.html',true,{maxCharacters:10000,maxTextBytes:20000}).text;
+const web=await readMaterialSource('https://example.com/table',{fetch:async(url)=>({type:'text/html',status:200,final_url:url,data:Buffer.from(html)})});
+assert.match(up,/work bench/);assert.match(web.text,/workbench/);assert.match(web.text,/一季度120元二季度180元/);
+console.log('材料正文',JSON.stringify({local:up,article:web.text}));
+
+import {createPeriodicTasks} from './apps/local-host/src/periodic-tasks.ts';
+const timer=createPeriodicTasks();const acknowledged=Promise.withResolvers(), finish=Promise.withResolvers(), done=Promise.withResolvers();let stopped=false;
+const cancel=timer.every({id:'refresh',title:'刷新',owner:'test',intervalMs:3600000,async run(signal){await new Promise(r=>signal.addEventListener('abort',()=>{acknowledged.resolve();r()},{once:true}));await finish.promise;stopped=true;done.resolve()}});
+timer.wake();cancel();await acknowledged.promise;await timer.stop();assert.equal(stopped,false);finish.resolve();await done.promise;assert.equal(stopped,true);
+const t2=createPeriodicTasks(),form=()=>({id:'refresh',title:'刷新',owner:'test',intervalMs:3600000,run(){}});
+const old=t2.every(form());old();const replacement=t2.every(form());assert.equal(t2.list().length,1);old();assert.equal(t2.list().length,0);replacement();await t2.stop();console.log('定时任务关闭',JSON.stringify({workerReceivedAbort:true,stopReturnedBeforeCleanup:true,staleDisposerRemovedReplacement:true}));
+
+import ts from 'typescript';
+import {readFileSync} from 'node:fs';
+import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
+import {isTerminalAgentPhase} from '@molis-ai/molis-work-contracts/services/agent-host';
+import {PROLOGUE_RUNTIME_ID} from '@molis-ai/molis-work-service-agent-host';
+// Execute the two actual internal functions with a memory-only adapter. No model or I/O on behalf of the adapter.
+const agentFile='apps/local-host/src/plugin-agent-service.ts';
+const tree=ts.createSourceFile(agentFile,readFileSync(agentFile,'utf8'),ts.ScriptTarget.Latest,true);
+const selected=tree.statements.filter(node=>ts.isFunctionDeclaration(node) && ['runPreparedAgent','awaitAgentResult'].includes(node.name?.text));
+assert.equal(selected.length,2);
+const body=ts.transpileModule(selected.map(node=>node.getText(tree)).join('\n'),{compilerOptions:{target:ts.ScriptTarget.ESNext}}).outputText;
+const executePrepared=new Function('isTerminalAgentPhase','ActionError','PROLOGUE_RUNTIME_ID','hostLog',body+'\nreturn runPreparedAgent;')(isTerminalAgentPhase,ActionError,PROLOGUE_RUNTIME_ID,{warn(){}});
+async function timedRound(early){
+ const controller=new AbortController(), ready=Promise.withResolvers();
+ const handle={ref:{session_id:'case',run_id:'single'}};
+ let consumer, cancel=0, release=0;
+ const adapter={observe(_ref,next){consumer=next;next({phase:'running',turns:[]});ready.resolve();return ()=>{release++}},async control(){cancel++}};
+ const clock=()=>controller.abort(new ActionError('actions.timeout','自设时限已到'));
+ const runtime={agentHost:{adapter:()=>adapter,createSession:async()=>({session_id:'case'}),start:async()=>{if(early)clock();return handle}}};
+ const answer=executePrepared(runtime,{project_id:'p',plugin_id:'reader',install_id:'i',actor_id:'owner'},{role_id:'r',title:'摘要',task:'概括这份材料'},{workspace:'business'},{},controller.signal,()=>{},false);
+ await ready.promise;
+ if(early){consumer({phase:'completed',turns:[{kind:'assistant',text:'时限过后才完成'}]});assert.equal((await answer).text,'时限过后才完成')}
+ else{const refused=assert.rejects(answer,{code:'actions.timeout'});clock();await refused}
+ await Promise.resolve();assert.equal(release,1);assert.equal(cancel,early?0:1);
+ return {expiredBeforeSubscription:early,lateTextReturned:early,cancelCalls:cancel};
+}
+console.log('Agent 自设时限',JSON.stringify([await timedRound(true),await timedRound(false)]));

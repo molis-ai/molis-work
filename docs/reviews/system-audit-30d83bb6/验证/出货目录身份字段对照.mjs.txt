@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const fromWorktree = file => import(pathToFileURL(resolve(file)).href);
+const {BUILTIN_PLUGIN_CATALOG} = await fromWorktree("apps/workbench/dist/builtin-plugins.js");
+const {codingManifest} = await fromWorktree("plugins/native/coding/dist/index.js");
+const source = readFileSync("tests/sessions-offline.test.ts", "utf8");
+assert.ok(source.includes('BUILTIN_PLUGIN_CATALOG.some(entry => (entry as { id?: string }).id === "sessions")'));
+const oldCheck = (catalog, key) => catalog.some(entry => entry.id === key);
+const check = (catalog, key) => catalog.some(entry => entry.project_plugin_id === key);
+const coding = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === codingManifest.plugin_uuid);
+assert.equal(coding.project_plugin_id, "coding");
+const cases = [
+  ["shipped Coding", BUILTIN_PLUGIN_CATALOG, coding.project_plugin_id, true],
+  ["retired Sessions absent", BUILTIN_PLUGIN_CATALOG, "sessions", false],
+  ["Sessions present, in-memory control", [...BUILTIN_PLUGIN_CATALOG, {...coding, project_plugin_id:"sessions"}], "sessions", true],
+];
+for (const [sample, entries, key, expected] of cases) {
+  const observed = {sample, key, expected, retiredTestPredicate:oldCheck(entries,key), declaredField:check(entries,key)};
+  assert.equal(observed.declaredField, expected);
+  assert.equal(observed.retiredTestPredicate, false);
+  console.log(JSON.stringify(observed));
+}
+console.log(JSON.stringify({catalogSize:BUILTIN_PLUGIN_CATALOG.length,withId:BUILTIN_PLUGIN_CATALOG.filter(entry => Object.hasOwn(entry,"id")).length, manifest: codingManifest.plugin_uuid}));

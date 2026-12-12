@@ -1,0 +1,39 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✖ OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it (4.944083ms)
+✖ OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it (5.203667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 513.956625
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-tests-b91-copy-er56penk/observe-base.mts:1:9160
+✖ OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it (4.944083ms)
+  Error: listen EPERM: operation not permitted 127.0.0.1
+      at Server.setupListenHandle [as _listen2] (node:net:1986:21)
+      at listenInCluster (node:net:2065:12)
+      at node:net:2274:7
+      at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+    code: 'EPERM',
+    errno: -1,
+    syscall: 'listen',
+    address: '127.0.0.1'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-tests-b91-copy-er56penk/observe-changed.mts:1:9160
+✖ OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it (5.203667ms)
+  Error: listen EPERM: operation not permitted 127.0.0.1
+      at Server.setupListenHandle [as _listen2] (node:net:1986:21)
+      at listenInCluster (node:net:2065:12)
+      at node:net:2274:7
+      at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+    code: 'EPERM',
+    errno: -1,
+    syscall: 'listen',
+    address: '127.0.0.1'
+  }

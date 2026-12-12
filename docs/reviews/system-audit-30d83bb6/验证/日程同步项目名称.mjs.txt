@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const atRoot=name=>import(pathToFileURL(resolve(name)).href);
+const {syncOwnerPair}=await import(pathToFileURL(resolve("tests/fixtures/runtime-personal-sync.ts")).href);
+const {scheduleActions,scheduleManifest}=await atRoot("plugins/native/schedule/dist/index.js");
+const {molisWorkHostProjectReference}=await atRoot("apps/local-host/dist/index.js");
+test("两个同源任务在 120 与 121 字项目名下的复制结果", {timeout:90000},async t=>{
+  const {source,target,owner}=await syncOwnerPair(t,["schedule"],2);
+  const registration=side=>side.bind(scheduleManifest.plugin_uuid,"conversation_tasks");
+  const src=await registration(source),dst=await registration(target);
+  const actor=async(side,index)=>{
+    const project=side.project(index);
+    return side.host.localPersonContext(molisWorkHostProjectReference({projectId:project.project_id,databasePath:project.database_path}));
+  };
+  const observations=[];
+  for (const [index,size] of [120,121].entries()) {
+    const project=source.project(index);
+    const title="周".repeat(size-2)+"会🚆";
+    await source.withCatalog({homeDirectory:source.home}, catalog=>catalog.commit(()=>catalog.renameProject(project.project_id,title,owner,project.display_name)));
+    const saved=await source.withCatalog({homeDirectory:source.home}, catalog=>catalog.getProject(project.project_id));
+    assert.equal(saved.display_name,title);
+    const note="长".repeat(100050)+"\r\n  🚆尾声";
+    const made=await source.actions(index).invoke(await actor(source,index),scheduleActions.createTask,{title:"周会回顾",instructions:note,time:"23:59"});
+    const mutation=src.withReplica(replica=>replica.next());
+    assert.equal(mutation.value.value.project.title,title);
+    const event={...mutation,revision:index+1};
+    src.withReplica(replica=>replica.acknowledge(mutation.key,mutation.operationId,event.revision));
+    const packed=await src.content.encodeAsync(mutation.key,event.value);
+    const unpacked=await dst.content.decode(mutation.key,packed.value,async ref=>packed.blobs.find(blob=>blob.digest===ref.digest).bytes);
+    dst.withReplica(replica=>replica.receive({...event,value:unpacked}));
+    const conflicts=dst.withReplica(replica=>replica.conflicts()).filter(item=>item.key===mutation.key);
+    const targetTasks=await target.actions(index).invoke(await actor(target,index),scheduleActions.list,{});
+    const row=targetTasks.tasks.find(r=>r.task_id===made.task.task_id);
+    const observed={size,conflicts:conflicts.length,received:Boolean(row),sameText:row?.instructions===note,sourceTurnExact:mutation.value.value.turns.some(turn=>turn.text===note),receivedTurnExact:row?.turns?.some(turn=>turn.text===note)??false};
+    if (conflicts.length) {
+      try {dst.withReplica(replica=>replica.resolve(mutation.key,"remote"));} catch(error){observed.code=error.code;}
+    }
+    console.log(JSON.stringify(observed));observations.push(observed);
+  }
+  assert.deepEqual(observations.map(r=>[r.size,r.conflicts,r.received,r.code??null]),[[120,0,true,null],[121,1,false,"schedule.sync_invalid"]]);
+});

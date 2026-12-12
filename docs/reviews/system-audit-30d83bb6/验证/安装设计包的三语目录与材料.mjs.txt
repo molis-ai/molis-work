@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const from=p=>import(pathToFileURL(resolve(p)));
+const {installedPackageHost}=await from('tests/fixtures/installed-package-host.ts');
+const {bundleContentProject}=await from('tooling/plugin-cli/src/pack-bundled.ts');
+const {SKILLS_PERMISSIONS,skillCatalogActions}=await from('packages/contracts/dist/services/skills.js');
+const {plugin_uuid:id}=JSON.parse(await readFile('plugins/content/design-accessibility/pack-content.json'));
+const h=await installedPackageHost();
+try {
+ const dir=resolve('plugins/content/design-accessibility'), bundle=await bundleContentProject(dir);
+ await h.install(bundle);
+ const person={...h.person,permissions:[...h.person.permissions,...SKILLS_PERMISSIONS]};
+ const list=async locale=>(await h.client.invoke({...person,locale},skillCatalogActions.list,{})).skills.filter(x=>x.pack.plugin_id===id);
+ const keys=['en','ja','zh'];const locales=await Promise.all(keys.map(list)); const rows=locales[0];
+ assert.equal(rows.length,5);
+ for (const [i,arr] of locales.entries()){
+   console.log(JSON.stringify({locale:keys[i],names:arr.map(e=>e.name),exampleDescription:arr.find(e=>e.ref.skill_id==='design-handoff').description,packageTitle:arr[0].pack.title}));
+ }
+ const example=rows.find(x=>x.ref.skill_id==='design-handoff');
+ for(const arr of locales) assert.equal(arr.find(x=>x.ref.skill_id==='design-handoff').name,example.name);
+ let resourceCount=0; const names=new Set();
+ for(const s of rows) {
+   await h.client.invoke(person,skillCatalogActions.setState,{scope:'project',skill_id:s.ref.skill_id,install_id:s.ref.install_id,state:'auto'});
+   const method=bundle.payload.manifest.methods.find(d=>d.skill_id===s.ref.skill_id);
+   const actor={...person,audience:'agent',locale:'en',skill_round:{consumer:method.applies_to==='coding'?'coding':'assistant',named:[s.ref]}};
+   const answer=await h.client.invoke(actor,skillCatalogActions.readBodies,{refs:[s.ref]});
+   assert.ok(answer.results[0].ok,s.ref.skill_id+': '+answer.results[0].reason);
+   for(const r of method.resources??[]){
+     const result=await h.client.invoke(actor,skillCatalogActions.readResource,{ref:s.ref,path:r.path});
+     assert.equal(result.encoding,'utf8');
+     const src=await readFile(join(dir,r.path));
+     assert.equal(result.content,src.toString('utf8'));assert.equal(result.sha256,createHash('sha256').update(src).digest('hex'));
+     assert.ok(!names.has(r.path));names.add(r.path);resourceCount++;
+   }
+ }
+ assert.equal(resourceCount,8);
+ console.log(JSON.stringify({installedSkills:rows.length,verifiedResourceCount:resourceCount,exactBytes:true}));
+} finally{await h.close()}
+

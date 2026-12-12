@@ -1,0 +1,20 @@
+{"catalogTitle":"新项目名","discussionTitle":"原项目名","sameRoom":true}
+✔ a known project reconnects but its discussion keeps the previous catalog title (26.851958ms)
+{"exact":true,"sameReceipt":true,"accepted":12000,"rejected":12001,"bytes":12063,"persistedMessages":2}
+✔ IM raw words and same-key duplicate survive; the very next ASCII unit beyond 12000 is refused (11.768459ms)
+{"visibleProject":"甲项目","exportCall":"/continuity/api/projects/b/assets","downloaded":true}
+✔ a failed change of project leaves project A visible; export reads project B (1.971833ms)
+{"withOneItem":"im.continuity.progress_unavailable","artifactCallsBeforeFailure":1,"withoutItems":"可读正文"}
+✔ official example scope with a work item prevents even separately working artifacts from being read or exported (3.757791ms)
+{"first":"failed","second":"sent","distinctClientIds":2,"rows":2}
+✔ the desktop composer reports a committed send as failed after refresh fails, then a normal retry adds a second message (12.789625ms)
+{"alreadyRead":true,"noNewUserInput":true,"automaticReadPosts":4,"newReceipts":4,"platformFrames":4,"newEvents":0,"newMessages":0,"newCursorRows":0}
+✔ a visible already-read discussion emits more platform changes and persists receipts with no new message until the reader leaves (488.565625ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2202.991667

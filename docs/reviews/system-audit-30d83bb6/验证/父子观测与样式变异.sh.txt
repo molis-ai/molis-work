@@ -1,0 +1,7 @@
+set -eu
+dir=$(python3 <TMPDIR>/mwa-tests-b91-copy.py)
+export TMPDIR=/private/tmp
+case "${1:-style}" in
+  style) sh <TMPDIR>/mwa-rootcasesfinish-run.sh --import tsx --test --test-name-pattern 'RAC-757|RAC-762|RAC-763' "$dir/style-base.mts" "$dir/style-changed.mts" ;;
+  observe) sh <TMPDIR>/mwa-rootcasesfinish-run.sh --import tsx --test --test-name-pattern "a subagent's start, end and every request" "$dir/observe-base.mts" "$dir/observe-changed.mts" ;;
+esac

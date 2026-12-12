@@ -1,0 +1,16 @@
+commit 30d83bb6d8d9f54885dd7d20f3117787511968e1
+shell '' positional paths default
+shell '   ' positional paths 0
+shell 'tests/ci-full-retry.test.mjs' positional paths 1
+shell 'tests/ci-full-retry.test.mjs   tests/ci-check-selection.test.ts' positional paths 2
+explicit zero-path runner fallback at run-tests.mjs:137-145: root discovery count (before platform filter) 1741
+visual 9 listed directly in product subset or named Linux security list []
+run 48596532845 17 {'success': 13, 'skipped': 4}
+  Security invariants (macOS ${{ matrix.shard }}/${{ strategy.job-total }}) skipped 149330921994
+  Rust and Swift checks skipped 149330922359
+  Verify success 149342646392
+run 48599965372 18 {'success': 14, 'skipped': 2, 'cancelled': 1, 'failure': 1}
+  Rust and Swift checks success 149343669268
+  Security invariants (macOS 2/2) success 149343669535
+  Security invariants (macOS 1/2) cancelled 149343669540
+  Verify failure 149373611374

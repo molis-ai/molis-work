@@ -1,0 +1,8 @@
+{"check":"two-independent-edits","currentTitle":"April","currentBody":"second paragraph","previousTitle":"April revised","revision":3}
+{"check":"question-with-5-citations","modelCalls":["cognia_pick","cognia_answer"],"storedLabels":["S1","S2","S3","S4","S5"],"syncError":null}
+{"check":"question-with-6-citations","modelCalls":["cognia_pick","cognia_answer"],"storedLabels":["S1","S2","S3","S4","S5","S6"],"syncError":{"code":"cognia.invalid","message":"知识草稿无效"}}
+{"check":"domain-name","written":[120,121],"limitCaseSynced":120,"syncError":{"code":"cognia.invalid","message":"知识领域无效"}}
+{"check":"domain-deleted-during-generation","replyReceived":true,"writeError":{"code":"cognia.not_found","message":"领域不存在"},"draftCount":0,"materialStillReadable":true}
+{"check":"quoted-comma-alias","aliases":["May","2026","June"],"links":[["May, 2026","missing"],["June","resolved"],["May","resolved"]],"originalUnchanged":true}
+{"check":"model-title-501","storedDraftTitle":501,"syncError":{"code":"cognia.invalid","message":"知识草稿无效"}}
+{"check":"own-words-as-skip-code","reasons":["unreadable","无法读取文件","unreadable"],"statuses":["skipped","skipped","skipped","new"]}

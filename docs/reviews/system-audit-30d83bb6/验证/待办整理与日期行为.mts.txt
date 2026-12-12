@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {bindActionClient} from '<AUDIT_TREE>/packages/contracts/dist/platform/actions.js';
+import {ActionService} from '<AUDIT_TREE>/packages/kernel/dist/index.js';
+import {createTodoActionHandlers, todoActions, todoOrganizeActions as org,todoDateActions,ownTodoStores,todoManifest,TODO_ACTION_PERMISSIONS} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+import {simulatedPrincipal} from '<AUDIT_TREE>/tests/fixtures/principals.ts';
+function fixture(t, reply) {
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'audit-')),store=openTodoStore(home,undefined,'personal');
+ const service=new ActionService(), opts={...ownTodoStores(run=>run(store)),today:()=>'2026-10-05', completeText:reply};
+ service.registerProvider({provider:{provider_id:todoManifest.plugin_uuid,plugin_id:todoManifest.plugin_uuid,title:'待办',kind:'plugin'},definitions:[...todoManifest.actions],handlers:createTodoActionHandlers(opts)});
+ const as=(audience)=>bindActionClient(service,()=>({actor_id:'audit',project_id:'personal',audience,principal:simulatedPrincipal(audience),permissions:[...TODO_ACTION_PERMISSIONS]}));
+ t.after(()=>store.close());return {me:as('user'),agent:as('agent')};
+}
+const mat=(text)=>({title:'本人选定的交接记录',text,received_at:'2026-10-05T09:00:00+08:00'});
+const row=(title,excerpt,change={})=>({ref:'c1',kind:'request',owner:{who:'你',stated:true},title,evidence:[{material:1,excerpt}],...change});
+const answer=(...candidates)=>JSON.stringify({candidates,reference_only:[]});
+const inspect=(name,a)=>console.log(name,JSON.stringify(a));
+test('错误形状与确实没有任务在保存后可区分',async t=>{
+ let raw;const {me}=fixture(t,async()=>raw);
+ const states=[];
+ for(raw of ['不是格式化回答','{"message":"待确认后再决定"}',answer()]) {
+  const {batch}=await me.invoke(org.extract,{materials:[mat('请完成盘点')]});
+  const {batch:read}=await me.invoke(org.get,{id:batch.batch_id}); states.push([read.status,read.candidates.length,read.raw_replies?.[0]?.text??null]);
+ }
+ inspect('普通文本、缺候选字段、合法空数组',states);
+ assert.equal(states[0][2],'不是格式化回答');assert.equal(states[2][0],'done');assert.equal(states[1][0],'open');
+});
+test('长材料第二段失败后首段候选应可重读',async t=>{
+ const long='请核对盘点数据'+'甲'.repeat(40000-'请核对盘点数据'.length),tail='请确认第二段';
+ const results=[];
+ for(const materials of [[mat(long),mat(tail)],[mat(long+tail)]]) {
+  let n=0;const {me}=fixture(t,async()=>{if(++n===2)throw Error('测试模型第二次暂不可用');return answer(row('核对盘点数据','请核对盘点数据'));});
+  let result;try{result=(await me.invoke(org.extract,{materials})).batch;}catch(e){result={error:e.code??e.message};}
+  const list=await me.invoke(org.list,{status:'all'});results.push([n,result.error??null,list.items.length,list.items[0]?.candidates.map(v=>v.title)??[]]);
+ }
+ inspect('两份材料／同一份长材料',results);
+ assert.equal(results[0][2],1);assert.deepEqual(results[1][3],['核对盘点数据']);
+});
+test('带相反金额或重排句子的摘录在批次中须标未核实且不默认勾选',async t=>{
+ let raw;const {me}=fixture(t,async()=>raw);const states=[];
+ for(const [source,quote] of [['应付差额 -500 元','应付差额 -500 元'],['应付差额 -500 元','应付差额 +500 元'],['下午仓库点货。上午开采购会。','上午开采购会下午仓库点货']]) {
+ raw=answer(row('核对记录',quote));const {batch}=await me.invoke(org.extract,{materials:[mat(source)]});
+ const {batch:b}=await me.invoke(org.get,{id:batch.batch_id});const c=b.candidates[0];states.push([source,c.evidence[0].excerpt,!!c.unverified,c.selected]);}
+ inspect('材料、标作摘录的文字、未核实、预选',states);
+ assert.deepEqual(states.map(s=>s.slice(2)),[[false,true],[true,false],[true,false]]);
+});
+test('正文提到的上次盘点日不改变本次材料的明天',async t=>{
+ const due={date:null,time:null,phrase:'明天',when:{kind:'days',offset:1,time:null}};
+ let body;const {me}=fixture(t,async()=>answer(row('提交汇总','请在明天提交本次汇总',{due})));
+ const dates=[];for(body of ['请在明天提交本次汇总。','上次盘点于 2026-09-01 完成。请在明天提交本次汇总。']){
+ const {batch}=await me.invoke(org.extract,{materials:[mat(body)]});dates.push((await me.invoke(org.get,{id:batch.batch_id})).batch.candidates[0].due_date);}
+ inspect('带不带历史日期的截止日',dates);assert.deepEqual(dates,['2026-10-06','2026-10-06']);
+});
+test('合法的120天与121天均可落到对应的日期',async t=>{
+ let n;const {me}=fixture(t,async()=>JSON.stringify({dates:[{phrase:n+'天后',when:{kind:'days',offset:n,time:null},by:true,remind:false}]}));
+ const dates=[];for(n of [120,121]){const r=await me.invoke(todoDateActions.read,{text:n+'天后复核采购计划',now:'2026-10-05T09:00'});dates.push(r.parts[0]?.date??null);}
+ inspect('120天及121天',dates);assert.deepEqual(dates,['2027-02-02','2027-02-03']);
+});
+test('三种越来越强的同项判断合并后仍保留依赖',async t=>{
+ let raw;const {me,agent}=fixture(t,async()=>raw);
+ const existing=(await agent.invoke(todoActions.create,{title:'准备盘点数据'})).item;
+ const make=(ref,relation,changes)=>row('材料版本 '+ref,'备齐原始材料',{ref,existing:{id:existing.id,relation,changes,reason:'发现一项安排'}});
+ const control=make('a','same',{}),last=make('c','conflict',{}),dest=row('出具结果','请出具结果',{ref:'d',depends_on:['a']});
+ const sets=[[control,last,dest],[control,make('b','update',{title:'准备本次盘点数据'}),last,dest]];
+ const result=[];for(const rows of sets){raw=answer(...rows);const {batch}=await me.invoke(org.extract,{materials:[mat('备齐原始材料。请出具结果。')]});
+ const {batch:b}=await me.invoke(org.get,{id:batch.batch_id});
+ const linked=b.candidates.find(x=>x.title==='出具结果'),target=b.candidates.find(x=>x.existing);
+ result.push([target.existing.relation,linked.depends_on.includes(target.candidate_id)]);}
+ inspect('两级和三级折叠',result);assert.deepEqual(result,[['conflict',true],['conflict',true]]);
+});

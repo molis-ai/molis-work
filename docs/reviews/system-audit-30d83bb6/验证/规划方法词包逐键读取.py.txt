@@ -1,0 +1,27 @@
+# coding: utf-8
+import json,re,sys
+from pathlib import Path
+base=Path('plugins/content/planning-methods')
+langs=('zh','en','ja')
+packs=[json.loads((base/'locales'/(lang+'.json')).read_text()) for lang in langs]
+for lang,pack in zip(langs,packs):
+ assert pack['locale']==lang and pack['format_version']==1 and pack['owner']=='475194e3-663f-4855-87af-a64ff4b4b3d0'
+ print('目录',lang,pack['messages']['planning-methods.directory.name'],pack['messages']['planning-methods.directory.summary'])
+ids=sorted(f.name for f in (base/'skills').iterdir() if f.is_dir())
+allkeys={'planning-methods.directory.'+v for v in ('name','summary')}|{'planning-methods.skill.'+id+'.'+f for id in ids for f in ('name','description','when-to-use')}
+assert all(set(p['messages'])==allkeys for p in packs)
+folds={}; counter=0
+for id in ids:
+ vals=[]
+ for lang,p in zip(langs,packs):
+  k='planning-methods.skill.'+id+'.'
+  name,desc,when=[p['messages'][k+f] for f in ('name','description','when-to-use')]
+  trans=when.replace(name,'{名称}') if name in when else when
+  s=(base/'skills'/id/'SKILL.md').read_text()
+  if lang=='zh' and re.search('^description: "(.*)"$',s,re.M)[1]==desc:desc='〔已逐行读过的中文原件 description〕'
+  if trans not in folds:
+   counter+=1;folds[trans]=counter;print('条件',counter,trans)
+  vals.append(' / '.join([name,desc,'条件'+str(folds[trans])]))
+ if not sys.argv[1:] or any(id.startswith(x) for x in sys.argv[1:]):
+  print(id+'\n'+'\n'.join(vals))
+

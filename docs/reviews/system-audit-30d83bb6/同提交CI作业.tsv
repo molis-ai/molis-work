@@ -1,0 +1,36 @@
+运行 ID	作业 ID	作业	状态	结论	来源
+48596532845	149330612329	Change and test selection	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149330612329
+48596532845	149330615811	Verified in the merge queue	completed	skipped	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149330615811
+48596532845	149330919342	Build workspace	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149330919342
+48596532845	149330921994	Security invariants (macOS ${{ matrix.shard }}/${{ strategy.job-total }})	completed	skipped	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149330921994
+48596532845	149330922359	Rust and Swift checks	completed	skipped	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149330922359
+48596532845	149330927194	Open or close the red-night macOS security issue	completed	skipped	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149330927194
+48596532845	149333147030	Checks	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147030
+48596532845	149333147130	P1 login contract and regression	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147130
+48596532845	149333147132	Security invariants (5/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147132
+48596532845	149333147200	Security invariants (4/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147200
+48596532845	149333147220	Product subset (3/3)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147220
+48596532845	149333147232	Security invariants (1/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147232
+48596532845	149333147248	Product subset (2/3)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147248
+48596532845	149333147262	Product subset (1/3)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147262
+48596532845	149333147348	Security invariants (3/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147348
+48596532845	149333147465	Security invariants (2/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149333147465
+48596532845	149342646392	Verify	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48596532845/job/149342646392
+48599965372	149343432098	Verified in the merge queue	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149343432098
+48599965372	149343435307	Change and test selection	completed	skipped	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149343435307
+48599965372	149343669261	Build workspace	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149343669261
+48599965372	149343669268	Rust and Swift checks	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149343669268
+48599965372	149343669535	Security invariants (macOS 2/2)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149343669535
+48599965372	149343669540	Security invariants (macOS 1/2)	completed	cancelled	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149343669540
+48599965372	149346081901	P1 login contract and regression	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346081901
+48599965372	149346081902	Checks	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346081902
+48599965372	149346081969	Security invariants (1/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346081969
+48599965372	149346081989	Security invariants (4/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346081989
+48599965372	149346082013	Product subset (3/3)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346082013
+48599965372	149346082016	Security invariants (2/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346082016
+48599965372	149346082091	Security invariants (3/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346082091
+48599965372	149346082226	Product subset (1/3)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346082226
+48599965372	149346082263	Product subset (2/3)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346082263
+48599965372	149346082366	Security invariants (5/5)	completed	success	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149346082366
+48599965372	149373611374	Verify	completed	failure	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149373611374
+48599965372	149373614984	Open or close the red-night macOS security issue	completed	skipped	https://github.com/molis-ai/molis-work/actions/runs/48599965372/job/149373614984

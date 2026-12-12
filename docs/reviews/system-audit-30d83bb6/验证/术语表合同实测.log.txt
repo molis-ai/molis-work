@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ 工作流程的现行清单与术语表所写身份在同一解析器的结果 (5.06225ms)
+✔ D-35 PWA-144 APR-14 each requirement records truthful reporter, method, observed outcome and cited evidence without tiers; stale, wrong-object, unreadable or failed cited evidence stays a factual gap (23.248834ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2410.637167

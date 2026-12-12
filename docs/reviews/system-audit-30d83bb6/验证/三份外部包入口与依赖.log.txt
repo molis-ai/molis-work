@@ -1,0 +1,4 @@
+@adeptify/search-evidence-layer 公开子路径 19 Work 字面运行导入入口 dist/feeds/index.js,dist/host/node/index.js,dist/index.js,dist/intent/index.js,dist/providers/anysearch/index.js,dist/providers/rss/index.js 可达JS 44 封包JS 74
+@adeptify/intelligence-client 公开子路径 4 Work 字面运行导入入口 dist/embedded/index.js,dist/index.js 可达JS 18 封包JS 31
+@prologue/sdk 公开子路径 5 Work 字面运行导入入口 dist/index.js,dist/node.js 可达JS 416 封包JS 437
+冻结公开入口及字面依赖没有边指到 @adeptify/search-evidence-layer|dist/host/node/search-storage-foundation.js 非字面调用点 0

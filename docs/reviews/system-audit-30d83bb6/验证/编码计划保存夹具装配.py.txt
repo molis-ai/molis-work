@@ -1,0 +1,29 @@
+from pathlib import Path
+import re
+root = Path.cwd()
+source = (root/'tests/coding-plans-http.test.ts').read_text()
+s = source[:source.index('    assert.equal((await request("/plan")).body.plan, null);')]
+s = s.replace('Plan formal routes preserve confirmed revisions, reject stale/blocked/foreign proposals, and do not replay execution','本人保存计划的验收原文与负时区同一项目重读')
+s = re.sub(r'"\./fixtures/([^"]+)\.js"', lambda m: '"'+str(root/'tests/fixtures'/(m[1]+'.ts'))+'"',s)
+refs={'@molis-ai/molis-work-app-local-host':'apps/local-host/dist/index.js',
+      '@molis-ai/molis-work-module-artifacts':'modules/artifacts/dist/index.js',
+      '@molis-ai/molis-work-contracts/services/agent-host':'packages/contracts/dist/services/agent-host.js',
+      '@molis-ai/molis-work-contracts/modules/projects':'packages/contracts/dist/modules/projects.js',
+      '@molis-ai/molis-work-plugin-git':'plugins/native/git/dist/index.js','@molis-ai/molis-work-plugin-coding':'plugins/native/coding/dist/index.js'}
+for k,v in refs.items():
+    path=root/v
+    assert path.is_file(),path
+    s=s.replace('"'+k+'"','"'+str(path)+'"')
+s+='''
+    assert.equal((await request("/plan", "POST", {run_id:"proposal"})).status, 200);
+    const normal = "逐项核对".repeat(249) + "。".repeat(4);
+    const emoji = "🙂".repeat(501);
+    for(const [tag,expect,body] of [["1000-CJK",200,normal],["1001-CJK",400,normal+"终"],["501-emoji",400,emoji]] as const){
+      const edit=await request("/plan","POST",{content:{...content,steps:[{title:"核对",acceptance:body}]}});
+      const after=await request("/plan");
+      console.log(JSON.stringify({tag,codepoints:[...body].length,units:body.length,bytes:Buffer.byteLength(body),http:edit.status,code:edit.body.code,reason:edit.body.error,persistedChars:after.body.plan.content.steps[0].acceptance.length}));
+      assert.equal(edit.status,expect);
+      assert.equal(after.body.plan.content.steps[0].acceptance,normal);
+    }
+''' + source[source.index('  } finally {\n    await new Promise<void>(resolve => server.close'):];
+Path('<TMPDIR>/mwa-rootcasesfinish-plan-cap.mts').write_text(s)

@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+const me={actor:'user' as const,actorId:'person'}, peer={actor:'assistant' as const,actorId:'assistant'};
+test('两边改备注的不同行，关库后重新读取，每个现值仍然只出现一次',()=>{
+ for(const apart of [true,false]){
+  const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME!,'todo-'));
+  let db=openTodoStore(home);const lines=apart?['星期三','说明','北站']:['星期三','北站'];
+  const put=db.create({title:'交货安排',notes:lines.join('\n')},me).item;
+  db.update(put.id,{notes:lines.with(-1,'南站').join('\n')},peer);
+  db.update(put.id,{notes:lines.with(0,'星期四').join('\n')},me,null,{revision:put.revision,notes:put.notes});
+  db.close();db=openTodoStore(home);
+  const stored=db.get(put.id,me);db.close();
+  console.log(JSON.stringify({apart,notes:stored.notes,marks:stored.notes_marks}));
+  assert.equal(stored.notes,lines.with(0,'星期四').with(-1,'南站').join('\n'));
+  assert.deepEqual(stored.notes_marks,[]);
+ }
+});

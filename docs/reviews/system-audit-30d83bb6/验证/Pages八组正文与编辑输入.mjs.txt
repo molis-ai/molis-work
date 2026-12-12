@@ -1,0 +1,82 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { resolve,join } from 'node:path';
+const root=process.cwd(), src=join(root,'plugins/native/pages/src');
+const load=id=>import(pathToFileURL(join(root,'plugins/native/pages/dist',id+'.js')));
+const {PagesStore,ownPagesStores,PAGES_DATABASE}=await load('store'), {generatePagesFromMaterials}=await load('generate');
+const {preparePagesIntakeOffers}=await load('intake-offers'), {blocksFromMarkdown}=await load('paste-markdown'), {comparePagesFixedVersions}=await load('version-diff'), {extractFromPagesBody}=await load('extract');
+const db=new DatabaseSync(join(process.env.MOLIS_WORK_HOME,'pages77.sqlite'));db.exec(PAGES_DATABASE.schema);
+const adapter=Object.fromEntries(['get','all','run'].map(op=>[op,(sql,p=[])=>db.prepare(sql)[op](...p)]));
+const pages=new PagesStore(adapter,'alpha'),stores=ownPagesStores(fn=>fn(pages)), caller={beforeEffect:async()=>{}};
+const {createPagesActionHandlers}=await load('actions');
+const record={request_id:'one',request_hash:'h',inputs:[{entry_id:'m1',item_id:'m1',revision:1,title:'来源',body:'原材料正文',url:null,source_label:'本机',captured_at:new Date().toISOString(),provenance:[]}],instructions:'请生成文稿',title:'文稿'};
+let now=Date.now();Date.now=()=>now;let calls=0;const gate=Promise.withResolvers(), started=Promise.withResolvers();
+const result=text=>({text,validateResult(){}});
+const handler=id=>createPagesActionHandlers({...stores,modelAvailability:()=>({available:true}),complete:async(_prompt,options)=>{await options.beforeDispatch?.();calls++;if(calls===1){started.resolve();return await gate.promise;}return result('Second model only');}}).find(h=>h.capability_id===id);
+const actor={...caller,project_id:'alpha',audience:'user'},gen=handler('pages.generate');const first=gen.handle(actor,record);
+await started.promise;
+let before;try{await gen.handle(actor,record)}catch(e){before=e.code}
+now+=181000;
+const second=await gen.handle(actor,record);
+gate.resolve(result('First model only'));const late=await first;
+const storage=JSON.stringify(pages.get(second.document.id).body);
+console.log(JSON.stringify({case:'live-model-over-lease',early:before,calls,documentCount:pages.list().length,firstReceipt:late.document.id===second.document.id,firstKept:storage.includes('First model only'),secondKept:storage.includes('Second model only'),firstReplayed:late.replayed}));
+for(const lines of [['## 这是提及的标题','筛选符 *draft*','    缩进一句'],['plain text','second line']]){
+ const [offer]=preparePagesIntakeOffers({request_id:lines[0],fragment:{granularity:'blocks',targets:lines.map(text=>({kind:'block',role:'paragraph',text})),object:{kind:'pages_document',id:'source',version:1,title:'Source'}}});
+ const {createPagesActionHandlers}=await load('actions');const handler=createPagesActionHandlers(stores).find(item=>item.capability_id==='pages.create');const {document}=await handler.handle({...caller,project_id:'alpha',audience:'user'},offer.input);console.log(JSON.stringify({case:'fragment-create',original:lines,proposal:offer.input.markdown,document:pages.get(document.id).body.content.map(b=>b.content?.map(n=>n.text).join(''))}));
+}
+const body=(content)=>({type:'doc',content});
+const para=t=>({type:'paragraph',content:[{type:'text',text:t}]});
+for(const [name,left,right] of [['image bytes',{type:'image',attrs:{alt:'原图',src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'}},{type:'image',attrs:{alt:'原图',src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC'}}],['paragraph text',para('a'),para('b')],['same',para('a'),para('a')],['note',{...para('课题'),attrs:{note:'讨论一'}},{...para('课题'),attrs:{note:'讨论二'}}]]){
+ const d=comparePagesFixedVersions({page_id:'p',before_version:1,after_version:2,before:{title:'P',body:body([left])},after:{title:'P',body:body([right])}});
+ console.log(JSON.stringify({case:'fixed-version',change:name,identical:d.identical,summary:d.summary}));
+}
+const req=createRequire(join(root,'package.json')),esbuild=req('esbuild');
+globalThis.t={text:(key,args)=>key};globalThis.window=new EventTarget();
+const bundle=async(file)=>{const r=await esbuild.build({entryPoints:[join(src,file)],bundle:true,write:false,platform:'browser',format:'esm',logLevel:'silent'});return import('data:text/javascript;base64,'+Buffer.from(r.outputFiles[0].contents).toString('base64'))};
+const {publishContext}=await bundle('browser/context.ts'),{exportDocument}=await bundle('browser/document.ts');
+for(const t of ['短草稿','甲'.repeat(20005)+'唯一结尾']){
+ let data;publishContext({sel:{id:'p',version:1,body:body([para(t)])},saveTimer:1,host:{pluginId:'pages'},titleInput:{value:'P'},bench:{setAttribute(_,s){data=JSON.parse(s)}},landing:{report(){}}});
+ console.log(JSON.stringify({case:'unsaved-context',input:t.length,sent:data.draft_text.length,hasLast:data.draft_text.endsWith(t.slice(-3)),fields:Object.keys(data)}));
+}
+const receipts=[];window.addEventListener('molis:placement-result',event=>receipts.push(event.detail.verb));
+const download=Promise.withResolvers(),note={dataset:{},classList:{toggle(){}}};
+exportDocument({sel:{id:'p',title:'P',body:body([para('hello')])},Editor:{canShow:()=>true,toMarkdown:()=> 'hello'},host:{download:()=>download.promise},note},'md');
+console.log(JSON.stringify({case:'download-pending',receipts}));download.reject(new Error('download stopped'));await new Promise(r=>setImmediate(r));console.log(JSON.stringify({case:'download-failed',receipts,note:note.textContent}));
+const {slashPlugin,slashKey}=await load('editor-insert-menu');
+const {pagesSchema}=await load('schema'), {EditorState,TextSelection}=createRequire(join(root,'plugins/native/pages/package.json'))('prosemirror-state');
+globalThis.document={createElement:()=>({})};
+for(const typed of ['资料/预算.xlsx','价格 3/4','普通文字','/代码']){
+ const base=pagesSchema.nodeFromJSON(body([{type:'paragraph'},para('第二段')]));
+ let state=EditorState.create({doc:base,plugins:[slashPlugin()]});
+ state=state.apply(state.tr.insertText(typed,1));
+ state=state.apply(state.tr.setSelection(TextSelection.create(state.doc,1+typed.length)));
+ const candidate=slashKey.getState(state).open,receipt=pages.create({title:'路径',body:state.doc.toJSON()});
+ const moved=state.applyTransaction(state.tr.setSelection(TextSelection.create(state.doc,state.doc.child(0).nodeSize+1)));
+ const later=moved.state.apply(moved.state.tr.insertText('另记')); const persisted=pages.update(receipt.id,{body:later.doc.toJSON()});
+ console.log(JSON.stringify({case:'move-caret',typed,candidate,docTransactions:moved.transactions.filter(t=>t.docChanged).length,before:pagesSchema.nodeFromJSON(receipt.body).child(0).textContent,after:pagesSchema.nodeFromJSON(pages.get(persisted.id).body).child(0).textContent}));
+}
+const {deleteTableColumn}=await load('table-edit');
+for(const vals of [[['删除甲'],['删除乙','应留存丙']],[['删除甲','应留存丁'],['删除乙','应留存丙']]]){
+ const b=body([{type:'table',content:vals.map(row=>({type:'table_row',content:row.map(v=>({type:'table_cell',content:[para(v)]}))}))}]);
+ pagesSchema.nodeFromJSON(b).check();
+ const created=(await handler('pages.create').handle({...actor,audience:'agent'},{title:'来源表',body:b})).document;
+ const state=EditorState.create({doc:pagesSchema.nodeFromJSON(pages.get(created.id).body)}), tr=deleteTableColumn(state,0);
+ await handler('pages.update').handle(actor,{id:created.id,body:tr.doc.toJSON()});
+ const saved=pagesSchema.nodeFromJSON(pages.get(created.id).body);
+ console.log(JSON.stringify({case:'table-delete-column',widths:vals.map(row=>row.length),before:state.doc.textContent,after:saved.textContent,firstBlock:saved.firstChild.type.name}));
+}
+const {Readable}=await import('node:stream');
+const {readLocalWebJson}=await import(pathToFileURL(join(root,'apps/local-host/dist/web-http.js')));
+const {pagesManifest}=await load('manifest'),{pagesBodyChars}=await load('document');
+const limit=pagesManifest.routes.find(r=>r.route_id==='pages.update').max_body_bytes;
+for(const [character,amount] of [['甲',340000],['甲',300000],['a',340000]]){
+ const doc=(await handler('pages.create').handle({...actor,audience:'agent'},{title:'用户手册',body:body([para(character.repeat(amount))])})).document;
+ const copy=pages.get(doc.id).body;copy.content[0].content[0].text+='增';
+ const {id}=copy.content[0].attrs;const packet={title:doc.title,body:copy,edited_blocks:[id],read_version:1};
+ const raw=JSON.stringify(packet);let outcome='ok';
+ try{const value=await readLocalWebJson(Readable.from([Buffer.from(raw)]),limit);await handler('pages.update').handle(actor,{id:doc.id,...value})}catch(e){outcome=e.code}
+ console.log(JSON.stringify({case:'editor-save-bytes',character,amount,limit,documentChars:pagesBodyChars(copy),wireBytes:Buffer.byteLength(raw),outcome,storedTail:pages.get(doc.id).body.content[0].content[0].text.slice(-1)}));
+}
+db.close();

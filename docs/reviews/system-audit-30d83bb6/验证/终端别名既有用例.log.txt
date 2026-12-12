@@ -1,0 +1,9 @@
+✔ nvm major-version aliases resolve to an installed Node bin (1.457625ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1630.480584

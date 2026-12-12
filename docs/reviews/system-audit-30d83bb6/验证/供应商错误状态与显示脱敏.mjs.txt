@@ -1,0 +1,23 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const imp=p=>import(pathToFileURL(resolve(p)));
+const { createPrologueInference }=await imp('horizontal/agent-host/dist/adapters/prologue-inference.js');
+const { bindPrologueInference }=await imp('apps/local-host/dist/prologue-inference-host.js');
+const { testConfiguredModel }=await imp('apps/local-host/dist/model-provider-test.js');
+const { modelCheckReason }=await imp('apps/local-host/dist/model-provider-checks.js');
+let made=0, destroyed=0, calls=0;
+const inference=createPrologueInference({
+  models:{register:()=>({ref:{id:'synthetic'}}),setDisabled(){}},
+  credentials:{write:async()=>({ref:{id:String(++made)}}),destroy:async()=>{destroyed++}},
+  probeModel:async()=>{calls++;return {reachable:false,why:'Model probe failed (429, rate limit)'}},
+},()=>{throw Error('unexpected credential operation')},(_,run)=>run());
+const home=process.env.MOLIS_WORK_HOME;
+const unbind=bindPrologueInference(home,inference);
+try {
+  for (const [keyLabel,api_key] of [['ordinary','sample-test-key'],['coincides-with-status','429']]){
+    const record={provider:{api_format:'openai-chat-completions',base_url:'http://localhost/v1',auth_mode:'key',credential_ref:'synthetic'},model:{model_id:'local'},api_key};
+    try{await testConfiguredModel(record,{home});throw Error('missing refusal')}catch(e){
+      console.log(JSON.stringify({keyLabel,returnedClass:e.constructor.name,hasStatus:typeof e.status==='number',classification:modelCheckReason(e.message),made,destroyed,calls}));
+    }
+  }
+} finally {unbind();await inference.close()}

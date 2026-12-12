@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";import {join,resolve} from "node:path";import {pathToFileURL} from "node:url";
+const imp=p=>import(pathToFileURL(resolve(p)));
+const {withMolisWorkProjectCatalog}=await imp("apps/desktop/dist/index.js");
+const {openPagesStore,openWorkflowsStore}=await imp("tests/fixtures/plugin-sync-stores.ts");
+const {personalStorageSpace,ensureStorageSpace,PROJECT_SECTIONS_INLINE_ENCODING}=await imp("packages/storage/dist/index.js");
+const {createProjectChunkedContent}=await imp("apps/local-host/dist/project-chunked-content.js");
+const home=process.env.MOLIS_WORK_HOME;const space=personalStorageSpace("http://127.0.0.1:8787","lab","not-an-account");
+for(const [label,title] of [["control","文".repeat(120)],["long","文".repeat(121)],["unicode","🙂".repeat(61)]]){
+ const src=join(home,label+"-src"),dst=join(home,label+"-dst");for(const h of [src,dst])ensureStorageSpace(h,space);
+ const row=await withMolisWorkProjectCatalog({homeDirectory:src},c=>c.createProject({display_name:title,actor_id:"person"}));
+ const again=await withMolisWorkProjectCatalog({homeDirectory:src},c=>c.getProject(row.project_id));
+ assert.equal(again.display_name,title);const id=row.project_id;
+ const ctx={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:again.display_name}),hasArtifact:()=>true};
+ for(const [name,open] of [["Workflows",openWorkflowsStore],["Pages",openPagesStore]]){
+  const a=open(src,id),b=open(dst,id);try {
+   const v=name==="Workflows"?a.create({title:"源对象",chain:{stations:[],links:[]}}):a.create({title:"源对象"});
+   const oid=v.workflow_id??v.id;
+   const left=a.replica(ctx),right=b.replica(ctx);const event=left.next();assert.ok(event);assert.equal(event.value.project.title,title);
+   let outcome;try {right.receive({...event,revision:1});outcome=right.conflicts().map(x=>x.reason)}catch(e){outcome=e.code??e.message}
+   let found;try{found=b.get(oid).title==="源对象"}catch{found=false}console.log(JSON.stringify({label,name,codePoints:Array.from(title).length,codeUnits:title.length,outcome,found}));
+   const expected=label==="control"||(label==="unicode"&&name==="Workflows");assert.equal(found,expected);assert.equal(Array.isArray(outcome)&&outcome.length===0,expected);
+  }finally{a.close();b.close()}
+ }
+ const codec=createProjectChunkedContent(space.spaceId,()=>id,()=>{});let encoded;try{await codec.encode(id,{format:PROJECT_SECTIONS_INLINE_ENCODING.format,spaceId:space.spaceId,project:{id,title},facts:[],journal:[]});encoded="accepted"}catch(e){encoded=e.code??e.message}
+ console.log(JSON.stringify({label,name:"HostProjectSectionsEncode",encoded}));assert.equal(encoded==="accepted",label==="control");
+}

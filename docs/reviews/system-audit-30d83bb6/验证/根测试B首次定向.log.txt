@@ -1,0 +1,42 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"at":"2026-12-11T06:41:01.217Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.218Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.218Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.218Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.220Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.220Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.220Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.220Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.220Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.221Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.221Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.221Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:41:01.221Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+✔ AC-17: the questionnaire renders mixed fields with reasons, per-field errors, optional marks and stable hooks (4.679084ms)
+✔ MEM-10 the public history page honors before_version and a tail limit (120.778584ms)
+✖ receipt set writes fold duplicate identities in input order and preserve first insertion columns (16.585417ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 2
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1858.076958
+
+✖ failing tests:
+
+test at tests/memory-ledger-transaction.test.ts:2:4468
+✖ receipt set writes fold duplicate identities in input order and preserve first insertion columns (16.585417ms)
+  Error: 独立遗忘决定缺失、损坏或不是受支持的完整格式
+      at invalid (<AUDIT_TREE>/packages/storage/src/adapters/memory-forgetting.ts:15:37)
+      at load (<AUDIT_TREE>/packages/storage/src/adapters/memory-forgetting.ts:129:21)
+      at openMemoryForgetting (<AUDIT_TREE>/packages/storage/src/adapters/memory-forgetting.ts:132:14)
+      at openMemoryLedger (<AUDIT_TREE>/packages/storage/src/adapters/memory-ledger.ts:194:41)
+      at TestContext.<anonymous> (<AUDIT_TREE>/tests/memory-ledger-transaction.test.ts:117:18)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    code: 'memory.forgetting_invalid'
+  }

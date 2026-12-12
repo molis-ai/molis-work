@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
+const load=file=>import(pathToFileURL(resolve(file)));
+const {PersonalSync,syncNamespace}=await load('modules/sync-replication/dist/index.js');
+const {createArtifactSyncContent}=await load('modules/artifacts/dist/sync-content.js');
+const {createSyncDocument}=await load('packages/plugin-sdk/dist/index.js');
+const {ensureStorageSpace,personalStorageSpace,createAtomicFileDocument}=await load('packages/storage/dist/index.js');
+function scenario(t,count=1){
+ const home=fs.mkdtempSync(join(tmpdir(),'molis-replica-audit-'));
+ const space=personalStorageSpace('https://fixture.invalid','local-test','self');ensureStorageSpace(home,space);
+ const docs=[],events=new Map(),blobs=new Map(),stats={rounds:0,downloads:[],writes:[]};let revision=1,selected=[],afterWrite,roundBefore,changeBefore;
+ const regs=Array.from({length:count},(_,i)=>{
+   const selection={plugin_uuid:'fixture.owner',collection_id:'ordinary-'+i};
+   const document=createSyncDocument({spaceId:space.spaceId,storage:createAtomicFileDocument(join(home,'owner-'+i+'.json'),()=>{}),
+     authorize(){},authorizeKey(){},initial:()=>({}),validate:value=>value,observe:data=>new Map(Object.entries(data).map(([k,v])=>[k,createHash('sha256').update(JSON.stringify(v)).digest('hex')])),
+     read:(data,k)=>Object.hasOwn(data,k)?data[k]:null,apply:(data,k,v)=>{if(v===null)delete data[k];else data[k]=v;}});
+   docs.push(document);events.set(syncNamespace(selection),[]);
+   return {selection,title:'文件集合 '+i,refresh:async()=>{},prepare:async()=>{},withReplica:fn=>fn(document.replica)};
+ });
+ selected=[regs[0].selection];
+ const policy=()=>({spaceId:space.spaceId,selections:selected,revision});
+ const quota={usedBytes:0,limitBytes:100000000},json=Response.json.bind(Response);
+ const getQueue=i=>events.get(syncNamespace(regs[i].selection));
+ const remote=(i,key,value,options={})=>{const log=getQueue(i),prior=[...log].reverse().find(x=>x.key===key);log.push({key,value,base:prior?.revision??0,revision:log.length+1,operationId:'remote-'+i+'-'+(log.length+1),...options});};
+ const fetch=async(url,init)=>{
+   const path=url.pathname,q=url.searchParams,ns=q.get('namespace');
+   if(path==='/v1/policy'){const next=JSON.parse(init.body);revision++;selected=next.selections;return json(policy());}
+   if(path==='/v1/round'){stats.rounds++;if(roundBefore)await roundBefore();return json({format:1,policy:policy(),quota,heads:selected.map(s=>({namespace:syncNamespace(s),revision:events.get(syncNamespace(s)).length}))});}
+   if(path==='/v1/quota')return json(quota);
+   if(path==='/v1/changes'&&init.method==='GET'){if(changeBefore)await changeBefore();const changes=events.get(ns).filter(x=>x.revision>Number(q.get('after')));return json({events:changes.slice(0,20),more:changes.length>20});}
+   if(path==='/v1/changes'&&init.method==='POST'){
+     const request=JSON.parse(init.body);
+     const receipts=(request.changes??[request]).map(row=>{const log=events.get(row.namespace),seen=log.find(x=>x.operationId===row.mutation.operationId);if(seen)return {accepted:true,revision:seen.revision};
+       const event={...row.mutation,revision:log.length+1,attachments:row.attachments};log.push(event);stats.writes.push(structuredClone(event));return {accepted:true,revision:event.revision};});
+     afterWrite?.();return json(request.changes?{receipts}:receipts[0]);
+   }
+   if(path==='/v1/blobs/status'){const digest=q.get('digest'),bytes=blobs.get(digest);return json({digest,size:bytes.length,ready:true,parts:[{part:0,checksum:digest}]});}
+   if(path==='/v1/blobs/chunk'){const digest=q.get('digest');stats.downloads.push(digest);return new Response(blobs.get(digest));}
+   throw Error('unimplemented transport '+path);
+ };
+ const services=[];const open=()=>{const s=new PersonalSync({home,spaceId:space.spaceId,registrations:regs,
+   endpoint:'https://fixture.invalid',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'isolated'},fetch});services.push(s);return s;};
+ t.after(()=>{for(const s of services)s.close();fs.rmSync(home,{recursive:true,force:true});});
+ return {home,space,regs,docs,stats,blobs,open,remote,getQueue,onWrite:cb=>{afterWrite=cb;},onRound:cb=>{roundBefore=cb;},onDownload:cb=>{changeBefore=cb;}};
+}
+test('manual device claims the newly selected file set has already synced before its existing remote entry is read',async t=>{
+ const f=scenario(t,2),sync=f.open();await sync.setDevice(false);await sync.run();
+ const old=sync.status();assert.equal(old.progress.complete,true);
+ const words='原本已存在的乙文件';f.remote(1,'B',words);
+ await sync.save({...old.policy,selections:[f.regs[1].selection]});
+ const unchanged=sync.status();assert.equal(f.stats.rounds,1);assert.equal(unchanged.progress.complete,true);
+ assert.equal(unchanged.lastSuccess,old.lastSuccess);assert.equal(f.docs[1].read().B,undefined);
+ await sync.run();assert.equal(f.docs[1].read().B,words);assert.equal(sync.status().progress.complete,true);
+ console.log(JSON.stringify({roundsAfterSave:1,completeBeforeNewSelectionChecked:unchanged.progress.complete,keptOldCheck:true,fileArrivedOnNextRound:true}));
+});
+test('ordinary one-time preference write failure permanently stops this live coordinator; reopening from the same Home repairs it',async t=>{
+ const f=scenario(t),sync=f.open();await sync.setDevice(false);
+ const file=join(f.home,'sync','device.json'),previous=fs.readFileSync(file,'utf8');const orig=fs.renameSync;
+ const fault=t.mock.method(fs,'renameSync',(a,b)=>{if(b===file)throw Object.assign(Error('one temporary disk write failure'),{code:'EIO'});return orig(a,b);});
+ try{await assert.rejects(sync.setDevice(true),/temporary disk/);}finally{fault.mock.restore();}
+ assert.equal(fs.readFileSync(file,'utf8'),previous);assert.throws(()=>sync.status(),{code:'sync_replication.sync_scope'});
+ await assert.rejects(sync.setDevice(false),{code:'sync_replication.sync_scope'});
+ sync.close();const reopened=f.open();assert.equal(reopened.status().device.automatic,false);
+ await reopened.run();assert.equal(reopened.status().error,null);
+ console.log(JSON.stringify({preferenceUnchanged:true,healthyDiskRetry:'sync_replication.sync_scope',reopenedDevice:false,reopenedRunSucceeded:true}));
+});
+test('the same round runs prepareUploads against the previous owner file and receives the incoming edit afterwards',async t=>{
+ const f=scenario(t),s=f.open(),seen=[];
+ f.remote(0,'work','收到的新正文');
+ f.regs[0].prepareUploads=async()=>{seen.push(f.docs[0].read().work??null);return [];};
+ await s.run();assert.equal(s.status().error,null);assert.deepEqual(seen,[null]);assert.equal(f.docs[0].read().work,'收到的新正文');
+ await s.run();assert.deepEqual(seen,[null,'收到的新正文']);
+ console.log(JSON.stringify({firstPreparationSaw:seen[0],secondPreparationSaw:seen[1],persistedAfterFirstRound:'收到的新正文'}));
+});
+test('a second same-round save preserves ordinary words while an empty string remains distinct from a deletion',async t=>{
+ const f=scenario(t),s=f.open(),doc=f.docs[0];let changed=false;
+ doc.update(d=>{d.note='甲  原话\n一';d.empty='';});
+ f.onWrite(()=>{if(!changed){changed=true;doc.update(d=>{d.note='乙  原话\n二';});}});
+ await s.run();assert.equal(s.status().error,null);assert.deepEqual(f.stats.writes.filter(x=>x.key==='note').map(x=>x.value),['甲  原话\n一','乙  原话\n二']);
+ assert.equal(doc.read().empty,'');doc.update(d=>{delete d.empty;});await s.run();
+ assert.deepEqual(f.stats.writes.filter(x=>x.key==='empty').map(x=>x.value),['',null]);assert.ok(!Object.hasOwn(doc.read(),'empty'));
+ const reread=f.open();assert.equal(reread.status().collections[0].pending,0);assert.equal(doc.read().note,'乙  原话\n二');
+ console.log(JSON.stringify({frozenWrites:['first','second'],emptyThenDeleted:['',null],pendingAfterReopen:0}));
+});
+test('explicit retry deletes cached verified chunks after its finite request window, while ordinary rounds resume the same 40-version asset',async t=>{
+ const f=scenario(t),reg=f.regs[0],ns=syncNamespace(reg.selection),key=JSON.stringify(['p','artifact','work']);
+ const codec=createArtifactSyncContent(f.space.spaceId);reg.content=codec;
+ const versions=Array.from({length:40},(_,i)=>({artifact_id:'work',version:i+1,artifact_type_id:'plain.text',payload:{text:i===0?'大'.repeat(23000):'原文  '+i+'\n下一行'}}));
+ const value={project:{id:'p'},artifact:{format:1,spaceId:f.space.spaceId,projectId:'p',identity:{artifact_id:'work'},versions}};
+ const encoded=codec.encode(key,value);assert.equal(encoded.blobs.length,40);
+ for(const source of encoded.blobs)f.blobs.set(source.digest,source.bytes);
+ f.remote(0,key,encoded.value,{attachments:encoded.blobs.map(({digest,size})=>({digest,size}))});
+ const count=()=>{const path=join(f.home,'sync','staging','v1');return fs.existsSync(path)?fs.readdirSync(path,{recursive:true}).filter(p=>p.endsWith('/0')).length:0;};
+ const sync=f.open();await sync.run();assert.equal(sync.status().collections[0].failures.length,1);
+ const first=count();assert.equal(first,16);assert.equal(f.docs[0].read()[key],undefined);
+ const runRetry=async()=>{await assert.rejects(sync.retryItem(ns,key,'download'),e=>e.details?.sync_resume===true);assert.equal(sync.status().collections[0].failures.length,1);return count();};
+ const afterFirstRetry=await runRetry(),beforeRepeat=f.stats.downloads.length,afterSecondRetry=await runRetry();assert.equal(afterFirstRetry,0);assert.equal(afterSecondRetry,0);
+ assert.equal(f.stats.downloads.length-beforeRepeat,16);
+ const rerequested=f.stats.downloads.slice(beforeRepeat).every(d=>f.stats.downloads.slice(0,beforeRepeat).includes(d));assert.equal(rerequested,true);
+ sync.close();const next=f.open(),stages=[];for(let i=0;i<3;i++){await next.run();stages.push(count());}
+ assert.deepEqual(stages,[16,32,0]);assert.equal(next.status().error,null);
+ assert.deepEqual(f.docs[0].read()[key].artifact.versions.map(v=>v.payload),versions.map(v=>v.payload));
+ console.log(JSON.stringify({verifiedBeforeRetry:first,afterExplicitRetries:[afterFirstRetry,afterSecondRetry],all16Rerequested:rerequested,ordinaryRounds:stages,restoredVersions:versions.length}));
+});
+test('a lagging head preserves the local edit, and a late normal download after stopping does not reach the closed owner',async t=>{
+ const f=scenario(t),s=f.open(),doc=f.docs[0];f.remote(0,'note','先收到的版本');await s.run();
+ assert.equal(doc.read().note,'先收到的版本');doc.update(d=>{d.note='尚未发送的新版本';});
+ const history=f.getQueue(0),snapshot=history.splice(0,history.length);await s.run();
+ assert.match(s.status().error,/回退/);assert.equal(s.status().collections[0].pending,1);assert.equal(f.stats.writes.length,0);assert.equal(doc.read().note,'尚未发送的新版本');
+ history.push(...snapshot);f.remote(0,'new','迟到的另一份正文');const started=Promise.withResolvers(),resume=Promise.withResolvers();
+ f.onDownload(async()=>{started.resolve();await resume.promise;});const inflight=s.run();await started.promise;
+ await s.setDevice(false);await inflight;assert.equal(doc.read().new,undefined);resume.resolve();await new Promise(r=>setImmediate(r));assert.equal(doc.read().new,undefined);
+ s.close();const fresh=f.open();f.onDownload(null);await fresh.run();assert.equal(doc.read().new,'迟到的另一份正文');assert.equal(doc.read().note,'尚未发送的新版本');assert.equal(fresh.status().collections[0].pending,0);
+ console.log(JSON.stringify({rewoundHead:'kept pending and original',lateResponseAppliedAfterStop:false,updatedAfterReopen:true}));
+});
+test('disabling automatic mode after an offline check clears the error and marks unchecked remote work complete',async t=>{
+ const f=scenario(t),s=f.open();await s.setDevice(true);await s.run();const prior=s.status().lastSuccess;
+ f.remote(0,'extra','新的远端编辑');f.onRound(()=>{throw Error('ordinary offline');});await s.run();
+ assert.equal(s.status().progress.complete,false);assert.ok(s.status().error);
+ await s.setDevice(false);const misleading=s.status();assert.equal(misleading.error,null);assert.equal(misleading.progress.complete,true);assert.equal(misleading.lastSuccess,prior);assert.equal(f.docs[0].read().extra,undefined);
+ f.onRound(null);await s.run();assert.equal(f.docs[0].read().extra,'新的远端编辑');
+ console.log(JSON.stringify({beforeSavingDevice:'offline incomplete',afterSavingDevice:'complete',newContentStillAbsent:true,manualRunRestored:true}));
+});

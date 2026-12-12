@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import {readdir,mkdir,mkdtemp,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
+const pick=p=>import(pathToFileURL(resolve(p)));
+const {DEMO_PROJECT_ID,MolisWorkLocalHost,molisWorkHostProjectReference,seedDemoBoard}=await pick('apps/local-host/dist/index.js');
+const {SKILLS_PERMISSIONS,skillCatalogActions}=await pick('packages/contracts/dist/services/skills.js');
+const {caller}=await pick('tests/fixtures/installed-package-host.ts');
+const {packSystemPack}=await pick('tooling/plugin-cli/src/pack-bundled.ts');
+const src=resolve('plugins/content/planning-methods'), id=JSON.parse(await readFile(join(src,'pack-content.json'))).plugin_uuid;
+const temp=await mkdtemp(join(tmpdir(),'mwa-contentall-')), home=join(temp,'home'), packed=join(temp,'system-skills');
+await mkdir(home);await packSystemPack(src,packed);
+const h=new MolisWorkLocalHost({homeDirectory:home,systemSkillsDirectory:packed,completeText:null});
+try {
+ const databasePath=join(home,'project.sqlite');seedDemoBoard(databasePath);
+ const c=h.actionClient(molisWorkHostProjectReference({databasePath,projectId:DEMO_PROJECT_ID}));
+ const ids=(await readdir(join(src,'skills'))).sort();
+ const languages={};
+ for(const locale of ['zh','en','ja']){
+  const actor={...caller,permissions:SKILLS_PERMISSIONS,locale,audience:'agent',skill_round:{consumer:'assistant',named:[]}};
+  const entries=(await c.invoke(actor,skillCatalogActions.list,{})).skills.filter(e=>e.pack.plugin_id===id);
+  const rows=ids.map(v=>entries.find(e=>e.ref.skill_id===v));assert.equal(rows.filter(Boolean).length,ids.length);
+  const hashes=[],names=[],picker=t=>createHash('sha256').update(t).digest('hex');
+  for(let i=0;i<rows.length;i+=7){
+    const section=rows.slice(i,i+7),refs=section.map(v=>v.ref);
+    const result=await c.invoke({...actor,skill_round:{consumer:'assistant',named:refs}},skillCatalogActions.readBodies,{refs});
+    for(let j=0;j<section.length;j++){
+     const row=result.results[j];assert.equal(row.ok,true);assert.equal(row.ref.skill_id,section[j].ref.skill_id);
+     hashes.push(picker(row.body));names.push(section[j].name);
+    }
+  }
+  languages[locale]={hashes,names};
+  console.log(JSON.stringify({locale,total:hashes.length,uniqueBodies:new Set(hashes).size,firstName:names[0],lastName:names.at(-1)}));
+ }
+ const en=languages.en.hashes,zh=languages.zh.hashes,ja=languages.ja.hashes;
+ assert.equal(ids.length,37);assert.equal(new Set(en).size,37);assert.deepEqual(ja,zh);
+ assert.ok(en.every((v,i)=>v!==zh[i]));
+ console.log(JSON.stringify({checked:ids.length,englishDifferent:en.filter((v,i)=>v!==zh[i]).length,japaneseIdenticalToChinese:ja.filter((v,i)=>v===zh[i]).length,cloudModels:0}));
+}finally{await h.close();}
+

@@ -1,0 +1,20 @@
+from pathlib import Path
+from collections import Counter
+import re, subprocess, json, hashlib
+base=Path.cwd()
+tracked=set(subprocess.check_output(["git","ls-tree","-r","--name-only","HEAD"]).decode().splitlines())
+files=sorted(p for p in tracked if p.startswith("docs/system/security-invariants/") and p.endswith(".md"))
+pattern=r"`((?:apps|packages|modules|horizontal|plugins|scripts|server|tests|docs|specs)/[^\s`?*{}<>|]+?\.(?:tsx?|mts|mjs|rs|sql|md|json))`"
+found=[]
+for f in files:
+    for row in Path(f).read_text().splitlines():
+        if row.startswith("| S-"):
+            found.extend((f,s) for s in re.findall(pattern,row))
+print(json.dumps(dict(files=len(files),literals=len(found),distinct=len(set(p for _,p in found)),missing=[r for r in found if r[1] not in tracked]),ensure_ascii=False))
+prov=next(Path("vendor/prologue-sdk").glob("*.provenance.json"))
+p=json.loads(prov.read_text())
+tar=prov.parent/p["artifact"]["file"]
+digest=hashlib.sha256(tar.read_bytes()).hexdigest()
+doc=Path("docs/system/security-invariants/S-38.md").read_text()
+print(json.dumps(dict(vendor_source=p["source"]["commit"],doc_source=sorted(set(re.findall(r"/blob/([0-9a-f]{40})/",doc))),package=str(tar),bytes=tar.stat().st_size,sha256=digest,verified=digest==p["artifact"]["sha256"])))
+

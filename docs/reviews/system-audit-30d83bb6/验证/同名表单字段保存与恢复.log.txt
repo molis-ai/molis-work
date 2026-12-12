@@ -1,0 +1,63 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"names":["member-1","member-2"],"observed":["赵一","周二"],"kept":[true,true]}
+{"names":["member","member"],"observed":["周二","周二"],"kept":[true,true]}
+✖ 作者使用两个文本字段保存不同的参与者，重建页面后的两份原文仍应独立 (3.119625ms)
+✔ formDraft puts a kept draft back only into fields still as the page drew them, and says so in one line (29.048792ms)
+✔ formDraft drops the draft when the form is submitted or cancelled (0.426041ms)
+✔ formDraft takes the kept mark off while the latest save failed, and puts it back when one holds (0.210459ms)
+✔ two forms' drafts do not mix: each key gets back only its own fields (17.886541ms)
+✔ formDraft keeps only typed text: nothing for a form put back as drawn, never a search box, password, check box or read-only field (0.301333ms)
+✔ a form the page draws again keeps its draft: fields are found afresh, put back with an input event, and marked again (18.565084ms)
+✔ putting a draft back keeps when it was written, and never overwrites words typed while it was on its way (15.158041ms)
+✔ two views of one page never write over each other unseen: a change of a list is made again on the other's, typed text waits for retry (14.891208ms)
+✔ a change made again on another view's value stops after three tries in a row and counts as not saved (16.167917ms)
+✔ a draft left out when putting one back is not written over unseen, and taking a draft away leaves another view's (14.456375ms)
+✔ DraftStore: two changes of one key at once each build on the one before, and a write made while the key is read wins (0.127875ms)
+✔ DraftStore: a read that failed is tried again by retry and never counts as unsaved; a failed write keeps its value for retry (13.961833ms)
+✔ DraftStore: update can undo a change that was not saved, unless a later edit replaced it, and the next write builds on what is kept (0.426333ms)
+✔ DraftStore: typing while the kept draft is still being read builds on what the read finds: saved, no change elsewhere (16.106333ms)
+✔ DraftStore: two stores on one key, each changing it twice in a row, keep all four changes (13.892708ms)
+✔ DraftStore: a store that never asked for a key takes it to hold nothing, so it does not write over another store's value; its retry does (14.10025ms)
+✔ DraftStore: a write built on an earlier one that failed gives that failure's reason, not a change elsewhere (17.036458ms)
+✔ page drafts without the page's words (outside Workbench) give the key instead of throwing (0.070084ms)
+✔ formDraft for a record opened again keeps the first baseline, even drawn with the kept words as its default, until clear (0.289167ms)
+✔ formDraft never rejects: an unreadable draft or one of another shape gives nothing back, a failed clear goes on (0.237791ms)
+✔ page drafts with no `t`, or a `t` without `text`, still redo an update and put a draft back, with the key for the words (0.27525ms)
+✔ DraftStore: while the read of a key hangs, writes wait unsent and show as saving and not yet saved (0.115833ms)
+✔ DraftStore: a key whose base is unknown is still handed over as a swap, which never writes over another view's text (14.835708ms)
+✔ saveOnDraftFlush saves at once when the platform flushes, hands that save to waitUntil settled either way, and stops with its signal (0.225459ms)
+✔ DraftStore.#put ABA race: a late failure of write #1 ('A') after write #2 ('B') and write #3 ('A') does not corrupt write #3's base (0.08125ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 25
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 545.897333
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-drafts69.mjs:18:1
+✖ 作者使用两个文本字段保存不同的参与者，重建页面后的两份原文仍应独立 (3.119625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   '赵一',
+      '周二',
+  +   '周二'
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-drafts69.mjs:30:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '周二', '周二' ],
+    expected: [ '赵一', '周二' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

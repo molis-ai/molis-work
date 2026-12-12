@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {resolve,join} from "node:path";
+import {pathToFileURL} from "node:url";
+const entry=pathToFileURL(resolve("plugins/native/workflows/dist/index.js")).href;
+const {WorkflowsStore,WORKFLOWS_DATABASE,ownWorkflowsStores,createWorkflowsActionHandlers,workflowsActions:w,directHandoffLink}=await import(entry);
+const dbpath=join(process.env.MOLIS_WORK_HOME,"workflow.db");
+const db=new DatabaseSync(dbpath); db.exec(WORKFLOWS_DATABASE.schema);
+let queries=0;
+const store=new WorkflowsStore({all:(s,p=[])=>{queries++;return db.prepare(s).all(...p)},get:(s,p=[])=>{queries++;return db.prepare(s).get(...p)},run:(s,p=[])=>db.prepare(s).run(...p)},"lab");
+const stations=["feed","pages"].map(plugin=>({plugin,label:plugin,icon:"x",supported:true,receives:true,can_start_blank:false}));
+const original="甲🙂\n\n\n\n乙", received=[];
+const content={stations:async()=>stations,resolveStation:async station=>({...station,content:{provider_id:station.plugin,actions:Object.fromEntries(["list","read","receive"].map(k=>[k,{capability_id:station.plugin+"."+k}]))}}),read:async()=>({title:"原题",body:original}),receive:async(plugin,payload)=>{received.push(payload.body);return {plugin,item_id:"next",title:payload.title}}};
+const imp=p=>import(pathToFileURL(resolve(p)));
+const {normalizeCriteria}=await imp("modules/judgment-rules/dist/record-rules.js");
+const {ruleFunctionAction}=await imp("modules/judgment-rules/dist/actions.js");
+const criteria=normalizeCriteria("choice",Array.from({length:9},(_,i)=>({key:"option_"+i,description:"业务分支 "+i})),true);
+const rule=ruleFunctionAction({function_key:"nine_choices",name:"九种去向",instructions:"选一个",primitive:"choice",criteria,subject_kinds:[],scene_map:{},action_map:{}});
+const ruleView={...rule,availability:{available:true},provider:{provider_id:"system.functions",title:"判断"}};
+let verdict="option_8";
+const handlers=createWorkflowsActionHandlers("lab",{...ownWorkflowsStores(f=>f(store)),content:()=>content,textModel:()=>({available:false}),actions:()=>({discover:async()=>[ruleView],invoke:async()=>({status:"ok",function_key:"nine_choices",data:{choice:verdict},confidence:1})})});
+const actor={actor_id:"test",project_id:"lab",audience:"user",principal:{kind:"human",entry:"workbench"},permissions:["workflows:read","workflows:write"],beforeEffect:async()=>{}};
+const call=(d,i)=>handlers.find(h=>h.capability_id===d.capability_id).handle(actor,i);
+try{
+ const chain={stations:stations.map(({plugin})=>({plugin})),links:[directHandoffLink()]};
+ const {workflow}=await call(w.create,{title:"原始标题",chain});
+ const id=workflow.workflow_id;
+ const {workflow:a}=await call(w.get,{id}); const {workflow:b}=await call(w.get,{id});
+ await call(w.update,{id,revision:a.revision,title:"新标题"});
+ let code;try{await call(w.update,{id,revision:b.revision,chain:{stations:[],links:[]}})}catch(e){code=e.code}
+ const {workflow:after}=await call(w.get,{id});assert.equal(code,"workflows.conflict");assert.equal(after.title,"新标题");assert.equal(after.stations.length,2);
+ console.log(JSON.stringify({initial:a.revision,afterTitle:after.revision,chainSave:code,reloadedTitle:after.title,reloadedStations:after.stations.length}));
+ const {instance}=await call(w.start,{id,item_id:"source"});await call(w.continue,{id:instance.instance_id});
+ const reopened=new DatabaseSync(dbpath,{readOnly:true});const [first]=JSON.parse(reopened.prepare("SELECT steps_json FROM instances WHERE instance_id=?").get(instance.instance_id).steps_json);reopened.close();
+ assert.equal(first.handoff.input.body,original);assert.equal(first.handoff.output.body,"甲🙂\n\n乙");assert.deepEqual(received,[first.handoff.output.body]);console.log(JSON.stringify({input:first.handoff.input.body,output:first.handoff.output.body,received}));
+ for(let i=1;i<40;i++) store.create({title:"计数"+i,chain:{stations:[],links:[]}});
+ for(const size of [1,8,32]){queries=0;const page=store.listPage({page_size:size});assert.equal(page.items.length,size);assert.equal(queries,1+size);console.log(JSON.stringify({size,queries,more:!!page.next_cursor}));}
+ const {items:rules}=await call(w.judgments,{});const offered=rules[0];const ref=offered.ref;
+ assert.equal(offered.choices.length,9);
+ const {workflow:nine}=await call(w.create,{title:"九个都放行",chain:{...chain,links:[{kind:"judgment",judgment:ref,pass:offered.choices}]}});
+ const {workflow:again}=await call(w.get,{id:nine.workflow_id});assert.equal(again.links[0].pass.length,8);
+ for(const k of ["option_8","option_7"]){verdict=k;const {instance:r}=await call(w.start,{id:nine.workflow_id,item_id:"source"});const done=(await call(w.continue,{id:r.instance_id})).instance;
+ const again=store.instance(r.instance_id);assert.equal(again.status,k==="option_8"?"stopped":"done");console.log(JSON.stringify({directory:offered.choices.length,selected:offered.choices.length,stored:nine.links[0].pass.length,choice:k,result:again.status}));}
+ for(const n of [12,13]){let result;try{const x=await call(w.create,{title:"重复同一合法站点",chain:{stations:Array.from({length:n},()=>({plugin:"pages"}))}}); result=x.workflow.stations.length;}catch(e){result=e.code}assert.equal(result,n===12?12:"workflows.invalid"); console.log(JSON.stringify({stations:n,result}));}
+}finally{db.close()}
+

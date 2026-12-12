@@ -1,0 +1,24 @@
+{"initial":"anthropic-messages","start":"","same":{"value":"anthropic-messages","events":[["input","anthropic-messages"],["change","anthropic-messages"]],"notice":"workbench.settings-models.unsaved-changes"},"different":{"value":"openai-chat-completions","events":[["input","openai-chat-completions"],["change","openai-chat-completions"]],"notice":"workbench.settings-models.unsaved-changes"}}
+✖ shared select on an unchanged and a changed model provider option (1043.07925ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 162162.327125
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-stage54-select.mjs:9:1
+✖ shared select on an unchanged and a changed model provider option (1043.07925ms)
+  Error [AggregateError]: Test Home cleanup failed
+      at TestContext.<anonymous> (<AUDIT_TREE>/tests/fixtures/test-home.ts:178:32)
+      at async TestHook.run (node:internal/test_runner/test:1208:7)
+      at async Test.runHook (node:internal/test_runner/test:1117:9)
+      at async after (node:internal/test_runner/test:1159:9)
+      at async Test.run (node:internal/test_runner/test:1227:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    [errors]: [ [Error: ENOTEMPTY: directory not empty, rmdir '<TMPDIR>/molis-test-home-BYLtPC/chrome-profile/Default/Service Worker/ScriptCache'] ]
+  }

@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const {createIsolatedPluginHarness}=await import(pathToFileURL(resolve('packages/test-kit/dist/index.js')));
+const {resolveAction,requireResolvedAction}=await import(pathToFileURL(resolve('packages/kernel/dist/index.js')));
+const unnamed={capability_id:'review.calendar.read'};
+function fixture(id) {
+  const provider={provider_id:id,title:id,kind:'plugin',project_id:'p'};
+  const action={title:'Calendar',description:'Read ordinary calendar',effect:'read',audiences:['user'],permissions:[],input_schema:{type:'object'},output_schema:{type:'object'}};
+  return {id,actions:[{...unnamed,operation:'query',provider_id:id,provider,availability:{available:true},action}],invoke:()=>id};
+}
+test('a harmless two-provider read routes by registration order in the isolated harness only',async()=>{
+  const context={project_id:'p',principal:{kind:'human',entry:'workbench'},actor_id:'person',audience:'user',permissions:[]};
+  for(const order of [['left','right'],['right','left']]){
+    const plugins=order.map(fixture);
+    const h=createIsolatedPluginHarness({plugins,defaultCaller:context});
+    const registry={candidates:()=>plugins.map(p=>({capability_id:unnamed.capability_id,action_provider:p.actions[0].provider,action:p.actions[0].action}))};
+    assert.throws(()=>requireResolvedAction(resolveAction(registry,context,unnamed)),{code:'actions.provider_ambiguous'});
+    await assert.rejects(h.boundActions.discoverOne(unnamed),{code:'actions.provider_ambiguous'});
+    assert.equal(await h.boundActions.invoke(unnamed,{}),order[0]);
+    const exact={...unnamed,provider_id:'right'};
+    assert.equal(requireResolvedAction(resolveAction(registry,context,exact)).action_provider.provider_id,'right');
+    assert.equal(await h.boundActions.invoke(exact,{}),'right');
+    console.log(JSON.stringify({order,harnessUnnamed:order[0],productionUnnamed:'actions.provider_ambiguous',exact:'right'}));
+  }
+});

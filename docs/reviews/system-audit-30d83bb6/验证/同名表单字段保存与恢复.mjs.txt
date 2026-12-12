@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+const pkg=JSON.parse(readFileSync('packages/plugin-sdk/package.json','utf8'));
+const {DraftStore,formDraft}=await import(pathToFileURL(resolve('packages/plugin-sdk',pkg.exports['./page-drafts'].import)));
+class Field {
+ tagName='INPUT';type='text';value='';readOnly=false;disabled=false;
+ constructor(name){this.name=name}
+ toggleAttribute(k,v){this.kept=v}
+ dispatchEvent(){return true}
+}
+class Form extends EventTarget{
+ constructor(names){super();this.fields=names.map(k=>new Field(k))}
+ querySelectorAll(){return this.fields}
+}
+test('作者使用两个文本字段保存不同的参与者，重建页面后的两份原文仍应独立',async()=>{
+ for(const same of [false,true]){
+  const values=new Map();
+  const storage={read:async k=>values.get(k)??null,compareAndSwap:async(k,old,v)=>{if((values.get(k)??null)!==old)return false;if(v===null)values.delete(k);else values.set(k,v);return true}};
+  const names=same?['member','member']:['member-1','member-2'], f=new Form(names);
+  const d=new DraftStore(storage), draft=formDraft(d,'signup',f);
+  f.fields[0].value='赵一';f.fields[1].value='周二';draft.save();
+  await d.entry('form-draft:signup').saved;draft.stop();
+  const second=new Form(names), resumed=formDraft(new DraftStore(storage),'signup',second);
+  assert.ok(await resumed.restore());resumed.stop();
+  const observed=second.fields.map(x=>x.value);
+  console.log(JSON.stringify({names,observed,kept:f.fields.map(x=>x.kept)}));
+  assert.deepEqual(observed,['赵一','周二']);
+ }
+});

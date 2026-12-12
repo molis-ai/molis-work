@@ -1,0 +1,35 @@
+# coding: utf-8
+from pathlib import Path
+import re,hashlib,csv,sys
+from collections import Counter
+w=Path.cwd();cache=Path(sys.argv[1]);out=Path(sys.argv[2])
+def lock(path):
+ raw=path.read_text()
+ lines=raw.split('[[package]]')
+ assert lines[0].splitlines()[-2:] == ['version = 4','']
+ rows={}
+ for stanza in lines[1:]:
+  vals=dict(re.findall(r'^([A-Za-z_]+) = "([^"]+)"$',stanza,re.M))
+  match=re.search(r'(?s)dependencies = \[(.*?)\]',stanza);deps=re.findall(r'"([^"]+)"',match[1]) if match else []
+  knownstanza=re.sub(r'(?s)dependencies = \[.*?\]|(?m:^[a-z_]+ = "[^"]+"$)','',stanza)
+  assert not knownstanza.strip() and set(vals)<=set(['name','version','source','checksum'])
+  key=(vals['name'],vals['version'])
+  assert key not in rows
+  if 'source'in vals:assert vals['source']=='registry+https://github.com/rust-lang/crates.io-index' and re.fullmatch(r'[a-f0-9]{64}',vals['checksum'])
+  rows[key]=(vals,deps)
+ return rows
+a=lock(w/'server/Cargo.lock');b=lock(w/'apps/sync-worker/Cargo.lock')
+assert all(b.get(k)==v for k,v in a.items())
+assert len(b)==len(a)+1
+stats=Counter()
+with out.open('w') as f:
+ table=csv.writer(f,delimiter='\t',lineterminator='\n');table.writerow(['包','版本','服务锁','入口锁','依赖','注册来源','登记 SHA256','本次取回的 .crate'])
+ for (p,v),(row,deps) in sorted(b.items()):
+  q=f'{p}-{v}.crate';files=list(cache.glob('cargo/registry/cache/*/'+q));status='路径包'
+  if 'checksum' in row:
+   status='本机未下载'
+   if files:
+    assert hashlib.sha256(files[0].read_bytes()).hexdigest()==row['checksum'];status='SHA256 相符'
+  stats[status]+=1;table.writerow([p,v,'是' if (p,v) in a else '否','是',','.join(deps),row.get('source','本仓'),row.get('checksum',''),status])
+  print(p,v,','.join(deps),status)
+print('SERVER',len(a),'WORKER',len(b),'下载核对',dict(stats))

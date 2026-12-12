@@ -1,0 +1,12 @@
+from pathlib import Path
+import subprocess,re
+rev = '30d83bb6d8d9f54885dd7d20f3117787511968e1'
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==rev
+paths=set(subprocess.check_output(['git','-c','core.quotepath=false','ls-tree','-rz','--name-only',rev]).decode().strip('\0').split('\0'))
+docs=sorted(p for p in paths if p.startswith('docs/system/security-invariants/') and p.endswith('.md'))
+source=re.compile(r'`((?:apps|packages|horizontal|modules|plugins|scripts|tooling|tests|specs|skills|docs|server|vendor)/[\w./-]+\.(?:tsx?|m?js|json|rs|swift|md|toml|ya?ml))`')
+matches=[(p,n,t) for p in docs for n,l in enumerate(Path(p).read_text().splitlines(),1) for t in source.findall(l)]
+missing=[r for r in matches if r[2] not in paths]
+print('SHA',rev,'文档',len(docs),'完整反引号文件路径出现',len(matches),'独立目标',len(set(t for _,_,t in matches)),'缺文件',len(missing))
+for row in missing: print(*row,sep='\t')
+

@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+const mod = p => import(pathToFileURL(resolve(p)).href);
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const { memoryServiceHome } = await mod('tests/fixtures/memory-service-home.ts');
+const { LOCAL_PERSON_ACTOR_ID } = await mod('packages/contracts/dist/platform/actions.js');
+test('本人记忆正文超过旧规格的 400 字后能否逐字读回', async t => {
+  const person = { actor_id:LOCAL_PERSON_ACTOR_ID, project_id:'project-a',consumer:'ui',person:true };
+  const kit=await memoryServiceHome(t,{projects:['project-a']});
+  let service = await kit.open();
+  const originals = [400,401,1501].map((len,i) => '記'.repeat(len-2)+'。'+i);
+  for (const text of originals) {
+    const result = await service.write(person,{scope:'project',text,kind:'fact'});
+    assert.equal(result.memory.text,text);
+  }
+  await kit.close();
+  service=await kit.open();
+  const recovered=(await service.list(person,{scope:'project'})).items.map(i=>i.text);
+  for(const text of originals) assert.ok(recovered.includes(text));
+  console.log('SQLite 与 SDK 重开后逐字相同',JSON.stringify(originals.map(s=>s.length)));
+});

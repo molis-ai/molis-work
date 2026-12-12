@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ decision 91: the passage placed in a field is whole; one the field does not take is named, never cut (4.902834ms)
+✔ RAC-2429 a request_id maxLength under 160 cuts the request id to that many characters (4.658625ms)
+✔ SLIM-20-L1 RAC-2168 the draft retains every selected passage (2.221042ms)
+✔ LOGIC-05 a failed save keeps the answers until the questions are actually stored (10.682625ms)
+✔ RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode characters and past it (5.490542ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1693.621709

@@ -1,0 +1,50 @@
+cwd <AUDIT_TREE> 
+HEAD 30d83bb6d8d9f54885dd7d20f3117787511968e1 
+command <TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node <TMPDIR>/mwa-form-cases.mjs
+在旧题页填完后：提交快照 目的城市 ；改题前答卷快照 出发城市 ；CSV 表头 ﻿request_id,提交时间,来源,目的城市
+移动读取与源移除之间正常收答，已给收据的答卷只在源移除前存在；两库剩余份数 0 2
+普通多行回答在存储和 CSV 完整；收集中重试同一收据，停止收集后同次重试被拒，记录仍为 1。
+本人可在关闭后导入离线文件，原文件重新导入跳过；独立 HTML 标记 ja。
+显示层复验：单份文本答卷显示 上午读书、下午看展 ；同题由文本改评分之后，统计字段出现 NaN；原回答仍在。
+稳定题号长度 80、81 的两份普通表单都能本地保存，复制/同步共用的源验证器分别接受、拒绝。
+同一补问在第一份生成落库前重试，两次结构化调用均获准并各追加一题；完成后再次串行重试被拒。
+通过真实中英日出厂词包生成离线填写页并导出 CSV，三种按钮分别翻译，三次题干与中文回答一致。
+exit 0
+cwd <AUDIT_TREE> 
+HEAD 30d83bb6d8d9f54885dd7d20f3117787511968e1 
+command <TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node --import tsx --test --test-concurrency=1 tests/form-export-filenames.test.ts tests/form-draft-retry.test.ts tests/form-fillpage-answer-length.test.ts tests/form-draft-questions.test.ts
+✔ AC-09 AC-26 a request that does not say enough is asked about first, in questions the shared card draws (13.940833ms)
+✔ AC-09 AC-26 the answer is checked against the questions asked, each field on its own, and then drafting goes on with it (6.187833ms)
+✔ AC-26 access that ends after the questions are written: the call still reports them, and the answered set cannot write them twice (5.452666ms)
+✔ AC-26 B-F1 a form changed while the person answered still gets the questions, on its latest version; a made-up interaction is refused (4.640875ms)
+✔ AC-26 BP form drafted questions kept: a second follow-up after an answer is shown like the first, and earlier answers go along (4.666583ms)
+✔ hardcoding-remediation B2 the call asks for the reply's structure, and an answer that fits it drives the result (4.164ms)
+✔ AC-26 BP form drafted questions kept: a reply with nothing Form can hold writes nothing (17.336834ms)
+✔ P1-07 an answer outside the schema (json_invalid) keeps its raw text as an editable draft instead of discarding paid AI output (4.562583ms)
+✔ hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept (4.181791ms)
+✔ BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish (4.366583ms)
+✔ LOGIC-05 questions the form cannot store leave the answers in place, so the same card can be sent again (4.456334ms)
+✔ LOGIC-05 a failed save keeps the answers until the questions are actually stored (4.8025ms)
+✔ AC-26 「AI 生成题目」 is a well-formed metered model action that waits for the model off the project's queue (0.110542ms)
+✔ RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode characters and past it (4.721042ms)
+✔ RAC-1699 the questions it asks first are cut in whole characters: a prompt to 300, a label to 120, an option's description to the 300 UTF-16 units the question rules count (4.18425ms)
+✔ B-F1 a drafted question's title and option labels are kept whole, however long, and any number of options is kept (4.898375ms)
+✔ RAC-1851 B-F1: the reason it gives for asking first is kept whole, however long (4.118583ms)
+✔ AC-26 the editor explains an unreadable follow-up in the page's language without adding a question (74.990333ms)
+✔ AC-26, QA-002: after a refused follow-up, the retry's card takes focus and can be answered, the old error is gone, and nothing is added before the answer (4.394167ms)
+✔ AC-26, QA-002: an answer sent back field by field takes back the reason an earlier answer failed with, and marks the fields on the card (2.774875ms)
+✔ AC-26, QA-002: a card that stands takes back only what the draft said, not what a save, a publication or another button left on the note line (8.025167ms)
+✔ RAC-1873 the fill page's file name keeps a title that runs past 80 UTF-16 units whole: no half character is left in it (13.255167ms)
+✔ RAC-1874 the fill page's file name is cut at 80 characters, not 80 units: a title of exactly 80 characters is kept whole (10.796208ms)
+✔ RAC-1875 the results table's file name keeps a title that runs past 80 UTF-16 units whole: no half character is left in it (4.913292ms)
+✔ RAC-1876 the results table's file name is cut at 80 characters, not 80 units: a title of exactly 80 characters is kept whole (9.470834ms)
+✔ B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole (85.161292ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6431.053916
+exit 0

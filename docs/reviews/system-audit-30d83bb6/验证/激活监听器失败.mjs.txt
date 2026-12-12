@@ -1,0 +1,18 @@
+import {pathToFileURL} from "node:url";
+import {resolve} from "node:path";
+import assert from "node:assert/strict";
+const {PluginRuntime,PluginSupervisor,MemoryPluginRuntimeRepository,NativePluginExecutor}=await import(pathToFileURL(resolve("packages/plugin-runtime/dist/index.js")).href);
+const id="6578eb98-a224-4f8f-a448-e90862bb3ece", owners={ids:new Set(),owns:()=>false,ruleKeyOwners:()=>new Map(),textPrefixOwners:()=>new Map()};
+for(const fail of [false,true]){
+ let laterCalls=0;
+ const definition={manifest:{plugin_uuid:id,name:"Local example",kind:"app",publisher:{publisher_id:"local-example"},entrypoints:[{deployment:"local",entrypoint:"./index.mjs"}],permissions:[],capabilities:{provides:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]}},async start(){return {kind:"app",views:[]}},async stop(){}};
+ const runtime=new PluginRuntime(new MemoryPluginRuntimeRepository(),new NativePluginExecutor(),{owners,inProcess:{admit:new Set([definition])}});
+ const supervisor=new PluginSupervisor(runtime);
+ const off1=supervisor.observeActivation(()=>{if(fail)throw new Error("local UI listener failed");});
+ const off2=supervisor.observeActivation(()=>{laterCalls++});
+ await supervisor.start([{definition,grants:[]}]);
+ const observed={stored:runtime.get(id).state,supervised:supervisor.state(id).status,direct:!!runtime.contribution(id),visible:!!supervisor.contribution(id),laterCalls};
+ console.log(fail?"observer failure":"control",JSON.stringify(observed));
+ assert.deepEqual(observed,{stored:"running",supervised:fail?"failed":"running",direct:true,visible:!fail,laterCalls:fail?0:1});
+ off1();off2();await runtime.stop(id);
+}

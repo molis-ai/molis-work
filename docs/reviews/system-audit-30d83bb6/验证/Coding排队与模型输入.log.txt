@@ -1,0 +1,9 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+旧按钮取消及状态确认 {"shown":"old-wait","cancelled":["new-wait"],"successorBodyStillPresent":false,"sqliteStateAfterReadFailed":"done"}
+提交文案输出约定 {"requestFields":["purpose","prompt","material"],"fencedReply":"Draft title"}
+B 目录提交草稿 {"selected":"B","differentWorkspace":"A","rounds":[1,2],"includedA":true,"includedB":true}
+裁剪后实际轮次 {"directory":"same","label":[1,2],"materialHas1":false,"materialHas2":true}
+数量与宿主硬边界 {"availableAppliedRounds":7,"selected":[2,3,4,5,6,7],"oversizedDispatched":false}
+本人首条请求 {"marked":["is-material"],"fullTextRetained":true}
+同名模型切换 {"chosen":"B/same","active":"A/same","sameIdControl":false,"differentIdControl":true}
+重命名输入和切页 {"compositionEnterPatches":1,"openSessionAtReply":"B","headerAfterReply":"新名称","reopened":["A"]}

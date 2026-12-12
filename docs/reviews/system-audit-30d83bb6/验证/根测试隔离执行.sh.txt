@@ -1,0 +1,6 @@
+set -eu
+cd <AUDIT_TREE>
+bin=<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin
+fresh=$(mktemp -d <TMPDIR>/mwa-rootcasesfinish-run.XXXXXX)
+mkdir -p "$fresh/home" "$fresh/molis"
+env HOME="$fresh/home" MOLIS_WORK_HOME="$fresh/molis" PATH="$bin:$PATH" "$bin/node" scripts/machine-slot.mjs run test --label rootcases-behavior -- "$bin/node" "$@"

@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+1 个无循环别名，找到指定可执行文件 true
+8 个无循环别名，找到指定可执行文件 true
+9 个无循环别名，找到指定可执行文件 false

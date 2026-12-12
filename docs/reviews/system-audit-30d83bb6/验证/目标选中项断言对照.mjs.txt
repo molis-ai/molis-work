@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const local = f=>import(pathToFileURL(resolve(f)));
+const {renderMolisWorkWeb} = await local("tests/workbench-renderer-fixture.ts");
+const {pluginDocument} = await local("tests/fixtures/plugin-documents.ts");
+const {runWithLocale} = await local("apps/local-host/dist/index.js");
+const original=JSON.parse(readFileSync("tests/fixtures/goals-page-golden/view.json","utf8"));
+const project={project_id:"golden",display_name:"Golden project"};
+const view={...original,project,projects:[project],route_prefix:"/projects/golden",demo:false,shown_plugins:["goals"],enabled_plugins:["goals"]};
+for(const wanted of ["V1","DECIDE",undefined]){
+  const doc=pluginDocument(runWithLocale("zh",()=>renderMolisWorkWeb(view,wanted,false,false,"golden-control-token")),"goals");
+  const seen=["V1","DECIDE"].map(id=>doc.includes('data-goal-id="'+id+'"'));
+  const detail=[...new Set(Array.from(doc.matchAll(/data-goal-view="([^"]+)"/gu),m=>m[1]))];
+  console.log(JSON.stringify({requested:wanted??null,listAssertions:seen,actualDocument:detail})); assert.deepEqual(seen,[true,true]);
+  if(wanted) assert.deepEqual(detail,[wanted]);
+}

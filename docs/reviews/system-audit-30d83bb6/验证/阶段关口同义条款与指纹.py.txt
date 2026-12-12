@@ -1,0 +1,30 @@
+import json, sys, unittest
+from pathlib import Path
+sys.path.insert(0,str(Path.cwd()/'tooling/roadmap-panorama'))
+from test_dependencies import RoadmapSync
+from roadmap import fingerprint
+class Gate(unittest.TestCase):
+    def setUp(self):
+        self.fx=RoadmapSync()
+        self.fx.setUp()
+        self.addCleanup(self.fx.doCleanups)
+        self.fx.batch('201',[('1','无')])
+        self.fx.batch('90',[('1','仅在原条件下等待')])
+        self.fx.review['groups']['90']=['1']
+        self.fx.review['exceptions']['90']=fingerprint('batch-90-item-1\n仅在原条件下等待')
+        self.fx.review['gates']={'90':fingerprint('')}
+        (self.fx.gen/'reviewed-inputs.json').write_text(json.dumps(self.fx.review))
+    def read(self,line):
+        target=self.fx.source/'batches/90.md'
+        target.write_text(target.read_text().replace('| 交付项 |',line+'\n| 交付项 |',1))
+        row=self.fx.build()['90']
+        print(json.dumps({'line':line,'review':row.get('dependencyReview'),'deps':row['deps']},ensure_ascii=False),flush=True)
+        return row.get('dependencyReview','')
+    def test_plain(self):
+        self.assertFalse(self.read(''))
+    def test_keyword(self):
+        self.assertIn('关口',self.read('- **排期补充**：关口须取得第二台设备实测回执。'))
+    def test_same_obligation(self):
+        self.assertTrue(self.read('- **排期补充**：必须取得第二台设备实测回执。'),'新增的关口要求应进入人工复核')
+if __name__=='__main__': unittest.main(verbosity=2)
+

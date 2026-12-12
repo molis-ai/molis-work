@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+const repo='<AUDIT_TREE>';
+const source = relative => pathToFileURL(join(repo,relative)).href;
+const {pagesTestPorts}=await import(source('tests/fixtures/pages-actions.ts'));
+const {openPagesStore}=await import(source('tests/fixtures/plugin-home-stores.ts'));
+const {pagesActions}=await import(source('plugins/native/pages/dist/index.js'));
+const {MAX_BODY_CHARS,pagesBodyChars}=await import(source('plugins/native/pages/src/document.ts'));
+const {docText}=await import(source('plugins/native/pages/src/browser/dom.ts'));
+const home=await mkdtemp(join(tmpdir(),'mwa-pages-capacity-')), store=openPagesStore(home,'project');
+let calls=0, reply='稿';
+const {actions}=pagesTestPorts(store,'project',{complete: async () => {calls++;return {text:reply,validateResult(){}};}});
+try{
+  for(const [key,n,answer] of [['short',16,'稿'],['long-model',16,'😀'.repeat(100001)],['near',MAX_BODY_CHARS-10,'稿'],['over',MAX_BODY_CHARS+1,'稿']]){
+    reply=answer;const before=calls;
+    const raw='稿'.repeat(n);
+    const inputs=[{entry_id:'e',item_id:'i',revision:1,title:'来源',body:raw,url:null,source_label:'说明',captured_at:'fixed',provenance:[]}];
+    const minDocument={type:'doc',content:[{type:'paragraph',content:[{type:'text',text:raw}]}]};
+    try {
+      const saved=await actions.invoke(pagesActions.generate,{request_id:key,request_hash:key,title:'稿',instructions:'整理来源',inputs});
+      const actual=docText(store.get(saved.document.id).body).split('\n')[0];
+      assert.equal(actual,reply);
+      console.log(JSON.stringify({key,n,minimumBodyUnits:pagesBodyChars(minDocument),modelCalls:calls-before,document:!!saved.document.id,modelTextStoredWhole:actual===answer,state:store.generation(key).status}));
+    } catch (e) {
+      if(!['near','over'].includes(key)) throw e;
+      console.log(JSON.stringify({key,n,minimumBodyUnits:pagesBodyChars(minDocument),modelCalls:calls-before,documentCount:store.list().length,state:store.generation(key)?.status??null,error:e.code,message:e.message}));
+    }
+  }
+}finally{store.close();await rm(home,{recursive:true,force:true});}

@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"kind":"todo_item","currentAssertion":"pass","declaredKindMatches":true}
+{"kind":"synthetic_other_kind","currentAssertion":"pass","declaredKindMatches":false}

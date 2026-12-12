@@ -1,0 +1,14 @@
+{"knownOption":"prologue","withoutRevision":400,"reason":"actions.input_invalid","withReceiptSameRevision":true,"plainDuplicateRevisions":["[2,\"prologue\",\"prologue\"]","[3,\"prologue\",\"prologue\"]"]}
+{"route":"new","status":400,"code":"host.setting_invalid","selected":null}
+{"configured":"zh","pageLanguage":"zh-CN","media":"text/html; charset=utf-8","status":200,"prefix":"<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" ","selected":"audit-local-offline-engine","problem":"项目选定的运行时「audit-local-offline-engine」现在不可用，请在项目设置里改选，或恢复为默认运行时"}
+{"configured":"en","pageLanguage":"en","media":"text/html; charset=utf-8","status":200,"prefix":"<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" con","selected":"audit-local-offline-engine","problem":"项目选定的运行时「audit-local-offline-engine」现在不可用，请在项目设置里改选，或恢复为默认运行时"}
+{"configured":"ja","pageLanguage":"ja","media":"text/html; charset=utf-8","status":200,"prefix":"<!doctype html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" con","selected":"audit-local-offline-engine","problem":"项目选定的运行时「audit-local-offline-engine」现在不可用，请在项目设置里改选，或恢复为默认运行时"}
+✔ 本人旧选择与新选择的回执语义和显示语言 (1201.844708ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2803.828125

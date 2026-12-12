@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const fromTree = (path:string) => import(pathToFileURL(resolve(path)).href);
+const {openFormStore,openDatasetStore}=await fromTree("tests/fixtures/plugin-home-stores.ts");
+const {withPageText}=await fromTree("tests/fixtures/page-text.ts");
+const {formResultsCsv}=await fromTree("plugins/native/form/dist/index.js");
+const {ActionService}=await fromTree("packages/kernel/dist/index.js");
+const {datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, createDatasetContentHandlers, createDatasetActionHandlers, ownDatasetStores}=await fromTree("plugins/native/dataset/dist/index.js");
+test("表格文件的引号与工作台内温度的业务值各按其用途保留", async t=>{
+  const home=mkdtempSync(join(tmpdir(),"mwa-isolated-form-append-"));
+  const forms=openFormStore(home,"audit"), tables=openDatasetStore(home,"audit");
+  t.after(()=>{ forms.close(); tables.close(); });
+  const service=new ActionService(), ports=ownDatasetStores((run:any)=>run(tables));
+  const actor={actor_id:"person",audience:"user",principal:{kind:"human",entry:"workbench"},project_id:"audit",permissions:DATASET_ACTION_PERMISSIONS};
+  service.registerProvider({provider:{provider_id:datasetManifest.plugin_uuid, title:datasetManifest.name,kind:"plugin",project_id:"audit"}, definitions:datasetManifest.actions,
+    handlers:[...createDatasetActionHandlers(ports),...createDatasetContentHandlers(ports)]});
+
+ const form=forms.receive("夜班","夜班",[{id:"temp",title:"冷库温度",type:"text"},{id:"count",title:"盘点数",type:"text"}]);
+ const answer=forms.submit(form.id,{temp:"-18",count:"18"},{source:"preview",requestId:"cold-first"});
+ const csv=withPageText("zh",["form"],()=>formResultsCsv(forms.get(form.id),forms.listSubmissions(form.id)));
+ const result=await service.invoke(actor,datasetContentActions.receive,{request_id:"cold-audit",title:"交接",body:csv,url:"molis-source://form/"+form.id});
+ const table=tables.get(result.subject.id), selected=table.columns.filter((col:any)=>["冷库温度","盘点数"].includes(col.name)).map((col:any)=>[col.name,col.type,table.rows[0].cells[col.id]]);
+ console.log(JSON.stringify({answers:answer.answers,csv,selected}));assert.deepEqual(selected,[["冷库温度","number","-18"],["盘点数","number","18"]]);
+});
+

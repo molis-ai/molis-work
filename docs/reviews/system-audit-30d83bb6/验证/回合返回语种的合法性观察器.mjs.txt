@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const at=file=>pathToFileURL(resolve(file)).href;
+const sourceUrl=at('packages/contracts/dist/services/agent-host-capabilities.js');
+const mode=process.env.AUDIT_REPLY_LOCALE;
+assert.ok(['original','zh-only'].includes(mode));
+const pattern='reply_locale: { type: "string", pattern: LOCALE_TAG.source },';
+registerHooks({load(url,context,next){
+ const result=next(url,context);
+ if(mode==='original'||url!==sourceUrl)return result;
+ const src=String(result.source);assert.ok(src.includes(pattern));
+ return {...result,source:src.replace(pattern,'reply_locale: { type: "string", pattern: "^zh$" },')};
+}});
+const {ActionService}=await import(at('packages/kernel/dist/index.js'));
+const {compileActionSchema}=await import(at('packages/kernel/dist/index.js'));
+const invoke=ActionService.prototype.invoke;
+ActionService.prototype.invoke=async function(caller,definition,input,...rest){
+ const result=await invoke.call(this,caller,definition,input,...rest);
+ if(definition.capability_id==='agent.run.read'&&result.frozen.reply_locale==='ja-JP'){
+  const checker=compileActionSchema(definition.action.output_schema);
+  console.log(JSON.stringify({kind:mode,reply:result.frozen.reply_locale,matches:checker(result),details:checker.errors}));
+ }
+ return result;
+};
+await import(at('tests/agent-view-schema.test.ts'));

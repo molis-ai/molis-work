@@ -1,0 +1,35 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ Diff consumes its selected Git input group and preserves that group while input is missing (88.619083ms)
+✔ a required input never hands on retained payload from an unavailable or archived Artifact (27.913166ms)
+✔ VUX-33: the copied patch applies with git and gives exactly the text after (239.932417ms)
+✔ VUX-33: a producer's hunks copy as the same hunks, gaps kept, and nothing changed copies nothing (0.379167ms)
+✔ Diff refreshes its two comparison views when the bound input changes (0.767541ms)
+✔ Git permission-only changes and renames remain visible in fixed comparisons (0.396375ms)
+✔ CRLF 和 LF 是不同的行，不会被悄悄统一 (0.095ms)
+✔ 行尾原样保留，比较结果能还原出两侧原文 (0.060042ms)
+✔ 完全相同时每行都成对，且不谎报 coarse (0.037833ms)
+✔ 空文件对空文件是 empty，不是“有差异” (0.027625ms)
+✔ 超出步数预算时退成整删整增，但一行都不丢 (0.399417ms)
+✔ 一段连续改动按整段对齐，而不是逐条配对 (0.076209ms)
+✔ 两份快照来自不同工作目录时拒绝比较，并说清为什么 (0.172125ms)
+✔ 只给一份快照时是“还在等”，不是“出错了” (0.091834ms)
+✔ 读不了的快照报 unavailable，并给出下一步 (0.051875ms)
+✔ 新建与删除各自标出来，缺的一侧文本被当成空 (0.097375ms)
+✔ 生产方给的 diff 是片段，视图明说自己不是整份文件 (0.190167ms)
+✔ SCC-04: 多文件固定变更保留每次写入，按索引或路径读取一条 (0.185209ms)
+✔ hunk 头声明的行数必须和实际行数对得上 (0.1475ms)
+✔ 缺尾换行的标记不算任何一侧的一行 (0.0535ms)
+✔ diff 头之前的文件名行被忽略：路径只认变更集声明的那个 (0.039083ms)
+✔ 每个输入端口都是可选的：没连上也能起来 (0.040792ms)
+✔ 折叠只收起远离改动的未改变行，行号按钮仍在原处可评论 (26.4205ms)
+✔ VUX-33 行的几何共用一份：行号列按最长的行号定宽；并排是真的两栏，折叠、正负号与行号评论与统一视图一致 (7.402209ms)
+✔ 没有可比的内容时是共用的空态块：标记、说了什么、下一步，而不是一行小字 (0.174208ms)
+✔ VUX-33: one 120,000-character line in a normal diff (under the line-pair budget) reaches the rows whole, with no cap, no notice and no colouring (2.56875ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3485.508208

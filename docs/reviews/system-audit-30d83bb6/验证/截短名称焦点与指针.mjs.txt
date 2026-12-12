@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const w=process.cwd(), home=process.env.MOLIS_WORK_HOME;
+const {ChromeHarness}=await import(pathToFileURL(join(w,'packages/test-kit/dist/browser/index.js')));
+const b=await ChromeHarness.start(mkdtempSync(join(home,'tips-')),{startTimeoutMs:12000});
+if(!b) throw Error('Chromium unavailable');
+try {
+ const p=await b.page(), f=join(home,'names.html');
+ writeFileSync(f,'<!doctype html><html lang="ja"><style>.cut{display:block;width:3ch;overflow:hidden;white-space:pre;text-overflow:ellipsis}.craft-tip{pointer-events:none;position:fixed;top:200px}</style><body data-ready="ok"><button id="before">start</button><div id="row" role="row" tabindex="0"><span id="long" class="cut">Report  draft  extended</span><span id="short" class="cut">Report</span><span id="diff" class="cut">Report elsewhere</span></div></body></html>');
+ await p.command('Page.navigate',{url:pathToFileURL(f).href}); await p.wait("document.body?.dataset.ready==='ok'");
+ await p.evaluate(readFileSync('packages/design-system/dist/tip-client.js','utf8'));
+ const active="document.querySelector('.craft-tip[data-shown]')?.textContent";
+ await p.evaluate("document.querySelector('#before').focus()");
+ for(const type of ['keyDown','keyUp']) await p.command('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
+ await p.wait(active);const keyboard=await p.evaluate(active);
+ const mouse=async id=>{const point=await p.evaluate("(()=>{const r=document.querySelector('#"+id+"').getBoundingClientRect();return {x:r.x+3,y:r.y+r.height/2}})()"); await p.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point}); await p.evaluate("new Promise(r=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))),0))");};
+ const fine=await p.evaluate("matchMedia('(hover: hover) and (pointer: fine)').matches");
+ assert.equal(fine,true);
+ await mouse('long');await p.wait(active+"==='Report draft extended'");
+ await mouse('short');const stale=await p.evaluate(active);
+ await mouse('diff');await p.wait(active+"==='Report elsewhere'");
+ const other=await p.evaluate(active);const original=await p.evaluate("document.querySelector('#long').textContent");
+ assert.deepEqual([original,keyboard,stale,other],['Report  draft  extended','Report draft extended','Report draft extended','Report elsewhere']);
+ console.log(JSON.stringify({original,keyboard,shortExpected:'Report',shortShown:stale,other}));
+} finally {await b.close();}

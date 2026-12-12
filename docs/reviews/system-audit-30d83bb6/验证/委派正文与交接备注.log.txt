@@ -1,0 +1,24 @@
+{"at":"2026-12-10T20:52:35.289Z","level":"warn","area":"ui-text","event":"text-missing","fields":{"key":"coding.delegation-state.delivered","locale":"zh"}}
+{"shortLetters":1,"longTaskLength":32999,"longRequestStatus":200,"longDelegation":null,"longUnconfirmed":true,"longLettersBeforeControl":0,"allowed":24000,"noteSubmitted":2107,"noteAfterReopen":2000}
+{"seen":["failed","failed","returned","failed"],"stoppedWith":"要向你提的问题连续两次格式不合格，没能交给你，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续"}
+{"clean":[{"state":"completed","target":"note-1.txt","output":"result 1"},{"state":"completed","target":"note-2.txt","output":"result 2"}],"reuse":[{"state":"completed","target":"note-1.txt","output":"result 2"},{"state":"started","target":"note-2.txt","output":null}]}
+✔ Coding sends a short delegation, then a known-unsent long delegation retains only its new draft (318.854125ms)
+✔ Interaction failure receipts separated by a successful question still yield a consecutive-failure notice (0.157292ms)
+✔ Two parsed model turns with a reused ordinary call id replace the first tool receipt (1.142292ms)
+{"retried":"job.same","retryState":"cancelled","retryTracksJob":false,"control":"job.fresh","controlTracksJob":true}
+✔ Retry of a job whose wait was refused returns an existing cancelled step without tracking the job (19.671167ms)
+{"documentSymbol":{"[]":"none","null":"TypeError: slice","returned51":"last shown is item-50, no overflow indication"}}
+{"transientRead":{"refused":{"code":"agent.continuation_unknown","note":"接着做的会话已经不在了"}},"absent":{"refused":{"code":"agent.continuation_unknown","note":"接着做的会话已经不在了"}},"readable":{"later":{"code":"fixture.observed"}},"starterCalls":1}
+{"failedSkipBefore":[["s1","failed"],["s2","not-started"]],"response":"accepted","failedSkipAfter":[["s1","failed",false],["s2","ready",false]]}
+{"afterFinishingSuccessor":[["s1","failed"],["s2","succeeded"]],"terminal":false}
+✔ Code Intelligence on a symbol-free local document handles [] and null differently (77.806333ms)
+✔ An interrupted owner lookup gives the same final refusal as a session that is gone (0.389625ms)
+✔ Passing over a failed step retains the failure and cannot close the plan with a later resolved step (6.28925ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3989.962083

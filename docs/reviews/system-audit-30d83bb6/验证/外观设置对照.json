@@ -1,0 +1,21 @@
+{
+  "before": {
+    "saved": "folio",
+    "shown": "folio@1",
+    "held": "soft-workbench"
+  },
+  "stale": {
+    "saved": "folio",
+    "shown": "soft-workbench@1"
+  },
+  "restore": {
+    "saved": "soft-workbench",
+    "shown": "soft-workbench@1",
+    "message": "外观未保存，可以再试一次。",
+    "writes": [
+      "soft-workbench",
+      "folio",
+      "soft-workbench"
+    ]
+  }
+}

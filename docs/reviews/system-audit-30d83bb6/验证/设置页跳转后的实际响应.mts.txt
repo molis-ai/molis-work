@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import {request} from "node:http";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+import test from "node:test";
+const {installHostUiText}=await import(pathToFileURL(resolve("apps/local-host/dist/index.js")).href);
+const {serveHomeRuntime}=await import(pathToFileURL(resolve("tests/fixtures/home-runtime.ts")).href);
+installHostUiText();
+test("直接打开设置后读取重定向指定的页",async t=>{
+  const f=await serveHomeRuntime(t);
+  const {project_id}=await f.project("合成项目");
+  for(const [path,expected] of [["guidance",200],["planning/new",404]] as const){
+    const route="/projects/"+project_id+"/settings/"+path;
+    const landing=await new Promise<string>((ok,fail)=>request(f.origin+route,{headers:{"sec-fetch-mode":"navigate","sec-fetch-dest":"document"}},r=>{
+      try{ assert.equal(r.statusCode,302);r.resume();ok(r.headers.location!); }catch(e){fail(e);}
+    }).on("error",fail).end());
+    const inner=new URL(landing,f.origin).searchParams.get("settingsPath");
+    assert.equal(inner,route);
+    const page=await f.request(inner+"?embed=1"),raw=await page.text();
+    console.log(JSON.stringify({path,first:302,inner:page.status,media:page.headers.get("content-type"),guidance:raw.includes("data-guidance-form")}));
+    assert.equal(page.status,expected);
+    assert.equal(raw.includes("data-guidance-form"),path==="guidance");
+  }
+});

@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const root=process.argv[2]??'<AUDIT_TREE>',here=join(root,'package.json');
+assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const imp=async p=>import(pathToFileURL(join(root,p)).href);
+const {tsImport}=createRequire(here)('tsx/esm/api'),{pagePack}=await tsImport('./tests/fixtures/page-text.ts',pathToFileURL(here).href);
+const {installTextForTest}=await imp('packages/plugin-sdk/dist/ui.js');
+const {codingChangeFeedback}=await imp('plugins/native/coding/dist/changeset.js');
+const restore=installTextForTest({locale:'zh',packs:[pagePack('coding','zh')]});
+const created=[];
+class Node {
+  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs=new Map();this.listeners={};this.ownerDocument=doc;this.classList={toggle(){},add(){},remove(){}};this.disabled=false;}
+  append(...c){this.children.push(...c);}
+  replaceChildren(...c){this.children=c;}
+  setAttribute(k,v){this.attrs.set(k,v);}
+  hasAttribute(k){return this.attrs.has(k);}
+  querySelector(){return null;}
+  querySelectorAll(){return [];}
+  closest(sel){return sel==='button'&&this.tag==='button'?this:null;}
+  contains(){return true;}
+  focus(){}
+}
+const doc={createElement(tag){const n=new Node(tag);created.push(n);if(tag==='template')n.content=new Node('fragment');return n;}};
+globalThis.document=doc;globalThis.Element=Node;globalThis.HTMLElement=Node;
+const store=new Map(),key='molis-coding-feedback:/p:s:r';
+globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+const memo='请保留  原文。',late='请保留  原文。\n随后本人补的第二句。';
+store.set(key,JSON.stringify([{change_index:0,side:'after',line:1,comment:memo}]));
+const elements=new Map(),q=sel=>{if(!elements.has(sel))elements.set(sel,new Node('div'));return elements.get(sel);};
+const rootNode=q('root');rootNode.dataset.codingPrefix='/p';
+const openBody={html:'',change:{scope:'run-frozen',run_id:'r',origin:{session_id:'s'},files:[{path:'a',kind:'modified',added_lines:1,removed_lines:1,review:{review_id:'v',decision:'approved',execution:'applied',before_text:'旧\n',after_text:'新\r\n'}}]},reference:{artifact_id:'fixed',version:1},net_groups:[]};
+const gate=Promise.withResolvers(),sent=Promise.withResolvers(),draft=[];
+const ports={root:rootNode,q,current:()=> 's',lifetime:{alive:true,listen:(n,event,fn)=>{n.listeners[event]=fn;}},translate:s=>s,
+ closeReport(){},returnToTask(){},onRunOpen(){},focusDraft(){},appendDraft:async text=>{draft.push(text);},
+ api:async (path,verb,data)=>{if(!path.endsWith('/feedback'))return openBody;const snapshot=structuredClone(data.comments);sent.resolve(snapshot);await gate.promise;return {task:codingChangeFeedback(openBody.change,snapshot)};}};
+try{
+  const create=(0,eval)('('+readFileSync(join(root,'plugins/native/coding/dist/changeset-bundle.js'),'utf8')+')');
+  const reader=create(ports);await reader.openFixed('r');
+  const area=created.find(n=>n.tag==='textarea');assert.ok(area,q('[data-coding-change-status]').textContent);
+  assert.equal(area.value,memo);const button=new Node('button');button.setAttribute('data-coding-feedback-return','');
+  const saving=rootNode.listeners.click({target:button});const snapshot=await sent.promise;assert.equal(snapshot[0].comment,memo);
+  assert.equal(area.disabled,false);area.value=late;area.listeners.input();assert.equal(JSON.parse(store.get(key))[0].comment,late);
+  gate.resolve();await saving;
+  assert.equal(draft.length,1);assert.ok(draft[0].includes(memo));assert.ok(!draft[0].includes(late));
+  assert.deepEqual(JSON.parse(store.get(key)),[]);assert.equal(reader.active(),false);
+  console.log('已挂载真实 Coding changeset 客户端。提交前第一句进请求，等待期间 textarea 可用、第二句触发正常 input 且读回本地保存。成功返回后编辑器关闭，本地意见被覆盖成 []，草稿只含第一句。HTML、网络、localStorage 端口替身；未运行浏览器或模型。');
+}finally{restore();}

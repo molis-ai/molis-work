@@ -1,0 +1,26 @@
+conditional {"required":false,"original":{"layout":"notes","speaker_note":"甲  乙\n原句"},"handler":{"layout":"notes"},"diagnostic":{"ok":true,"undeclared_fields":["speaker_note"]}}
+conditional {"required":true,"original":{"layout":"notes","speaker_note":"甲  乙\n原句"},"diagnostic":{"ok":false,"code":"actions.input_invalid","message":"输入不符合能力合同：/ required, / if","refused":true,"undeclared_fields":["speaker_note"]}}
+scene {"nullable":false,"match":{"code":"input_schema"},"consumerAcceptsSample":false}
+scene {"nullable":true,"match":"compatible","consumerAcceptsSample":false}
+observation {"given":{"titles":["乙","丁"]},"observedInput":{"titles":["丁","乙"]},"returned":{"titles":["丁","乙"]}}
+✔ 条件内声明的本人文字经公开 invoke 交给普通处理器 (16.585125ms)
+✔ 场景配置匹配与正常业务值校验相互对照 (5.802875ms)
+✔ 观察退出是否带去本人给的排列顺序 (1.7535ms)
+clock {"timeoutReturned":true,"cooperativeSignalAtDeadline":false,"signalAfterProviderDispose":true}
+usageProviders {"requested":"left","actual":["left","right"]}
+wordingLocale {"requested":"ja","ownWords":"資料整理 / 回答形式","opening":"用户在文档里选中了一段内容，想对它做一件事。資料整理","normal":"ユーザーはドキュメント内で1か所を選択し、それに対して操作を行おうとしています。資料を整理"}
+promptBody {"original":"保留首段。  \n\n    缩进的第二段。","sent":"用户在文档里选中了一段内容，想对它做一件事。保留首段。他没有选中文字，而是正在写这一段：更可能需要写作上的帮助（改写、接着写、换个角度看），除非这段明显是在记录计划或进展。缩进的第二段。"}
+sceneEntry {"compatible":true,"bindings":1,"acceptedNull":true,"arrayResult":"actions.input_invalid"}
+✔ 超时后两类信号和迟返处理器 (23.55ms)
+✔ 两个平级提供方的同名判断使用位置 (1.325292ms)
+✔ 日文用户使用全汉字提示词 (3.237792ms)
+✔ 发给模型的本人提示词内部换行与缩进 (0.113292ms)
+✔ 已公开绑定的场景实际运行 nullable 数组 (2.922167ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 204.967792

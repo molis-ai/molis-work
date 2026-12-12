@@ -1,0 +1,8 @@
+set -eu
+cd <AUDIT_TREE>
+audit_dir=$(mktemp -d <TMPDIR>/mwa-assets46-build.XXXXXX)
+mkdir -p "$audit_dir/user" "$audit_dir/molis"
+export HOME="$audit_dir/user" MOLIS_WORK_HOME="$audit_dir/molis" PATH="<TMPDIR>/molis-work-sdk244.sHzeAK/bin:$PATH"
+node scripts/machine-slot.mjs run build --label audit-asset-launchers -- bash -c 'set -eu
+pnpm --filter @molis-ai/molis-work-app-server --filter @molis-ai/molis-work-plugin-cli run build
+node node_modules/typescript/bin/tsc -p tsconfig.json'

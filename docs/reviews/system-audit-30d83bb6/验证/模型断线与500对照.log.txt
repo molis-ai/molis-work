@@ -1,0 +1,14 @@
+{"server":"closed-before-headers","headerSent":false}
+{"server":"returned","status":200}
+✔ a model call whose connection drops before any response is sent again, and the round goes on (the person chose retrying) (563.516375ms)
+{"originalFixtureStatus":500,"body":"TypeError: fetch failed"}
+✔ the model fixture sends a response when its callback reports a dropped connection (12.555542ms)
+✔ a model call whose connection drops before any response is sent again, and the round goes on (the person chose retrying) (411.097167ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1845.139833

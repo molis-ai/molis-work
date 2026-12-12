@@ -1,0 +1,23 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"draft":"任务 A","questionAfterBoth":"初稿","previousReceipt":"已填写 B","revision":3}
+{"localTitleLength":1001,"sectionSessions":2,"at1000":"valid","at1001":"coding.sync_invalid"}
+{"accepted":100000,"rejected":100001,"retained":100000}
+{"typed":"新编码会话","saved":"新编码会话","shown":"New coding session"}
+{"savedMessages":[{"role":"user","text":"定位分页错位"},{"role":"assistant","text":"已修正末页序号"}],"subject":"状态：idle","next":null,"truncated":false}
+{"requests":[["GET","/sessions/fixture?window=1"]],"opened":[{"surface":"coding","id":"fixture"}],"savedHistoryTotal":1}
+{"authoritative":"新名称","codingLabel":"原名称","refreshes":[["goals.list",null],["goals.list",null]]}
+✔ different fields merged or lost by interleaved production PATCH (587.189208ms)
+✔ one allowed local title blocks same-project portable section (210.883625ms)
+✔ 100001 ASCII task fails on saving ordinary draft with no external resource involved (89.334958ms)
+✔ an explicitly typed default-equivalent Chinese title displays translated in the English locale (12.123166ms)
+✔ a restorable session has a readable saved round but its Coding reference page has no round (2.167792ms)
+✔ New in the browser chooses a previously restored session with a saved run (22.100958ms)
+✔ persisted goal display name remains stale when the renamed goal is now on the second live page (0.378875ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1186.286459

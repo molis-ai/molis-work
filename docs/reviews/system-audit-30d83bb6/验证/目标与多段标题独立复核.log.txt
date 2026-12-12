@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"first":"open","revision":1,"personDisposition":"dismissed","afterCatchUp":"dismissed","replay":true,"proposalCount":1,"afterReplay":"open","replayedRevision":2,"sameEntry":true}
+✔ an exact replay of a pending proposal raises the person's dismissed reminder over the same proposal (157.705208ms)
+{"source":["3.5 毫米线材下单","-5 °C 保存样本","1. 核对箱数"],"prepared":["5 毫米线材下单","5 °C 保存样本","核对箱数"],"afterReopen":["5 毫米线材下单","5 °C 保存样本","核对箱数"],"proposalState":"pending"}
+✔ ordinary leading decimals and negative numbers in the selected plan lose their sign or integer when the proposed steps are saved (21.23175ms)
+{"sourceTitle":"東京 旅程 🌱","poll":"東京","documentImport":"東京 旅程 🌱","body":"原本文"}
+✔ one Notion page has distinct titles in poll and one-off import (11.871917ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1992.251

@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const from=p=>import(pathToFileURL(resolve(p)));
+const prog=await from("apps/local-host/src/browser/programs/surface-nodes.ts");
+const {observeBrowserSurface}=await from("apps/local-host/dist/browser/surface-observation.js");
+const prefix="共同前文".repeat(60),words=[prefix+"第一段为草稿",prefix+"第二段已批准"];
+globalThis.location=new URL("https://example.invalid/fixture");
+Object.assign(globalThis,{innerWidth:900,innerHeight:700,scrollY:0,document:{title:"合成材料",documentElement:{scrollHeight:700},querySelectorAll:s=>s.startsWith("h1,")?words.map(innerText=>({innerText,tagName:"P",getBoundingClientRect:()=>({height:30,top:20,bottom:50})})):[]}});
+const captured=prog.read.call((0,eval)(readFileSync(resolve("apps/local-host/dist/browser/surface-capture.js"),"utf8")));
+const page={snapshot:()=>({origin:location.origin,viewport:{width:900,height:700}}),capture:()=>({title:"合成材料",origin:location.origin,text:words.join("\n"),truncated:false})};
+const ctx={mark(){},page,session:async()=>({assertCurrent(){}}),nodes:{clear:async()=>1,observe:async()=>captured}};
+const get=async kind=>new TextDecoder().decode(await observeBrowserSurface(ctx,kind,{}));
+const tree=await get("accessibility-tree"),dom=await get("dom");
+assert.deepEqual(captured.text,[prefix]);
+assert.equal(tree.endsWith(prefix),true);assert.ok(words.every(p=>!tree.includes(p)));
+assert.ok(words.every(p=>dom.includes(p)));
+console.log("原段落",words.map(p=>p.length),"accessibility-tree 返回段落数",captured.text.length,"其长度",captured.text[0].length,"结尾",JSON.stringify(tree.slice(-15)),"辅助轮廓有两项不同后缀",words.every(p=>tree.includes(p)),"对照 dom 有两项后缀",words.every(p=>dom.includes(p)));
+

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {createSyncDocument} from '<AUDIT_TREE>/packages/plugin-sdk/dist/index.js';
+import {createAtomicFileDocument} from '<AUDIT_TREE>/packages/storage/dist/index.js';
+const base=process.env.MOLIS_WORK_HOME;
+assert.ok(base.startsWith('<TMPDIR>/mwa-rootcasesfinish-run.'));
+const file=join(base,'example-catalog.json');
+function document(scoped){
+  const authorize=()=>{};
+  return createSyncDocument({
+    spaceId:'example', storage:createAtomicFileDocument(file,authorize), authorize,
+    authorizeKey(data,key){if(scoped && key!=='mine') throw Object.assign(new Error('outside project'),{kind:'forbidden'});},
+    initial:()=>({}), validate:data=>data, observe:data=>new Map(Object.entries(data)),
+    read:(data,key)=>data[key]??null, apply(data,key,value){if(value===null) delete data[key];else data[key]=value;}
+  });
+}
+const edit=document(false);
+edit.update(data=>{data.mine='first text';for(let i=1;i<=50;i++)data['extra'+i]='sample '+i;});
+edit.update(data=>{delete data.mine;for(let i=1;i<=49;i++)delete data['extra'+i];});
+const before=document(true).replica.recoveries();
+assert.equal(before.length,1);
+assert.equal(before[0].key,'mine');
+edit.update(data=>{delete data.extra50;});
+const scoped=document(true).replica;
+const all=document(false).replica;
+const detail=scoped.inspectRecovery(before[0].id);
+assert.equal(detail.local,'first text');
+assert.equal(all.recoveries().length,50);
+assert.equal(scoped.recoveries().length,0);
+console.log(JSON.stringify({at50:{visible:before.length},at51:{allListed:all.recoveries().length,visible:scoped.recoveries().length,earlierAfterReopen:detail.local}}));

@@ -1,0 +1,47 @@
+cwd <AUDIT_TREE> 
+HEAD 30d83bb6d8d9f54885dd7d20f3117787511968e1 
+command <TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node --import tsx --test --test-concurrency=1 tests/schedule-one-off-tasks.test.ts tests/schedule-conversation-tasks.test.ts tests/schedule-reminder-text.test.ts
+✔ paused conversation ignores the late runner result without writing failure (3.587875ms)
+✔ paused conversation ignores the late runner error without writing failure (0.945708ms)
+✔ LOGIC-04 a failed round still leaves its system turn when the task text changed while it ran (0.961667ms)
+✔ C3 an answer is saved when the task's title and instructions were edited while its round ran (0.957667ms)
+✔ LOGIC-04 a lost lease writes no failure sentence (0.588083ms)
+✔ LOGIC-04 the lease that guards the failure sentence is asked inside its write, so it cannot be lost in between (0.502416ms)
+✔ a concurrent calendar tick does not replace the lease of a running one-shot conversation (1.159625ms)
+✔ 本地日历日：过了当天时刻就排到明天 (0.072791ms)
+✔ Agent 回复第一行 IMPORTANT 决定是否标重要，并切掉这一行 (0.072875ms)
+✔ a scheduled round's task is the person's title, instructions and history, ending with the output line the parser reads; when to say yes is only in the reader prompt (0.110625ms)
+✔ 创建任务会留下说明回合，到点 runner 写入助手回复并标有更新 (0.626ms)
+✔ 拨钟过点后只跑一轮，失败会留下系统说明，再排到明天 (0.9135ms)
+✔ 暂停后不再叫醒，恢复后重新挂下一拍 (0.937ms)
+✔ HTTP 能创建对话任务并返回 tasks (1.363417ms)
+✔ 对话任务编辑会重新排期；删除后永久移除任务和对话记录、取消唤醒且不会再运行 (1.227042ms)
+✔ 12-06 §5.1 Schedule has irreversible delete only (zero archive/restore actions or routes) and deletes task, turns, and wakeup cleanly (1.206625ms)
+✔ 12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with concrete verb and never uses undo toast (32.445167ms)
+✔ RAC-1660 a conversation task's title is kept whole however long, and names its alarm whole (decision 91) (1.172ms)
+✔ RAC-1661 a conversation task's instructions are kept whole however long and open the conversation (decision 91) (5.457791ms)
+✔ the stage list reads by cursor: tasks, then other plugins' alarms, then operations; a row added between pages is not skipped or repeated; one object's tasks come whole (2.5555ms)
+✔ RISK-07 a one-off task about a risk runs once at its time, names the risk in its round, then stops and is not woken again (4.125875ms)
+✔ RISK-07 a one-off round that failed is not retried by the reconcile loop: the task says so and stops (1.231084ms)
+✔ RISK-07 a one-off task past its time cannot be resumed; given a new time it is on again and due then (1.6ms)
+✔ RISK-07 editing a one-off task without saying how it repeats keeps it one-off at its time (Schedule's page sends only title, instructions and time) (1.221083ms)
+✔ 96-1 editing a task reads that one task by its id, never the list; a repeat left out is kept; another project's id edits nothing (2.381708ms)
+✔ RISK-07 a one-off time is checked as a reminder's: with a time zone, not past, within a year; a daily task still needs its clock (0.775583ms)
+✔ RISK-07 C3 a round whose one-off time moved forward while it ran keeps the paid answer and stays enabled; deleting while running writes nothing (C-09) (1.836625ms)
+✔ RISK-07 tasks.list with a subject lists only that object's tasks, whole; without one it is the paged list (1.437541ms)
+✔ RISK-07 the reader's round carries the task's object; a task without one carries none (1.0375ms)
+▶ RAC-1885 a reminder text is kept whole however long, and names its job whole (decision 91)
+  ✔ 200 emoji (10.738042ms)
+  ✔ 5000 提 and emoji over several lines (0.853583ms)
+  ✔ 199 a and a space (0.202625ms)
+✔ RAC-1885 a reminder text is kept whole however long, and names its job whole (decision 91) (12.937166ms)
+✔ RAC-1886 a blank reminder text is refused and nothing is kept (0.672625ms)
+ℹ tests 34
+ℹ suites 0
+ℹ pass 34
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1014.907333
+exit 0

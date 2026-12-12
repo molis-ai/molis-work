@@ -1,0 +1,13 @@
+set -eu
+cd <AUDIT_TREE>
+dir=$(python3 <TMPDIR>/mwa-tests-d94-generate.py)
+export TMPDIR=/private/tmp
+bin=<LOCAL_USER_DIR>/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell
+if [ "${1:-guard}" = guard ]; then
+  sh <TMPDIR>/mwa-rootcasesfinish-run.sh --import tsx --test --test-name-pattern 'no style rule makes the page root' "$dir/style.mts"
+else
+  export MOLIS_WORK_TEST_CHROME="$bin"
+  sh <TMPDIR>/mwa-rootcasesfinish-run.sh --import tsx --test --test-name-pattern 'Goal Tree applies the width chosen' "$dir/tree-original.mts" "$dir/tree-changed.mts"
+  env HOME="$dir" "$bin" --headless --disable-gpu --disable-background-networking --disable-component-update --disable-extensions --no-first-run --user-data-dir="$dir/profile" --dump-dom "file://$dir/css.html" > "$dir/result.html"
+  python3 -c 'from pathlib import Path;import sys,re,json;s=Path(sys.argv[1]).read_text();m=re.search(r"<output>([^<]*)</output>",s);o=json.loads(m[1]);assert o==dict(before=[False,False],after=[True,True],directMatches=0);print(o)' "$dir/result.html"
+fi

@@ -1,0 +1,18 @@
+from pathlib import Path
+import re
+root = Path.cwd()
+source = (root/'tests/form-fillpage-answer-length.test.ts').read_text()
+source = source.replace('"@molis-ai/molis-work-plugin-form"', '"'+str(root/'plugins/native/form/dist/index.js')+'"')
+source = re.sub(r'"\./fixtures/([^"]+)\.js"', lambda m: '"'+str(root/'tests/fixtures'/(m[1]+'.ts'))+'"',source)
+start = 'formFillPageHtml(form));'
+assert source.count(start)==1
+source = source.replace(start, '''formFillPageHtml(form).replace('t.name = q.id;', 't.setAttribute("maxlength", "3"); t.name = q.id;'));''')
+start = '${FORM_CLIENT_FACTORY_SCRIPT}'
+assert source.count(start)==1
+source = source.replace(start, '''${FORM_CLIENT_FACTORY_SCRIPT.replace('e.type=t.type==="date"?"date":"text",e}', 'e.type=t.type==="date"?"date":"text",e.setAttribute("maxlength","3"),e}')}''')
+anchor = '  for (const text of ["a".repeat(4001)'
+source = source.replace(anchor,'''  assert.equal(page.input.getAttribute("maxlength"), "3");
+  assert.equal(workbench.input.getAttribute("maxlength"), "3");
+  console.log("mounted text controls both carry maxlength=3; original assertions follow");
+'''+anchor)
+Path('<TMPDIR>/mwa-rootcasesfinish-form-max.mts').write_text(source)

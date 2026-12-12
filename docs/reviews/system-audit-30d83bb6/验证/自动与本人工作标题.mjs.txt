@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const source=p=>pathToFileURL(resolve(p)).href;
+const mod=await import(source('apps/local-host/src/assistant/assistant-work-title.ts'));
+const {AssistantStore}=await import(source('apps/local-host/src/assistant/assistant-store.ts'));
+const home=process.env.MOLIS_WORK_HOME;const db=new DatabaseSync(join(home,'audit.db'));const store=new AssistantStore(db);
+const actor='fixture';const work=store.create({actor_id:actor,title:'待命名',scope:{kind:'personal'},origin:null});
+try{
+ let response='';const options=[];
+ const titler=mod.hostWorkTitler(home,()=>async(prompt,o)=>{options.push({structured:o.structured!==undefined,hasRequest:prompt.includes('素材目录')});return {value:response,validateResult(){}}});
+ const call=async value=>{response=value;return titler('素材目录',{signal:new AbortController().signal,locale:'ja'})};
+ for(const [offered,adopted] of [['素材目录','素材目录'],['Title: 素材目录','Title: 素材目录'],['结果如下\n素材目录',null],['甲'.repeat(41),'甲'.repeat(41)]])assert.equal(await call(offered),adopted);
+ assert.ok(options.every(r=>!r.structured && r.hasRequest));
+ console.log('真实标题调用参数',options[0],'一行含 Title: 前缀原样采用；两行不采用；41 字仍采用');
+ for(const [value,ok] of [['甲'.repeat(120),true],['甲'.repeat(121),false],['🙂'.repeat(61),false]]){
+  const before=store.get(actor,work.work_id);
+  if(ok)assert.equal(mod.renameWork(store,actor,work.work_id,value).title,value);
+  else {assert.throws(()=>mod.renameWork(store,actor,work.work_id,value),{code:'assistant.invalid'});assert.equal(store.get(actor,work.work_id).title,before.title)}
+  console.log('本人改名',Array.from(value).length,'个码点',value.length,'个 UTF16 单元，落盘',ok);
+ }
+}finally{store.close()}

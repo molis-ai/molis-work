@@ -1,0 +1,11 @@
+空白项目 {"sharedHasTable":false,"oldFileExists":false,"currentFileExists":false,"persisted":[]}
+创建根目标后 {"sharedHasTable":false,"oldFileExists":false,"currentFileExists":true,"persisted":[{"goal_id":"goal-f00b094d-8fbf-4d42-bfeb-2bd0193a2d6d","title":"本人明确新建的独立目标"}]}
+✔ 在同一空项目新增真实根目标前后，对照旧用例观察的两处位置 (1146.057042ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3168.247875

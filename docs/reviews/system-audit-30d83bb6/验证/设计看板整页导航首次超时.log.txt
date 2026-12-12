@@ -1,0 +1,26 @@
+{"routeStatus":200,"actualBoard":true,"fade":true}
+✖ 开发看板内的对比度、日历与输入合成 (22108.735583ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24490.838208
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-board60.mjs:8:1
+✖ 开发看板内的对比度、日历与输入合成 (22108.735583ms)
+  Error: CDP timeout: Page.navigate (elapsed 20001ms; limit 20000ms)
+      at <anonymous> (<AUDIT_TREE>/packages/test-kit/src/browser/cdp.ts:305:52)
+      at new Promise (<anonymous>)
+      at ChromeHarness.command (<AUDIT_TREE>/packages/test-kit/src/browser/cdp.ts:301:12)
+      at ChromePage.command (<AUDIT_TREE>/packages/test-kit/src/browser/page.ts:20:25)
+      at TestContext.<anonymous> (<TMPDIR>/mwa-board60.mjs:18:14)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    cause: { nodeCpuMs: 28, eventLoopActiveMs: 26, eventLoopIdleMs: 19975 },
+    diagnostics: { chromeMessages: 2, chromeTopMethods: [ [Object], [Object] ] }
+  }

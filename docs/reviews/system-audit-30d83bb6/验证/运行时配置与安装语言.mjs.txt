@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import {mkdtemp,mkdir,writeFile,readFile,rm} from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import {RuntimeIntegrationService,installMolisWorkHome,runLocalCli} from "@molis-ai/molis-work-app-local-host";
+
+const temp=await mkdtemp(path.join(os.tmpdir(),"mwa-runtime-text-"));
+const home=path.join(temp,"isolated-home"), foreign=path.join(temp,"isolated-user"), source=path.join(temp,"source");
+try{
+ for(const [rel,contents] of Object.entries({"package.json":JSON.stringify({name:"sample",version:"0.5.1"}),"dist/cli/main.js":"","dist/mcp/server.js":"","dist/web/server.js":"","skills/molis-plugin-dev/SKILL.md":"# Example"})){
+  const dest=path.join(source,rel);await mkdir(path.dirname(dest),{recursive:true});await writeFile(dest,contents);
+ }
+ const messages=[],emit=console.log;
+ process.env.MOLIS_WORK_LOCALE="ja";process.env.MOLIS_WORK_HOME=home;
+ try{
+  console.log=(...args)=>messages.push(args.join(" "));
+  const code=await runLocalCli(["install","--home",home,"--source",source],{defaultSourceDirectory:()=>source});
+  assert.equal(code,0);
+ }finally{console.log=emit;}
+ assert.ok(messages.some(v=>v.includes("インストール")||v.includes("インストール先")));
+ assert.ok(messages.some(v=>v.includes("已完成本体安装")));
+ console.log("日语 CLI，日文安装摘要与中文后续指引在同一输出",true);
+ const cfg=path.join(foreign,".config","opencode","opencode.json");await mkdir(path.dirname(cfg),{recursive:true});
+ const shape={type:"local",command:["fixture-reader"]};
+ const raw=["{","  // OUTSIDE original","  \"mcp\": {","    // 书架资料按日期排，交接时保留  two  spaces","    \"library\": "+JSON.stringify(shape),"  }","}"].join("\n");
+ await writeFile(cfg,raw);
+ const svc=new RuntimeIntegrationService({homeDirectory:home,userHomeDirectory:foreign,runtimeExecutables:{opencode:process.execPath},validateConnection:()=>true});
+ const perform=async(action)=>{const plan=await svc.prepare("opencode",action);assert.equal(plan.status,"ready");return svc.confirm({runtime_id:"opencode",plan_id:plan.plan_id,decision:"confirmed"});};
+ assert.equal((await perform("connect")).status,"connected");
+ const after=await readFile(cfg,"utf8");assert.ok(after.includes("// OUTSIDE original"));assert.ok(after.includes("fixture-reader"));assert.ok(!after.includes("书架资料"));
+ assert.equal((await perform("remove")).status,"removed");
+ const final=await readFile(cfg,"utf8");assert.ok(!final.includes("书架资料"));assert.deepEqual(JSON.parse(final.replace("// OUTSIDE original","")).mcp.library,shape);
+ console.log("OpenCode 同级配置值保留",true,"外层注释保留",true,"其他服务的本人注释保留",false,"移除后恢复",false);
+}finally{await rm(temp,{recursive:true,force:true});}
+

@@ -1,0 +1,36 @@
+{"advertisedTextLimit":{"description":"text only. At most 2000.","type":"integer"}}
+{"pending":"text","prompt":"What recording format did you choose?"}
+{"answered":1,"requests":3,"phase":"stopped","stopReason":"要向你提的问题连续两次格式不合格，没能交给你，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续","results":["failed","completed","failed"]}
+✖ 一张表问错、改对并由本人答复后，另一张表仍能向模型退回错误 (73.439208ms)
+✔ a question refused twice stops the round, and the round says so live and after the Host reopens (67.956417ms)
+✔ ISSUE-34 a question refused once is told why, its original shape kept, and the corrected one waits for the person (29.157125ms)
+✔ 101-2: round terminal cleanup runs exactly once whether zero or multiple observers subscribe (40.556708ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3318.257083
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-question61.mjs:14:1
+✖ 一张表问错、改对并由本人答复后，另一张表仍能向模型退回错误 (73.439208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'stopped'
+  - 'completed'
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-question61.mjs:40:38)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'stopped',
+    expected: 'completed',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

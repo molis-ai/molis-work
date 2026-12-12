@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';
+const moduleOf=k=>import(pathToFileURL(resolve('apps/workbench/src/browser/'+k+'.ts')));
+const {installRenderers}=await moduleOf('mainline-ui');installRenderers({escapeHtml:v=>v,icon:()=>'',renderButton:()=>'',t:{text:k=>k}});
+const {mountWorkItemPage}=await moduleOf('work-item-page');
+const handlers={},roots=new Map();
+class El {constructor(){this.dataset={};this.listeners={};this.isConnected=true;}addEventListener(k,f){this.listeners[k]=f}querySelector(){return null}}
+globalThis.document={body:{dataset:{},append(){}},querySelector:s=>s.includes('data-system-tab')?roots.get(s.includes('"B"')?'B':'A'):null,addEventListener:(k,f)=>handlers[k]=f,createElement:()=>new El()};
+globalThis.Element=El;globalThis.CSS={escape:x=>x};globalThis.molisWorkRequest=()=>{};
+const opens=[];mountWorkItemPage({openItem:(...x)=>opens.push(x)});
+const items=['A','B'].map(id=>({item_id:id,name:'事项'+id,light:true}));for(const id of ['A','B'])roots.set(id,new El());
+const event=(k,detail)=>handlers['molis-work:'+k]({detail});
+const change=id=>event('work-item-changed',{items,sources:[],item_id:id});
+const line=id=>event('attention',{line:{events:[{id:'ev'+id,title:'事件'+id,summary:'详情',origin:{title:'原件'},tasks:{running:1},open:{kind:'item',surface:'originals',id,title:'原件'+id}}]}});
+change('A');event('system-view-changed',{open:['A','B'].map(id=>({owner:'work-item',id,tab_id:id}))});line('A');change('B');
+assert.match(roots.get('B').innerHTML,/事件A/);
+const target=new El();target.dataset.itemPageEvent='evA';target.closest=s=>s==='[data-item-page-event]'?target:null;
+roots.get('B').listeners.click({target});assert.equal(opens[0][1],'A');
+line('B');assert.ok(!roots.get('B').innerHTML.includes('事件A')&&roots.get('B').innerHTML.includes('事件B'));
+console.log(JSON.stringify({current:'B',whileRefreshing:'事件A',clicked:opens,afterBRead:'事件B'}));

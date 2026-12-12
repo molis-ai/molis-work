@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+const fromRepo = path => import(pathToFileURL(resolve(path)).href);
+const { memoryServiceHome } = await fromRepo('tests/fixtures/memory-service-home.ts');
+const { LOCAL_PERSON_ACTOR_ID } = await fromRepo('packages/contracts/dist/platform/actions.js');
+const { memoryActions } = await fromRepo('packages/contracts/dist/services/memory.js');
+const person = {actor_id: LOCAL_PERSON_ACTOR_ID, project_id:'project-a', consumer:'ui', person:true};
+const assistant = {...person, person:false, consumer:'assistant', work:{work_id:'initial', title:'交付说明'}};
+
+test('资料标识合法又较长，保存及重开后其引用形态与维护行为', async t => {
+  const kit = await memoryServiceHome(t, {projects:['project-a']});
+  let memory = await kit.open();
+  const shortId = 'appendix-short';
+  const longId = 'business-document-' + 'q'.repeat(150) + '-appendix';
+  assert.ok(longId.length <= memoryActions.write.action.input_schema.properties.rests_on.properties.id.maxLength);
+  const inputs = [[shortId,'月末按附录 A 检查汇总'],[longId,'交接项目时保留原始清单']];
+  const savedIds = [];
+  for (const [id,text] of inputs) {
+    const saved = await memory.write(person,{scope:'project',text,kind:'fact',rests_on:{kind:'document',id}});
+    assert.equal(saved.outcome,'written');
+    savedIds.push(saved.memory.memory_id);
+  }
+  await kit.close();
+  memory=await kit.open();
+  const listed = (await memory.list(person,{scope:'project'})).items;
+  const refs = savedIds.map(id => listed.find(item => item.memory_id === id).evidence.find(item => item.kind === 'object').ref);
+  const visited = [];
+  const report = await memory.upkeep(person,{projects:['project-a'],objectState:async ref => {visited.push(ref.id);return 'missing';}});
+  const states = (await memory.list(person,{scope:'project'})).items;
+  const resultStates = savedIds.map(id => states.find(item => item.memory_id === id).state);
+  assert.deepEqual(refs[0],{kind:'document',id:shortId,project_id:'project-a'});
+  assert.equal(typeof refs[1],'string');
+  assert.equal(refs[1].length,200);
+  assert.deepEqual(visited,[shortId]);
+  assert.deepEqual(resultStates,['disabled','active']);
+  console.log('RESTS_ON',JSON.stringify({inputIdLength:longId.length,evidenceTypes:refs.map(ref=>typeof ref),persistedLongLength:refs[1].length,visited,basisGone:report.basis_gone,resultStates}));
+});
+
+test('已提候选和随后保存的同文正式记忆适用对象不同，本人认可后的两种情境',async t=>{
+  const kit=await memoryServiceHome(t,{projects:['project-a']});
+  const memory=await kit.open();
+  const text='项目交付时附上核对清单';
+  const candidate=await memory.propose(assistant,{scope:'project',text,kind:'fact',applies:{object_kinds:['brief']},basis:'inferred',why:'在说明书工作看到',from:'work'});
+  const stored=await memory.write(person,{scope:'project',text,kind:'fact',applies:{object_kinds:['invoice']}});
+  assert.equal(stored.outcome,'written');
+  let accepted=null,failure=null;
+  try{accepted=await memory.accept(person,candidate.candidate_id,{expected_version:candidate.version});}
+  catch(e){failure={code:e.code,message:e.message};}
+  await kit.close();
+  const reopened=await kit.open();
+  const states=(await reopened.list(person,{scope:'project'})).items;
+  const retrieved={};
+  for(const kind of ['brief','invoice']){
+    retrieved[kind]=(await reopened.recall(person,{scopes:['project'],query:'清单',kinds:['fact'],situation:{object_kind:kind}})).items.length;
+  }
+  console.log('ACCEPT_DIFFERENT_APPLIES',JSON.stringify({accepted:accepted?.memory?.memory_id===stored.memory.memory_id,failure,applies:states.map(x=>x.applies),retrieved,candidates:(await reopened.candidates(person)).length}));
+  assert.equal(failure,null);
+  assert.equal(accepted.memory.memory_id,stored.memory.memory_id);
+  assert.deepEqual(states.map(item=>item.applies),[{object_kinds:['brief']}]);
+  assert.deepEqual(retrieved,{brief:1,invoice:0});
+  assert.deepEqual(await reopened.candidates(person),[]);
+});

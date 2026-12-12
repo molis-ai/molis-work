@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {registerHooks} from "node:module";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const labels=[];
+globalThis.recordTouchLabel = name=>labels.push(name);
+const hooks = registerHooks({ resolve(name, context, next) {
+  if (name === "node:test" && context.parentURL?.endsWith("/fixtures/touch-targets.ts"))
+    return {url:"data:text/javascript,export default globalThis.recordTouchLabel",shortCircuit:true};
+  return next(name,context);
+}});
+try {
+  for (const file of ["tests/touch-targets.e2e.test.ts", "tests/touch-targets-dark.e2e.test.ts"])
+    await import(pathToFileURL(resolve(file)).href);
+  console.log(JSON.stringify({actualRegistrations:labels}));
+  assert.deepEqual(labels.map(name=>name.split(" · ").at(-1)),["light","dark"]);
+  assert.ok(labels.every(name=>name.startsWith("touch windows:")));
+} finally { hooks.deregister(); delete globalThis.recordTouchLabel; }

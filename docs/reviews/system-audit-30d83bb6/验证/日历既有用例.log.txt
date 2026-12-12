@@ -1,0 +1,13 @@
+✔ SLIM-20 a note cursor keeps its date and text filters when the previous row is deleted (1573.1365ms)
+✔ an occurrence moved before its series' first date still shows in the range it moved to (1041.66425ms)
+✔ notes keep plain text or Markdown, pin to a day, list by day or words, merge a stale save by line and come back after delete (1130.585041ms)
+✔ civil dates keep leap days and weekdays whatever the clock's time zone (1.2785ms)
+✔ only this one: an edit or a delete is kept for its date, and completion marks just that date (6.535916ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5653.635417

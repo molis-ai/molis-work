@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+import {DatabaseSync} from 'node:sqlite';
+const root=process.cwd(),at=p=>pathToFileURL(join(root,p)).href,use=createRequire(at('package.json'));
+const {shippedPagePack,withPagePacks}=await use('tsx/esm/api').tsImport('./tests/fixtures/page-text-packs.ts',at('package.json'));
+const {DatasetStore,DATASET_DATABASE}=await import(at('plugins/native/dataset/dist/store.js'));
+const {renderDatasetWorkbench}=await import(at('plugins/native/dataset/dist/ui.js'));
+const {ChromeHarness}=await import(at('packages/test-kit/dist/browser/index.js'));
+const packs=['workbench','dataset'].flatMap(owner=>['zh','ja'].map(l=>shippedPagePack(owner,l)));
+const html=withPagePacks('ja',packs,()=>renderDatasetWorkbench({}));
+const dir=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'ui-'));
+function open(){const db=new DatabaseSync(join(dir,'records.db'));if(!db.prepare("SELECT 1 FROM sqlite_master WHERE name='datasets'").get())db.exec(DATASET_DATABASE.schema);
+return {db,store:new DatasetStore({run:(s,p=[])=>db.prepare(s).run(...p),all:(s,p=[])=>db.prepare(s).all(...p),get:(s,p=[])=>db.prepare(s).get(...p)},'p')};}
+const sql=open();const original=sql.store.create({title:'前\r\n后'});const rec=sql.store.update(original.id,{description:'甲\n乙',columns:[{id:'keep',name:'甲\r\n行'},{id:'edit',name:'編集'}],rows:[{id:'r',cells:{keep:'原\r\n文',edit:'旧'}}]});
+const packed=await use('esbuild').build({stdin:{resolveDir:root,contents:`
+import {createPage} from './plugins/native/dataset/src/browser/page.ts';
+import {installTable} from './plugins/native/dataset/src/browser/table.ts';
+import {installEditor} from './plugins/native/dataset/src/browser/editor.ts';
+import {installList} from './plugins/native/dataset/src/browser/list.ts';
+import {installStatus} from './plugins/native/dataset/src/browser/status.ts';
+import {installCommands} from './plugins/native/dataset/src/browser/commands.ts';
+window.audit={createPage,installTable,installEditor,installList,installStatus,installCommands};`},write:false,bundle:true,platform:'browser',format:'iife',banner:{js:'globalThis.t=Object.assign((key)=>key,{text:(key)=>key});'}});
+const browser=await ChromeHarness.start(join(dir,'profile'),{startTimeoutMs:12000});
+if(!browser)throw Error('Dedicated test browser did not start');
+try {
+ const page=await browser.page();
+ await page.evaluate(packed.outputFiles[0].text);
+ await page.evaluate('document.body.innerHTML='+JSON.stringify(html));
+ const result=await page.evaluate(`(async()=>{
+ const old=${JSON.stringify(rec)}, controller=new AbortController(), a=window.audit;
+ const scope={signal:controller.signal,alive:true,assertCurrent(){},own(fn){return fn}};
+ const host={pluginId:'dataset',projectId:()=>'p'};const p=a.createPage(host,scope,document.querySelector('[data-dataset=workbench]'));
+ for(const install of [a.installStatus,a.installTable,a.installList,a.installEditor,a.installCommands])install(p);
+ p.request=async()=>({items:[],next_cursor:null});await p.fillEditor(old);
+ const typed=p.el.tableEl.querySelector('[data-cell][data-column-id="edit"]');
+ typed.value='新';typed.dispatchEvent(new Event('input',{bubbles:true}));
+ let body;p.request=async(m,u,b)=>{body=b;return {dataset:{...old,...b,version:old.version+1}}};await p.save();
+ const sent=structuredClone(body);
+ let count=0;p.request=async()=>{count++;if(count===1)throw new Error('普通临时保存失败');return {dataset:old};};
+ typed.value='继续';p.queueSave();try{await p.save()}catch{}
+ typed.value='缩短';p.queueSave();let second;try{await p.save()}catch(e){second=e.message}
+ controller.abort();return {sent,tries:count,second};
+ })()`);
+ assert.equal(result.sent.title,'前后');assert.equal(result.sent.description,'甲乙');
+ assert.equal(result.sent.columns[0].name,'甲行');assert.equal(result.sent.rows[0].cells.keep,'原\r\n文');
+ sql.store.update(rec.id,result.sent);sql.db.close();const fresh=open();const r=fresh.store.get(rec.id);fresh.db.close();
+ console.log('Chromium 日文页面只编辑另一格，生产保存请求交数据库写入后重开：',JSON.stringify({title:r.title,description:r.description,column:r.columns[0].name,cells:r.rows[0].cells}));
+ assert.deepEqual([r.title,r.description,r.columns[0].name,r.rows[0].cells.edit],['前后','甲乙','甲行','新']);
+ assert.equal(result.tries,1);assert.equal(result.second,'普通临时保存失败');console.log('单次普通故障后，再改为更短正文并保存，第二次未发请求；总请求',result.tries);
+} finally {await browser.close();}

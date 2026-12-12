@@ -1,0 +1,13 @@
+✔ BCDR-02 Dataset cursors survive a removed anchor and a newer table; every snapshot can be restored (18.175875ms)
+✔ 决定 70: a save that read an earlier version merges cell by cell: another writer's cells, rows and columns stay; a cell both changed is the person's (1068.962584ms)
+✔ Dataset explicit AI edit preserves current data and permissions (425.422583ms)
+✔ B5 (Q7): the AI column name comes only from the structured answer; prose is shown whole and adds no column (425.740375ms)
+✔ B-D2: a table received from a workflow keeps its whole title (5.776417ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3972.15275

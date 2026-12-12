@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {bindActionClient} from '<AUDIT_TREE>/packages/contracts/dist/platform/actions.js';
+import {ActionService} from '<AUDIT_TREE>/packages/kernel/dist/index.js';
+import {createTodoActionHandlers, todoActions, todoOrganizeActions as org,todoDateActions,ownTodoStores,todoManifest,TODO_ACTION_PERMISSIONS} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+import {simulatedPrincipal} from '<AUDIT_TREE>/tests/fixtures/principals.ts';
+function fixture(t, reply) {
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'audit-')),store=openTodoStore(home,undefined,'personal');
+ const service=new ActionService(), opts={...ownTodoStores(run=>run(store)),today:()=>'2026-10-05', completeText:reply};
+ service.registerProvider({provider:{provider_id:todoManifest.plugin_uuid,plugin_id:todoManifest.plugin_uuid,title:'待办',kind:'plugin'},definitions:[...todoManifest.actions],handlers:createTodoActionHandlers(opts)});
+ const as=(audience)=>bindActionClient(service,()=>({actor_id:'audit',project_id:'personal',audience,principal:simulatedPrincipal(audience),permissions:[...TODO_ACTION_PERMISSIONS]}));
+ t.after(()=>store.close());return {me:as('user'),agent:as('agent')};
+}
+const mat=(text)=>({title:'本人选定的交接记录',text,received_at:'2026-10-05T09:00:00+08:00'});
+const row=(title,excerpt,change={})=>({ref:'c1',kind:'request',owner:{who:'你',stated:true},title,evidence:[{material:1,excerpt}],...change});
+const answer=(...candidates)=>JSON.stringify({candidates,reference_only:[]});
+const inspect=(name,a)=>console.log(name,JSON.stringify(a));
+import {TodoOrganizer} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+test('合并同题前后各条材料依据保留数量一致',async t=>{
+ const materials=Array.from({length:6},(_,i)=>mat('第'+(i+1)+'个门店当天到货'));
+ const rows=materials.map((m,i)=>row('核对到货',m.text,{ref:'门店'+(i+1),evidence:[{material:i+1,excerpt:m.text}]}));
+ const {me}=fixture(t,async()=>answer(...rows));
+ const {batch}=await me.invoke(org.extract,{materials});const b=(await me.invoke(org.get,{id:batch.batch_id})).batch;
+ inspect('合并六条证据后剩余的材料号',b.candidates[0].evidence.map(x=>x.material));assert.deepEqual(b.candidates[0].evidence.map(x=>x.material),[1,2,3,4,5,6]);
+});
+test('处理一份材料的旧决定不能掩盖同模板另一份材料的新工作',async t=>{
+ let text;const title='核对门店收货';const {me}=fixture(t,async()=>answer(row(title,text)));
+ const header='甲'.repeat(4000);let counts=[];
+ for(const suffix of ['西门店周一交付','西门店周一交付','东门店周二交付']){
+ text=suffix;const {batch}=await me.invoke(org.extract,{materials:[mat(header+suffix)]});
+ const b=(await me.invoke(org.get,{id:batch.batch_id})).batch;counts.push(b.candidates.length);
+ if(counts.length===1)await me.invoke(org.apply,{id:b.batch_id,decisions:[{candidate_id:b.candidates[0].candidate_id,action:'ignore'}]});}
+ inspect('先忽略、复读同件、导入另一门店',counts);assert.deepEqual(counts,[1,0,1]);
+});
+test('保留两个名称有相同前缀的合法候选标识',async t=>{
+ const pre='r'.repeat(20);const {me}=fixture(t,async()=>answer(row('清点北仓','请清点北仓',{ref:pre+'A'}),row('清点南仓','请清点南仓',{ref:pre+'B'})));
+ const {batch}=await me.invoke(org.extract,{materials:[mat('请清点北仓，请清点南仓')]});
+ const names=(await me.invoke(org.get,{id:batch.batch_id})).batch.candidates.map(x=>x.title);
+ inspect('取20字符前缀后的识别结果',names);assert.deepEqual(names,['清点北仓','清点南仓']);
+});
+test('把有现有待办匹配的未核实候选搬入另一分区时仍应取消选择',async t=>{
+ let raw;const {me,agent}=fixture(t,async()=>raw);
+ const {item}=await agent.invoke(todoActions.create,{title:'待对照'});
+ raw=answer(row('复核门店交付','供应商已答应提前送货',{existing:{id:item.id,relation:'same',changes:{},reason:'同一批盘点'}}));
+ const {batch}=await me.invoke(org.extract,{materials:[mat('送货日期待确定。')]});
+ const src=batch.candidates[0];
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'placement-'));const source=openTodoStore(home,undefined,'a'),target=openTodoStore(home,undefined,'b');t.after(()=>{source.close();target.close();});
+ const from=new TodoOrganizer(source),to=new TodoOrganizer(target);
+ const b=from.create({title:'待搬运结果',origin:'manual',method:'todo.organize.basic',materials:[mat('送货日期待确定。')],candidates:[{...src,ref:'c1'}],reference_only:[]},{actor:'user',actorId:'audit'}).batch;
+ const copy=to.putBatch(from.exportBatch(b.batch_id).record,'copy-one');
+ const take=c=>[Boolean(c.unverified),c.selected,!!c.existing];
+ const read=to.get(copy.batch_id,{actor:'user',actorId:'audit'}).candidates[0];
+ inspect('候选原件与另一分区副本：未核实、预选、绑旧项',[take(b.candidates[0]),take(read)]);
+ assert.deepEqual(take(b.candidates[0]),[true,false,true]);assert.deepEqual(take(read),[true,false,false]);
+});

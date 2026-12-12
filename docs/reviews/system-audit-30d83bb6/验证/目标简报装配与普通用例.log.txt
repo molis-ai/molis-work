@@ -1,0 +1,121 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"liveComplete":true,"replayUnits":200000,"headUnit":"de42","replayWellFormed":false}
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"liveComplete":true,"replayUnits":200000,"headUnit":"de42","replayWellFormed":false}
+node:events:487
+      throw er; // Unhandled 'error' event
+      ^
+
+Error: listen EPERM: operation not permitted 127.0.0.1
+    at Server.setupListenHandle [as _listen2] (node:net:1986:21)
+    at listenInCluster (node:net:2065:12)
+    at node:net:2274:7
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+Emitted 'error' event on Server instance at:
+    at emitErrorNT (node:net:2044:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '127.0.0.1'
+}
+
+Node.js v24.15.0
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"liveComplete":true,"replayUnits":200000,"headUnit":"de42","replayWellFormed":false}
+<AUDIT_TREE>/packages/contracts/src/platform/action-errors.ts:146
+  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args });
+       ^
+
+ActionError: 这个项目还没有初始化目标资料库: project-9712fac1-94fe-43b3-83f6-f682fc58707f
+    at <anonymous> (<AUDIT_TREE>/packages/contracts/src/platform/action-errors.ts:146:8)
+    at Object.goals.board.not_found (<AUDIT_TREE>/plugins/native/goals/src/module/errors.ts:21:5)
+    at GoalsCommandContext.requireGoalsLibrary (<AUDIT_TREE>/plugins/native/goals/src/module/command-support.ts:27:48)
+    at <anonymous> (<AUDIT_TREE>/plugins/native/goals/src/module/goal-commands.ts:51:20)
+    at Function.immediate (<AUDIT_TREE>/packages/storage/src/sqlite-connection.ts:224:24)
+    at GoalsRepository.immediate (<AUDIT_TREE>/plugins/native/goals/src/module/repository.ts:68:43)
+    at GoalCommands.createGoal (<AUDIT_TREE>/plugins/native/goals/src/module/goal-commands.ts:41:23)
+    at Object.createGoal (<AUDIT_TREE>/plugins/native/goals/src/module/index.ts:73:15)
+    at <anonymous> (<AUDIT_TREE>/plugins/native/goals/src/goal-event-application.ts:88:42)
+    at Function.immediate (<AUDIT_TREE>/packages/storage/src/sqlite-connection.ts:224:24) {
+  code: 'goals.board.not_found',
+  kind: 'invalid',
+  text_key: 'goals.error.board.not-found'
+}
+
+Node.js v24.15.0
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"liveComplete":true,"replayUnits":200000,"headUnit":"de42","replayWellFormed":false}
+{"A":"目标甲","waitingA":1,"B":"目标乙","newest":"目标乙"}
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+null !== '目标乙'
+
+    at <anonymous> (<TMPDIR>/mwa-tests-c93.mjs:80:10) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: null,
+  expected: '目标乙',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"liveComplete":true,"replayUnits":200000,"headUnit":"de42","replayWellFormed":false}
+{"A":"目标甲","waitingA":1,"B":"目标乙","newest":"目标乙"}
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+摘要提供者 []
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+null !== '目标乙'
+
+    at <anonymous> (<TMPDIR>/mwa-tests-c93.mjs:86:10) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: null,
+  expected: '目标乙',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"liveComplete":true,"replayUnits":200000,"headUnit":"de42","replayWellFormed":false}
+{"A":"目标甲","waitingA":1,"B":"目标乙","newest":"目标乙"}
+{"ownerFocus":"目标甲","viewTitle":"目标乙","viewDetail":"甲的说明只属于甲","correctDetailShown":false}
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ the current goal is the open one touched last, and none when nothing is open (4.7225ms)
+✔ the brief reads title, description, the goal in play and what is next, and escapes what a person typed (4.448875ms)
+✔ RAC-1604: a terminal's replay keeps only its newest 200,000 characters, while the live output carries everything (35.567375ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 452.129875

@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+const user={actor:'user' as const,actorId:'person'};
+const make=(n:number)=>({kind:'material' as const,title:'清单 '+n,reason:'交接',excerpt:'原话 '+n,open:null,subject:null});
+test('复制时能带上待办已保存的全部来源，比较20条和21条',()=>{
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME!,'copy-'));
+ const from=openTodoStore(home,undefined,'a'),to=openTodoStore(home,undefined,'b');
+ try{
+ const {item}=from.create({title:'交接',sources:Array.from({length:20},(_,i)=>make(i))},user);
+ for(const n of [20,21]){
+   if(n===21)from.addSource(item.id,make(20),user);
+   const pack=from.exportRecord(item.id);let result=null,error=null;try{result=to.putRecord(pack.record,'copy-'+n)}catch(e){error=e.code}
+   const all=to.list(user);
+   console.log(JSON.stringify({count:from.get(item.id,user).sources.length,destinationTodos:all.length,copied:result?.sources.length??null,error}));
+   assert.equal(result?.sources.length,n);
+ }
+ }finally{to.close();from.close();}
+});

@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { createPrologueNodeAdapter, type PrologueMemoryOptions } from "<AUDIT_TREE>/horizontal/agent-host/dist/index.js";
+import type { AgentMemoryCaller, AgentMemoryMeta, AgentMemoryPromotion, AgentMemoryPromotionRequest, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sameProjectBoards } from "<AUDIT_TREE>/tests/fixtures/board-permission.ts";
+import { testPermissionService } from "<AUDIT_TREE>/tests/fixtures/test-permissions.ts";
+
+const caller: AgentMemoryCaller = { actor_id: "person-a", project_id: "project-a", consumer: "assistant", current_scene: "assistant", purpose: "management", facts: { plugins: ["assistant"] } };
+const meta: AgentMemoryMeta = { kind: "preference", source: "extraction", basis: "explicit", classification: { scenes: ["assistant"], lifecycle: "lasting" },
+  namespace: "assistant", applies_when: { plugins: ["assistant"], task: "Writing" }, evidence: [{ kind: "quote", text: "Use short paragraphs", at_ms: 1000 }] };
+const source: AgentMemorySourceSnapshot = { event_id: "session:input", version: "1", speaker: { kind: "person", id: caller.actor_id }, derivation: "original", occurred_at_ms: 1000, text: "Use short paragraphs" };
+async function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "molis-promotion-bridge-"));
+  let allowed = true, currentSource = true, network = 0;
+  const seen = { decide: [] as AgentMemoryPromotionRequest[], callers: [] as AgentMemoryCaller[] };
+  const behavior = { decide: async (_request: AgentMemoryPromotionRequest): Promise<"promote" | "hold"> => "promote" };
+  const promotion: AgentMemoryPromotion = { policy: "molis.learning", version: 3,
+    async decide(who, request) { seen.callers.push(who); seen.decide.push(request); return behavior.decide(request); } };
+  const memory: PrologueMemoryOptions = {
+    policy: { version: 1, preset: "assisted", taxonomy: { version: 1, scenes: { values: [{ id: "assistant", label: "Assistant" }] },
+      kinds: { values: [{ id: "preference", label: "Preference" }] }, lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }] } },
+      matrix: { default: { formation: [] } } }, promotion,
+    sources: {
+      async resolve(who, request) { assert.equal(who.actor_id, caller.actor_id); assert.equal(request.app_id, "io.molis.work");
+        assert.deepEqual(request.target, { scope: "project", owner: "project-a", namespace: "assistant" });
+        return request.refs.every(ref => ref.event_id === source.event_id && ref.version === source.version) ? [structuredClone(source)] : []; },
+      async check(who, request) { assert.equal(who.actor_id, caller.actor_id); return currentSource && request.identities.every(identity => identity.event_id === source.event_id && identity.version === source.version); },
+    },
+    // One question per operation; the answer is rechecked right before the operation commits and returns.
+    authorize: async (who, request) => ({ allowed: allowed && who.actor_id === caller.actor_id && who.project_id === caller.project_id
+      && request.scopes.every(place => place.scope === "project" && place.owner === "project-a"), current: () => allowed }),
+    callerForSession: async () => undefined,
+  };
+  t.mock.method(globalThis, "fetch", async () => { network++; throw new Error("No model belongs to the promotion bridge"); });
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: root, memory,
+    modelConfiguration: async () => { throw new Error("No model needed"); } });
+  let adapter = await open();
+  t.after(async () => { await adapter.close(); rmSync(root, { recursive: true, force: true }); assert.equal(network, 0); });
+  const bound = () => adapter.memory!.withCaller(caller);
+  const propose = (id: string) => bound().candidates.propose({ scope: "project", owner: "project-a", text: "Prefer short paragraphs", origin: "learning", meta,
+    sources: [{ event_id: source.event_id, version: source.version }], expected_version: 0, operation_id: `propose:${id}` });
+  const promote = (candidate: { candidate_id: string; version: number }, id = "promote", signal?: AbortSignal) => bound().candidates.promote({
+    scope: "project", owner: "project-a", candidate_id: candidate.candidate_id, expected_version: candidate.version, operation_id: id,
+    policy: promotion.policy, version: promotion.version, signal, meta });
+  return { bound, propose, promote, seen, behavior, memory, get adapter() { return adapter; }, revoke: () => { allowed = false; }, restore: () => { allowed = true; },
+    withdraw: () => { currentSource = false; }, reopen: async () => { await adapter.close(); adapter = await open(); } };
+}
+test("same legitimate positive adoption, two read views", async t => {
+  const f=await fixture(t);
+  const owned=()=>f.adapter.memory!.withCaller({...caller,person:true}).list("project","project-a");
+  const candidate=await f.propose("positive-control");
+  assert.equal((await owned()).length,0);
+  const saved=await f.promote(candidate);
+  assert.equal((await owned())[0]?.memory_id,saved.memory_id);
+  for (const when of ["fresh","reopened"]) {
+    if (when==="reopened") await f.reopen();
+    const probe=await f.bound().list("project","project-a"), owner=await owned();
+    assert.deepEqual(probe,[]);
+    assert.deepEqual(owner.map(row=>[row.memory_id,row.text]),[[saved.memory_id,"Prefer short paragraphs"]]);
+    console.log(JSON.stringify({when,observerUsedByNegative:probe.length,owner:owner.length,matchedOriginal:owner[0].memory_id===saved.memory_id}));
+  }
+});

@@ -1,0 +1,12 @@
+{"path":"guidance","first":302,"inner":200,"media":"text/html; charset=utf-8","guidance":true}
+{"path":"planning/new","first":302,"inner":404,"media":"application/json; charset=utf-8","guidance":false}
+✔ 直接打开设置后读取重定向指定的页 (1039.719ms)
+✔ a project's settings page opened directly opens its workbench on that page; fetches still get the page (971.794417ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5143.547458

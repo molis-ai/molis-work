@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"knownTodayOnly":17,"previousDay":11,"returned":{"input":28,"output":0,"cached_input":0,"rounds":2,"unreported_rounds":0}}

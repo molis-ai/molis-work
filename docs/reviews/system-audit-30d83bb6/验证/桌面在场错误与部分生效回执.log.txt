@@ -1,0 +1,12 @@
+✔ native partial fact on unavailable presence reaches the desktop surface caller (23.182667ms)
+ℹ {"code":"presence.unavailable","nativePartial":false,"surfacePartial":false,"surfaceReason":"screen-locked"}
+ℹ {"code":"presence.unavailable","nativePartial":true,"surfacePartial":false,"surfaceReason":"screen-locked"}
+ℹ {"code":"window.changed","nativePartial":true,"surfacePartial":true,"surfaceReason":"outside-target"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1757.0155

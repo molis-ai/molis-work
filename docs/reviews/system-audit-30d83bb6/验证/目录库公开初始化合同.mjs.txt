@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const home=mkdtempSync('<TMPDIR>/mwa-catalog-contract-');process.env.MOLIS_WORK_HOME=home;
+const lib=n=>import(pathToFileURL(path.join(process.cwd(),n,'dist/index.js')));
+const {initializeCatalog,assertCurrentCatalog,assertOwnedCatalog}=await lib('apps/local-host');
+const {LocalSqliteStorage}=await lib('packages/storage');
+const {createContextLedgerSchema}=await lib('modules/context-ledger');
+const filename=path.join(home,'catalog.db'), db=new LocalSqliteStorage(filename);
+try {
+ initializeCatalog(db);
+ assert.doesNotThrow(()=>assertOwnedCatalog(db,filename));
+ assert.throws(()=>assertCurrentCatalog(db,filename),e=>{assert.equal(e.code,'catalog.database_invalid');assert.deepEqual(e.details.missing_tables,['context_edges']);console.log('只调用公开初始化函数：所有者正确，缺少',e.details.missing_tables);return true;});
+ createContextLedgerSchema(db.db);
+ assert.doesNotThrow(()=>assertCurrentCatalog(db,filename));
+ console.log('加上生产装配另调的建表函数：通过当前基线复核。',process.version);
+}finally{db.close();}
+

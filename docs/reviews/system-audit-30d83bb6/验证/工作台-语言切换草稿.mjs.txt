@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const get=f=>readFileSync('apps/workbench/'+f,'utf8');
+const callbacks={},source='/assets/locale/workbench.en.'+'a'.repeat(24)+'.js',asset={getAttribute:()=>source};
+const events=[];let locked=false,commit,discarded;
+class Element{}
+class Input extends Element{constructor(){super();this.defaultValue='';this.value='';}getAttribute(){return 'text'}closest(){return null}}
+const field=new Input();
+const link=new Element();link.dataset={uiLanguage:'ja'};link.closest=s=>s.startsWith('a[')?link:null;
+const document={currentScript:asset,querySelector:s=>s.includes('language-resource')?asset:null,querySelectorAll:s=>s==='textarea, input'?[field]:[],body:{},documentElement:{dataset:{}},addEventListener:(k,f)=>{callbacks[k]=f}};
+const win={};win.parent=win;const ctx={URL,document,Element,HTMLElement:Element,HTMLInputElement:Input,window:win,addEventListener(){},location:{href:'http://localhost/settings',pathname:'/settings',reload(){events.push('reload');discarded=field.value;field.value=field.defaultValue;}},sessionStorage:{setItem(){}},
+molisWorkAccountTransition:{get preparing(){return locked},async prepare(){events.push('flush/lock');locked=true;return false},resume(){events.push('unlock');locked=false}},
+molisWorkRequest:async()=>{events.push('preference-write');return await new Promise(r=>{commit=()=>r({preference:'ja',tag:'ja'});});}};
+vm.runInNewContext(get('dist/language-client.js'),ctx);
+ctx.molisWorkLanguageAsset({catalog:JSON.parse(get('resources/languages.json')),pack:JSON.parse(get('resources/locales/en.json'))});
+callbacks.click({target:link,button:0,preventDefault(){}});
+await new Promise(r=>setImmediate(r));assert.equal(typeof commit,'function');assert.equal(locked,false);
+field.value='入力途中の二行目';callbacks.input({target:field});events.push('typed');
+commit();await new Promise(r=>setImmediate(r));assert.equal(discarded,'入力途中の二行目');assert.equal(field.value,'');
+console.log(JSON.stringify({events,discarded,after:field.value}));

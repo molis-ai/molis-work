@@ -1,0 +1,60 @@
+# coding: utf-8
+from pathlib import Path
+import base64, collections, hashlib, json, os, re, subprocess, sys, yaml
+root=Path.cwd()
+lock=yaml.safe_load(Path('pnpm-lock.yaml').read_text());ws=yaml.safe_load(Path('pnpm-workspace.yaml').read_text())
+assert set(lock)=={'lockfileVersion','settings','overrides','patchedDependencies','importers','packages','snapshots'}
+assert lock['lockfileVersion']=='9.0' and lock['settings']=={'autoInstallPeers':True,'excludeLinksFromLockfile':False}
+im=lock['importers'];pk=lock['packages'];sn=lock['snapshots']
+assert set(im)=={'.',*[str(f.parent) for pat in ws['packages'] for f in root.glob(pat+'/package.json') for f in [f.relative_to(root)]]}
+assert lock['overrides']==ws['overrides']
+patches={k:hashlib.sha256(Path(f).read_bytes()).hexdigest() for k,f in ws['patchedDependencies'].items()}
+assert patches==lock['patchedDependencies']
+edges=collections.Counter();stars=set();keys=set();reachable=set();refs={}; records=[]
+for path,parts in im.items():
+ m=json.loads((Path(path)/'package.json').read_text())
+ assert set(parts)<=set(('dependencies','devDependencies','optionalDependencies'))
+ for st in ('dependencies','devDependencies','optionalDependencies'):
+  want=m.get(st,{})
+  assert set(parts.get(st,{}))==set(want),(path,st)
+  for name,x in parts.get(st,{}).items():
+   assert set(x)=={'version','specifier'} and x['specifier']==ws['overrides'].get(name,want[name]),(path,name)
+   v=x['version'];edges['importer:'+st]+=1
+   if v.startswith('link:'):
+    target=(Path(path)/v[5:]).resolve().relative_to(root).as_posix();assert target in im and json.loads((Path(target)/'package.json').read_text())['name']==name
+    stars.add(name)
+   else:
+    node=name+'@'+v;assert node in sn;keys.add(node)
+   records.append((path,st,name,x['specifier'],v))
+for key,meta in pk.items():
+ assert set(meta) <= {'resolution','engines','os','cpu','hasBin','libc','peerDependencies','peerDependenciesMeta','version','deprecated'}
+ r=meta['resolution'];assert set(r) in [{'integrity'},{'integrity','tarball'}]
+ alg,encoded=r['integrity'].split('-',1);assert alg=='sha512';digest=base64.b64decode(encoded,validate=True);assert len(digest)==64
+ if 'tarball' in r:
+  assert r['tarball'].startswith('file:vendor/') and hashlib.sha512(Path(r['tarball'][5:]).read_bytes()).digest()==digest
+for node,meta in sn.items():
+ bare=node.split('(')[0];assert bare in pk
+ if '(patch_hash=' in node:assert node.endswith('(patch_hash='+patches[bare]+')')
+ assert set(meta)<={'dependencies','optionalDependencies','optional','transitivePeerDependencies'}
+ refs[node]=[]
+ for st in ('dependencies','optionalDependencies'):
+  for k,v in meta.get(st,{}).items():
+   target=k+'@'+v;assert target in sn;refs[node].append(target);edges['snapshot:'+st]+=1
+ for pn,vr in pk[bare].get('peerDependencies',{}).items():
+  opt=pk[bare].get('peerDependenciesMeta',{}).get(pn,{}).get('optional')
+  assert opt or pn in meta.get('dependencies',{}),(node,pn)
+stack=list(keys)
+while stack:
+ n=stack.pop()
+ if n in reachable: continue
+ reachable.add(n);stack.extend(refs[n])
+assert set(sn)==reachable and set(pk)=={n.split('(')[0] for n in sn}
+for key,v in pk.items():
+ if 'os' in v or 'cpu' in v:
+  assert isinstance(v.get('os',[]),list) and isinstance(v.get('cpu',[]),list)
+  assert next(x for n,x in sn.items() if n.split('(')[0]==key).get('optional') is True,(key,'not optional')
+if len(sys.argv)>1 and sys.argv[1]=='compact':
+ for node,m in sn.items():
+  v=pk[node.split('(')[0]];print(node,' '.join(k+':'+','.join(m[k].keys() if isinstance(m[k],dict) else m[k]) for k in ('dependencies','optionalDependencies','transitivePeerDependencies') if k in m),' '.join(k+'='+','.join(v[k]) for k in ('cpu','os','libc') if k in v))
+else:
+ print(json.dumps({'importers':len(im),'packages':len(pk),'snapshots':len(sn),'reachable':len(reachable),'integrityVerifiedEncoding':len(pk),'localTarballDigestChecked':sum('tarball'in x['resolution'] for x in pk.values()),'workspaceLinkNames':len(stars),'edges':edges,'hasBin':[k for k,v in pk.items() if v.get('hasBin')],'patches':patches,'deprecated':[k for k,v in pk.items() if 'deprecated'in v]},ensure_ascii=False))

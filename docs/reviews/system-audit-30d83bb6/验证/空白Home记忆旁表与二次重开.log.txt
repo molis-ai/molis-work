@@ -1,0 +1,2 @@
+{"initialized":true,"tables":9,"names":["memory_candidates","memory_changes","memory_markers","memory_owners","memory_pairs","memory_prefs","memory_revisions","memory_signal_events","memory_uses"],"prefs":2}
+{"initialized":false,"tables":9,"names":["memory_candidates","memory_changes","memory_markers","memory_owners","memory_pairs","memory_prefs","memory_revisions","memory_signal_events","memory_uses"],"prefs":2}

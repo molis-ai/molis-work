@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+
+const root=process.cwd(), isolate=process.env.MOLIS_WORK_HOME;
+assert.match(isolate,/^\/(?:private\/)?tmp\//);
+const {DraftStore}=await import(pathToFileURL(join(root,"packages/plugin-sdk/dist/page-drafts.js")));
+for(const locale of ["en","zh","ja"]) {
+  const pack=JSON.parse(await readFile(join(root,"apps/workbench/resources/locales",locale+".json"),"utf8"));
+  globalThis.t={text:key=>pack.messages[key]};
+  const entries=new Map();
+  const storage={
+    read:async key=>entries.get(key)??null,
+    compareAndSwap:async(key,expected,next)=>{
+      if((entries.get(key)??null)!==expected)return false;
+      if(next===null)entries.delete(key);else entries.set(key,next);
+      return true;
+    },
+  };
+  let warning;
+  const first=new DraftStore(storage,{changed:(state,reason)=>{if(state==="failed")warning=reason;}});
+  const other=new DraftStore(storage);
+  const key="fixture";
+  await Promise.all([first.read(key),other.read(key)]);
+  await other.write(key,{body:"second window"});
+  await assert.rejects(first.write(key,{body:"this window"}));
+  assert.equal(JSON.parse(await storage.read(key)).body,"second window");
+  assert.equal(warning,pack.messages["common.form-draft.changed-elsewhere"]);
+  await first.retry();
+  assert.equal(JSON.parse(await storage.read(key)).body,"this window");
+  console.log(locale,warning,"| stored before retry=second window; after retry=this window");
+}

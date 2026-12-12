@@ -1,0 +1,39 @@
+import {createRequire} from "node:module";
+import {join} from "node:path";
+import {mkdtempSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+const root=process.cwd(), use=createRequire(join(root,"package.json"));
+const {build}=use("esbuild");
+const {ChromeHarness}=await import(pathToFileURL(join(root,"packages/test-kit/dist/browser/index.js")));
+const packed=await build({stdin:{resolveDir:root,contents:`
+import {adoptList} from "./plugins/native/workflows/src/browser/nav.ts";
+import {mountJelly} from "./plugins/native/jelly/src/browser/client.ts";
+import {setHtmlIfChanged} from "./packages/plugin-sdk/src/browser.ts";
+window.auditedUi={adoptList,mountJelly,setHtmlIfChanged};
+`},banner:{js:'globalThis.t=Object.assign((key)=>key,{text:(key)=>key});'},write:false,bundle:true,format:"iife",platform:"browser"});
+const dir=mkdtempSync("<TMPDIR>/mwa-dom-browser-"), browser=await ChromeHarness.start(dir, {startTimeoutMs:7000});
+if(!browser) throw Error("No Chrome");
+try {
+ const page=await browser.page();
+ await page.evaluate(packed.outputFiles[0].text);
+ const result=await page.evaluate(`(async () => {
+ const {adoptList,mountJelly,setHtmlIfChanged}=window.auditedUi, box=document.createElement("div"), list=document.createElement("div"); document.body.append(box,list);
+ const page={ui:{},listEl:list}, one=(workflow_id,title)=>({workflow_id,title,stations:[],links:[],instance_count:0,active_count:0}), draw=(title)=>adoptList(page,{items:[one("a","flow A"),one("b",title)],next_cursor:null,stations:[],ai_available:false});
+ draw("flow B"); const a=list.querySelector('[data-wf-open=a]'); a.focus(); draw("flow B");
+ const unchanged={connected:a.isConnected,focused:document.activeElement===a};
+ draw("flow B renamed"); const changed={connected:a.isConnected,focused:document.activeElement===list.querySelector('[data-wf-open=a]'),active:document.activeElement.tagName,text:list.querySelector('[data-wf-open=b]').textContent};
+ box.innerHTML='<textarea></textarea><div class="marks"></div>'; const area=box.firstElementChild, marks=box.lastElementChild; area.value="live words"; area.focus(); area.setSelectionRange(2,6);
+ const html='<p data-saved>Other &quot;Q3&quot; &amp; text</p>'; setHtmlIfChanged(marks,html); const mark=marks.firstElementChild; const wrote=setHtmlIfChanged(marks,html);
+ const markResult={wrote,connected:mark.isConnected,focus:document.activeElement===area,selection:[area.selectionStart,area.selectionEnd],value:area.value};
+ const jelly=document.createElement("div"); jelly.dataset.jelly="workbench"; jelly.innerHTML='<div data-jelly-page></div>'; document.body.append(jelly);
+ let refresh; const failures=[];
+ mountJelly({onRefresh:cb=>(refresh=cb,()=>{}),invokeAction:async()=>({items:[],next_cursor:null,categories:[]}),showToast:x=>failures.push(x),readRefusal:()=>null});
+ await new Promise(r=>setTimeout(r,20));
+ const event={target:{topics:["self"]},signal:new AbortController().signal}; const tab=jelly.querySelector("[data-jelly-tab=calendar]"); tab.focus(); await refresh(event);
+ const jellyTab={connected:tab.isConnected,focused:document.activeElement===jelly.querySelector("[data-jelly-tab=calendar]"),active:document.activeElement.tagName};
+ const quick=jelly.querySelector("[data-jelly-quick]"); quick.value="unsubmitted"; quick.focus(); quick.setSelectionRange(2,5); await refresh(event); const next=jelly.querySelector("[data-jelly-quick]");
+ const jellyInput={same:quick===next,focused:document.activeElement===next,value:next.value,selection:[next.selectionStart,next.selectionEnd]};
+ return {unchanged,changed,markResult,jellyTab,jellyInput,failures};
+ })()`);
+ console.log(JSON.stringify(result));
+} finally { await browser.close(); }

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+const tools=await import(pathToFileURL(join(process.cwd(),'apps/mcp/dist/action-tools.js')));
+const errors=await import(pathToFileURL(join(process.cwd(),'apps/mcp/dist/tool-error.js')));
+const ref={capability_id:'goals.list',provider_id:'fixture'};
+const map=tools.actionMcpToolNames([ref], tools.molisWorkActionToolName);
+const actual=[...map.keys()]; assert.deepEqual(actual,['molis_work_v1_action_goals.list']);assert.equal(map.has(actual[0]+'__v1'),false);
+const e=errors.formatMcpToolError(new Error('ordinary diagnostic'),'fixture-call');const obj=JSON.parse(e);assert.equal(obj.call_id,'fixture-call');assert.ok(obj.code);console.log(JSON.stringify({names:actual,documentedNameFound:map.has(actual[0]+'__v1'),wholeErrorIsJSON:true,diagnosticId:obj.call_id}));
+

@@ -1,0 +1,28 @@
+run-tests: 2 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/2] ok    tests/action-service.test.ts  1.6s  1/1 tests
+✔ declared deadlines end the caller wait; the work's late write is kept, and a cancel still fences it (5.375583ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1586.609833
+
+[2/2] ok    tests/action-schema-compiler.test.ts  0.2s  3/3 tests
+✔ BFP-04 scene compatibility reads a mutable property of a shallow-frozen schema (0.426417ms)
+✔ http://json-schema.org/draft-07/schema#: reused compilation preserves formats, all errors, strict schemas and unchanged input data (7.904625ms)
+✔ https://json-schema.org/draft/2020-12/schema: reused compilation preserves formats, all errors, strict schemas and unchanged input data (5.741167ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 187.254417
+
+
+run-tests: 2 of 2 files passed in 0.0 min (1 at a time)
+slowest: tests/action-service.test.ts 1.6s, tests/action-schema-compiler.test.ts 0.2s

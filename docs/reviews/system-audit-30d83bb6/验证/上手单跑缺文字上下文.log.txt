@@ -1,0 +1,33 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 2 ahead in the queue; 3 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 2 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+(node:5732) PromiseRejectionHandledWarning: Promise rejection was handled asynchronously (rejection id: 6)
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:5732) PromiseRejectionHandledWarning: Promise rejection was handled asynchronously (rejection id: 13)
+✖ large materials keep their ending and resume completed model batches after failure; long batch notes are kept and a round that does not shrink lets go only the notes that did not shrink their batch (113-6 §5.4) (114.345291ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1803.975125
+
+✖ failing tests:
+
+test at tests/context-onboarding.test.ts:1:7796
+✖ large materials keep their ending and resume completed model batches after failure; long batch notes are kept and a round that does not shrink lets go only the notes that did not shrink their batch (113-6 §5.4) (114.345291ms)
+  Error [ActionError]: 调了 t("workbench.context-onboarding-service.part-k-n")，但这个进程还没装文字上下文。写测试用 installTextForTest；要存下来以后才显示的句子，存 TextRef
+      at Object.text_no_context (<AUDIT_TREE>/packages/contracts/src/platform/action-errors.ts:146:8)
+      at noProvider (<AUDIT_TREE>/packages/plugin-sdk/src/ui/text.ts:24:51)
+      at requireProvider (<AUDIT_TREE>/packages/plugin-sdk/src/ui/text.ts:32:32)
+      at Object.assign.text.keyText (<AUDIT_TREE>/packages/plugin-sdk/src/ui/text.ts:38:20)
+      at partTitle (<AUDIT_TREE>/apps/local-host/src/context-onboarding-parts.ts:42:37)
+      at draftBatches (<AUDIT_TREE>/apps/local-host/src/context-onboarding-service.ts:565:27)
+      at async draftFromMaterials (<AUDIT_TREE>/apps/local-host/src/context-onboarding-service.ts:595:20) {
+    code: 'ui.text_no_context',
+    kind: 'internal'
+  }

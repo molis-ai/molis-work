@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+SKILL_PACK_STYLES tracked=true current_owner=true builder_selected=false
+CAPABILITY_PACK_STYLES tracked=true current_owner=true builder_selected=false
+Missing public export names CAPABILITY_PACK_BOARD_STYLES, SKILL_PACK_BOARD_STYLES

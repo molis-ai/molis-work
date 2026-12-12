@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const take = name=>import(pathToFileURL(resolve(name)));
+const {ASSISTANT_FOLLOW_UP_ACTIONS}=await take('apps/local-host/dist/assistant/assistant-rule-actions.js');
+const {actionCardView}=await take('packages/plugin-sdk/dist/action-cards.js');
+const {actionFieldOptions}=await take('packages/contracts/dist/platform/action-field-presentation.js');
+const entry=ASSISTANT_FOLLOW_UP_ACTIONS.add;
+const jareader=k=>({'common.list.separator':'、','common.generated.yes':'はい','common.generated.no':'いいえ'}[k]??'');
+const card={card_id:'rule42',reference:{provider_id:entry.provider_id,capability_id:entry.capability_id},revision:1,status:'ready',title:'予定',summary:'予定',provider:'Assistant',capability_title:'予定',effect:'local_write',input_schema:entry.action.input_schema,input:{at:'2026-12-11T08:00:00+09:00',text:'振り返る',label:'記録',repeat:'weekly'},editable:['repeat'],missing:[],created_at:'',updated_at:''};
+const f=actionCardView(card,jareader).fields.find(f=>f.key==='repeat');
+assert.equal(f.value,'每周');assert.equal(f.raw,'weekly');assert.deepEqual(f.options.map(o=>o.label),['一次','每天','每周']);
+const choices={enum:['brief','full'],description:'brief=Review, then sign; full=Full report'};
+const a=actionFieldOptions(choices), b=actionFieldOptions({oneOf:[{const:'brief',title:'Review, then sign'},{const:'full',title:'Full report'}]});
+assert.equal(a[0].label,'Review');assert.equal(b[0].label,'Review, then sign');
+console.log(JSON.stringify({node:process.version,capability:entry.capability_id,reader:'ja',shown:f.value,raw:f.raw,options:f.options,proseChoices:a,structuredChoices:b},null,2));
+

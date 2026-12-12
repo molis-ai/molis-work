@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
+const root=process.argv[2]??'<AUDIT_TREE>';
+assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const home=mkdtempSync('<TMPDIR>/mwa-storefinish-');
+process.env.MOLIS_WORK_HOME=home;
+const storage=await import(pathToFileURL(join(root,'packages/storage/dist/index.js')).href);
+try{
+  storage.registerHomeTables(storage.KNOWLEDGE_HOME_TABLES);
+  storage.registerHomeTables(storage.EVIDENCE_HOME_TABLES);
+  await storage.runWithMolisWorkHome(home,()=>{
+    const tables={block:'home',owner:'packages/storage',schema:'CREATE TABLE IF NOT EXISTS local_audit_notes(id TEXT PRIMARY KEY, body TEXT NOT NULL);'};
+    storage.registerHomeTables(tables);
+    const text='等编辑回复　再继续。';
+    storage.withHomeTransaction(home,tables,db=>db.prepare('INSERT INTO local_audit_notes VALUES (?,?)').run('one',text));
+    const lease=storage.openHomeDatabase(home,tables);
+    const writer=lease.connection.writer,reader=lease.connection.reader;
+    assert.equal(writer.prepare('PRAGMA journal_mode').get().journal_mode,'wal');assert.equal(writer.prepare('PRAGMA foreign_keys').get().foreign_keys,1);
+    assert.equal(Number(writer.prepare('PRAGMA synchronous').get().synchronous),1);
+    assert.equal(reader.prepare('SELECT body FROM local_audit_notes WHERE id=?').get('one').body,text);
+    lease.release();storage.releaseHeldHomeSqlite(home);assert.ok(!writer.isOpen&&!reader.isOpen);
+    assert.equal(storage.withHomeDatabase(home,tables,conn=>conn.reader.prepare('SELECT body FROM local_audit_notes WHERE id=?').get('one').body),text);
+    const folder=join(home,'temporary-partition');mkdirSync(folder);
+    const lib=storage.openPartitionLibrary({homeDirectory:home,partitionRoot:folder,pluginUuid:'13f981b6-595b-4ca7-99c0-c2eef2954807',initialize:db=>db.exec('CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,body TEXT)')});
+    const own=new Set(['notes']),triggers=new Map();
+    const put=storage.nativeSqliteOwnerBoundary(lib.writer,own,triggers),get=storage.nativeSqliteOwnerBoundary(lib.reader,own,triggers);
+    const writeSql='INSERT INTO notes(id,body) VALUES (?,?)',readSql='SELECT body FROM notes WHERE id=?';
+    put(writeSql,['n',text],'write',()=>lib.writer.prepare(writeSql).run('n',text));
+    assert.equal(get(readSql,['n'],'read',()=>lib.reader.prepare(readSql).get('n')).body,text);
+    lib.close();lib.close();assert.ok(!lib.reader.isOpen&&!lib.writer.isOpen);
+    const locked=join(home,'ordinary-owner'),parent=storage.acquireStorageOwner(locked);
+    const keeper=storage.retainStorageOwner(locked,parent),child=storage.borrowStorageOwner(locked,parent);
+    assert.throws(()=>parent.release(),{code:'storage.owner.borrowed'});child.release();assert.throws(()=>parent.release(),{code:'storage.owner.borrowed'});keeper.release();parent.release();
+    const reopened=storage.acquireStorageOwner(locked);reopened.release();
+    console.log('登记、打开与关闭：同 Home 表按 WAL/NORMAL/外键打开，释放连接池使读写双端关闭，重开保持本人正文；新分区用正常参数化 SQL 写读自己的表；归还 retain/borrow 后原 owner 可释放、重开。');
+    const open=()=>storage.openKnowledgeCards({homeDirectory:home});
+    const at=new Date(Date.now()-45*86400000).toISOString();
+    const receipt={project_id:'p',at,subject:{kind:'note',id:'n'},revision:'1',via:'read',chars:2,actor_id:'reader-a',agent:null,audience:'user',call_id:'old-read',runtime_session_id:null};
+    let cards=open();cards.addReceipt(receipt);cards.close();
+    cards=open();
+    assert.deepEqual(cards.receipts('p',{limit:10,offset:0}).receipts,[receipt]);
+    cards.addReceipt({...receipt,at:new Date().toISOString(),call_id:'current-read'});
+    assert.deepEqual(cards.receipts('p',{limit:10,offset:0}).receipts.map(r=>r.call_id),['current-read']);cards.close();
+    console.log('知识回执：45 天前的唯一回执重开后仍可列出；同一项目下一次读资料后才被删除。');
+
+    const secretValues=new Map();
+    const secretStore={get:key=>secretValues.get(key)??null,createIfAbsent(key,value){if(secretValues.has(key))return false;secretValues.set(key,value);return true;}};
+    const bodies=storage.createEvidenceContentStore({secretStore,rootDirectory:join(home,'bodies')});
+    const refs=['第一篇普通采访','第二篇普通采访'].map(s=>bodies.write(s).contentRef);
+    const ledger=storage.openEvidenceLedger(home),who={partition_id:'p',owner_install:'feed',holder_key:'ordinary'},caller={permissions:[storage.EVIDENCE_COLLECT_PERMISSION]};
+    assert.equal(ledger.hold(who,refs),2);
+    const failing={collect({candidates,isReferenced}){return bodies.collect({candidates,isReferenced(ref){if(ref===refs[1])throw Object.assign(new Error('模拟第二份文件清理失败'),{code:'EIO'});return isReferenced(ref);}});}};
+    assert.throws(()=>ledger.releaseAndCollect(caller,failing,who,refs,refs),{code:'EIO'});
+    assert.deepEqual(refs.map(ref=>ledger.holdsOf(ref).length),[1,1]);assert.deepEqual(refs.map(ref=>bodies.has(ref)),[false,true]);
+    console.log('批量清理：第一篇已删，处理第二篇时模拟 EIO。SQLite 回滚恢复两条引用；两份正文可读性实际为 false / true。');
+    const recovered=ledger.releaseAndCollect(caller,bodies,who,refs,refs);
+    assert.equal(recovered.released,2);assert.deepEqual(recovered.deleted,[refs[1]]);assert.deepEqual(refs.map(ref=>ledger.holdsOf(ref).length),[0,0]);
+    console.log('用相同请求重试后完成清理，两条引用均已解除。');
+    ledger.close();
+    const index=storage.openTextSearchIndex({homeDirectory:home});
+    const doc={source_key:'docs',kind:'note',project_id:'p',revision:'1',title:'样板',summary:'',content_policy:'context',updated_at:null,open:null};
+    const query=q=>index.search({query:q,limit:20,sources:[{source_key:'docs',readable_kinds:['note']}]});
+    index.upsert([{...doc,object_id:'ligature',content:'ﬁle'},{...doc,object_id:'utf16',content:'目标'+'甲'.repeat(157)+'😀资料'}]);
+    const ligature=query('f').matches.find(r=>r.object_id==='ligature');assert.ok(ligature);
+    assert.equal(ligature.locator.length,0);assert.equal(ligature.locator.text,'');assert.deepEqual(ligature.highlights,[[0,0]]);
+    const emoji=query('目标').matches.find(r=>r.object_id==='utf16');
+    assert.equal(emoji.snippet.isWellFormed(),false);assert.equal(index.document('docs','note','utf16').content.isWellFormed(),true);
+    console.log('搜索：普通排印连字 ﬁle 可被前缀 f 命中，但 locator 与高亮长度均为 0；目标所在的 160 单位摘要遇 emoji 时生成未配对代理项，已存正文完整。');
+    index.close();
+
+    const db=new DatabaseSync(':memory:');
+    try{
+      db.exec("CREATE TABLE memo (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, note TEXT, unique_token TEXT UNIQUE DEFAULT (hex(randomblob(16))))");
+      db.prepare('INSERT INTO memo(id,project_id) VALUES(?,?)').run('local-one','p');db.prepare('INSERT INTO memo(id,project_id) VALUES(?,?)').run('local-two','p');
+      assert.equal(db.prepare('SELECT COUNT(DISTINCT unique_token) AS n FROM memo').get().n,2);
+      const sectionDef={id:'memo_section',assetKind:'notes',tables:[{name:'memo',keys:['id'],columns:['id','project_id','note','unique_token']}],journalTypes:[],receiptOperations:[],sequenceFields:[],validate(){}};
+      const section=storage.createProjectReplicaSection(db,sectionDef,'p');
+      const filled=section.fillFrom({memo:[{id:'one',project_id:'p',note:'甲'},{id:'two',project_id:'p',note:'乙'}]},{memo:[]});
+      assert.equal(filled.memo[0].unique_token,filled.memo[1].unique_token);
+      assert.throws(()=>storage.replicaTransaction(db,()=>section.write(filled)),/UNIQUE/);
+      assert.deepEqual(db.prepare('SELECT id FROM memo ORDER BY id').all().map(x=>x.id),['local-one','local-two']);
+      console.log('项目分区同步：同一个 DEFAULT (hex(randomblob(16))) 每个本机新行分别取值；两个缺列远端新行共用同一默认值，碰到唯一约束，整个应用事务回滚。');
+    }finally{db.close();}
+
+    const sectionDb=new DatabaseSync(':memory:');
+    try{
+      sectionDb.exec('CREATE TABLE notes(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,body TEXT NOT NULL)');
+      const space=storage.personalStorageSpace('https://example.invalid','work','user');
+      storage.bindDatabaseSpace(sectionDb,space);
+      sectionDb.exec(storage.replicaSchemaSql('sample'));
+      const decl={id:'notes',assetKind:'project_notes',tables:[{name:'notes',keys:['id'],columns:['id','project_id','body']}],journalTypes:[],receiptOperations:[],sequenceFields:[],validate(){}};
+      storage.installProjectReplicaJournal(sectionDb,'sample',[decl],['p']);
+      const adapter=storage.createProjectContentReplicaFactory([decl],'sample','project_notes')(sectionDb,{projectId:'p',title:'采访',spaceId:space.spaceId,authorize(){}});
+      const key=JSON.stringify(['p','project_notes','p']);
+      const incoming={format:1,spaceId:space.spaceId,project:{id:'p',title:'采访'},facts:{notes:{notes:[]},future_section:{new_notes:[{id:'b',text:'在另一设备新增的材料'}]}}};
+      adapter.receive({key,operationId:'op-remote',base:0,revision:1,value:incoming});assert.deepEqual(adapter.counts(),{pending:0,conflicts:0});
+      sectionDb.prepare('INSERT INTO notes VALUES (?,?,?)').run('a','p','在本机添加的另一份资料');
+      const put=adapter.next();assert.deepEqual(put.value.facts.future_section,incoming.facts.future_section);
+      adapter.acknowledge(key,put.operationId,2);
+      sectionDb.prepare('DELETE FROM notes WHERE id=?').run('a');
+      const del=adapter.next();assert.equal(del.value,null);
+      const saved=storage.namespacedReplicaDatabase(sectionDb,'sample');assert.deepEqual(storage.readReplicaExtras(saved,key).facts.future_section,incoming.facts.future_section);
+      adapter.acknowledge(key,del.operationId,3);assert.equal(storage.readReplicaExtras(saved,key),undefined);
+      console.log('决定105：较早设备在持有未知 section 时增一行，正常上传带回未知内容；只删最后一个本机已知行，下一条操作却是整项删除，确认后本机保留的未知内容也被清掉。');
+      const add=sectionDb.prepare('INSERT INTO notes VALUES(?,?,?)');
+      sectionDb.exec('BEGIN');
+      for(let i=0;i<10000;i++)add.run('entry-'+i,'p','记录');
+      sectionDb.exec('COMMIT');
+      const baseline=adapter.next();assert.equal(baseline.value.facts.notes.notes.length,10000);
+      adapter.acknowledge(key,baseline.operationId,4);
+      add.run('entry-10000','p','再添一条');
+      const rawBytes=Buffer.byteLength(JSON.stringify({...baseline.value,facts:{notes:{notes:[...baseline.value.facts.notes.notes,{id:'entry-10000',project_id:'p',body:'再添一条'}]}}}));
+      assert.throws(()=>adapter.next(),{code:'storage.sync_invalid'});assert.equal(sectionDb.prepare('SELECT count(*) AS count FROM notes').get().count,10001);
+      console.log('普通项目分区只有一个表：10000 条可以组成下一份上传，增加第 10001 条后相同入口报 storage.sync_invalid；库内仍有全部条目，待传数据约 '+rawBytes+' 字节。');
+
+    }finally{sectionDb.close();}
+
+  });
+} finally{rmSync(home,{force:true,recursive:true});}

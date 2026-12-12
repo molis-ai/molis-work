@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+const require=createRequire(resolve('apps/workbench/package.json'));
+const {build}=require('esbuild');
+test('Workbench 页面入口的实际 esbuild 参数，在两种检出目录读取同一份页面',async()=>{
+ const source=readFileSync('apps/workbench/tooling/build-client.mjs','utf8');
+ assert.ok(source.includes('entryPoints: [new URL("../src/browser/project-home.ts", import.meta.url).pathname]'));
+ for (const folder of ['work','项目 A']) {
+  const temp=join(mkdtempSync(join(process.env.MOLIS_WORK_HOME,'bundle-')),folder);
+  mkdirSync(join(temp,'src/browser'),{recursive:true});
+  writeFileSync(join(temp,'src/browser/project-home.ts'),'export const title: string = "工程甲";');
+  const url=new URL('../src/browser/project-home.ts',pathToFileURL(join(temp,'tooling/build-client.mjs')));
+  for(const [method,entry] of [['pathname',url.pathname],['fileURLToPath',fileURLToPath(url)]]) {
+   let emitted=false;
+   try { const r=await build({entryPoints:[entry],bundle:true,format:'iife',platform:'browser',write:false,charset:'utf8',globalName:'molisWorkHomeView',logLevel:'silent'}); emitted=r.outputFiles[0].text.includes('工程甲'); } catch(e) { assert.ok(e.errors?.some(x=>x.text.includes('Could not resolve'))); }
+   console.log(JSON.stringify({folder,method,emitted}));
+   assert.equal(emitted,method==='fileURLToPath'||folder==='work');
+  }
+ }
+});

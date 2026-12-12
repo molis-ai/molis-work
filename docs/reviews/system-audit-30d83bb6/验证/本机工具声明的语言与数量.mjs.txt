@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {parsePluginManifest} from '<AUDIT_TREE>/packages/plugin-sdk/dist/index.js';
+const base={plugin_uuid:'7666c891-51ca-4799-b220-61b7d8c30921',name:'Tools',kind:'native',publisher:{publisher_id:'example'},entrypoints:[{deployment:'local',entrypoint:'./entry.mjs'}],permissions:[{permission:'local-tools:read',reason:'查找声明工具'}],capabilities:{provides:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]}};
+for(const [name,tools,dirs,ok] of [
+ ['baseline',[{tool_id:'viewer',binaries:['viewer']}],['~/Documents/bin'],true],
+ ['locale-directory',[{tool_id:'viewer',binaries:['viewer']}],['~/文書/bin'],false],
+ ['locale-file',[{tool_id:'viewer',binaries:['查看器']}],['~/Documents/bin'],false],
+ ['expanded',Array.from({length:40},(_,i)=>({tool_id:'tool-'+i,binaries:['a','b','c','d','e']})),Array.from({length:25},(_,i)=>'/opt/tool'+i),true]
+]){
+ const decl={tools,directories:dirs};let result;
+ try{const parsed=parsePluginManifest({...base,local_tools:decl});assert.deepEqual(parsed.local_tools,decl);result=true;}catch(e){result=false;console.log(name,String(e.message));}
+ console.log(JSON.stringify({name,got:result,want:ok}));assert.equal(result,ok);
+}

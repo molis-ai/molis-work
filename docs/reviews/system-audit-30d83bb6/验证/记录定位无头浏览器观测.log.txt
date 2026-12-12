@@ -1,0 +1,2 @@
+{"browserStatus":2,"signal":null,"teardownWatchdog":true}
+{"observed":[{"source":"Word A","wanted":"A","ok":true,"selection":"A"},{"source":"İZ","wanted":"Z","error":"IndexSizeError"},{"source":"İZ!","wanted":"Z","ok":true,"selection":"!"}],"latest":"two","newerSurvives":false}

@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"baseline":4,"newerFact":5,"returned":false,"readImmediately":true,"readAfterReopen":true,"savedReceiptAfterReopen":false,"sameEvent":true,"exactNote":true,"exactSummary":true,"currentBasisControl":false}
+✔ Progress based on an old fact already reads stale at commit; ordinary notes remain intact after reopen (23.177875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2200.833542

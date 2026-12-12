@@ -1,0 +1,44 @@
+import { strict as assert } from 'node:assert';
+import test from 'node:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const here = process.cwd();
+const {ChromeHarness} = await import(pathToFileURL(join(here, 'packages/test-kit/dist/browser/index.js')).href);
+const {diffStyles, readStyles} = await import(pathToFileURL(join(here, 'scripts/visual/styles.mjs')).href);
+const fixture = await readFile(join(here, 'tests/fixtures/visual-capture.mts'), 'utf8');
+const capture = fixture.match(/^const CAPTURE_STYLES = `([\s\S]*?)`;$/m)?.[1];
+assert.ok(capture);
+
+test('原视觉样式快照对同一页面的外层和子页面是否均能识别独立样式变化', {timeout:40000}, async t=>{
+  const profile = await mkdtemp('<TMPDIR>/mwa-visual-frame-');
+  const browser = await ChromeHarness.start(profile, {commandTimeoutMs:5000});
+  assert.ok(browser);
+  t.after(async()=>{try{await browser.close();}finally{await rm(profile,{recursive:true,force:true});}});
+  const page = await browser.page();
+  const initial = await page.evaluate(`(() => {
+    document.body.innerHTML = '<button id="parent">Shell</button><iframe id="sample"></iframe>';
+    const child=document.querySelector('iframe').contentDocument;
+    const element=child.createElement('button'); element.id='child'; element.textContent='Sample work'; child.body.append(element);
+    for(const el of [document.querySelector('#parent'),element]) el.style.setProperty('--sample-token', '100');
+    return [document.querySelector('#parent').textContent,element.textContent];
+  })()`);
+  assert.deepEqual(initial,['Shell','Sample work']);
+  const save = async label=>{
+    const result = await page.evaluate(capture);
+    const path = join(profile,label+'.json');
+    await writeFile(path,JSON.stringify(result)); return readStyles(path);
+  };
+  const base=await save('base');
+  const change=await page.evaluate(`(() => {const w=document.querySelector('iframe').contentWindow, el=w.document.querySelector('#child');
+    const before=w.getComputedStyle(el).getPropertyValue('--sample-token');el.style.setProperty('--sample-token','200');return [before,w.getComputedStyle(el).getPropertyValue('--sample-token')];})()`);
+  assert.deepEqual(change,['100','200']);
+  const delta=diffStyles(base,await save('inner'));
+  assert.deepEqual([delta.changes.length,delta.onlyBase.length,delta.onlyHead.length],[0,0,0]);
+  await page.evaluate("document.querySelector('#parent').style.setProperty('--sample-token','200')");
+  const shell=diffStyles(base,await save('outer'));
+  const signals=shell.changes.filter(x=>x.prop==='--sample-token').map(x=>[x.label,x.before,x.after]);
+  assert.deepEqual(signals,[['button#parent','100','200']]);
+  console.log(JSON.stringify({childComputedStyle:change,parentSnapshotLabels:[...base.values()].map(x=>x.label),detectedChildChanges:delta.changes.length,detectedOuterChanges:signals}));
+});

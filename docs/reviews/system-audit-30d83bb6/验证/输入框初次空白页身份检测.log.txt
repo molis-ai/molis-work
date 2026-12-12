@@ -1,0 +1,51 @@
+{"seen":"新しい草稿 🌱","attempts":1,"during":{"late":false,"unkept":false,"editedInputs":false,"declaredUnsaved":false,"drafts":false,"tasks":false,"hasAny":false},"after":{"late":false,"unkept":false,"editedInputs":true,"declaredUnsaved":false,"drafts":false,"tasks":false,"hasAny":true}}
+{"tries":2,"created":2,"revokedBeforeCleanup":1,"open":[true,false],"rows":0}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: {"exceptionId":2,"text":"Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'id')","lineNumber":0,"columnNumber":0,"exception":{"type":"object","subtype":"error","className":"TypeError","description":"TypeError: Cannot read properties of undefined (reading 'id')\n    at run (<anonymous>:12:84)\n    at async <anonymous>:13:13","objectId":"6080937573923154924.1.1"}}
++ actual - expected
+
++ {
++   columnNumber: 0,
++   exception: {
++     className: 'TypeError',
++     description: "TypeError: Cannot read properties of undefined (reading 'id')\n" +
++       '    at run (<anonymous>:12:84)\n' +
++       '    at async <anonymous>:13:13',
++     objectId: '6080937573923154924.1.1',
++     subtype: 'error',
++     type: 'object'
++   },
++   exceptionId: 2,
++   lineNumber: 0,
++   text: "Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'id')"
++ }
+- undefined
+
+    at ChromePage.evaluate (<AUDIT_TREE>/packages/test-kit/src/browser/page.ts:27:12)
+    at async <anonymous> (<TMPDIR>/mwa-composerflight.mjs:56:14) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: {
+    exceptionId: 2,
+    text: "Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'id')",
+    lineNumber: 0,
+    columnNumber: 0,
+    exception: {
+      type: 'object',
+      subtype: 'error',
+      className: 'TypeError',
+      description: "TypeError: Cannot read properties of undefined (reading 'id')\n" +
+        '    at run (<anonymous>:12:84)\n' +
+        '    at async <anonymous>:13:13',
+      objectId: '6080937573923154924.1.1'
+    }
+  },
+  expected: undefined,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

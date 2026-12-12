@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {refreshWeights} from './scripts/ci-shard-weights.mjs';
+import {securityList, decideJob, JOBS} from './scripts/ci-test-selection.mjs';
+import {createTestReader} from './scripts/ci-linux-probe/select.mjs';
+import {readdirSync} from 'node:fs';
+import {planShards,readWeights} from './scripts/run-tests/shard.mjs';
+const root=process.cwd(), jobs=[{name:'Full suite (1/14)',databaseId:12,conclusion:'success'}];
+const fake=async (...args)=>args.includes('--json')?JSON.stringify({jobs}):'[1/1] ok tests/i18n.test.ts 2s 1/1 tests';
+const stdout=console.log;
+const lines=[];
+try{console.log=(...a)=>lines.push(a.join(' '));assert.equal(await refreshWeights(root,['1'],fake),0);}finally{console.log=stdout;}
+const m=lines.find(s=>s.startsWith('Full:')).match(/predicted shard seconds: ([\d, ]+);/);
+const workflow=readFileSync('.github/workflows/full-suite.yml','utf8'), expression=workflow.split('\n').find(s=>s.includes('shard:')&&s.includes('fromJSON'));
+const [narrow,normal]=[...expression.matchAll(/'(\[[\d, ]+\])'/g)].map(x=>JSON.parse(x[1]));
+console.log(lines[0]); console.log(JSON.stringify({normalMatrix:normal,narrowMatrix:narrow,reportColumns:m[1].split(',').length}));
+assert.match(lines[0],/1 stable files/);assert.equal(m[1].split(',').length,30);assert.equal(normal.length,14);
+const reader=createTestReader(root), list=securityList(readFileSync('package.json','utf8'),readdirSync('tests').map(s=>'tests/'+s));
+const weights=readWeights(root,{platform:'linux'});
+const measured=list.filter(s=>reader.classify(s).marks.includes('browser')).sort((a,b)=>(weights[b]??0)-(weights[a]??0));
+console.log(JSON.stringify({browser_files:measured.map(s=>[s,weights[s]])}));
+if(measured.length){
+const affected={full:[],changes:[{path:'apps/workbench/src/view.ts'}],tests:measured.map(file=>({file})),uncovered:[]};
+const allMarked=list.map(file=>({file,browser:reader.classify(file).marks.includes('browser')}));
+for(const [scenario,w] of [['committed',weights],['calibration',Object.fromEntries(measured.map(f=>[f,150]))]]){
+ const calc = list=>decideJob({job:'security',list,affected,weights:w}).shards.length;
+ const actual=calc(list),correct=calc(allMarked);
+ const predicted=planShards(allMarked.filter(e=>measured.includes(e.file)),{count:actual,jobs:JOBS.security,browserJobs:1},w,e=>e.file,e=>e.browser).loads.map(l=>l.seconds);
+ console.log(JSON.stringify({scenario,unmarked:actual,withMarks:correct,maxPredicted:Math.max(...predicted)}));
+}
+}

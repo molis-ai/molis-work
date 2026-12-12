@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+rule label → actions.input_invalid
+followup label → actions.input_invalid
+followup text → actions.input_invalid
+{"node":"v24.15.0","registeredLimits":[200,120,4000],"serviceTextLimit":20000,"retainedAfterReopen":[201,121,4001],"queued":1}

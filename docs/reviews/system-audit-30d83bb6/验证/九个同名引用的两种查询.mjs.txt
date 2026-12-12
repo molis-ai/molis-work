@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {referenceOwners, person} from '<AUDIT_TREE>/tests/fixtures/reference-owners.ts';
+import {findReferenceCandidates} from '<AUDIT_TREE>/horizontal/search/dist/references.js';
+
+test('九个同名可读对象，查询第二页与引用候选对照',async t=>{
+  const fixture=await referenceOwners(t);
+  const access=fixture.access(person('a'));
+  const query='matchingreference';
+  for(let i=1; i<=9; i++){
+    const id='audit'+i;
+    fixture.goals.set(id,{id,title:query,body:'same source material',version:1});
+  }
+  const args={query,kinds:['goal'],limit:8};
+  const one=await fixture.search.query(access,{...args,scope:'project'});
+  assert.ok(one.next_cursor);
+  const two=await fixture.search.query(access,{...args,scope:'project',cursor:one.next_cursor});
+  const candidates=await findReferenceCandidates(fixture.search,access,args);
+  const nine=await findReferenceCandidates(fixture.search,access,{...args,limit:9});
+  const missing=two.hits.map(r=>r.subject.id);
+  console.log(JSON.stringify({pageOne:one.hits.length,pageTwo:missing,candidates:candidates.candidates.map(r=>r.id),referenceStatus:candidates.status,referenceCursor:Object.hasOwn(candidates,'next_cursor'),withLargerLimit:nine.candidates.length}));
+  assert.equal(one.hits.length,8);assert.equal(two.hits.length,1);
+  assert.equal(candidates.candidates.length,8);assert.equal(Object.hasOwn(candidates,'next_cursor'),false);
+  assert.ok(!candidates.candidates.some(r=>missing.includes(r.id)));
+  assert.equal(nine.candidates.length,9);
+});

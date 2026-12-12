@@ -1,0 +1,30 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ civil dates keep leap days and weekdays whatever the clock's time zone (1.201792ms)
+✔ an entry needs a title, a known category, paired times in order and a real time zone (6.32275ms)
+✔ weekly occurrences cover a range, include a multi-day one that started before it, and sort multi-day first, then by start time (0.436917ms)
+✔ only this one: an edit or a delete is kept for its date, and completion marks just that date (0.450042ms)
+✔ this and following ends the series the day before and starts a new one, carrying later exceptions and completions over (0.28525ms)
+✔ the whole series moves with its first date, keeps its length, and deleting it leaves nothing (0.25925ms)
+✔ the page's own series edits: unchanged weekdays are no rule change, and a move counts from where the occurrence is now (0.608792ms)
+✔ an Assistant's series edits: an earlier end drops what is after it, an end date alone changes the length, a start alone moves the end (0.327042ms)
+✔ series edits reject end_date before start_date and drop empty exception patches (0.174125ms)
+✔ D24 a ⌘/Ctrl-click in a list that picks several (Pages, 灵光) is left to the list; the same row in a plain list opens behind (1.540583ms)
+✔ D24 a middle click on a row of a list that picks several still opens it behind (0.474791ms)
+✔ D24 a ⌘-click on a Goal in the tree still opens it behind: only lists that pick several keep the click (0.231958ms)
+✔ D24 a list that picks several around the plugin's page, not inside it, does not keep the click (0.24275ms)
+✔ pending restart restart requires a different healthy managed process before success (30.17575ms)
+✔ pending restart timeout requires a different healthy managed process before success (3.748625ms)
+✔ pending restart unowned requires a different healthy managed process before success (3.583875ms)
+✔ service dialog confirm requires a real decision and consumes the same plan once (2.234166ms)
+✔ service dialog cancel requires a real decision and consumes the same plan once (2.408458ms)
+✔ service dialog escape requires a real decision and consumes the same plan once (2.296584ms)
+✔ service preview failure leaves usable controls and never reports success (2.266875ms)
+✔ service confirm failure leaves usable controls and never reports success (2.304417ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1350.015125

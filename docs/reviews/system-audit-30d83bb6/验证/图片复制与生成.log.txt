@@ -1,0 +1,22 @@
+{"edgedInput":"\n    请保留首行格式\n\n  第二段  \n","historyShort":"请保留首行格式\n\n  第二段","dispatchShort":"请保留首行格式\n\n  第二段","sameIdForTrimmed":true,"longUnits":100001,"localStatus":"succeeded","exportCode":"images.invalid"}
+✔ exact accepted prompt at generation and in history; boundary between local admission and portable history (554.200792ms)
+{"counts":[100,101],"portable":[100,"images.invalid"],"calls":2,"actualCharges":"not_measured"}
+✔ all paid outputs kept locally but portable records reject an image count over one hundred (303.9685ms)
+{"persistedDueRows":1,"remindersOnDelivery":0,"cancelledStillDue":true,"successfulStillDue":false,"cancelledImages":0,"calls":2}
+✔ cancel a running generation, then settle the provider and compare due keys with a successful job (202.291625ms)
+{"concurrentSameRow":true,"afterDeleteNewRow":true,"dispatches":2}
+✔ same original start replay after deleting its history reaches vendor a second time (236.820625ms)
+{"prepared":22,"beforeRestart":23,"afterRestart":1,"originalEqual":true,"preparedAgain":22}
+{"protocol":"gemini","oldPresetOffers":"1024x1024","customOptionsAfterModelChange":0}
+✔ startup removes 22 newly prepared immutable images before business rows reference them; original remains readable (211.26475ms)
+✔ advanced API format change alone leaves the old preset's pixel sizes in the Gemini ratio field (2.956ms)
+{"actualAdapterAndLoopbackHttps":[{"key":"long","inputPreserved":true,"status":"succeeded","count":1,"error":"","portable":"images.invalid"},{"key":"five","inputPreserved":true,"status":"succeeded","count":4,"error":"","portable":4},{"key":"many","inputPreserved":true,"status":"succeeded","count":4,"error":"","portable":4}],"explicitLocalRequests":3}
+✔ production Prologue adapter with a loopback HTTPS provider reports the actual history and output boundaries (391.701541ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3610.34275

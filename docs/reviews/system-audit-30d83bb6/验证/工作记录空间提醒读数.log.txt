@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"ownerBytes":0,"status":"exceeded","displayedGb":0.5,"meterMax":"0","banner":"已超过提醒线：0.00 GB / 0.5 GB"}
+{"ownerBytes":1000,"status":"ok","displayedGb":0.5,"meterMax":"1000","banner":null}
+{"ownerBytes":125000000,"status":"ok","displayedGb":0.5,"meterMax":"125000000","banner":null}
+{"ownerBytes":2000000000,"status":"ok","displayedGb":2,"meterMax":"2000000000","banner":null}

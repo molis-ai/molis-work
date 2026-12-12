@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"language":"zh","promptStart":"你在给项目里的一份资料写卡片。卡片只用来让人和 Agent ","asksForJson":true,"schema":"knowledge_card","modelValueKind":"ordinary prose","brief":"plain body, not a card","fixtureMatched":true}
+{"language":"en","promptStart":"Write a card for one item in t","asksForJson":true,"schema":"knowledge_card","modelValueKind":"ordinary prose","brief":"plain body, not a card","fixtureMatched":false}
+{"language":"ja","promptStart":"你在给项目里的一份资料写卡片。卡片只用来让人和 Agent ","asksForJson":true,"schema":"knowledge_card","modelValueKind":"ordinary prose","brief":"plain body, not a card","fixtureMatched":true}

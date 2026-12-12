@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together, and undo preserves the actual remaining records (41.766625ms)
+✔ F-horiz-runtime-21: manual cleanup invalidates read fold cache so an immediate identical read is recorded (9.525ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1783.940667

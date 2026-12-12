@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFile} from "node:fs/promises";
+import {openTestHome} from "<AUDIT_TREE>/tests/fixtures/test-home.ts";
+test("一张普通排班表中的数据应仍对应原门店",async t=>{
+  const h=await openTestHome(t);
+  const file=await readFile("<TMPDIR>/mwa-rootcasesfinish-office-columns.xlsx");
+  const res=await h.web.post("/api/assistant/attachments",{name:"轮班记录.xlsx",data:file.toString("base64")});
+  const [heading,headers,early,late]=res.material.text.split("\n");
+  const header=headers.split("\t");
+  assert.equal(heading,"# 轮班");assert.equal(header.length,81);assert.equal(header.at(-1),"门店80");
+  const storeOf=(row:string,marker:string)=>header[row.split("\t").indexOf(marker)];
+  const earlyStore=storeOf(early,"早班核对"),lateStore=storeOf(late,"晚班核对");
+  console.log(JSON.stringify({bytes:file.length,earlyStore,lateStore,retained:!!res.material.file_attachment}));
+  assert.equal(earlyStore,"门店2");
+  assert.equal(lateStore,"门店80");
+});

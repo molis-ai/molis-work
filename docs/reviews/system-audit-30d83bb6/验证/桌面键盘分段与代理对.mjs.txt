@@ -1,0 +1,49 @@
+import {mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+const root="<AUDIT_TREE>", out=mkdtempSync(join(tmpdir(),'native-unicode-'));
+const source=readFileSync(join(root,'apps/local-host/native/computer/Sources/Input.swift'),'utf8');
+const selection=source.slice(source.indexOf('    private func typeLines('),source.indexOf('    private func tap('));
+if(!selection.includes('keyboardSetUnicodeString'))throw Error('method not found');
+const sourcePath=join(out,'main.swift');
+const wrapper=String.raw`import Foundation
+import CoreGraphics
+import Carbon.HIToolbox
+final class Recorder {
+ let source:CGEventSource?=nil
+ var segments:[[UInt16]]=[]
+ var returns=0
+ func tap(_ code:Int, check:() throws->Void) throws { try check(); returns += 1 }
+ func post(_ event:CGEvent?,check:() throws->Void) throws {
+  try check()
+  guard let e=event else {fatalError("could not instantiate local event")}
+  if e.type != .keyDown { return }
+  var units=Array(repeating:UInt16(0),count:64), length=0
+  e.keyboardGetUnicodeString(maxStringLength:units.count,actualStringLength:&length,unicodeString:&units)
+  segments.append(Array(units.prefix(length)))
+ }
+`+selection+String.raw`
+ func sent(_ text:String)throws ->[String:Any] {
+  segments=[]; returns=0; try typeLines(text,check:{})
+  let decoded=segments.map {String(decoding:$0,as:UTF16.self)}.joined()
+  return ["segments":segments.map{$0.count},"separateEventDecoded":decoded,"matches":decoded==text,"surrogatesCrossEvents":zip(segments,segments.dropFirst()).contains { (a,b) in
+   guard let left=a.last,let right=b.first else{return false};return (0xD800...0xDBFF).contains(left) && (0xDC00...0xDFFF).contains(right)
+  },"returns":returns]
+ }
+}
+let recorder=Recorder()
+for n in [14,15,16] {
+ let input=String(repeating:"a",count:n)+"🙂!"
+ let result=try recorder.sent(input)
+ let data=try JSONSerialization.data(withJSONObject:result,options:[.sortedKeys])
+ print("prefix=\(n)",String(data:data,encoding:.utf8)!)
+ let broken=result["surrogatesCrossEvents"] as! Bool
+ precondition(broken == (n == 15))
+}
+`;
+writeFileSync(sourcePath,wrapper);
+const proc=spawnSync('/usr/bin/swiftc',['-module-cache-path',join(out,'module-cache'),sourcePath,'-o',join(out,'observe-encoding')],{encoding:'utf8',timeout:160000});
+if(proc.status!==0)throw Error(proc.stderr);
+const run=spawnSync(join(out,'observe-encoding'),[],{encoding:'utf8'});process.stdout.write(run.stdout);if(run.status!==0)throw Error(run.stderr);
+

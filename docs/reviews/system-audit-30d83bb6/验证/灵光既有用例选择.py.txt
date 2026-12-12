@@ -1,0 +1,11 @@
+from pathlib import Path
+import tempfile,subprocess,os
+root=Path('<AUDIT_TREE>')
+assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+node='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node'
+files=['tests/lingguang-store.test.ts','tests/lingguang-actions.test.ts','tests/lingguang-material.test.ts','tests/plugin-aggregate-replication.test.ts','tests/lingguang-blank-discard.test.ts']
+with tempfile.TemporaryDirectory(prefix='mwa-ideas-regression-',dir='/private/tmp') as home,open('<TMPDIR>/mwa-ideasowner-host-regression.log','w') as log:
+ env={**os.environ,'MOLIS_WORK_HOME':home,'PATH':os.path.dirname(node)+':'+os.environ['PATH']}
+ args=[node,'scripts/machine-slot.mjs','run','test','--label','mwa-ideas-owner','--',node,'--import','tsx','--test','--test-concurrency=1','--test-name-pattern','a delivery retried|a request id names|RAC-162[012]|RAC-168[56]|Lingguang restores completed|Lingguang waits for missing|a spark that went into a brainstorm|a new spark with a body',*files]
+ r=subprocess.run(args,env=env,cwd=root,stdout=log,stderr=subprocess.STDOUT)
+ raise SystemExit(r.returncode)

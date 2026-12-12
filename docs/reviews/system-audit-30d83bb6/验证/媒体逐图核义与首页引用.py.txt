@@ -1,0 +1,48 @@
+from pathlib import Path
+from collections import Counter
+import csv,re,struct
+from html.parser import HTMLParser
+from urllib.parse import urlsplit,unquote
+from PIL import Image
+from itertools import groupby
+import hashlib, subprocess
+w=Path.cwd()
+records=list(csv.DictReader(open('<TMPDIR>/mwa-media62.tsv'),delimiter='\t'))
+subjects={
+(1,1):'工具设置页逐行显示运行环境的状态',(2,3):'完成确认页的待定与受阻两幅状态',(4,4):'证据区按列展示与目标关联的材料',(5,5):'桌面窗口内打开目标详情',(6,8):'安装态与源码态的导航树及编号显示',(9,9):'旧生命周期的详情面板',(10,10):'仓内材料定位与证据面板',(11,12):'诊断页及修复确认弹窗',(13,15):'续期前后目标页及事件记录',(16,17):'执行审阅配置与等待人审的目标页',(18,18):'内容机会的来源信息界面',(19,20):'子项本地满足与父项目标覆盖详情',(21,21):'工具设置列表，与 GB19 附件逐字节相同',(22,23):'收件箱预检详情及收起的摘要',(24,24):'工具设置列表，与 GB16 附件逐字节相同',(25,25):'大证据在详情页的验证状态',(26,27):'画面只有白底与浏览器调试提示，两份附件字节相同，画面未展示所称转换',(28,29):'单次确认后的决定记录与带填值的详情',(30,30):'详情页中的历史阻碍',(31,31):'返工后仍待执行的状态面板',(32,33):'被替代目标的详情与替代关系面板',(34,36):'宽屏桌面、默认网页、宽屏网页中的同一目标导航',
+(37,38):'桌面目标导航与运行终端或焦点详情',(39,41):'中英文待决定列表/展开的评审卡',(42,43):'绑定文档与目标草稿的两种目标详情',(44,45):'AI 会话与运行中目标并列的侧栏',(46,46):'设置页列出的 Runtime 接入',(47,47):'目标树及文档式详情',(48,49):'目标右侧嵌入的终端',(50,50):'Web UI 工作目标的详情',(51,51):'宠物寄养支付目标的详情',(52,54):'居中显示的项目选择页',(55,55):'会话窗口与旁边的 Companion 分离',(56,57):'Goal 导航与选中目标的操作卡',(58,59):'英文会话右栏展示当前焦点',(60,60):'会话右栏展示 Goals 清单',(61,62):'内嵌导航右侧切换焦点与运行面板',(63,64):'运行侧栏与打开终端的选择菜单',(65,67):'窄版 Companion 的焦点、列表与运行三个界面',(68,69):'待办决定问题列表的英中展示',(70,71):'暗色桌面导航旁的焦点区',(72,75):'暗色桌面的运行终端、空白终端与工作站焦点等不同状态',(76,77):'证据审阅表格及变更历史',(78,79):'跟随选中目标的终端',(80,82):'目标图的暗色和英中浅色视图',(83,84):'窄版 Harness 导航',(85,86):'宽版 Harness 终端',(87,88):'计划方法与当前组合',(89,90):'分解时须回答的问题及相依规则',(91,92):'在工作台叠加的快速新增弹窗',(93,94):'AI 与执行工具设置页',(95,98):'Web 工作台的焦点与步骤，含深浅及英中变体',(99,100):'信息流左侧列表与右侧阅读页',(101,102):'目标树与目标文档',(103,106):'项目首页的日期条、当前目标、侧栏与底栏',(107,108):'首次使用的选择与实时预览',(109,110):'窄屏项目首页与底栏',(111,111):'示例个人页的上方选项和提问输入口',(112,112):'示例对话中的资料卡',(113,113):'示例的内联联系表单',(114,114):'移除含修改的工作树时的确认界面',(115,115):'窄屏暗色的工作树对话框',(116,116):'目标详情中引用的名称',(117,117):'窄屏暗色的引用选择器',(118,118):'桌面浅色的技能预览',(119,119):'项目页上的助理面板',(120,120):'组件目录和颜色组',(121,121):'目标详情中的正文和字段',(122,122):'目标层级与表列',(123,123):'项目首页底栏与活动区',(124,124):'工作台上展开的插件目录'}
+def scope(i):
+ if i<=36:return '0.1.x 旧验收附件；docs/qa/README.md 定义历史用途'
+ if i<=98:return '早期工作台/GoalBoard 展示材料'
+ if i<=110:return '当前仓库双语 README 仍引用这组工作台截图'
+ if i<=113:return '交互规格引用的外部设计样本'
+ if i<=118:return 'BL 工作树的证据，基础版 a6f78f6c，验收日期见 validation.md'
+ return '当前树内体验方案 HTML 实际加载的说明图'
+class Images(HTMLParser):
+ def __init__(self):super().__init__();self.paths=[]
+ def handle_starttag(self,tag,attrs):
+  src=dict(attrs).get("src")
+  if tag=="img" and src:self.paths.append(src)
+readme_refs={}
+for path in ('README.md','README.zh.md'):
+ body=Path(path).read_text()
+ html=Images();html.feed(body);a=html.paths+re.findall(r'!\[[^\]]*\]\(([^)]+)\)',body)
+ local=[unquote(urlsplit(x).path) for x in a if not urlsplit(x).scheme and not x.startswith('//')]
+ assert all(Path(x).is_file() for x in local)
+ readme_refs[path]=set(local);print(path,len(local),len(set(local)),sorted(set(local)))
+with open('<TMPDIR>/mwa-new62-records.tsv','w') as f:
+ for d in records:
+  n=int(d['编号']);p=d['Git 路径'];refs=d[list(d)[-1]]
+  if n:
+   obs=next(s for (start,end),s in subjects.items() if start<=n<=end)
+   direct=[k for k,v in readme_refs.items() if p in v]
+   note=scope(n)+'。逐图检查：'+obs+'。'+d['格式']+' '+d['像素']+'。'+('根 README 直接装载：'+','.join(direct)+'。' if direct else '')+('同名文字位置见底稿，含历史提及。' if refs else '全树跟踪文字未找到完整文件名，动态路径未据此判死。')+'未据静态图认定本版行为。'
+  else:
+   note='归档 onboarding HTML 第 12 行装载本地 Manrope，51 行声明东亚后备字体。SFNT 表目录、命名许可与 fvar 表按偏移读取，wght 200–800、默认 200。随包 OFL 1.1，归档原型确有消费者。'
+  print(p,'已通读',note,sep='\t',file=f)
+ print('docs/qa/README.md','已通读','历史 QA 入口，将 36 幅图与 8 月 30 日的 0.1.x 卡片相连，说明当时状态及当前维护去处。',sep='\t',file=f)
+ print('specs/archive/goalboard-onboarding/artifacts/fonts/OFL.txt','已通读','原字体作者、OFL 1.1 授权、随附版权与许可证、名称使用、终止与免责条款；对照随包字体命名信息及使用它的原型。',sep='\t',file=f)
+for r in records:
+ if r['编号'] in ('21','24','26','27'):print(r['编号'],r['Git 路径'],r['blob'])
+print('文件后缀和编码不同的截图（本次均能解码）',[(r['编号'],r['Git 路径']) for r in records if r['Git 路径'].endswith('.png') and r['格式']=='JPEG'])
+

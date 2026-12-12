@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {DatabaseSync} from 'node:sqlite';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+const root=process.argv[2]??'<AUDIT_TREE>';
+assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const at=p=>pathToFileURL(join(root,p)).href, read=p=>import(at(p));
+const req=createRequire(join(root,'package.json'));const {tsImport}=req('tsx/esm/api');
+const browser=p=>tsImport('./plugins/native/issues/src/browser/'+p+'.ts',at('package.json'));
+globalThis.t=Object.assign(k=>k,{text:k=>k});globalThis.say={text:r=>r.key};
+const {IssueStore,IssueCaptures,createIssuesPlugin,ISSUES_DATABASE,issuesSkills}=await read('plugins/native/issues/dist/index.js');
+const caller={actor_id:'somebody',project_id:'scope-a',principal:{kind:'human',entry:'workbench'},audience:'user',permissions:['issues:write','issues:read'],beforeEffect:async()=>{}};
+function partition(){
+ const sql=new DatabaseSync(':memory:');sql.exec(ISSUES_DATABASE.schema);
+ const client={get:(q,p=[])=>sql.prepare(q).get(...p),all:(q,p=[])=>sql.prepare(q).all(...p),run:(q,p=[])=>sql.prepare(q).run(...p),transaction:async(before,fn)=>{await before();sql.exec('BEGIN');try{const result=fn(client);sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ return {sql,client,store:new IssueStore(client,'somebody')};
+}
+function controlled(){
+ const enter=Promise.withResolvers(),finish=Promise.withResolvers();let count=0,request;
+ const model={availability:()=>({available:true,vision:false}),complete:async(prompt,options)=>{count++;request={prompt,options};enter.resolve();const value=await finish.promise;return {value,text:'unused',validateResult:()=>{}};}};
+ return {entered:enter.promise,finish:finish.resolve,model,get count(){return count;},get request(){return request;}};
+}
+const a=partition(),b=partition();const model=controlled();
+const activate=async(pd,project,stub)=>{const p=await createIssuesPlugin().start({actor_id:'somebody',project_id:project,services:{database:pd.client,...(stub&&{model:stub})}});return (id,input)=>p.actions.find(x=>x.capability_id==='issues.'+id).handle({...caller,project_id:project},input);};
+try{
+ const A=await activate(a,'scope-a',model.model),B=await activate(b,'scope-b',undefined);
+ const raw='  输入首行\\n\\n副标题  与日文。  '.replaceAll('\\n','\n'), created=await A('create',{title:'一',type:'bug',description:raw});
+ assert.equal((await A('read',{id:created.id})).description,raw);assert.notEqual(created.creation_token,undefined);assert.deepEqual((await B('list',{})).items,[]);
+ await A('update',{id:created.id,expected_version:1,title:'甲窗口先存'});const revised=await A('update',{id:created.id,expected_version:1,title:'乙窗口后存'});assert.equal(revised.version,3);assert.equal(revised.title,'乙窗口后存');assert.equal(revised.description,raw);
+ await assert.rejects(A('discard',{id:created.id,creation_token:created.creation_token}),e=>e.code==='actions.conflict');await A('delete',{id:created.id,expected_version:1});assert.deepEqual((await A('list',{})).items,[]);
+ console.log('分区与 D6/D1：项目甲新建的原话存、读保持首尾空格和换行，乙列表为空；两个本机窗口均带 v1，后存命中 v3。改过后撤销拒绝，明确普通删除可带旧版。');
+ const id=crypto.randomUUID();
+ await A('prepare',{draft_id:id,description:'导出丢失最后一行'});
+ const first=A('name_draft',{draft_id:id});await model.entered;assert.match(model.request.prompt.data,/导出丢失最后一行/);assert.ok(model.request.options.output.schema);
+ await A('cancel_capture',{draft_id:id});await A('prepare',{draft_id:id,description:'需要个人日历筛选'});
+ model.finish({status:'named',title:'导出遗漏最后一行',type:'bug'});
+ const delayed=await first;assert.equal(delayed.status,'saved');assert.equal(delayed.issue.description,'需要个人日历筛选');assert.equal(delayed.issue.title,'导出遗漏最后一行');assert.equal(delayed.issue.type,'bug');assert.deepEqual((await A('read',{id})).description,'需要个人日历筛选');assert.equal(model.count,1);
+ console.log('原 ID 取消并重新 prepare 不同正文后，旧结构化命名结果实际写进新草稿，保存后从库读回得到旧标题和类型配新正文。');
+ const again=controlled(),newActivation=await activate(a,'scope-a',again.model);
+ await newActivation('prepare',{draft_id:id,description:'需要个人日历筛选'});const same=newActivation('name_draft',{draft_id:id});await again.entered;again.finish({status:'named',title:'本次重复命名',type:'feature'});
+ const repeat=await same;assert.equal(again.count,1);assert.equal(repeat.issue.id,id);assert.equal(repeat.issue.title,delayed.issue.title);assert.equal((await A('list',{})).items.length,1);assert.equal(repeat.issue.creation_token,undefined);
+ console.log('同库重启插件再以已成功的草稿 ID 准备、整理：真实公开动作又调用一次模型，最终仍从数据库返回既有记录且不给第二个撤销凭据，业务行没有重复。');
+ const clockPair=partition(),watch=controlled();
+ try{
+ const H=await activate(clockPair,'issue-timer',watch.model),{installCapture}=await browser('capture');const state={pending:[],held:new Set(),rows:[],images:[],edits:[],current:null,restoring:false,importing:0},callbacks=[];let hadCancel=false;
+ const cached=new Map();globalThis.localStorage={getItem:k=>cached.get(k)??null,setItem:(k,v)=>cached.set(k,v)};
+ const form={desc:{value:'保存一行原话',focus(){}}};
+ const dummy={state,el:form,host:{},scope:{timeout(fn){callbacks.push(fn)}},async pictures(){},composerDraft:{clear:async()=>{}},render(){dummy.remember()},paint(){},fit(){},async read(id){try{return await H('read',{id});}catch(e){throw Object.assign(new Error('找不到'),{status:404});}},
+  api:async(k,input)=>{if(k==='cancel-capture')hadCancel=true;return H(k.replaceAll('-','_'),input)}};
+ installCapture(dummy);const orig=Date.now;let now=orig();try{Date.now=()=>now;const submitted=dummy.submit();await watch.entered;now+=120001;callbacks.shift()();await new Promise(r=>setImmediate(r));assert.ok(hadCancel);watch.finish({status:'named',title:'有效答案',type:'bug'});await submitted;assert.deepEqual((await H('list',{})).items,[]);assert.equal(state.pending[0].state,'attention');}finally{Date.now=orig;}
+ console.log('完整 capture 页面方法与真实公开动作相连。合成计时超过 120 秒而本人未取消，页面自行发送 cancel_capture；随后受控服务返回合法答案，数据库仍为空，手动草稿标示超时。');
+ }finally{clockPair.sql.close();}
+ const q=partition();try{
+ const late=controlled(),C=await activate(q,'scope-c',late.model),id2=crypto.randomUUID();
+ const orig=Date.now,base=orig();let clock=base;
+ try{Date.now=()=>clock;await C('prepare',{draft_id:id2,description:'临近草稿时限的原话'});clock=base+2*60*60*1000-1000;const work=C('name_draft',{draft_id:id2});await late.entered;clock+=2000;late.finish({status:'named',title:'临界记录',type:'bug'});await assert.rejects(work,e=>e.code==='actions.conflict'&&e.text_key==='issues.error.capture-expired');assert.deepEqual((await C('list',{})).items,[]);}finally{Date.now=orig;}
+ console.log('同一草稿在有效期最后一秒正常开始命名，合成时钟前移两秒后返回合格结果，实际报已失效，数据库仍为空。模型调用仅花两秒。');
+ }finally{q.sql.close();}
+ const {installDetail}=await browser('detail'),{installCapture}=await browser('capture');
+ const mem=new Map();globalThis.localStorage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v)};
+ function control(){return {value:'',dataset:{},hidden:false,focus(){},setSelectionRange(){},setAttribute(){},querySelector(){return null;}};}
+ function page(){
+  const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,control());return nodes.get(k);};
+  const state={current:null,pending:[],held:new Set(),rows:[],edits:[],dirtyRows:new Set(),readEpoch:0,editing:false,saving:false};
+  const p={state,el:{home:control(),detail:control(),gone:control(),list:control(),desc:control(),editor:control(),titleInput:control(),detailInput:control()},scope:{alive:true,signal:new AbortController().signal,frame(){},timeout(){}},host:{},$:get,primary(){},flag(){},pick(t){p.el.editor.dataset.type=t},fit(){},paint(){},shots(){return '';},draft(){return Boolean(state.current&&!('version'in state.current));},async stopReview(){},confirm:async()=>false,render(){p.remember();}};
+  installDetail(p);installCapture(p);return p;
+ }
+ const entry={id:'local-pending',text:'此前已保存的第一句话',page:null,at:1,state:'attention',kind:'question',images:[]}, p=page();p.state.pending.push(entry);p.remember();await p.open(entry.id);p.el.detailInput.value='此前已保存的第一句话\n后来本人补了  第二句。';p.remember();const reopened=page();await reopened.open(entry.id);assert.equal(reopened.el.detailInput.value,entry.text);assert.notEqual(reopened.el.detailInput.value,p.el.detailInput.value);
+ globalThis.CSS={escape:x=>x};await p.back();const afterBack=page();await afterBack.open(entry.id);assert.equal(afterBack.el.detailInput.value,'此前已保存的第一句话\n后来本人补了  第二句。');
+ console.log('待补充记录的详情编辑器重载前，即使调用页面自己的 remember，补写的第二句仍丢失；点击详情内“全部”回到列表后再重载则保留。');
+ const wait=Promise.withResolvers(),entered=Promise.withResolvers();p.read=async()=>{entered.resolve();return wait.promise;};const pendingRead=p.open('previous');await entered.promise;await p.open(entry.id);assert.equal(p.state.current.id,entry.id);wait.resolve({...created,id:'previous'});await pendingRead;assert.equal(p.state.current.id,'previous');assert.equal(p.state.editing,false);
+ console.log('先打开已保存记录 A（读取中），随后选待补记录 B，B 先显示；A 查询完成把当前页改回 A 并退出 B 编辑器。');
+
+ mem.clear();
+ const windowA=page();const pending={...entry,id:'two-views',state:'attention',text:'本人明确要放弃的草稿'};windowA.state.pending.push(pending);windowA.remember();
+ const windowB=page();assert.ok(windowB.state.pending.some(row=>row.id===pending.id));
+ windowA.confirm=async()=>true;windowA.api=async()=>({saved_id:null});windowA.read=async()=>{throw Object.assign(new Error('不存在'),{status:404});};windowA.toast=()=>{};
+ await windowA.abandon(pending);assert.equal(JSON.parse(mem.get('molis:issue-unsent')).length,0);
+ windowB.remember();assert.deepEqual(page().state.pending.map(x=>x.text),[pending.text]);
+ console.log('同一分区 A、B 同时打开同一未完成草稿。A 确认放弃后本机列表为空，B 下次正常重绘写回它手里的旧列表，重新挂载又出现刚放弃的草稿。');
+ const {DraftStore}=await read('packages/plugin-sdk/dist/page-drafts.js');const {installImages}=await browser('images');
+ const initial={name:'报错.png',data_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII='}, second={...initial,name:'第二个窗口添加的图.png'}, skey='issue-draft-pictures';
+ const backing=new Map([[skey,JSON.stringify([initial])]]),cas={read:async k=>backing.get(k)??null,compareAndSwap:async(k,base,after)=>{if((backing.get(k)??null)!==base)return false;backing.set(k,after);return true;}};
+ const storeA=new DraftStore(cas),storeB=new DraftStore(cas),events=[],nodes=new Map();
+ function dom(){const el={dataset:{},classList:{toggle(){}},querySelectorAll:()=>[],querySelector:()=>el,focus(){}};return el;}
+ const get=k=>{if(!nodes.has(k))nodes.set(k,dom());return nodes.get(k);};
+ const fake={state:{images:[],edits:[],restoring:true},el:{composer:dom(),editor:dom(),root:dom()},scope:{alive:true,own(){},listen(target,n,fn){events.push([target,n,fn]);}},$:get,drafts:storeA,composerDraft:{restore:async()=>{}},ready(){},run:work=>{fake.done=work();}};
+ installImages(fake);await new Promise(r=>setImmediate(r));assert.equal(fake.state.images.length,1);
+ const plus=await storeB.update(skey,rows=>[...rows,second]);await plus.saved;
+ const button={dataset:{remove:'0'},hasAttribute:()=>false,closest:()=>fake.el.composer};
+ for(const [n,evt,run] of events)if(n===fake.el.root&&evt==='click')run({target:{closest:()=>button}});await fake.done;
+ assert.deepEqual(JSON.parse(backing.get(skey)).map(x=>x.name),[initial.name,second.name]);
+ const clean=await storeB.update(skey,rows=>rows.filter(x=>x.name!==second.name));await clean.saved;
+ console.log('同一分区两个真实 SDK DraftStore 共用 CAS 端口。窗口 B 加上一张图后，窗口 A 点击旧图的移除按钮，操作成功但重新读取仍有旧图和新图。实际走了 Issues 点击处理与 SDK 的重读重算。');
+ const third={...initial,name:'乙窗口刚加图.png'};
+ const secondPlus=await storeB.update(skey,rows=>[...rows,third]);await secondPlus.saved;
+ fake.state.pending=[];fake.state.held=new Set();fake.state.importing=0;fake.state.restoring=false;fake.el.desc=control();fake.el.desc.value='甲窗口发送';fake.scope.timeout=()=>0;fake.host={};fake.fit=()=>{};fake.composerDraft.clear=async()=>{};fake.render=()=>{};const calls=[];fake.api=async(path,input)=>{calls.push([path,input]);if(path==='name-draft')return {status:'needs_input',question:'下一步？'};return {};};installCapture(fake);
+ const inA=fake.state.images.map(x=>x.name);assert.ok(!inA.includes(third.name));await fake.submit();const sent=calls.find(([k])=>k==='prepare')[1].images.map(x=>x.name);
+ assert.deepEqual(sent,inA);assert.ok(!sent.includes(third.name));assert.deepEqual(JSON.parse(backing.get(skey)),[]);
+ console.log('同一场景下窗口 B 再加入一张图，窗口 A 提交其所见问题。prepare 只收到 A 看到的旧图，共享截图草稿却被清成空，B 新图既没随 A 发出，重新打开也没有。');
+}finally{a.sql.close();b.sql.close();}

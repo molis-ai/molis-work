@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+Synthetic four-second cleanup budget applied to the selected module in this process.
+✔ B27-STOP-01 B27-STOP-02 a project plugin's hanging hook: the stop ends after the limit, a restart runs a new activation, the old hook settling late changes nothing (4095.179084ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5703.912708

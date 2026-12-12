@@ -1,0 +1,37 @@
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit,unquote
+import csv,json,re,sys,subprocess
+from collections import Counter
+out=Path(sys.argv[1])
+root=Path.cwd()
+tracked=set(subprocess.check_output(['git','ls-tree','-rz','--name-only','HEAD']).decode().strip('\0').split('\0'))
+class Page(HTMLParser):
+ def __init__(self,path):
+  super().__init__(convert_charrefs=True)
+  self.path=path;self.tags=[];self.links=[];self.text=[];self.stack=[]
+ def handle_starttag(self,tag,attr):
+  a=dict(attr);self.tags.append([tag,attr,self.getpos()[0]])
+  for k in ('src','href'):
+   if not a.get(k): continue
+   u=urlsplit(a[k])
+   if u.scheme or u.netloc or a[k].startswith(('#','/')): continue
+   p=(self.path.parent/unquote(u.path)).resolve()
+   try:q=str(p.relative_to(root))
+   except ValueError:continue
+   self.links.append([tag,k,a[k],q,q in tracked,self.getpos()[0]])
+ def handle_data(self,d):
+  if d.strip():self.text.append([self.getpos()[0],d.strip()])
+files={}
+with open(out/'逐文件阅读明细.tsv') as f:
+ for row in csv.reader(f,delimiter='\t'):
+  if row[0].startswith('docs/design/') and row[0].endswith('.html'):
+   p=Path(row[0])
+   a=Page(p)
+   a.feed(p.read_text())
+   files[str(p)]={'state':row[2],'size':int(row[4]),'entries':a.tags,'links':a.links,'texts':a.text}
+Path('<TMPDIR>/mwa-90-design-html.json').write_text(json.dumps(files,ensure_ascii=False))
+for p,data in sorted(files.items()):
+ if data['state']=='已通读' or data['size']>4000:continue
+ print(p, data['size'], ' '.join(x[2] for x in data['links']), ' '.join(x[1] for x in data['texts'])[:240])
+

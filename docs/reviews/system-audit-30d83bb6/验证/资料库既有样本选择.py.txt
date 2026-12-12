@@ -1,0 +1,11 @@
+from pathlib import Path
+import tempfile,subprocess,os
+root=Path('<AUDIT_TREE>')
+assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+node='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node'
+files=['tests/shelf-recipes.test.ts','tests/shelf-settings.test.ts','tests/shelf-item-names.test.ts']
+with tempfile.TemporaryDirectory(prefix='mwa-shelf-regression-',dir='/private/tmp') as home,open('<TMPDIR>/mwa-nextserviceowner-check-regression.log','w') as log:
+ env={**os.environ,'MOLIS_WORK_HOME':home,'PATH':os.path.dirname(node)+':'+os.environ['PATH']}
+ args=[node,'scripts/machine-slot.mjs','run','test','--label','mwa-shelf-owner','--',node,'--import','tsx','--test','--test-concurrency=1','--test-name-pattern','a folder comes in whole|a failed model response retains|决定 91|a saved shortcut action runs',*files]
+ r=subprocess.run(args,env=env,cwd=root,stdout=log,stderr=subprocess.STDOUT)
+ raise SystemExit(r.returncode)

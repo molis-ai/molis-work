@@ -1,0 +1,18 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+MWA_WAITING {"rows":[{"subject":{"kind":"homebg_item","id":"same"},"since":"2026-11-14T08:45:00Z"},{"subject":{"kind":"homebg_item","id":"same"},"since":"2026-11-14T01:30:00-08:00"}],"distinctSubjects":1,"counts":{"total":2},"issues":[]}
+MWA_RANK {"ranked":[["earlier",0,"2026-11-14T08:45:00Z"],["later",1,"2026-11-14T01:30:00-08:00"]],"utc":["2026-11-14T09:30:00.000Z","2026-11-14T08:45:00.000Z"],"issues":[]}
+MWA_ID {"upstreamLengths":[200,201],"tableLengths":[200],"issues":[]}
+MWA_WORDS {"jsLength":147458,"codePoints":139266,"exactBody":true,"edgeWhitespaceRemoved":true}
+✔ 同一注册项目观察主线聚合 (1217.88175ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2896.811167

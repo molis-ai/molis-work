@@ -1,0 +1,12 @@
+{"sample":"sample_trial_notes","write":"saved","advertised":["sample_trial_notes","tp_items"],"export":[["sample_trial_notes",["sample 1"]],["tp_items",["sample 1"]]]}
+✔ 插件自声明表与导出 sample_trial_notes (969.117042ms)
+{"sample":"sample_replica_notes","write":"ERR_SQLITE_ERROR","advertised":["tp_items"],"export":[["tp_items",[]]]}
+✔ 插件自声明表与导出 sample_replica_notes (410.615459ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2991.933959

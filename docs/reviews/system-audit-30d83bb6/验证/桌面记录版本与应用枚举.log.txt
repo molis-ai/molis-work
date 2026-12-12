@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"at":"2026-12-11T05:03:19.032Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.033Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.033Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.033Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.033Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.034Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.034Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.034Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.034Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T05:03:19.034Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"entryRevisionChanged":false,"contentRevisionChanged":false,"contentChanged":true,"listedBytes":0,"actualUtf8Bytes":210,"newStepVisible":true}
+{"validBundles":201,"defaultScan":200,"explicitScan":201,"omitted":["test.record.app200"]}

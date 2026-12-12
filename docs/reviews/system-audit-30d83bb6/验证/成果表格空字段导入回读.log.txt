@@ -1,0 +1,45 @@
+{"type":"txt","status":201,"warnings":[],"bytesPreserved":true,"source":[["","门店A","门店B"],["早班","8","9"],["晚班","7",""]],"stored":[["","门店A","门店B"],["早班","8","9"],["晚班","7",""]],"reader":[["","门店A","门店B"],["早班","8","9"],["晚班","7",""]]}
+{"type":"tsv","status":201,"warnings":[],"bytesPreserved":true,"source":[["","门店A","门店B"],["早班","8","9"],["晚班","7",""]],"stored":[["门店A","门店B"],["早班","8","9"],["晚班","7"]],"reader":[["门店A","门店B"],["早班","8","9"],["晚班","7"]]}
+✖ 成果文件导入必须保留 TSV 的空首列表头和空末列 (929.143166ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2468.3055
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-tsv.mts:1:467
+✖ 成果文件导入必须保留 TSV 的空首列表头和空末列 (929.143166ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  ... Skipped lines
+  
+    [
+      [
+  -     '',
+        '门店A',
+        '门店B'
+      ],
+      [
+        '早班',
+  ...
+        '7',
+  -     ''
+      ]
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-tsv.mts:25:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ '门店A', '门店B' ], [ '早班', '8', '9' ], [ '晚班', '7' ] ],
+    expected: [ [ '', '门店A', '门店B' ], [ '早班', '8', '9' ], [ '晚班', '7', '' ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

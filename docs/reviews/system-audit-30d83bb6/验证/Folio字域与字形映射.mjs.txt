@@ -1,0 +1,66 @@
+import {readFileSync,existsSync,readdirSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
+import {brotliDecompressSync} from 'node:zlib';
+import assert from 'node:assert/strict';
+const pkg='packages/design-system', reg=JSON.parse(readFileSync(join(pkg,'resources/registry.json'))).resources;
+const {createLocalWebAssets}=await import(pathToFileURL(resolve('apps/local-host/dist/web-assets.js')));
+const assets=createLocalWebAssets({ptyClientFilePath:()=>'',renderer:{}});
+const chars=new Map();
+const zh=JSON.parse(readFileSync('apps/workbench/resources/locales/zh.json')).messages;
+for(const [key,s] of Object.entries(zh)) if(typeof s==='string') for(const ch of s) if(/\p{Script=Han}/u.test(ch)&&!chars.has(ch))chars.set(ch,key);
+const corpus=new Map(chars);
+for(const plugin of readdirSync('plugins/native')){
+ const f=join('plugins/native',plugin,'locales/zh.json');if(!existsSync(f))continue;
+ const words=JSON.parse(readFileSync(f)).messages??{};
+ for(const [key,s] of Object.entries(words))if(typeof s==='string')for(const ch of s)if(/\p{Script=Han}/u.test(ch)&&!corpus.has(ch))corpus.set(ch,plugin+' / '+key);
+}
+function cmap(bytes){
+ assert.equal(bytes.toString('ascii',0,4),'wOF2');assert.equal(bytes.length,bytes.readUInt32BE(8));let pos=48,offset=0;
+ function base(){let n=0,b;do{b=bytes[pos++];n=n*128+(b&127);}while(b&128);return n;}
+ let at,size;
+ for(let i=0;i<bytes.readUInt16BE(12);i++){
+  const flags=bytes[pos++],tag=flags&63,v=flags>>6;if(tag===63)pos+=4;
+  const len=base(),transformed=tag===10||tag===11?v!==3:v!==0;
+  const store=transformed?base():len;
+  if(tag===0){at=offset;size=len;assert.equal(transformed,false);}
+  offset+=store;
+ }
+ const plain=brotliDecompressSync(bytes.subarray(pos,pos+bytes.readUInt32BE(20)));assert.equal(plain.length,offset);
+ const c=plain.subarray(at,at+size),unique=new Map();
+ for(let i=0;i<c.readUInt16BE(2);i++){
+  const entry=4+i*8,platform=c.readUInt16BE(entry),encoding=c.readUInt16BE(entry+2);
+  if(platform!==0&&!(platform===3&&(encoding===1||encoding===10)))continue;
+  const p=c.readUInt32BE(entry+4),fmt=c.readUInt16BE(p);if(unique.has(p))continue;unique.set(p,fmt);
+ }
+ const supported=new Set();
+ for(const [p,format] of unique) {
+  if(format===4){
+   const n=c.readUInt16BE(p+6)/2,end=p+14,first=end+2*n+2,delta=first+2*n,range=delta+2*n;
+   for(let s=0;s<n;s++){const d=c.readInt16BE(delta+s*2),ro=c.readUInt16BE(range+s*2),a=c.readUInt16BE(first+s*2),b=c.readUInt16BE(end+s*2);
+    for(let v=a;v<=b;v++){const raw=ro?c.readUInt16BE(range+s*2+ro+(v-a)*2):v;if((!ro||raw)&&((raw+d)&65535))supported.add(v);}
+   }
+  } else if(format===12||format===13){for(let i=0;i<c.readUInt32BE(p+12);i++){const start=p+16+i*12,a=c.readUInt32BE(start),b=c.readUInt32BE(start+4),g=c.readUInt32BE(start+8);for(let v=a;v<=b;v++)if(format===12?g+v-a:g)supported.add(v);}}
+  else throw Error('unhandled Unicode cmap format '+format);
+ }
+ return supported;
+}
+const rd=p=>JSON.parse(readFileSync(join(pkg,'resources',p)));
+const model=rd('fonts/folio-rounded.json');const buckets=new Map();
+for(const face of model.faces){
+ const range=new Set();
+ for(const declaration of face.unicode_range){
+  const q=/^U\+([0-9A-Fa-f]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$/.exec(declaration);assert.ok(q);
+  const a=parseInt(q[1],16),z=parseInt(q[2]??q[1],16);assert.ok(a<=z&&z<=0x10ffff);
+  for(let c=a;c<=z;c++){assert.ok(!range.has(c));range.add(c)}
+ }
+ const entry=reg.find(r=>r.id===face.resource), glyphs=cmap(readFileSync(join(pkg,entry.path)));
+ const selected=new Set([...glyphs].filter(c=>range.has(c)));const key=[face.family,face.weight].join('/');const sets=buckets.get(key)??[new Set(),new Set()];for(const c of glyphs)sets[0].add(c);for(const c of selected)sets[1].add(c);buckets.set(key,sets);
+ console.log(JSON.stringify({resource:face.resource,ranges:face.unicode_range.length,declared:range.size,supported:glyphs.size,selected:selected.size,absentInside:range.size-selected.size,outsideDeclared:glyphs.size-selected.size}));
+}
+for (const [key,[glyphs,selected]] of buckets) {
+ const outside=[...corpus].filter(([ch])=>glyphs.has(ch.codePointAt(0))&&!selected.has(ch.codePointAt(0)));
+ const absent=[...corpus].filter(([ch])=>!glyphs.has(ch.codePointAt(0)));
+ console.log(JSON.stringify({familyWeight:key,corpusHan:corpus.size,excludedByDeclarations:outside.length,outsideFirst:outside.slice(0,8),absentInFiles:absent.length}));
+}

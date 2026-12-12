@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+清单与代码均不报机器：启动 running，无提示
+清单报一台、代码未交机器：启动 running，收到一次提示

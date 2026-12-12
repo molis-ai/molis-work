@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+zh 分析与决策 / # 分析与决策 / 7 bodies
+en Analyze and decide / # Analyze and decide / 7 bodies
+ja 分析と意思決定 / # 分析与决策 / 7 bodies
+七项方法的模型读口：日文和中文调用者逐字相同，英文调用者得到另一份。没有调用真实模型。

@@ -1,0 +1,12 @@
+{"phase":"after-write","inboxItems":[{"subject_id":"root","status":"open"}]}
+{"phase":"after-synthetic-loss","inboxItems":[]}
+{"phase":"after-reopen","inboxItems":[{"subject_id":"root","status":"open"}]}
+✔ PG094-08 Goals settles a decision reminder when it writes and catches up once when the project opens, not on each read (2487.013333ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4003.887083

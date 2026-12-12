@@ -1,0 +1,28 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+test_keyword (__main__.Gate) ... {"line": "- **排期补充**：关口须取得第二台设备实测回执。", "review": "阶段关口的排期说明已更新，需核对原汇总范围", "deps": []}
+ok
+test_plain (__main__.Gate) ... {"line": "", "review": null, "deps": [["201.1", "h", 0]]}
+ok
+test_same_obligation (__main__.Gate) ... {"line": "- **排期补充**：必须取得第二台设备实测回执。", "review": null, "deps": [["201.1", "h", 0]]}
+FAIL
+test_changed_legacy_exception_and_phase_gates_do_not_restore_stale_edges (test_dependencies.RoadmapSync) ... ok
+test_common_and_unknown_references_never_create_an_unchecked_ready_node (test_dependencies.RoadmapSync) ... ok
+test_cross_batch_prose_change_is_scoped_across_old_new_targets_and_formatting (test_dependencies.RoadmapSync) ... ok
+test_explicit_phase_and_unknown_stage (test_dependencies.RoadmapSync) ... ok
+test_external_receipt_follows_the_named_delivery_and_current_requirement (test_dependencies.RoadmapSync) ... ok
+test_new_and_removed_batches_and_steps_change_edges (test_dependencies.RoadmapSync) ... ok
+test_new_hard_cycle_is_rejected_before_publication (test_dependencies.RoadmapSync) ... ok
+test_task_declaration_follows_its_consumer_and_can_be_handed_over_separately (test_dependencies.RoadmapSync) ... ok
+
+======================================================================
+FAIL: test_same_obligation (__main__.Gate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMPDIR>/mwa-gate66.py", line 28, in test_same_obligation
+    self.assertTrue(self.read('- **排期补充**：必须取得第二台设备实测回执。'),'新增的关口要求应进入人工复核')
+AssertionError: '' is not true : 新增的关口要求应进入人工复核
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.417s
+
+FAILED (failures=1)

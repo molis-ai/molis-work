@@ -1,0 +1,61 @@
+import {mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const root=resolve(process.argv[2]??'<AUDIT_TREE>');
+assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+assert.match(process.version,/^v24\.15\./);
+const here=join(root,'package.json'),read=p=>import(pathToFileURL(join(root,p)).href),{tsImport}=createRequire(here)('tsx/esm/api');
+const {withPageText}=await tsImport('./tests/fixtures/page-text.ts',pathToFileURL(here).href);
+const {codingChangeHtml}=await read('plugins/native/coding/dist/change-html.js');
+const {createCodingChangeSet}=await read('plugins/native/coding/dist/changeset.js');
+const {diffActions,createDiffPlugin}=await read('plugins/native/diff/dist/index.js');
+const {assertActionInput}=await read('packages/kernel/dist/action-schema.js');
+const {compareHunks,unifiedPatch}=await read('packages/plugin-sdk/dist/diff-view.js');
+const {reconstructSides}=await read('packages/plugin-sdk/dist/text-diff.js');
+const temp=mkdtempSync('<TMPDIR>/mwa-diffowner-case-');
+function apply(before,patch) {
+  const folder=mkdtempSync(join(temp,'git-')),file=join(folder,'file.txt');
+  const env={...process.env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'};
+  execFileSync('git',['init','-q'],{cwd:folder,env});
+  if(before!==null)writeFileSync(file,before);
+  const result=spawnSync('git',['apply','--whitespace=nowarn','-'],{cwd:folder,env,input:patch,encoding:'utf8'});
+  return {ok:result.status===0,after:existsSync(file)?readFileSync(file,'utf8'):null};
+}
+const change=(before,after)=>({scope:'run-frozen',run_id:'r',applied:true,coverage:'text-reviews',origin:{session_id:'s',runtime_session_id:'sr',workspace_id:'w',workspace_name:'审查'},files:[{path:'file.txt',kind:before===null?'added':after===null?'deleted':'modified',added_lines:0,removed_lines:0,review:{review_id:'a',before_text:before,after_text:after??'',decision:'approved',execution:'applied'}}]});
+function patch(before,after){const body={change:change(before,after),reference:{version:1}};withPageText('en',['coding'],()=>codingChangeHtml(body,{route_id:'coding.read-changeset',query:{}}));return body.patch;}
+try{
+  const normal=patch('a\r\nb\r\n','a\r\nB\r\n');assert.equal(apply('a\r\nb\r\n',normal).after,'a\r\nB\r\n');
+  for(const [before,after] of [[null,''],['',null]]){
+    assert.equal(patch(before,after),'');assert.equal(apply(before,'').after,before);
+  }
+  console.log('Coding 真实变更路由绘制：新增空文件和删除空文件的复制补丁均是空串；CRLF 普通修改对照经 git apply 后逐字一致。');
+  const left='one\rtwo\r',right='one\rTWO\r',cr=apply(left,patch(left,right));
+  assert.ok(!cr.ok);assert.equal(cr.after,left);
+  console.log('相同生产绘制入口、普通仅 CR 换行文件：导出的补丁被 git apply 拒绝，文件仍是旧版。');
+  const side={workspace_id:'w',workspace_name:'原文',path:'file.txt',source_plugin_id:'f',content_version:1};
+  const original='--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n';
+  assert.deepEqual(apply('old',original),{ok:true,after:'new'});
+  const view=compareHunks(null,{before:side,after:side},original);
+  const exported=unifiedPatch(view.rows,{path:'file.txt'});
+  assert.ok(!exported.includes('No newline'));assert.deepEqual(apply('old',exported),{ok:false,after:'old'});
+  console.log('SDK 公开片段入口：原始无末换行补丁能应用，parse/compareHunks → unifiedPatch 后标记消失，用同一原文无法应用。');
+  const c=await createDiffPlugin().start({services:{inputs:{selectedGroup:()=>undefined,read:()=>{throw Error('未选组不应读入文件')}}}});
+  const state=c.actions.find(x=>x.capability_id==='diff.state'),comp=c.actions.find(x=>x.capability_id==='diff.compare');
+  const unselected=await state.handle({audience:'agent'},{});assert.equal(unselected.view.group,'snapshots');
+  console.log('宿主返回没有选择输入组时，diff.state 仍宣称 group=snapshots，未读取具体文件。');
+  const rawA='  笔记\r\n尾\remoji🙂  ',rawB='  笔记\r\n尾\nemoji🙂  ';
+  const plain=(await comp.handle({audience:'agent'},{before:rawA,after:rawB})).ops;
+  assert.deepEqual(reconstructSides(plain),{before:rawA,after:rawB});
+  const long='字'.repeat(2_000_000)+'尾';assert.doesNotThrow(()=>assertActionInput(diffActions.compare.action.input_schema,{before:long.slice(0,-1),after:''}));
+  assert.throws(()=>assertActionInput(diffActions.compare.action.input_schema,{before:long,after:''}));
+  assert.equal(reconstructSides((await comp.handle({audience:'agent'},{before:long,after:''})).ops).before,long);
+  console.log('diff.compare 按真实 schema 接受 2000000 字、拒绝 2000001 字；底层可完整回读。普通混合行尾、空格、emoji 可还原。');
+  const run={phase:'completed',ref:{session_id:'sr',run_id:'r'}};
+  const rows=Array.from({length:1001},(_,i)=>({request:{run:run.ref,review_id:String(i),document:{kind:'text-edit',target_path:'notes.txt',exists:true,before_text:String(i),after_text:String(i+1)}},receipt:{review_id:String(i),status:'approved',effect_settled:true}}));
+  assert.equal(createCodingChangeSet('s',run,rows.slice(0,1000)).files.length,1000);
+  assert.throws(()=>createCodingChangeSet('s',run,rows),/固定变更格式无效/);
+  console.log('同一文件的 1000 次有效文本审查可构成固定变更，1001 次触发格式拒绝，尚未进入发布；仅测试创建器。');
+}finally{rmSync(temp,{recursive:true,force:true});}

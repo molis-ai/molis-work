@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {ChromeHarness} from '<AUDIT_TREE>/packages/test-kit/dist/browser/index.js';
+import {renderInteractionField} from '<AUDIT_TREE>/packages/design-system/dist/interaction.js';
+import {INTERACTION_CLIENT_SCRIPT_TYPED_DATES} from '<AUDIT_TREE>/packages/design-system/dist/interaction-client.js';
+const html=renderInteractionField('fixture',{id:'object',label:'Object',control:{kind:'reference',source:'project',picked:[],labels:{empty:'empty',remove:'remove',failed:'failed',found:'{n} found'}}},'optional','clear');
+const browser=await ChromeHarness.start(process.env.MOLIS_WORK_HOME);
+assert.ok(browser);
+try {
+  const page=await browser.page();
+  for(const mode of ['changed-before-next-search','changed-after-next-search','blurred','destroyed']){
+    const result=await page.evaluate(`(async () => {
+      document.body.innerHTML='<section id="refs"></section><button id="outside">elsewhere</button>';
+      const root=document.querySelector('#refs');root.innerHTML=${JSON.stringify(html)};
+      const input=root.querySelector('input'),list=root.querySelector('[role=listbox]'),pending={},timers=new Map();
+      let i=0;const oldSet=window.setTimeout,oldClear=window.clearTimeout;
+      window.setTimeout=(fn,ms,...args)=>{if(ms!==250)return oldSet(fn,ms,...args);timers.set(++i,fn);return i;};
+      window.clearTimeout=(id)=>timers.has(id)?timers.delete(id):oldClear(id);
+      const runTimer=()=>{const f=Array.from(timers.values());timers.clear();for(const call of f)call();};
+      const client=(${INTERACTION_CLIENT_SCRIPT_TYPED_DATES})(root,{references:(s,q)=>new Promise(resolve=>pending[q]=resolve)});
+      const type=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+      try{
+        input.focus();type('first');runTimer(); const mode=${JSON.stringify(mode)};
+        if(mode.startsWith('changed'))type('second');
+        if(mode==='changed-after-next-search')runTimer();
+        if(mode==='blurred')document.querySelector('#outside').focus();
+        if(mode==='destroyed')client.destroy();
+        pending.first({items:[{value:'old-id',label:'First result'}]});await Promise.resolve();
+        const visible=!list.hidden,query=input.value;
+        if(visible&&mode==='changed-before-next-search')list.firstElementChild.click();
+        const picked=client.read().object;
+        if(pending.second){pending.second({items:[{value:'new-id',label:'Second result'}]});await Promise.resolve();}
+        return {mode,query,oldResultVisible:visible,picked:picked.map(r=>r.value),finalLabel:list.firstElementChild?.textContent??null};
+      } finally {client.destroy();window.setTimeout=oldSet;window.clearTimeout=oldClear;}
+    })()`);
+    console.log(JSON.stringify(result));
+    assert.equal(result.oldResultVisible,mode!=='changed-after-next-search');
+    if(mode==='changed-before-next-search')assert.deepEqual(result.picked,['old-id']);
+    if(mode==='changed-after-next-search')assert.equal(result.finalLabel,'Second result');
+  }
+} finally {await browser.close();}

@@ -1,0 +1,23 @@
+from pathlib import Path
+import json,sys
+r=[json.loads(l) for l in Path(sys.argv[1]).read_text().splitlines() if l.startswith('{')]
+def group(case):return [x for x in r if x['case']==case]
+c=group('literal-text-card')
+assert [x.get('actionInput',{}).get('note') for x in c]==[None,'第一章',None,'null','"第一章"',123]
+assert [x.get('stored') for x in c[:2]]==[None,'第一章'] and c[2]['invoked']==False and c[2]['rejected']=='invalid'
+assert all(x['status']=='done' for x in [c[0],c[1],c[3],c[4],c[5]])
+assert [bool(x['fromEditor']) for x in group('local-search-offer')]==[True,False,False,False,True]
+assert [bool(x['authorReportedWord']) for x in group('local-search-offer')]==[True,True,False,True,True]
+dates={(x['at'],x['time_zone']):(x['html'],x['text']) for x in group('date-public')}
+for zone in ('UTC','America/New_York'):
+ assert dates['0099-12-31',zone]==('Dec 31, 1999',)*2
+ assert dates['0100-01-01',zone]==('Jan 1, 100',)*2
+assert dates['0001-03-15T00:00:00Z','UTC']==('Mar 15, 1',)*2
+pack=group('author-package')
+assert len(pack)==3 and 'manifest.json' in pack[0]['paths'] and pack[1]['code']=='plugin.declaration_invalid'
+assert {'locales/en.json','locales/ja.json'}<=set(pack[2]['paths'])
+old='2018-02-01T14:30:00.000Z';new='2026-12-10T08:00:00.000Z'
+rows=group('source-clock-reopen')[0]['rows']
+assert len(rows)==3 and all(x['source_created_at']==x['source_updated_at']==(old if x['external_id'].startswith('onedrive') else new) for x in rows)
+assert all(x['imported_at']=='2026-12-10T08:00:03.000Z' for x in rows)
+print('五组断言通过，含备注存储值、搜索入口、日期、内容包文件和重新打开后的来源时间。')

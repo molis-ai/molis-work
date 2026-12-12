@@ -1,0 +1,3 @@
+{"seen":"新しい草稿 🌱","attempts":1,"during":{"late":false,"unkept":false,"editedInputs":false,"declaredUnsaved":false,"drafts":false,"tasks":false,"hasAny":false},"after":{"late":false,"unkept":false,"editedInputs":true,"declaredUnsaved":false,"drafts":false,"tasks":false,"hasAny":true}}
+{"tries":2,"created":2,"revokedBeforeCleanup":1,"open":[true,false],"rows":0}
+[{"way":"public insert","texts":["A","AB"],"sameId":true},{"way":"keyboard","texts":["A","AB"],"sameId":false},{"way":"unchanged","texts":["A","A"],"sameId":true}]

@@ -1,0 +1,27 @@
+import {mkdirSync,mkdtempSync,cpSync,symlinkSync,existsSync,readFileSync,statSync} from 'node:fs';
+import {join,relative,dirname} from 'node:path';
+import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+const root=process.cwd();
+const here=mkdtempSync(join(tmpdir(),'mwa-design-build-'));
+for(const name of ['node_modules','apps','packages','plugins','tooling']) symlinkSync(join(root,name),join(here,name),'dir');
+const paths=['kit','folio-baseline','archive/_catalog','archive/subagent-entry-59','archive/subagent-interaction-58','archive/uninstall-retained','archive/05-materials-directories','archive/rule-stale-reload'];
+const hash=p=>existsSync(p)?createHash('sha256').update(readFileSync(p)).digest('hex'):null;
+for(const scope of paths){
+ const sub='docs/design/'+scope, source=join(root,sub), dest=join(here,sub);
+ mkdirSync(dirname(dest),{recursive:true});cpSync(source,dest,{recursive:true,filter:p=>!p.includes('/dist/')&&!p.endsWith('/dist')});
+ const script=(scope.startsWith('archive/')?'export':'build')+'.mjs';
+ const proc=spawnSync(process.execPath,[join(dest,script)],{cwd:here,encoding:'utf8'});
+ const error=proc.stderr.split('\n').find(s=>s.includes('Error [')||s.includes('Error:')||s.includes('SyntaxError:'));
+ console.log(JSON.stringify({scope,status:proc.status,summary:error?.replaceAll(here,'<fixture>').replaceAll(root,'<tree>')??proc.stdout.trim().split('\n').at(-1)}));
+ if(scope==='kit'){
+ const ds=await import('./packages/design-system/dist/index.js');
+ const board=await import('./tooling/design-board/dist/index.js');
+ const rule=css=>/(?:^|[}\n])\s*\.mw-now\s*\{/.test(css);
+ console.log(JSON.stringify({sourceExportsBoard:typeof ds.CAPABILITY_PACK_BOARD_STYLES,boardExportsIt:typeof board.CAPABILITY_PACK_BOARD_STYLES,boardRule:rule(board.CAPABILITY_PACK_BOARD_STYLES),trackedRule:rule(readFileSync(join(source,'kit.css'),'utf8')),rebuiltRule:rule(readFileSync(join(dest,'kit.css'),'utf8'))}));
+}
+ if(scope==='kit')for(const p of ['kit.css','kit.js','settings.css']){console.log(JSON.stringify({file:p,trackedBytes:statSync(join(source,p)).size,rebuiltBytes:statSync(join(dest,p)).size,equal:hash(join(source,p))===hash(join(dest,p))}));}
+}
+

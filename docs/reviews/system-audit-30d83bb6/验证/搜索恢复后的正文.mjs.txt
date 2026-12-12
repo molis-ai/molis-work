@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const load=p=>import(pathToFileURL(resolve(p)));
+const {SearchService}=await load('horizontal/search/dist/index.js');
+const {ActionService}=await load('packages/kernel/dist/index.js');
+const {openTextSearchIndex}=await load('packages/storage/dist/index.js');
+const {bindSearchEntriesHandler}=await load('packages/plugin-sdk/dist/index.js');
+const {defineSearchEntriesAction,defineSubjectContextAction,subjectContext}=await load('packages/contracts/dist/platform/actions.js');
+const project='research-project',provider='sample-notebooks', body='fieldnotes amberquartz';
+const client=new ActionService();const kind='note';
+const e=defineSearchEntriesAction('notebooks.search.entries',[{kind,title:'Note',surface:'notebooks'}],'Notebooks',['notes:read']);
+const listed={...e,action:{...e.action,search_source:{...e.action.search_source,refresh:{}}}};
+const reader=defineSubjectContextAction('notebooks.subject.read',kind,'Notebooks',['notes:read']);
+let fail=true,revision=1,reads=0;
+client.registerProvider({provider:{provider_id:provider,project_id:project,plugin_id:provider,title:'Notes',kind:'plugin'},definitions:[listed,reader],handlers:[
+ bindSearchEntriesHandler(listed,()=>[{subject:{kind,id:'n'},title:'Inventory',summary:'',revision:String(revision),updated_at:null,content:'context'}]),
+ {...reader,handle:()=>{reads++;if(fail)throw Error('temporary storage read error');return subjectContext({subject:{kind,id:'n'},revision:String(revision),title:'Inventory',content:body})}}]});
+const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'search-'));const caller={audience:'user',principal:{kind:'human',entry:'workbench'},actor_id:'person',project_id:project,permissions:['notes:read','search:read']};
+const access={client,caller};
+function open(){const index=openTextSearchIndex({homeDirectory:home});return {index,search:new SearchService({index,budgetMs:5000,refreshDelayMs:100000,indexer:async project_id=>({client,caller:{...caller,project_id}})})};}
+let current=open();const ask=text=>current.search.query(access,{query:text,scope:'project'});
+try{
+ const first=await ask('amberquartz');assert.equal(first.hits.length,0);assert.equal(first.sources[0].state,'ready');
+ fail=false;current.search.markChanged(provider,project);
+ const second=await ask('amberquartz');const title=await ask('Inventory');
+ assert.equal(second.hits.length,0);assert.equal(title.hits.length,1);assert.equal(reads,1);
+ await current.search.close();current.index.close();current=open();
+ const restored=await ask('amberquartz');assert.equal(restored.hits.length,0);assert.equal(reads,1);
+ console.log('第一次普通读错，来源',first.sources[0].state,'；恢复后通知、再查与重启仍为 0 个正文命中，标题命中 1 个，正文读取累计',reads);
+ revision++;current.search.markChanged(provider,project);
+ const next=await ask('amberquartz');assert.equal(next.hits.length,1);assert.equal(reads,2);
+ console.log('正对照：仅对象版本改变后恢复命中',next.hits[0].subject.id,'；读取累计',reads);
+} finally {await current.search.close();current.index.close();}

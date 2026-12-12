@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+const get=path=>import(pathToFileURL(join(process.cwd(),path)).href);
+const {defineItemCreateAction,isItemPartAction}=await get("packages/contracts/dist/platform/work-items.js");
+const {validatePresentationDeclaration}=await get("packages/plugin-sdk/dist/presentation-declaration.js");
+const {definePresentationValuesAction}=await get("packages/plugin-sdk/dist/index.js");
+const {compileActionSchema}=await get("packages/kernel/dist/action-schema.js");
+const obj={name:"Quarterly notes",request_id:"work-1"};
+const values=definePresentationValuesAction("notes.presentation.values",["note"],"Note fields",[]);
+const basic=defineItemCreateAction("notes.items.create",{kind:"note",title:"Create",description:"Create a note",permissions:[]});
+const output=[];
+for(const variation of ["original","annotation","short-name"]){
+ const actual=structuredClone(basic);
+ if(variation==="annotation")actual.action.input_schema.properties.name.description="Visible name";
+ if(variation==="short-name")actual.action.input_schema.properties.name.maxLength=4;
+ const declaration={plugin_id:"a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",actions:[values,actual],presentation:{objects:[{kind:"note",fields:[{key:"title",role:"title"}],forms:{},item:{create:actual.capability_id}}]}};
+ const pub=validatePresentationDeclaration(declaration),found=isItemPartAction(actual,"create","note"), accepts=compileActionSchema(actual.action.input_schema)(obj);
+ output.push({variation,publicManifestProblems:pub,listed:found,acceptsName:Boolean(accepts)});
+}
+console.log(JSON.stringify(output));assert.deepEqual(output.map(o=>[o.publicManifestProblems.length,o.listed,o.acceptsName]),[[0,true,true],[0,true,true],[0,true,false]]);

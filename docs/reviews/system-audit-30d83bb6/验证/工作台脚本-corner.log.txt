@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"arrowPlain":{"prevented":true,"focus":"next","closed":false},"arrowComposition":{"prevented":true,"focus":"next","closed":false},"escapeComposition":{"prevented":true,"focus":"toggle","closed":true},"leftComposition":{"prevented":false,"focus":"input","closed":false}}

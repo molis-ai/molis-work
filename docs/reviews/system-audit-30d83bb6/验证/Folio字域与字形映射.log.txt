@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"resource":"font.folio-nunito-latin","ranges":19,"declared":387,"supported":230,"selected":224,"absentInside":163,"outsideDeclared":6}
+{"resource":"font.folio-rounded-400-tail","ranges":1,"declared":20992,"supported":5739,"selected":5739,"absentInside":15253,"outsideDeclared":0}
+{"resource":"font.folio-rounded-400-common","ranges":873,"declared":1552,"supported":1505,"selected":1505,"absentInside":47,"outsideDeclared":0}
+{"resource":"font.folio-rounded-500-tail","ranges":1,"declared":20992,"supported":5739,"selected":5739,"absentInside":15253,"outsideDeclared":0}
+{"resource":"font.folio-rounded-500-common","ranges":873,"declared":1552,"supported":1505,"selected":1505,"absentInside":47,"outsideDeclared":0}
+{"resource":"font.folio-rounded-600-tail","ranges":1,"declared":20992,"supported":5739,"selected":5739,"absentInside":15253,"outsideDeclared":0}
+{"resource":"font.folio-rounded-600-common","ranges":873,"declared":1552,"supported":1505,"selected":1505,"absentInside":47,"outsideDeclared":0}
+{"resource":"font.folio-rounded-700-tail","ranges":1,"declared":20992,"supported":5739,"selected":5739,"absentInside":15253,"outsideDeclared":0}
+{"resource":"font.folio-rounded-700-common","ranges":873,"declared":1552,"supported":1505,"selected":1505,"absentInside":47,"outsideDeclared":0}
+{"familyWeight":"Nunito Variable/200,1000","corpusHan":1079,"excludedByDeclarations":0,"outsideFirst":[],"absentInFiles":1079}
+{"familyWeight":"Molis Folio Rounded SC/400","corpusHan":1079,"excludedByDeclarations":0,"outsideFirst":[],"absentInFiles":0}
+{"familyWeight":"Molis Folio Rounded SC/500","corpusHan":1079,"excludedByDeclarations":0,"outsideFirst":[],"absentInFiles":0}
+{"familyWeight":"Molis Folio Rounded SC/600","corpusHan":1079,"excludedByDeclarations":0,"outsideFirst":[],"absentInFiles":0}
+{"familyWeight":"Molis Folio Rounded SC/700","corpusHan":1079,"excludedByDeclarations":0,"outsideFirst":[],"absentInFiles":0}

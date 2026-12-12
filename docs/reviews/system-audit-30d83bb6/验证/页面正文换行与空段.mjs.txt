@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+import {resolve} from "node:path";
+const take = name => import(pathToFileURL(resolve(name)));
+const {pagesSchema} = await take("plugins/native/pages/dist/schema.js");
+const {pagesActions} = await take("plugins/native/pages/dist/actions.js");
+const {nodesToMarkdown} = await take("plugins/native/pages/dist/to-markdown.js");
+const {actionCardView} = await take("packages/plugin-sdk/dist/action-cards.js");
+const {assistantCardHtml} = await take("apps/local-host/dist/assistant/assistant-card-view.js");
+const word = text => ({type:"text", text});
+const para = (...content) => ({type:"paragraph",content});
+const doc = (...content) => ({type:"doc",content});
+const a=doc(para(word("明天"),{type:"hard_break"},word("暂停")));
+const b=doc(para(word("明天暂停")));
+const c=doc(para(word("明天")),para(),para(word("暂停")));
+const d=doc(para(word("明天")),para(word("暂停")));
+const def = pagesActions.create.action;
+const capability = pagesActions.create.capability_id;
+const {PAGES_PLUGIN_ID} = await take("plugins/native/pages/dist/contract.js");
+assert.equal(capability,"pages.create");assert.ok(PAGES_PLUGIN_ID);
+function show(input) {
+ const node = pagesSchema.nodeFromJSON(input);node.check();
+ const s = JSON.stringify(input);
+ const card = {card_id:"check",revision:1,status:"ready",title:"保存页面",summary:"保存准备好的正文",reference:{capability_id:capability,provider_id:PAGES_PLUGIN_ID},provider:"Pages",capability_title:"保存",effect:"local_write",input:{body:input},editable:[],missing:[],input_schema:def.input_schema,created_at:"",updated_at:""};
+ const view=actionCardView(card);const html=assistantCardHtml(view, k=>k);
+ assert.equal(JSON.stringify(input),s);
+ return {shown:view.fields.find(f=>f.key==="body").value,html,owner:nodesToMarkdown([...Array(node.childCount)].map((_,i)=>node.child(i))), blocks:node.childCount};
+}
+const [sa,sb,sc,sd]=[a,b,c,d].map(show);
+assert.notEqual(sa.owner,sb.owner);assert.equal(sa.shown,sb.shown);assert.equal(sa.html,sb.html);
+assert.notEqual(sc.blocks,sd.blocks);assert.equal(sc.shown,sd.shown);assert.equal(sc.html,sd.html);
+console.log(JSON.stringify({node:process.version,capability,hardBreak:[sa.owner,sb.owner],shown:[sa.shown,sb.shown],emptyParagraph:[sc.blocks,sd.blocks],shownParagraphs:[sc.shown,sd.shown],bothPairsRenderSameHtml:true},null,2));
+
+
+const {fixture,selection}=await take("tests/fixtures/pages-action-host.ts");
+await fixture(async ({bound})=>{
+ for (const [i,input] of [a,b,c,d].entries()){
+   const {document:created}=await bound.invoke(pagesActions.create,{title:"审查样本 "+i,body:input});
+   const {document:retrieved}=await bound.invoke(pagesActions.get,{id:created.id});
+   const raw=pagesSchema.nodeFromJSON(retrieved.body);raw.check();
+   assert.equal(raw.childCount,input.content.length);
+   assert.equal([...JSON.stringify(raw.toJSON()).matchAll(/hard_break/g)].length,i===0?1:0);
+   const scoped=await bound.invoke(pagesActions.subject,{subject_id:created.id});
+   const res=await bound.invoke(pagesActions.fragmentOffers,selection({object:{kind:"pages_document",id:created.id,version:created.version,title:created.title},granularity:"object",targets:[{kind:"object",role:"object",text:"所在页"}]},"probe-"+i));
+   const whole=res.offers.find(o=>o.offer_id==="summarize").input.text;
+   const ctx=scoped.content??scoped.context?.content;
+   assert.equal(whole,[sa,sb,sc,sd][i].shown);assert.equal(ctx,whole);
+   console.log(JSON.stringify({sample:i+1,storedBlocks:raw.childCount,storedHardBreak:i===0,wholePageSummaryInput:whole,subject:ctx,hasMore:scoped.next_cursor??null,truncated:scoped.truncated}));
+ }
+});

@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"draft":"任务 A","questionAfterBoth":"初稿","previousReceipt":"已填写 B","revision":3}
+{"localTitleLength":1001,"sectionSessions":2,"at1000":"valid","at1001":"coding.sync_invalid"}
+{"accepted":100000,"rejected":100001,"retained":100000}
+✔ different fields merged or lost by interleaved production PATCH (2.155459ms)
+✔ one allowed local title blocks same-project portable section (1.694541ms)
+✔ 100001 ASCII task fails on saving ordinary draft with no external resource involved (0.592458ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 190.815416

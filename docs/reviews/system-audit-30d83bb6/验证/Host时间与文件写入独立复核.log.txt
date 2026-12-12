@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 73544, <AUDIT_TREE>, since 2:36:25 PM, 0 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+reference: plain opened; valid UTF-8 containing U+FFFD read by VCS text reader; project-reference refused
+reviewed write: two simulated ENOSPC after 7 bytes; original preserved; two partial files remain even after a successful retry
+upcoming order: of 21 contract-valid rows actual earliest at 01:00Z omitted with +08:00 and shown first with equivalent Z
+reviewed summary: home-a 1 then 0; a second summary includes 1,000 project owners and home-b; reloading marks makes home-a count 1 again
+citation preview: saved and reread well-formed full source; normal GET returned 200 and accurate UTF-16 count but preview ends in isolated high surrogate
+project upcoming bounds: public half-open window includes now and excludes until; production overview includes inside and upper, omits now

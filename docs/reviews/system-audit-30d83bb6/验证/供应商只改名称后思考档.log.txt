@@ -1,0 +1,34 @@
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 25803, <AUDIT_TREE>, since 4:46:34 PM, 1 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 25803, <AUDIT_TREE>, since 4:46:34 PM, 2 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+{"protocol":"anthropic-messages","shown":{"value":"adaptive","disabled":false},"storedBefore":"adaptive","storedAfter":"adaptive","renameSaved":true}
+✔ a provider rename preserves the previously saved adaptive thinking mode: anthropic-messages (2049.739958ms)
+{"protocol":"openai-chat-completions","shown":{"value":"off","disabled":true},"storedBefore":"adaptive","storedAfter":"off","renameSaved":true}
+✖ a provider rename preserves the previously saved adaptive thinking mode: openai-chat-completions (1557.31ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5577.987666
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-model-thinking-rename.mjs:9:74
+✖ a provider rename preserves the previously saved adaptive thinking mode: openai-chat-completions (1557.31ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'off' !== 'adaptive'
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-model-thinking-rename.mjs:63:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'off',
+    expected: 'adaptive',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

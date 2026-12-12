@@ -1,0 +1,33 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"case":"local-search-offer","selected":"initializeDocumentConfiguration","length":31,"granularity":"word","fromEditor":[{"query":"initializeDocumentConfiguration"}],"authorReportedWord":[{"query":"initializeDocumentConfiguration"}],"queryMaximum":null}
+{"case":"local-search-offer","selected":"initializeDocumentConfigurationState","length":36,"granularity":"range","fromEditor":[],"authorReportedWord":[{"query":"initializeDocumentConfigurationState"}],"queryMaximum":null}
+{"case":"local-search-offer","selected":"synchronizeDocumentConfigurationAndLocalChanges","length":47,"granularity":"range","fromEditor":[],"authorReportedWord":[],"queryMaximum":null}
+{"case":"local-search-offer","selected":"特定個人情報保護評価書","length":11,"granularity":"range","fromEditor":[],"authorReportedWord":[{"query":"特定個人情報保護評価書"}],"queryMaximum":null}
+{"case":"local-search-offer","selected":"個人情報","length":4,"granularity":"word","fromEditor":[{"query":"個人情報"}],"authorReportedWord":[{"query":"個人情報"}],"queryMaximum":null}
+{"case":"date","at":"0001-03-15","result":"Mar 15, 1901","expectedDate":"Mar 15, 1","issues":[]}
+{"case":"date","at":"0099-12-31","result":"Dec 31, 1999","expectedDate":"Dec 31, 99","issues":[]}
+{"case":"date","at":"0100-01-01","result":"Jan 1, 100","expectedDate":"Jan 1, 100","issues":[]}
+{"case":"date","at":"0001-03-15T00:00:00Z","result":"Mar 15, 1","expectedDate":"Mar 15, 1","issues":[]}
+{"case":"date","at":"2024-02-29","result":"Feb 29, 2024","expectedDate":"Feb 29, 2024","issues":[]}
+{"case":"date","at":"2024-02-30","result":"2024-02-30","expectedDate":"Mar 1, 2024","issues":["ui.text_bad_date"]}
+{"case":"author-package","key":"one-step plain","paths":["manifest.json","skills/notes/SKILL.md"]}
+{"case":"author-package","key":"one-step locales","code":"plugin.declaration_invalid","details":{"problems":[{"path":"locales/en.json","reason":"Manifest 声明了 en，包里没有 locales/en.json。 加上 locales/en.json，或从 ui.locales.available 去掉 en"},{"path":"locales/ja.json","reason":"Manifest 声明了 ja，包里没有 locales/ja.json。 加上 locales/ja.json，或从 ui.locales.available 去掉 ja"}]}}
+{"case":"author-package","key":"draft plus files","paths":["manifest.json","skills/notes/SKILL.md","locales/en.json","locales/ja.json"]}
+{"case":"literal-text-card","schema":"nullable","raw":"null","status":"done","stored":null,"actionInput":{"note":null}}
+{"case":"literal-text-card","schema":"nullable","raw":"\"第一章\"","status":"done","stored":"第一章","actionInput":{"note":"第一章"}}
+{"case":"literal-text-card","schema":"nullable","raw":"123","rejected":"invalid","invoked":false}
+{"case":"literal-text-card","schema":"string","raw":"null","status":"done","stored":"null","actionInput":{"note":"null"}}
+{"case":"literal-text-card","schema":"string","raw":"\"第一章\"","status":"done","stored":"\"第一章\"","actionInput":{"note":"\"第一章\""}}
+{"case":"literal-text-card","schema":"number","raw":"123","status":"done","stored":"123.0","actionInput":{"note":123}}
+{"case":"date-public","at":"0099-12-31","time_zone":"UTC","html":"Dec 31, 1999","text":"Dec 31, 1999"}
+{"case":"date-public","at":"0099-12-31","time_zone":"America/New_York","html":"Dec 31, 1999","text":"Dec 31, 1999"}
+{"case":"date-public","at":"0001-03-15","time_zone":"UTC","html":"Mar 15, 1901","text":"Mar 15, 1901"}
+{"case":"date-public","at":"0001-03-15","time_zone":"America/New_York","html":"Mar 15, 1901","text":"Mar 15, 1901"}
+{"case":"date-public","at":"0100-01-01","time_zone":"UTC","html":"Jan 1, 100","text":"Jan 1, 100"}
+{"case":"date-public","at":"0100-01-01","time_zone":"America/New_York","html":"Jan 1, 100","text":"Jan 1, 100"}
+{"case":"date-public","at":"0001-03-15T00:00:00Z","time_zone":"UTC","html":"Mar 15, 1","text":"Mar 15, 1"}
+{"case":"date-public","at":"0001-03-15T00:00:00Z","time_zone":"America/New_York","html":"Mar 14, 1","text":"Mar 14, 1"}
+{"case":"source-clock","name":"sharepoint","provider":{"id":"site1","displayName":"Archive of 2018","createdDateTime":"2018-02-01T14:30:00.000Z","lastModifiedDateTime":"2018-02-01T14:30:00.000Z"},"mapped":null,"rawOccurred":"2026-12-10T08:00:00.000Z","signalOccurred":"2026-12-10T08:00:00.000Z","signalObserved":"2026-12-10T08:00:00.000Z","saved":true}
+{"case":"source-clock","name":"sharepoint","provider":{"id":"site2","displayName":"Archive of unknown date"},"mapped":null,"rawOccurred":"2026-12-10T08:00:00.000Z","signalOccurred":"2026-12-10T08:00:00.000Z","signalObserved":"2026-12-10T08:00:00.000Z","saved":true}
+{"case":"source-clock","name":"onedrive","provider":{"id":"site3","name":"Dated file","lastModifiedDateTime":"2018-02-01T14:30:00.000Z"},"mapped":"2018-02-01T14:30:00.000Z","rawOccurred":"2018-02-01T14:30:00.000Z","signalOccurred":"2018-02-01T14:30:00.000Z","signalObserved":"2026-12-10T08:00:00.000Z","saved":true}
+{"case":"source-clock-reopen","rows":[{"external_id":"onedrive-site3","source_created_at":"2018-02-01T14:30:00.000Z","source_updated_at":"2018-02-01T14:30:00.000Z","imported_at":"2026-12-10T08:00:03.000Z"},{"external_id":"sharepoint-site1","source_created_at":"2026-12-10T08:00:00.000Z","source_updated_at":"2026-12-10T08:00:00.000Z","imported_at":"2026-12-10T08:00:03.000Z"},{"external_id":"sharepoint-site2","source_created_at":"2026-12-10T08:00:00.000Z","source_updated_at":"2026-12-10T08:00:00.000Z","imported_at":"2026-12-10T08:00:03.000Z"}]}

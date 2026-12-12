@@ -1,0 +1,6 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"sample":"山","units":1,"codePoints":1,"checks":0,"nativeCalls":0,"reply":{"type":"native-file-picked","id":1}}
+{"sample":"🌱","units":2,"codePoints":1,"checks":1,"nativeCalls":1,"reply":{"type":"native-file-picked","id":1,"error":"adapter reached"}}
+{"sample":"ab","units":2,"codePoints":2,"checks":1,"nativeCalls":1,"reply":{"type":"native-file-picked","id":1,"error":"adapter reached"}}
+{"sample":"ascii","units":200,"codePoints":200,"checks":1,"nativeCalls":1,"reply":{"type":"native-file-picked","id":1,"error":"adapter reached"}}
+{"sample":"ascii","units":201,"codePoints":201,"checks":0,"nativeCalls":0,"reply":{"type":"native-file-picked","id":1,"error":"请重新点击或拖动文件。"}}

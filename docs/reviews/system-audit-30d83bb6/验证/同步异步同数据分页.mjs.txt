@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {collectPages,collectPagesSync}=await import(pathToFileURL(resolve('packages/plugin-sdk/dist/index.js')).href);
+const total=200_000,values=Array.from({length:total},(_,i)=>i);
+function summary(items){assert.equal(items.length,total);assert.equal(items[0],0);assert.equal(items.at(-1),total-1);return [items.length,items[0],items.at(-1)]}
+for(const chunk of [1000,total]){
+ const read=cursor=>{const start=cursor===undefined?0:Number(cursor),end=Math.min(start+chunk,total);return {items:values.slice(start,end),next_cursor:end===total?null:String(end)}};
+ let sync,err;
+ try{sync=summary(collectPagesSync(read))}catch(e){err=e.name}
+ const asyncRead=summary(await collectPages(async req=>read(req.cursor),new AbortController().signal));
+ console.log(JSON.stringify({chunk,sync:sync??null,error:err??null,asyncRead}));
+ if(chunk===total)assert.equal(err,"RangeError");else assert.deepEqual(sync,asyncRead);
+}
+

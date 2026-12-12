@@ -1,0 +1,16 @@
+{"installed":false,"before":[null,null,false],"after":[null,null,false],"chooser":"/"}
+{"at":"2026-12-11T01:20:45.491Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","call_id":"aff279cf-2e73-4e5f-a2ee-56bb6107c108","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"04e96c4f-993a-405f-8b01-d65d1b47ef51","partition_id":"project-4b516ba1-678a-4581-af81-24ce05d42f94","code":"plugin.contribution_unredeemed"}}
+{"at":"2026-12-11T01:20:45.492Z","level":"warn","area":"assistant","event":"rule_actions_registration_failed","call_id":"0468f51d-5fa3-4194-a6e1-7747331ad5e8","error":{"name":"ActionError","code":"host.closed"}}
+✔ 更新页确认版本 false (3470.413709ms)
+{"installed":true,"before":["0.8.2",null,true],"after":["0.8.2","0.8.2",false],"chooser":"/"}
+{"at":"2026-12-11T01:20:47.981Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","call_id":"af72af71-ec29-4dc1-99b7-e9cc3d9b45f6","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"04e96c4f-993a-405f-8b01-d65d1b47ef51","partition_id":"project-c5a3cd20-b534-4449-84ca-d780bd14ea87","code":"plugin.contribution_unredeemed"}}
+{"at":"2026-12-11T01:20:47.983Z","level":"warn","area":"assistant","event":"rule_actions_registration_failed","call_id":"e70d5c7a-be94-4695-9ede-8f540cd119d8","error":{"name":"ActionError","code":"host.closed"}}
+✔ 更新页确认版本 true (2492.709916ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8659.824042

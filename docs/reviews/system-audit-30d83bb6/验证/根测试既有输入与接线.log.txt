@@ -1,0 +1,43 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens, clocks and ordered fetch context through mapping (9.423125ms)
+✔ RAC-127: auth-ref methods remain instance-bound and absent optional resolvers do not read the clock (0.126458ms)
+▶ RAC-1869 the frame bridge hands a control's title and text on whole, however long
+  ✔ title: a two-unit character across unit 200 (0.826375ms)
+  ✔ title: a two-unit character across unit 4000 (0.295125ms)
+  ✔ title: only two-unit characters (0.219583ms)
+  ✔ title: an over-long paste of 50000 characters (0.276167ms)
+  ✔ title: half a character as a page could hand it over (0.212208ms)
+  ✔ text: a two-unit character across unit 200 (0.204625ms)
+  ✔ text: a two-unit character across unit 4000 (0.201667ms)
+  ✔ text: only two-unit characters (0.190583ms)
+  ✔ text: an over-long paste of 50000 characters (0.310209ms)
+  ✔ text: half a character as a page could hand it over (0.285833ms)
+✔ RAC-1869 the frame bridge hands a control's title and text on whole, however long (3.632042ms)
+✔ RAC-1869 the frame bridge still cuts intake_id at 40 units (an identifier, ASCII only) and sends nothing for an empty title or text (0.467916ms)
+▶ RAC-1870 the intake handler asks the Host to make it with the title and text whole
+  ✔ title: a two-unit character across unit 200 (46.279792ms)
+  ✔ title: a two-unit character across unit 4000 (2.711042ms)
+  ✔ title: only two-unit characters (2.359958ms)
+  ✔ title: an over-long paste of 50000 characters (2.961709ms)
+  ✔ title: half a character as a page could hand it over (2.49275ms)
+  ✔ text: a two-unit character across unit 200 (2.431291ms)
+  ✔ text: a two-unit character across unit 4000 (2.356625ms)
+  ✔ text: only two-unit characters (2.538125ms)
+  ✔ text: an over-long paste of 50000 characters (2.301875ms)
+  ✔ text: half a character as a page could hand it over (2.109458ms)
+✔ RAC-1870 the intake handler asks the Host to make it with the title and text whole (69.009125ms)
+▶ RAC-1871 the starters ask the Host for the candidates with the whole text of the object in hand
+  ✔ a two-unit character across unit 200 (2.283875ms)
+  ✔ a two-unit character across unit 4000 (2.052ms)
+  ✔ only two-unit characters (2.010083ms)
+  ✔ an over-long paste of 50000 characters (2.281041ms)
+  ✔ half a character as a page could hand it over (2.411834ms)
+✔ RAC-1871 the starters ask the Host for the candidates with the whole text of the object in hand (11.241625ms)
+ℹ tests 31
+ℹ suites 0
+ℹ pass 31
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1121.486458

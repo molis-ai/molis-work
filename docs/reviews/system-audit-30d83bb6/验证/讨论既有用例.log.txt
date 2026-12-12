@@ -1,0 +1,30 @@
+run-tests: 2 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/2] ok    tests/im-domain.test.ts  0.4s  5/5 tests
+✔ IM shares original group context, isolates Threads, shares replies with backlinks, and paginates after restart (61.124708ms)
+✔ IM commits messages, receipts and common events atomically; retries survive restart without duplicate side effects (17.320667ms)
+✔ Room and topic titles and a share note can exceed the client fields within the request body budget (15.212334ms)
+✔ IM naming and its receipt roll back together even when the shared identity owns a nested transaction (8.836167ms)
+✔ IM search pages through every match at the size the caller asks, newest first, and says when more remain (14.816583ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 330.227208
+
+[2/2] ok    tests/cross-device-client.test.ts  0.1s  1/1 tests
+✔ project switching ignores an earlier response while applying the current response (11.255084ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 92.355834
+
+
+run-tests: 2 of 2 files passed in 0.0 min (1 at a time)
+slowest: tests/im-domain.test.ts 0.4s, tests/cross-device-client.test.ts 0.1s

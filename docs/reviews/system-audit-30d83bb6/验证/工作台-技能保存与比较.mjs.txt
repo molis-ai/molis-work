@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';
+globalThis.t={text:k=>k};
+const mod=x=>import(pathToFileURL(resolve('apps/workbench/src/browser/kit/'+x+'.ts')));
+const {workshopOf}=await mod('editor'),{statusOf,sideMarkup}=await mod('workshop'),{editorTurns}=await mod('editor-turns');
+const fields={name:'周报',description:'描述',body:'内容',applies_to:'assistant',argument_hint:'按日'};
+const own=workshopOf({kind:'own',scope:'project',name:fields.name,skill_id:'one',fields,live:fields},true);own.side='compare';own.tab='compare';
+const before=sideMarkup(own);own.fields.applies_to='both';own.fields.argument_hint='日文原话';const actual=sideMarkup(own);
+console.log(JSON.stringify({status:statusOf(own).text,identicalCompare:before===actual,showsNewHint:actual.includes('日文原话')}));assert.equal(before,actual);assert.match(statusOf(own).text,/unsaved$/);
+const work=workshopOf({kind:'new',scope:'project',name:fields.name,fields},true);work.cases=['A','B','C'].map(x=>({title:x,task:'用例'+x,expected:'原话'+x,case_id:'local-'+x,local:true}));
+const view={workshop:work},received=[],saved=[],notices=[];
+globalThis.molisWorkRequest=async(path,{body})=>{if(path.endsWith('/save'))return {skill_id:'one'}; if(path.endsWith('/cases/put')){received.push(body.title);if(body.title==='B')throw new Error('write unavailable');saved.push(body.title);return {case_id:'kept-'+body.title,...body}}throw new Error(path)};
+const edit=editorTurns({project:'p',view,limits:{chars:1000},draw(){},say:(...x)=>notices.push(x),reload:async()=>{},showOwn(){}});
+await edit.run(work,'sk-save');
+console.log(JSON.stringify({received,saved,editorOpen:Boolean(view.workshop),notices}));assert.deepEqual(received,['A','B']);assert.deepEqual(saved,['A']);assert.equal(view.workshop,undefined);assert.equal(notices[0][0],'workbench.skill-improve.saved-cases-failed');

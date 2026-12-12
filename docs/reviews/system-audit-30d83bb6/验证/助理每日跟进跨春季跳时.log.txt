@@ -1,0 +1,35 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"label":"04:30 control","localDue":["13/03/2027, 04:30","14/03/2027, 04:30","15/03/2027, 04:30"],"stored":"2027-03-15T11:30:00.000Z","expected":"2027-03-15T11:30:00.000Z"}
+{"label":"02:30 after transition","localDue":["13/03/2027, 02:30","14/03/2027, 01:30","15/03/2027, 01:30"],"stored":"2027-03-15T08:30:00.000Z","expected":"2027-03-15T09:30:00.000Z"}
+✔ 04:30 control (2.493792ms)
+✖ 02:30 after transition (0.961542ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 992.921209
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-followup-spring.mjs:14:4
+✖ 02:30 after transition (0.961542ms)
+  AssertionError [ERR_ASSERTION]: the next day with an ordinary valid local time must return to the requested hour
+  + actual - expected
+  
+  + '2027-03-15T08:30:00.000Z'
+  - '2027-03-15T09:30:00.000Z'
+                 ^
+  
+      at TestContext.<anonymous> (file://<TMPDIR>/mwa-rootcasesfinish-followup-spring.mjs:34:9)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '2027-03-15T08:30:00.000Z',
+    expected: '2027-03-15T09:30:00.000Z',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

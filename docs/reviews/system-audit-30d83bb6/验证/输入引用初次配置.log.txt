@@ -1,0 +1,31 @@
+{"newer":"ordinary · 新版","final":"ordinary · 旧版","refs":[{"chars":100,"units":200,"menuOpened":false,"queries":0,"kept":true},{"chars":101,"units":202,"menuOpened":false,"queries":0,"kept":true}],"slash":[{"n":80,"row":true,"menu":true,"kept":true},{"n":81,"row":false,"menu":false,"kept":true}]}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    [
++     false,
++     0,
+      true,
+-     1,
+-     true
+    ],
+    [
+      false,
+      0,
+      true
+
+    at file://<TMPDIR>/mwa-menuorder.mjs:42:9 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [ [ false, 0, true ], [ false, 0, true ] ],
+  expected: [ [ true, 1, true ], [ false, 0, true ] ],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

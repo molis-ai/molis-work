@@ -1,0 +1,40 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[{"name":"gbk.txt","outcome":"unsupported","hasFingerprint":true,"valid":true,"errors":[]},{"name":"utf8.txt","outcome":"text","hasFingerprint":true,"valid":true,"errors":[]},{"name":"folder","outcome":"unsupported","hasFingerprint":false,"valid":true,"errors":[]},{"name":"absent.txt","outcome":"missing","hasFingerprint":false,"valid":true,"errors":[]}]
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    [
+      'unsupported',
++     true
+-     false
+    ],
+    [
+      'text',
+      true
+    ],
+
+    at file://<TMPDIR>/mwa-fileoutput.mjs:22:45 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [
+    [ 'unsupported', true ],
+    [ 'text', true ],
+    [ 'unsupported', true ],
+    [ 'missing', true ]
+  ],
+  expected: [
+    [ 'unsupported', false ],
+    [ 'text', true ],
+    [ 'unsupported', true ],
+    [ 'missing', true ]
+  ],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

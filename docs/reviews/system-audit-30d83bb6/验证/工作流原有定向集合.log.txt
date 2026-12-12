@@ -1,0 +1,8 @@
+run-tests: 4 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/4] ok    tests/workflows-judgment-link.test.ts  4.1s  1/1 tests
+[2/4] ok    tests/workflows-pagination.test.ts  0.2s  2/2 tests
+[3/4] ok    tests/workflows-store.test.ts  1.6s  3/3 tests
+[4/4] ok    tests/workflows-whole-character.test.ts  1.6s  4/4 tests
+
+run-tests: 4 of 4 files passed in 0.1 min (1 at a time)
+slowest: tests/workflows-judgment-link.test.ts 4.1s, tests/workflows-store.test.ts 1.6s, tests/workflows-whole-character.test.ts 1.6s, tests/workflows-pagination.test.ts 0.2s

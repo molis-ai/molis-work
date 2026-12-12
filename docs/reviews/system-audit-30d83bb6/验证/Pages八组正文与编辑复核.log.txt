@@ -1,0 +1,21 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"case":"live-model-over-lease","early":"pages.unavailable","calls":2,"documentCount":1,"firstReceipt":true,"firstKept":false,"secondKept":true,"firstReplayed":false}
+{"case":"fragment-create","original":["## 这是提及的标题","筛选符 *draft*","    缩进一句"],"proposal":"## 这是提及的标题\n\n筛选符 *draft*\n\n缩进一句\n\n摘自『Source』","document":["这是提及的标题","筛选符 draft","缩进一句","摘自『Source』"]}
+{"case":"fragment-create","original":["plain text","second line"],"proposal":"plain text\n\nsecond line\n\n摘自『Source』","document":["plain text","second line","摘自『Source』"]}
+{"case":"fixed-version","change":"image bytes","identical":true,"summary":{"equal":1,"modified":0,"added":0,"removed":0}}
+{"case":"fixed-version","change":"paragraph text","identical":false,"summary":{"equal":0,"modified":1,"added":0,"removed":0}}
+{"case":"fixed-version","change":"same","identical":true,"summary":{"equal":1,"modified":0,"added":0,"removed":0}}
+{"case":"fixed-version","change":"note","identical":true,"summary":{"equal":1,"modified":0,"added":0,"removed":0}}
+{"case":"unsaved-context","input":3,"sent":3,"hasLast":true,"fields":["plugin_id","surface_title","object","unsaved","draft_text"]}
+{"case":"unsaved-context","input":20009,"sent":20000,"hasLast":false,"fields":["plugin_id","surface_title","object","unsaved","draft_text"]}
+{"case":"download-pending","receipts":["exported"]}
+{"case":"download-failed","receipts":["exported"],"note":"download stopped"}
+{"case":"move-caret","typed":"资料/预算.xlsx","candidate":true,"docTransactions":1,"before":"资料/预算.xlsx","after":"资料"}
+{"case":"move-caret","typed":"价格 3/4","candidate":true,"docTransactions":1,"before":"价格 3/4","after":"价格 3"}
+{"case":"move-caret","typed":"普通文字","candidate":false,"docTransactions":0,"before":"普通文字","after":"普通文字"}
+{"case":"move-caret","typed":"/代码","candidate":true,"docTransactions":1,"before":"/代码","after":""}
+{"case":"table-delete-column","widths":[1,2],"before":"删除甲删除乙应留存丙","after":"","firstBlock":"paragraph"}
+{"case":"table-delete-column","widths":[2,2],"before":"删除甲应留存丁删除乙应留存丙","after":"应留存丁应留存丙","firstBlock":"table"}
+{"case":"editor-save-bytes","character":"甲","amount":340000,"limit":1000000,"documentChars":340086,"wireBytes":1020248,"outcome":"actions.input_too_large","storedTail":"甲"}
+{"case":"editor-save-bytes","character":"甲","amount":300000,"limit":1000000,"documentChars":300086,"wireBytes":900248,"outcome":"ok","storedTail":"增"}
+{"case":"editor-save-bytes","character":"a","amount":340000,"limit":1000000,"documentChars":340086,"wireBytes":340248,"outcome":"ok","storedTail":"增"}

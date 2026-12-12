@@ -1,0 +1,4 @@
+公开表的锚点后前155项及顺序均一致
+条目 155 合计行 63432 逐个 blob 校验 155
+首 tests/goals-project-database.test.ts 末 tests/plugin-styles.test.ts
+30d83bb6d8d9f54885dd7d20f3117787511968e1

@@ -1,0 +1,18 @@
+from pathlib import Path
+import json,sys
+rows=[json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith('{')]
+def group(name): return [r for r in rows if r['case']==name]
+g=group('live-model-over-lease')[0]
+assert (g['early'],g['calls'],g['documentCount'],g['firstKept'],g['secondKept'],g['firstReplayed'])==('pages.unavailable',2,1,False,True,False)
+f,c=group('fragment-create')
+assert f['original']!=f['document'][:3] and f['document'][:3]==['这是提及的标题','筛选符 draft','缩进一句']
+assert c['original']==c['document'][:2]
+assert {r['change']:r['identical'] for r in group('fixed-version')}=={'image bytes':True,'note':True,'same':True,'paragraph text':False}
+short,long=group('unsaved-context')
+assert short['hasLast'] and not long['hasLast'] and (long['input'],long['sent'])==(20009,20000)
+assert group('download-pending')[0]['receipts']==group('download-failed')[0]['receipts']==['exported']
+assert group('download-failed')[0]['note']=='download stopped'
+assert [(x['typed'],x['after']) for x in group('move-caret')]==[('资料/预算.xlsx','资料'),('价格 3/4','价格 3'),('普通文字','普通文字'),('/代码','')]
+assert [(x['firstBlock'],x['after']) for x in group('table-delete-column')]==[('paragraph',''),('table','应留存丁应留存丙')]
+assert [(x['character'],x['amount'],x['outcome'],x['storedTail']) for x in group('editor-save-bytes')]==[('甲',340000,'actions.input_too_large','甲'),('甲',300000,'ok','增'),('a',340000,'ok','增')]
+print('8 组对照，%d 条观察全部匹配' % len(rows))

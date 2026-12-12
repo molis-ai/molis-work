@@ -1,0 +1,23 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"roundsAfterSave":1,"completeBeforeNewSelectionChecked":true,"keptOldCheck":true,"fileArrivedOnNextRound":true}
+{"preferenceUnchanged":true,"healthyDiskRetry":"sync_replication.sync_scope","reopenedDevice":false,"reopenedRunSucceeded":true}
+{"firstPreparationSaw":null,"secondPreparationSaw":"收到的新正文","persistedAfterFirstRound":"收到的新正文"}
+{"frozenWrites":["first","second"],"emptyThenDeleted":["",null],"pendingAfterReopen":0}
+{"verifiedBeforeRetry":16,"afterExplicitRetries":[0,0],"all16Rerequested":true,"ordinaryRounds":[16,32,0],"restoredVersions":40}
+✔ manual device claims the newly selected file set has already synced before its existing remote entry is read (30.002209ms)
+✔ ordinary one-time preference write failure permanently stops this live coordinator; reopening from the same Home repairs it (8.513083ms)
+✔ the same round runs prepareUploads against the previous owner file and receives the incoming edit afterwards (7.955ms)
+✔ a second same-round save preserves ordinary words while an empty string remains distinct from a deletion (15.72775ms)
+✔ explicit retry deletes cached verified chunks after its finite request window, while ordinary rounds resume the same 40-version asset (286.621125ms)
+{"rewoundHead":"kept pending and original","lateResponseAppliedAfterStop":false,"updatedAfterReopen":true}
+{"beforeSavingDevice":"offline incomplete","afterSavingDevice":"complete","newContentStillAbsent":true,"manualRunRestored":true}
+✔ a lagging head preserves the local edit, and a late normal download after stopping does not reach the closed owner (18.278542ms)
+✔ disabling automatic mode after an offline check clears the error and marks unchecked remote work complete (11.409875ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 491.337708

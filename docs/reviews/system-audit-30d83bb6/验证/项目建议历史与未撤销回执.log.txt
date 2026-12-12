@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"distinct":500,"firstInHistory":true,"oldAlone":"nothing-new","cards":167}
+{"distinct":501,"oldAlone":true,"firstCardOccurrences":2,"place":169,"notify":169}
+{"adoptions":21,"readBack":20,"firstStillUndoableById":false,"allSavedAsActive":true}

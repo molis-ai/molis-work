@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"before":[{"file":"molis-work.db","applied":1,"events":8},{"file":"projects/goalboard-v1-demo/libraries/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891.db","applied":1,"events":8}],"after":[{"file":"molis-work.db","applied":1,"events":8},{"file":"projects/goalboard-v1-demo/libraries/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891.db","applied":1,"events":9}]}

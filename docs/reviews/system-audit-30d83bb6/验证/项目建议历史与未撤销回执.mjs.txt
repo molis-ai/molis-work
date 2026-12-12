@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { offerProjectAutomation } from "<AUDIT_TREE>/apps/local-host/dist/automation-proactive.js";
+import { readOfferRecord, changeOfferRecord } from "<AUDIT_TREE>/apps/local-host/dist/automation-recommender/offers.js";
+
+import { installTextForTest } from "<AUDIT_TREE>/packages/plugin-sdk/dist/ui/text.js";
+import { readFileSync } from "node:fs";
+installTextForTest({locale:"en",packs:[JSON.parse(readFileSync("<AUDIT_TREE>/apps/workbench/resources/locales/en.json","utf8"))]});
+const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,"offer-"));
+const subject={actor:"a",project:"p",incarnation:"i"};
+const id=n=>createHash("sha256").update("sample-skill-"+n).digest("hex");
+const row=n=>({id:id(n),category:"skills",title:"Skill "+n,reason:"Relevant",effect:"Enable",requirements:[],risk:"",confidence:"high",evidence:[],next:{kind:"skill",ref:{install_id:"kit",skill_id:"skill-"+n}}});
+const report=rows=>({groups:[{category:"skills",suggestions:rows}],evidence:[],gaps:[],preferences:null,save_token:"sample"});
+const cards=[], notices=[];
+const hooks={place:async input=>{cards.push(input.card.input.adopt);return {work_id:"work"};},notify:(_work,_count,key)=>notices.push(key)};
+async function show(rows){ return offerProjectAutomation(home,subject,report(rows),hooks,()=>{}); }
+for(let start=0;start<500;start+=3) await show(Array.from({length:Math.min(3,500-start)},(_,i)=>row(start+i)));
+assert.equal(readOfferRecord(home,subject).told.length,500);
+assert.equal((await show([row(0)])).reason,"nothing-new");
+console.log(JSON.stringify({distinct:500,firstInHistory:true,oldAlone:"nothing-new",cards:cards.length}));
+await show([row(500)]);
+assert.equal(readOfferRecord(home,subject).told.includes(id(0)),false);
+const result=await show([row(0)]);
+assert.equal(result.offered,true);
+assert.equal(cards.filter(keys=>keys.includes(id(0))).length,2);
+console.log(JSON.stringify({distinct:501,oldAlone:result.offered,firstCardOccurrences:2,place:cards.length,notify: notices.length}));
+const first=randomUUID();
+for(let n=0;n<21;n++){ const key=n===0?first:randomUUID();
+ changeOfferRecord(home,subject,record=>({result:undefined,next:{...record,adoptions:[...record.adoptions,{adoption_id:key,at:"2026-01-01T00:00:00Z",skills:[{install_id:"kit",skill_id:"skill-"+n,title:"Skill "+n,revision:1}],undone:false}]}}));
+ if(n===19) assert.ok(readOfferRecord(home,subject).adoptions.some(x=>x.adoption_id===first));
+}
+const remains=readOfferRecord(home,subject).adoptions;assert.equal(remains.length,20);assert.ok(!remains.some(x=>x.adoption_id===first));
+console.log(JSON.stringify({adoptions:21,readBack:remains.length,firstStillUndoableById:false, allSavedAsActive:true}));

@@ -1,0 +1,10 @@
+✔ OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it (125.282834ms)
+✔ OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent are recorded, joined to the round that dispatched it (125.186875ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 577.935667

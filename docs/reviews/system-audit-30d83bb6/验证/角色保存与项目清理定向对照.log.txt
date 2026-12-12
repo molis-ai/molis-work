@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ personal Characters survive reopening, isolate actors and do not expose mutable stored objects (11.812458ms)
+✔ SLIM-08: saving a Character changes the next read through the same member and personal references (7.793709ms)
+✔ RAC-254 BL-385: purging a project clears its Character runs for every launcher, and keeps other projects' runs and the drafts (64.284625ms)
+✔ RAC-254 ROLE-10: purging a project clears its role members and its default; the originals and another project's members stay (53.95475ms)
+✔ RAC-255 BL-385: the Host lists Characters among a project's data owners and clears it by the receipt's owner id (58.792125ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1889.864042

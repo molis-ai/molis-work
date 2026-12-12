@@ -1,0 +1,2 @@
+{"locale":"en","phase":"Working…","job":"Chart refresh","visibleHostMessage":"（Molis 转告）后台任务「Chart refresh」已经办完。这项任务由「Example」发起，没有对话在跟进它，所以系统为你新开了这段对话来汇报。请用一两句话向用户汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。"}
+{"locale":"ja","phase":"処理中…","job":"図表の更新","visibleHostMessage":"（Molis 转告）后台任务「図表の更新」已经办完。这项任务由「Example」发起，没有对话在跟进它，所以系统为你新开了这段对话来汇报。请用一两句话向用户汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。"}

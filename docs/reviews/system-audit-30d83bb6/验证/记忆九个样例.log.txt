@@ -1,0 +1,27 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+LANG_QUERY {"かんばん":["fuchsia","かんばん","보드"],"보드":["fuchsia","かんばん","보드"],"fuchsia":["fuchsia"]}
+✔ 纯假名与韩文查询读出了两条不相关事实，正常英语精确词只命中一条 (104.669375ms)
+WORD_WINDOW {"at60":["handoverblue"],"at61":[],"omitted":[]}
+✔ 关键词放在第 61 个独立正常词后无法召回，放在第 60 个能命中 (73.987ms)
+DIFFERENT_APPLIES {"first":"written","second":"duplicate","resultApplies":{"object_kinds":["invoice"]},"old":1,"new":0,"count":1}
+✔ 本人充分明确的同文不同适用对象，回执 duplicate 后续新对象没有任何有效条目 (82.733292ms)
+EXPIRED_SAVE {"second":"duplicate","stored":[["disabled","2026-12-10T12:00:01.000Z"]],"targetExpiry":"2026-12-10T13:00:00.000Z","recall":0,"reason":"已经记着这一条了"}
+✔ 已到期后本人用同样原文、新的有效期限再次保存，重开后仍未被启用 (75.272875ms)
+CANDIDATE_SIGNS {"first":"发布前确认温度 > 30 摄氏度","secondError":"memory.invalid","waiting":["发布前确认温度 > 30 摄氏度"]}
+✔ 候选的普通业务标准只差大于或小于，第二条没有进入待确认列表 (73.132375ms)
+APPROVAL_ORIGINAL {"substringStoredWhole":true,"unmatched":"candidate","acceptedSource":"accepted","same":true,"restarted":2,"explicit":"written","explicitSource":"said"}
+✔ 本人完整原文能作凭据；原文只支持候选时，本人确认后以同一 ID 收录一次 (86.010333ms)
+CROSS_EXPIRY {"delivered":["Weekly board closes at noon"],"fresh":0,"receipts":["returned"]}
+✔ 公开召回在选中条目后等待，本人记录的期限在交付前经过 (74.556875ms)
+TIDY_SIGNS {"pairs":["duplicate"],"merged":0,"rows":2,"model":false}
+✔ 维护会把两条反向的本人记忆建议为重复，保留两条等待本人判断 (74.07ms)
+FILTER_LIMIT {"one":[],"four":["第一项目的月报"]}
+✔ 当前项目最新一笔记录被其他项目后写记录挤出，增加 limit 可以查到 (72.1235ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2335.456875

@@ -1,0 +1,2 @@
+{"variant":"known","storedBlocks":2,"filePreview":"# known\n\n开头原文\n\n结尾原文\n","truncated":false,"editorRead":"开头原文结尾原文"}
+{"variant":"extra","storedBlocks":3,"filePreview":"# extra\n\n\n","truncated":false,"editorRead":""}

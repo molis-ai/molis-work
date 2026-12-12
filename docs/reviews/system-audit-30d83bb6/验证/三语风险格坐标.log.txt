@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+en Impact medium, likelihood high | lit at row 3 from bottom, column 2 from left
+zh Impact high, likelihood medium | lit at row 3 from bottom, column 2 from left
+ja Impact high, likelihood medium | lit at row 3 from bottom, column 2 from left

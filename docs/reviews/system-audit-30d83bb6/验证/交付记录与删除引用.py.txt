@@ -1,0 +1,16 @@
+from pathlib import Path
+import subprocess, re, json
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+target='skills/molis-design-ui/SKILL.md'
+assert not Path(target).exists() and Path('DESIGN.md').is_file()
+hits={p.name:[n for n,s in enumerate(p.read_text().splitlines(),1) if target in s] for p in Path('specs/post-anticorruption-roadmap/reference/batches').glob('*.md')}
+hits={k:v for k,v in sorted(hits.items()) if v}
+assert len(hits)==16 and sum(map(len,hits.values()))==18
+print('已删指南仍见于执行卡',json.dumps(hits,ensure_ascii=False))
+conf=Path('tooling/gates/lint/ci/biome.jsonc').read_text()
+print('当前阻断Grit',re.findall(r'\.\./(.*?\.grit)"',conf.split('"plugins":')[1].split(']')[0]))
+handoff=Path('specs/agent-text-audit/HANDOFF.md').read_text().splitlines()
+for n in (13,15,16,23,31,46,87,91,100,112):
+ print(f'HANDOFF:{n}',handoff[n-1][:215])
+opt=Path('specs/personal-cloud-sync/optimization-delivery.md').read_text().splitlines()
+for n in (5,53,54): print(f'OPT:{n}',opt[n-1][:215])

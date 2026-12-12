@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+const root=process.cwd();
+assert.match(process.env.MOLIS_WORK_HOME,/^\/(?:private\/)?tmp\//);
+const en=JSON.parse(await readFile(join(root,"plugins/native/coding/locales/en.json"),"utf8")).messages;
+const example=en["coding.mcp-config.argv-json"].match(/\[.*\]/u)[0];
+assert.throws(()=>JSON.parse(example),SyntaxError);
+assert.deepEqual(JSON.parse('["server.mjs"]'),["server.mjs"]);
+console.log("English documented argv example",example,"=> invalid JSON; ASCII quotes => accepted");
+const {codingDraft}=await import(pathToFileURL(join(root,"plugins/native/coding/src/browser/draft.ts")));
+const input=Object.assign(new EventTarget(),{value:"first wording"});
+const entries=[];
+const id="isolated_session", action={name:"ordinary_read"},source={name:"reference_card"};
+const draft=codingDraft({input, current:()=>id,key:x=>x,premise:()=>1,confirmed:()=>"",
+  choices:{action_tools:new Map([[id,[action]]]),mcp_sources:new Map([[id,[source]]])},
+  lifetime:{listen:(t,k,fn)=>t.addEventListener(k,fn),clearTimeout(){}},
+  write:async(_,body)=>entries.push(body)});
+draft.claim(id,""); await draft.saveChoices(id);
+await draft.adapter(id).sent();
+input.value="second wording"; await draft.flush();
+assert.deepEqual(entries[1].action_tools,[action]);assert.deepEqual(entries[1].mcp_sources,[source]);
+assert.equal(entries[1].draft,"second wording");
+console.log("Real browser draft adapter => selections in first and following save", JSON.stringify(entries));

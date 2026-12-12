@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ ordinary adoption recovers sdk-response with bounded evidence and unchanged active (108.621ms)
+✔ ordinary adoption recovers ledger with bounded evidence and unchanged active (76.20225ms)
+✔ ordinary adoption recovers sdk-response with bounded evidence and unchanged disabled (78.817917ms)
+✔ ordinary adoption recovers ledger with bounded evidence and unchanged disabled (89.315125ms)
+✔ a memory switched off because its basis is gone resumes by itself when the basis is back; one the person switched off stays off (125.664417ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3832.511

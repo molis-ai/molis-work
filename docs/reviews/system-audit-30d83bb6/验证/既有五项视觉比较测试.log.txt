@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ W4-12: PNGs round-trip, and RGB rows under every filter read back exactly (1.104792ms)
+✔ W4-12: formats the comparison does not read are refused by name, not compared (0.185084ms)
+✔ W4-12: a single changed pixel counts, and a size change is all of the picture (0.114417ms)
+✔ W4-12: --compare reports each changed or missing picture and exits 1; identical sets exit 0 (86.428625ms)
+✔ W5-05: a style change is reported once, where it starts; inherited and restated values are not changes (49.947292ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 217.531417

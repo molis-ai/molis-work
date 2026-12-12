@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const target=pathToFileURL(resolve('packages/kernel/dist/contextual/destinations.js')).href;
+const testcase=pathToFileURL(resolve('tests/contextual-destinations.test.ts')).href;
+const value=Number(process.env.AUDIT_DESTINATION_CAP);
+assert.ok(value===8||value===9);
+registerHooks({load(url,context,next) {
+ const result=next(url,context);
+ if(url!==target)return result;
+ const source=String(result.source);
+ const from='export const MAX_JUDGED_DESTINATIONS = 8;';
+ assert.ok(source.includes(from));
+ console.log(JSON.stringify({source:'destinations',actualLimit:value}));
+ return {...result,source:source.replace(from,'export const MAX_JUDGED_DESTINATIONS = '+value+';')};
+}});
+const {judgedCandidates,contextualCandidates}=await import(pathToFileURL(resolve('packages/kernel/dist/contextual.js')));
+const kernelPath=pathToFileURL(resolve('packages/kernel/dist/contextual.js')).href;
+assert.ok(kernelPath.length>0);
+const base={provider_id:'ordinary-plugin',title:'Ordinary notes',plugin_id:'ordinary-plugin'};
+const views=Array.from({length:12},(_,i)=>({capability_id:'notes.make'+i,provider_id:base.provider_id,operation:'command',provider:base,availability:{available:true},action:{title:'记下'+i,description:'普通归属',kind:'operation',effect:'local_write',scope:'project',audiences:['user'],permissions:[],subject_kinds:[],input_schema:{type:'object',properties:{text:{}}},intake:{intake_id:'d'+i,item_kind:'note',title:'指定去处'+i,verb:'记下'+i,describe:'记录',examples:['一条']}}}));
+const focus={context_id:'here',plugin_id:'system.shelf',activity:'selecting',granularity:'block',object:{kind:'shelf_item',id:'i',title:'普通摘录'},targets:[{kind:'block',role:'paragraph',text:'工作交接'}],place:'side'};
+const ids=judgedCandidates(contextualCandidates(views,focus),focus).map(row=>row.offer_id);
+console.log(JSON.stringify({asked:ids}));
+await import(testcase);

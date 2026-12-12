@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {pageEmbeds, childEmbeds} = await import(pathToFileURL(resolve('apps/workbench/src/browser/plugin-frame/embed.ts')));
+const replies = [], loads = [];
+Object.assign(globalThis, {
+  window: {}, location: {origin:'https://app.invalid'}, CSS:{escape:value=>value},
+  requestAnimationFrame:()=>1, cancelAnimationFrame:()=>{},
+  document: {
+    querySelector(){ return {}; },
+    createElement(){ return {style:{},dataset:{},addEventListener(event,listener){ if(event==='load') loads.push(listener); },append(){},remove(){}}; },
+  },
+  molisWorkRequest:async()=>({}),
+});
+const scope={alive:true,visible:true,assertCurrent(){},listen(){},own(){},whenVisible(){}};
+const root={dataset:{workSurface:'journal'},append(){}};
+let receive;
+const host=pageEmbeds({postMessage(message){replies.push(message);receive({data:message});}},scope,root,{},'fixture',p=>p);
+const client=childEmbeds({postMessage(message){void host(message);},addEventListener(_event,fn){receive=fn;}},scope);
+const turn=()=>new Promise(resolve=>setImmediate(resolve));
+const opened=[];
+function open(id) {
+  const slot=client({}, {surface:'notes',itemId:'note-'+id});
+  const state={id,result:'pending',slot};
+  slot.ready.then(()=>state.result='ready',()=>state.result='rejected');
+  opened.push(state);
+}
+for(let id=1;id<=5;id++)open(id);
+await turn();for(const load of loads.splice(0))load();await turn();
+assert.deepEqual(opened.map(v=>v.result),['ready','ready','ready','ready','pending']);
+assert.deepEqual(replies.map(v=>v.id),[1,2,3,4]);
+opened[0].slot.dispose();open(6);await turn();for(const load of loads.splice(0))load();await turn();
+assert.equal(opened[4].result,'pending');assert.equal(opened[5].result,'ready');
+opened[4].slot.dispose();await turn();assert.equal(opened[4].result,'rejected');
+console.log(JSON.stringify({acknowledged:replies.map(v=>v.id),fifthBeforeDispose:'pending',fifthAfterDispose:opened[4].result}));

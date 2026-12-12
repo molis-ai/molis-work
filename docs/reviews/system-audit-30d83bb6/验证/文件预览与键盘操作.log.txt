@@ -1,0 +1,1 @@
+{"tab":{"original":"one","inert":"after","hidden":"two"},"follow":{"before":[524,"following",3],"after":[524,"detached",0]},"readText":["draft","Example: draft and emphasis."],"csv":{"quoted":{"rows":0,"omitted":0},"delimited":{"rows":1,"omitted":0},"pastCap":{"rows":500,"omitted":0},"pastCapWithLf":{"rows":500,"omitted":1}}}

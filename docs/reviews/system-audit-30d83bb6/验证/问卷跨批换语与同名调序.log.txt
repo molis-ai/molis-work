@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+control {"titles":["request_id","提交时间","来源","具体评价","具体评价"],"originalMetadataColumns":["2026-12-11T02:43:36.647Z","试填"],"originalQuestionColumns":["服务2","商品2"],"sourceAnswers":{"service":"服务2","product":"商品2"}}
+locale {"titles":["request_id","提交时间","来源","具体评价","具体评价","Submitted at","Source"],"originalMetadataColumns":[null,null],"originalQuestionColumns":["服务2","商品2"],"sourceAnswers":{"service":"服务2","product":"商品2"}}
+order {"titles":["request_id","提交时间","来源","具体评价","具体评价"],"originalMetadataColumns":["2026-12-11T02:43:36.666Z","试填"],"originalQuestionColumns":["商品2","服务2"],"sourceAnswers":{"product":"商品2","service":"服务2"}}
+✔ 比较同一来源两批交付的列与当时的答卷 (73.565958ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1890.759833

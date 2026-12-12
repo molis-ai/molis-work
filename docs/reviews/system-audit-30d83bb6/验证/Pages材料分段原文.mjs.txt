@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+const repo='<AUDIT_TREE>';
+const src=p=>pathToFileURL(join(repo,p)).href;
+const {pagesTestPorts}=await import(src('tests/fixtures/pages-actions.ts'));
+const {openPagesStore}=await import(src('tests/fixtures/plugin-home-stores.ts'));
+const {pagesManifest}=await import(src('plugins/native/pages/dist/index.js'));
+const {docText}=await import(src('plugins/native/pages/src/browser/dom.ts'));
+const {installTextForTest}=await import(src("packages/plugin-sdk/dist/ui.js"));
+const {shippedPack}=await import(src("tests/fixtures/shipped-language-file.ts"));
+const restore=installTextForTest({locale:"zh",packs:[shippedPack("plugins/native/pages/locales/zh.json")]});
+const home=await mkdtemp(join(tmpdir(),'mwa-pages-unicode-'));
+const store=openPagesStore(home,'train');
+try {
+ const {actions}=pagesTestPorts(store,'train');
+ const action=pagesManifest.actions.find(x=>x.capability_id==='pages.onboarding.documents');
+ const input={request_id:'train',request_hash:'hash',title:'资料',markdown:'甲'.repeat(399999)+'🚆尾声'};
+ const result=await actions.invoke(action,input);
+ const texts=result.parts.map(x=>docText(store.get(x.subject.id).body));
+ assert.deepEqual(texts.map(t=>t.length),[399999,4]);assert.equal(texts.join(''),input.markdown);
+ assert.ok(texts.every(t=>t.isWellFormed()));
+ assert.deepEqual(await actions.invoke(action,input),result);
+ console.log(JSON.stringify({parts:texts.length,units:texts.map(t=>t.length),last:texts.at(-1),roundTrip:true,wellFormed:true,retrySameIds:true}));
+} finally {restore();store.close();await rm(home,{recursive:true,force:true});}

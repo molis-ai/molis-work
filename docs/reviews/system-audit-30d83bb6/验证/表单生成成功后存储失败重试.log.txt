@@ -1,0 +1,31 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+2026-12-10 16:40:04.540 xcodebuild[23029:11995397]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-10 16:40:04.760 xcodebuild[23029:11995396] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+模型已返回有效题目，原库暂时只读 {"generated":"你希望下次讨论哪些议题？","stored":0,"modelCalls":2}
+同一 interaction、同一答案重试 {"original":"你希望下次讨论哪些议题？","saved":["这次会议需要跟进哪项决定？"],"modelCalls":3}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 已生成的题目在暂时保存失败后应可恢复，重试只需保存原结果
++ actual - expected
+
+  {
++   modelCalls: 3,
+-   modelCalls: 2,
+    saved: [
++     '这次会议需要跟进哪项决定？'
+-     '你希望下次讨论哪些议题？'
+    ]
+  }
+
+    at file://<TMPDIR>/mwa-rootcasesfinish-form-retry.mjs:38:10 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: { saved: [ '这次会议需要跟进哪项决定？' ], modelCalls: 3 },
+  expected: { saved: [ '你希望下次讨论哪些议题？' ], modelCalls: 2 },
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

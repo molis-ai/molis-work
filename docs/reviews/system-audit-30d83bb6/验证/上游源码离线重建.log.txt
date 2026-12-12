@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+search-evidence-layer version 0.4.1 revision 149a69e2d3c1e2329aa4aa9c51ed8634c80b6108 tree 44dbb629eb82b6c7aa878b92860ba0d96a4b2579 tsc 5.9.3 members {'Git 中的上游文件': 9, '上游 TypeScript 重建': 296} byte-match 300 mismatches ['dist/host/node/search-storage-foundation.js', 'package.json', 'dist/host/node/search-storage-foundation.d.ts.map', 'dist/host/node/search-storage-foundation.js.map', 'dist/host/node/search-storage-foundation.d.ts']
+存在分发代码差异，须逐项核对
+intelligence-client version 0.2.2 revision 1f6babba904b9e2ce7055c042b0eb4eb08aeb573 tree 4524ddc46b86a5941e8a2730fff5cd728ada18c6 tsc 5.9.3 members {'Git 中的上游文件': 7, '上游 TypeScript 重建': 124} byte-match 130 mismatches ['package.json']

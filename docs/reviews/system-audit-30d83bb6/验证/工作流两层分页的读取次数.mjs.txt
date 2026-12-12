@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const imp=p=>import(pathToFileURL(resolve(p)));
+const {createWorkflowsActionHandlers,createWorkflowContentPorts,workflowsActions:w}=await imp("plugins/native/workflows/dist/index.js");
+const {defineWorkflowContentActions}=await imp("packages/contracts/dist/platform/actions.js");
+const {workflowStartPage}=await imp("packages/plugin-sdk/dist/index.js");
+const caller={actor_id:"observer",audience:"user",permissions:[],project_id:"p",principal:{kind:"human",entry:"workbench"},signal:new AbortController().signal,beforeEffect:async()=>{}};
+const station=defineWorkflowContentActions({id:"books",title:"书",icon:"doc",subject_kind:"book",read_permissions:[],write_permissions:[]});const views=Object.values(station).map(d=>({...d,availability:{available:true},provider:{provider_id:"my-books",title:"书"}}));
+for(const n of [50,51,151]){
+ const rows=Array.from({length:n},(_,i)=>({item_id:"book-"+i,title:"书"+String(i).padStart(4,"0"),caption:"",at:null}));let calls=0,transferred=0;
+ const directory={discover:async()=>views,invoke:async(d,req)=>{assert.equal(d.capability_id,station.list.capability_id);calls++;const out=workflowStartPage(rows,req,50,caller);transferred+=out.items.length;return out;}};
+ const handler=createWorkflowsActionHandlers("p",{content:()=>createWorkflowContentPorts(directory),actions:()=>directory}).find(b=>b.capability_id===w.stationItems.capability_id);
+ const all=[];let cursor=null,pages=0;do{const page=await handler.handle(caller,{plugin:"books",cursor});all.push(...page.items.map(b=>b.item_id));cursor=page.next_cursor;pages++;}while(cursor);
+ assert.deepEqual(all,rows.map(x=>x.item_id));assert.equal(calls,pages*pages);assert.equal(transferred,pages*n);console.log(JSON.stringify({n,pages,upstreamCalls:calls,transferred}));
+}

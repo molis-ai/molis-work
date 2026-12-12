@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {questionDraftMaterial,QUESTION_REASK} from '<AUDIT_TREE>/packages/plugin-sdk/dist/index.js';
+import {reaskMaterial,reaskTask} from '<AUDIT_TREE>/apps/local-host/dist/assistant/assistant-reask.js';
+const text='原案  一行\n\t二行 '+ 'abcd'.repeat(2000);
+for (const [lang,prompt] of [['ja','どちらを選びますか'],['en','What would you choose?']]){
+ const q={pending_id:'p',pending_revision:1,kind:'free_text',prompt,options:[],allows_free_text:true,answerable:false};
+ const held={executor:{kind:'host'},session_id:'s',question_drafts:{p:{text}}};
+ const result=await reaskMaterial(held,{run_id:'r',pending_id:'p'},[{run_id:'r'}],{read:async()=>({awaiting_input:[q]})});
+ const intended=questionDraftMaterial(q,{text});
+ assert.equal(result.text,intended.text);assert.ok(result.text.includes(text));assert.ok(result.text.includes(prompt));
+ console.log(JSON.stringify({input:lang,hostTask:reaskTask(),heading:result.title,firstLine:result.text.split('\n')[0],draftWhole:result.text.includes(text),chars:text.length}));
+}
+assert.equal(reaskTask(),QUESTION_REASK.task);

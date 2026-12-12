@@ -1,0 +1,31 @@
+{"route":"new","status":400,"code":"host.setting_invalid","selected":null}
+{"configured":"zh","pageLanguage":null,"selected":"audit-local-offline-engine","problem":"项目选定的运行时「audit-local-offline-engine」现在不可用，请在项目设置里改选，或恢复为默认运行时"}
+✖ 本人旧选择与新选择的回执语义和显示语言 (1146.267833ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2755.3445
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-runtime45-ui.mts:1:581
+✖ 本人旧选择与新选择的回执语义和显示语言 (1146.267833ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(actual?.toLowerCase().startsWith(lang))
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-runtime45-ui.mts:24:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

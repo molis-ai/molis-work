@@ -1,0 +1,10 @@
+@adeptify/intelligence-client 0.2.2 86017 bytes 131 archive members sha256, SHA512, package.json, lock OK
+@prologue/sdk 0.1.0-rc.4 1832836 bytes 876 archive members sha256, SHA512, package.json, lock OK
+@adeptify/search-evidence-layer 0.4.1 268243 bytes 305 archive members sha256, SHA512, package.json, lock OK
+patch {'match': 26}
+patch-built {'match': 26}
+official {'match': 57, 'unavailable': 2}
+standalone example: 91 locked tarball URLs, all dev, registry and SRI shape OK; declared overrides {'undici': '7.30.2', 'sharp': '0.35.5'}
+install scripts: ['node_modules/esbuild', 'node_modules/fsevents', 'node_modules/workerd']
+official source long id 8c2d29367760b31708682413b6dcdaffba5e6541 prefix 8c2d293677
+No repository files were modified. Historical digests cover available Git blobs only, without rebuilding upstream.

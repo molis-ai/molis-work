@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+const req = createRequire(path.resolve('package.json'));
+const p = path.resolve('node_modules/.pnpm');
+const post = req(path.join(p,fs.readdirSync(p).find(n=>n.startsWith('postcss@')),'node_modules/postcss'));
+const ds = await import(pathToFileURL(path.resolve('packages/design-system/dist/index.js')).href);
+const pages = await import(pathToFileURL(path.resolve('apps/workbench/dist/page-assets.js')).href);
+const {processFold} = await import(pathToFileURL(path.resolve('packages/plugin-sdk/dist/ui/process-fold.js')).href);
+const srcs=JSON.parse(fs.readFileSync('<TMPDIR>/mwa-design96-paths.json'));
+const known=new Map();
+function addCSS(text,name){try{const tree=post.parse(text);tree.walkRules(rule=>{const key=rulekey(rule);if(!known.has(key))known.set(key,name)})}catch{}}
+function rulekey(rule){let ctx=[];for(let q=rule.parent;q&&q.type!=='root';q=q.parent)ctx.push(q.type==='rule'?'selector '+q.selector.trim():'@'+q.name+' '+(q.params||'').trim());return JSON.stringify([ctx,rule.selector.trim(),rule.nodes.filter(n=>n.type==='decl').map(k=>[k.prop,k.value.trim(),!!k.important])]);}
+for(const [k,v] of Object.entries(ds)) if(k.endsWith('STYLES')&&typeof v==='string')addCSS(v,'design-system/'+k);
+for(const n of ['renderMolisWorkWorkbenchStylesheet','renderMolisWorkArrivalStylesheet','renderMolisWorkSettingsStylesheet','renderMolisWorkPluginBaseStylesheet'])addCSS(pages[n](),'workbench/'+n);
+addCSS(processFold('',{group:'.pf-group',groupBody:'.pf-group__body',step:'.pf-step',stepBody:'.pf-step__body'}),'plugin-sdk/processFold');
+for(const i of [264,266,158,228,140]){const tree=post.parse(fs.readFileSync(srcs[i],'utf8')),match={},other=[];let all=0,dupe=0;const seen=new Set();tree.walkRules(rule=>{const key=rulekey(rule);all++;if(seen.has(key))dupe++;seen.add(key);if(known.has(key))match[known.get(key)]=(match[known.get(key)]||0)+1;else other.push([rule.source.start.line,rule.source.end.line,rule.selector,rule.nodes.filter(x=>x.type==='decl').map(x=>x.prop+':'+x.value+(x.important?'!important':''))]);});console.log(i,all,all-other.length,other.length,'dupe',dupe,JSON.stringify(Object.entries(match).sort((a,b)=>b[1]-a[1]).slice(0,5)));fs.writeFileSync('<TMPDIR>/mwa-design96-css-left-'+i+'.json',JSON.stringify(other));if(i===158) addCSS(fs.readFileSync(srcs[i],'utf8'),'same historical workbench asset 158');}
+const kit=fs.readFileSync(srcs[265],'utf8').split('\n');const mine=Object.fromEntries(kit.filter(x=>x.startsWith('window.mwKit')).map(x=>{let i=x.indexOf(' = ');return [x.slice(7,i),JSON.parse(x.slice(i+3).replace(/;$/,''))]}));for(let [k,old,current] of [['sprite',mine.mwKitSprite,ds.renderIconSprite()],['bootstrap',kit.slice(2,28).join('\n'),ds.THEME_BOOTSTRAP_SCRIPT],['foundation',mine.mwKitClient,ds.VISUAL_FOUNDATION_CLIENT_SCRIPT],['dropZone',mine.mwKitClients.dropZone,ds.DROP_ZONE_CLIENT_SCRIPT],['anchoredMenu',mine.mwKitClients.anchoredMenu,ds.ANCHORED_MENU_CLIENT_SCRIPT]]){console.log(k,old.length,current.length,old.trim()===current.trim());if(k==='sprite'){const sym=s=>new Map([...s.matchAll(/<symbol\b[^>]*\bid="([^"]+)"[^>]*>[\s\S]*?<\/symbol>/g)].map(m=>[m[1],m[0]]));const a=sym(old),b=sym(current);console.log('sprite symbols',a.size,b.size,'exact', [...a].filter(([key,x])=>b.get(key)===x).length);}}
+

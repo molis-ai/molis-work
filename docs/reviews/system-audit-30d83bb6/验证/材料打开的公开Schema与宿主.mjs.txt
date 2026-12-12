@@ -1,0 +1,27 @@
+import {writeFileSync,realpathSync,mkdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createRequire} from "node:module";
+const require=createRequire(join(process.cwd(),"packages/kernel/package.json"));const Ajv=require("ajv");
+const get=p=>import(pathToFileURL(join(process.cwd(),p)).href);
+const {readWorkspaceFile}=await get('apps/local-host/dist/workspace-files.js');
+const {compileActionSchema}=await get('packages/kernel/dist/action-schema.js');
+const {materialsActions}=await get('packages/contracts/dist/platform/project-materials.js');
+const root=realpathSync(process.env.MOLIS_WORK_HOME);const gbk=Buffer.from([0xd6,0xd0,0xce,0xc4]);
+writeFileSync(join(root,'gbk.txt'),gbk);
+writeFileSync(join(root,'utf8.txt'),'中文');mkdirSync(join(root,'folder'));
+const workspace={workspace_id:'test-folder',name:'Temporary folder',handle:'test-folder'};
+const linked=[{workspace_id:workspace.workspace_id,realpath_verified:true,canonical_path:root}];
+const validate=compileActionSchema(materialsActions.open.action.output_schema),raw=new Ajv({strict:false}).compile(materialsActions.open.action.output_schema),records=[];
+for(const name of ['gbk.txt','utf8.txt','folder','absent.txt']){
+ const result=await readWorkspaceFile({workspace_id:workspace.workspace_id,kind:'text',path:[name]},linked);
+ const out={workspace,result,path:[name]};const valid=validate(out);const portable=raw(out);
+ records.push({name,outcome:result.outcome,hasFingerprint:typeof result.fingerprint==='string',valid,portable,errors:portable?[]:raw.errors.map(e=>[e.keyword,e.instancePath,e.params]).filter(e=>e[0]==='oneOf')});
+ if(name==='gbk.txt')assert.equal(result.fingerprint,createHash('sha256').update(gbk).digest('hex'));
+}
+console.log(JSON.stringify(records));assert.deepEqual(records.map(r=>[r.outcome,r.portable]),[['unsupported',false],['text',true],['unsupported',true],['missing',true]]);
+
+
+assert.ok(records.every(r=>r.valid));

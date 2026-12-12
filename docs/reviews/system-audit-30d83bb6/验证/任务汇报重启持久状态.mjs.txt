@@ -1,0 +1,39 @@
+import {resolve,join} from 'node:path';
+import {mkdtemp} from 'node:fs/promises';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
+import {spawnSync,execFileSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+const who='sample-actor',project={project_id:'sample-project',storage_key:'memory:sample-project'};
+const row={id:'stable-row',subject:{kind:'task',id:'stable-task'},title:'Refresh sample charts',origin:{title:'Demo'},updated_at:'2026-12-08T00:00:00.000Z'};
+const [dbFile,phase]=process.argv.slice(2);
+if(!dbFile) {
+ assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+ const temp=await mkdtemp('<TMPDIR>/mwa-96-report-restart-');
+ for(const [label,initial,expected] of [['control','normal',1],['interrupted','stop-before-notice',2]]) {
+   const path=join(temp,label+'.db');
+   const run=stage=>spawnSync(process.execPath,[fileURLToPath(import.meta.url),path,stage],{encoding:'utf8'});
+   const first=run(initial);
+   if(first.status!==(initial==='normal'?0:33)) throw Error(first.stderr);
+   const retry=run('normal');
+   if(retry.status!==0) throw Error(retry.stderr);
+   const again=run('normal');
+   if(again.status!==0) throw Error(again.stderr);
+   const obs=JSON.parse(again.stdout);
+   assert.deepEqual(obs,{result:'none',works:expected,rounds:expected,notices:1,distinctPrompts:1});
+   console.log(label,JSON.stringify({firstStatus:first.status,retry:JSON.parse(retry.stdout),next:obs}));
+ }
+} else {
+ const p=kind=>import(pathToFileURL(resolve('apps/local-host/dist/assistant/'+kind+'.js')));
+ const {AssistantReportRounds,REPORT_SURFACE}=await p('assistant-task-reports');
+ const {AssistantStore}=await p('assistant-store');
+ const db=new DatabaseSync(dbFile),store=new AssistantStore(db);
+ const original=store.raiseNotice.bind(store);
+ store.raiseNotice=(...args)=>{if(phase==='stop-before-notice'){process.exit(33)}return original(...args)};
+ const engine=new AssistantReportRounds({store,actorId:who,followed:async()=>new Set(),open:async(proj,title)=>store.create({actor_id:who,title,scope:{kind:'project',project_id:proj.project_id},project_ref:proj,origin:{surface:REPORT_SURFACE,title:'Report'}}),start:async(w,text)=>{store.addRound(w.work_id,{run_id:'run-'+w.work_id,text,materials:[],context:null,started_at:'2026-12-08T00:02:00.000Z',written_by:'host',report_only:true})}});
+ const result=await engine.report({project_id:project.project_id,tasks:[{row,end:'done'}]},project);
+ const works=store.list(who); const rounds=works.flatMap(w=>store.rounds(w.work_id));
+ const count=db.prepare('SELECT COUNT(*) AS n FROM assistant_notices').get().n;
+ console.log(JSON.stringify({result,works:works.length,rounds:rounds.length,notices:count,distinctPrompts:new Set(rounds.map(r=>r.text)).size}));
+ db.close();
+}

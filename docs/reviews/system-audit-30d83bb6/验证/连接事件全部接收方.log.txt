@@ -1,0 +1,13 @@
+ordinary route conn-1 ready=0 sent=0
+ordinary route conn-1 ready=20 sent=20
+ordinary route conn-2 ready=0 sent=0
+ordinary route conn-3 ready=0 sent=0
+✔ RAC-493a S-54 a connection change is announced to the projects of that Home whose platform runs, starts none, and tells a released or another Home's nothing (1453.061ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3194.048125

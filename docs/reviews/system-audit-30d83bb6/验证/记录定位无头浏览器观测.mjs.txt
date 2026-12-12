@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {spawnSync} from 'node:child_process';
+const root=process.env.MOLIS_WORK_HOME;
+assert.ok(root.startsWith('<TMPDIR>/mwa-rootcasesfinish-run.'));
+const fn=join(root,'page.html');
+const implementation=readFileSync('packages/plugin-sdk/dist/ui/open-record.js','utf8').replaceAll('export function ','function ');
+writeFileSync(fn,'<!doctype html><meta charset="utf-8"><p id="text"></p><pre id="evidence"></pre><script>'+implementation+`
+const root=document.getElementById('text');
+const observed=[];
+for(const example of [['Word A','A'],['İZ','Z'],['İZ!','Z']]){
+  root.textContent=example[0];
+  try{
+    const ok=markRecordText(root,example[1]);
+    const selection=[...CSS.highlights.get('molis-record-text')][0].toString();
+    observed.push({source:example[0],wanted:example[1],ok,selection});
+  }catch(e){observed.push({source:example[0],wanted:example[1],error:e.name});}
+}
+root.textContent='one two';
+const prev=new AbortController();
+markRecordText(root,'one',{signal:prev.signal});
+markRecordText(root,'two');
+const latest=[...CSS.highlights.get('molis-record-text')][0].toString();
+prev.abort();
+const newerSurvives=CSS.highlights.has('molis-record-text');
+document.getElementById('evidence').textContent=JSON.stringify({observed,latest,newerSurvives});
+</script>`);
+const child=spawnSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless','--disable-gpu','--disable-background-networking','--disable-component-update','--disable-extensions','--disable-sync','--no-first-run','--no-default-browser-check','--host-resolver-rules=MAP * ~NOTFOUND','--disable-crash-reporter','--user-data-dir='+join(root,'profile'),'--dump-dom',pathToFileURL(fn).href],{encoding:'utf8',timeout:25000,stdio:['ignore','pipe','pipe']});
+console.log(JSON.stringify({browserStatus:child.status,signal:child.signal,processError:child.error?.code,teardownWatchdog:child.stderr?.includes('Teardown watchdog expired')}));
+const evidence=JSON.parse(child.stdout.match(/<pre id="evidence">([^<]+)<\/pre>/)[1]);
+console.log(JSON.stringify(evidence));
+assert.equal(evidence.observed[0].selection,'A');
+assert.equal(evidence.observed[1].error,'IndexSizeError');
+assert.equal(evidence.observed[2].selection,'!');
+assert.equal(evidence.latest,'two');
+assert.equal(evidence.newerSurvives,false);

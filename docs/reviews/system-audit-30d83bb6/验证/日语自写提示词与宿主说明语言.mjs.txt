@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const {judgmentQuestions}=await import(pathToFileURL(resolve('packages/kernel/dist/contextual.js')));
+const result = [];
+for(const wording of [{next:'比較',surface:'選択'},{next:'比較する',surface:'選択'},{next:'Compare',surface:'Form'}]){
+ const q=judgmentQuestions([],undefined,wording,'ja-JP');
+ result.push(q.surface.criteria.none);
+ console.log(JSON.stringify({locale:'ja-JP',wording,opening:q.next.instructions,surfaceCriteria:q.surface.criteria.none}));
+}
+assert.equal(new Set(result).size,1,'本人改提示词不应改变平台的说明语言');

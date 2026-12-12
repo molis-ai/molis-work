@@ -1,0 +1,10 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ output schema: the model is asked for the plugin's structure the Host's one way (Prologue's local check), the plugin gets the decoded value when the answer fits, and an answer that does not fit or is not that JSON alone is still the plugin's, as text marked json_invalid (decision 70) (100.029417ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1849.706875

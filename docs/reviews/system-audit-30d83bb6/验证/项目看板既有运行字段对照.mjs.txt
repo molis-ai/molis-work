@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const use = path => import(pathToFileURL(resolve(path)).href);
+const { materializeGoalEventHistory } = await use('tests/goal-event-history-fixture.ts');
+const { boardSnapshot, goalApplicationFor } = await use('tests/fixtures/goal-application.ts');
+const { LocalProjectDatabase } = await use('apps/local-host/dist/index.js');
+const fresh = mkdtempSync(join(process.env.MOLIS_WORK_HOME, 'goals-'));
+const {path} = materializeGoalEventHistory('approved',fresh);
+const store = new LocalProjectDatabase(path);
+try {
+ const project = 'goalboard-v1-demo', goal = 'MIXED-OWNER';
+ const app = goalApplicationFor(store);
+ const count = () => app.goalEvents.listEvents(project,goal,{limit:100}).events.length;
+ const before=boardSnapshot(store,project), prior=count();
+ const created=app.goalEvents.recordNote({project_id:project,goal_id:goal,actor_id:'test',actor_kind:'user',body:'已收到十二月排期表',idempotency_key:'rootcases-observation'});
+ assert.equal(created.recorded,true);
+ const after=boardSnapshot(store,project);
+ console.log(JSON.stringify({keys:Object.keys(before),beforeRuns:Object.hasOwn(before,'runs'),afterRuns:Object.hasOwn(after,'runs'),oldAssertionEqual:after.runs===before.runs,cursor:[before.cursor,after.cursor],rawGoalEvents:[prior,count()]}));
+ assert.equal(Object.hasOwn(before,'runs'),false);
+ assert.equal(Object.hasOwn(after,'runs'),false);
+ assert.deepEqual(after.runs, before.runs);
+ assert.equal(count(),prior+1);
+} finally {store.close()}

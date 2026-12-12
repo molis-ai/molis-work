@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"objectMatch":"MODEL_STRUCTURED_INVALID","hostObjectMarkedInvalid":true,"scalarMatch":"valid","scalarMismatch":"MODEL_STRUCTURED_INVALID"}
+✔ 结构化选择的对象枚举与标量枚举，同一份合法周报形式 (11.971417ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 733.23725

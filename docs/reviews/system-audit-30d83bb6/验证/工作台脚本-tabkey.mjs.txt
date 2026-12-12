@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {TAB_WORKSPACE_MENUS_PART:source} = await import(pathToFileURL(resolve('apps/workbench/src/scripts/client/tab-workspace-menus.ts')));
+function probe(owner, key, composing, legacy) {
+  let handler, clicks=0, focus=0, closed=0, prevented=0;
+  const row={closest:()=>null, focus:()=>focus++, click:()=>clicks++, dataset:{}};
+  const menu={querySelectorAll:()=>[row], addEventListener:(_,h)=>{handler=h}};
+  const start=source.indexOf(owner+'.addEventListener("keydown"');
+  const end=source.indexOf('\n  });',start);
+  assert.ok(start>=0 && end>start);
+  new Function(owner,'closePlus','closeAllTabs',source.slice(start,end+6))(menu,()=>closed++,()=>closed++);
+  handler({key,isComposing:composing,keyCode:legacy?229:13,target:{matches:()=>true},preventDefault:()=>prevented++,stopPropagation(){}});
+  return {clicks,focus,closed,prevented};
+}
+for(const owner of ['plusMenu','allTabsMenu']){
+  assert.deepEqual(probe(owner,'Enter',false,false),{clicks:1,focus:0,closed:0,prevented:1});
+  assert.deepEqual(probe(owner,'a',true,false),{clicks:0,focus:0,closed:0,prevented:0});
+  for(const [composing,legacy] of [[true,false],[false,true]]){
+    const enter=probe(owner,'Enter',composing,legacy);
+    const arrow=probe(owner,'ArrowDown',composing,legacy);
+    const esc=probe(owner,'Escape',composing,legacy);
+    assert.deepEqual(enter,{clicks:1,focus:0,closed:0,prevented:1});
+    assert.deepEqual(arrow,{clicks:0,focus:1,closed:0,prevented:1});
+    assert.deepEqual(esc,{clicks:0,focus:0,closed:1,prevented:1});
+    console.log(JSON.stringify({owner,composing,legacy,enter,arrow,esc}));
+  }
+}

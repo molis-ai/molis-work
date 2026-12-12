@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {writeFileSync,existsSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+const read=p=>import(pathToFileURL(resolve(p)).href);
+const {openServerDatabase,Identity,ServerEvents,ContinuityService}=await read('modules/local-collab/dist/index.js');
+const dir=process.env.MOLIS_WORK_HOME;
+const store=openServerDatabase(join(dir,'server-state')),identity=new Identity(store.db);
+try{
+  const owner=identity.createMember('Sample Owner');
+  const service=new ContinuityService(store.db,identity,new ServerEvents(store.db),()=>{throw Error('unexpected connection')});
+  for(const n of [100,101]){
+    const scope={id:'project-'+n,title:'Scope',item_ids:[],artifacts:Array.from({length:n},(_,i)=>({artifact_id:'asset-'+i,version:1}))};
+    let code='ok';
+    try{service.registerProject(scope,owner.id)}catch(e){code=e.code}
+    const count=store.db.prepare('SELECT count(*) AS n FROM mw_projects WHERE id=?').get(scope.id).n;
+    console.log(JSON.stringify({n,register:code,registeredProjects:count}));
+    assert.deepEqual([code,count],n===100?['ok',1]:['im.continuity.invalid_scope',0]);
+  }
+}finally{store.close()}
+function artifact(i){const id='asset-'+i;return {artifact_id:id,version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:id}},metadata:{title:id},scope:'personal',availability:'available',lifecycle_state:'active',origin:{kind:'pinned',subject:{kind:'document',id},revision:'1'},title:id,media_type:'application/json',supersedes_version:null,source_supersedes_version:null}}
+const cli=(...args)=>spawnSync(process.execPath,[resolve('dist/cli/main.js'),'server',...args],{encoding:'utf8',maxBuffer:16*1024*1024});
+for(const [key,n] of [['artifacts',100],['artifacts',101],['items',100],['items',101]]){
+ const base={format:'molis-work-assets',version:1,source_project_id:'sample',title:'Assets',sections:[],notes:[],dependencies:[],artifacts:[]};
+ if(key==='artifacts') base.artifacts=Array.from({length:n},(_,i)=>artifact(i));else base.sections=[{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',section_id:'data',schema_version:1,items:Array.from({length:n},(_,i)=>({id:i}))}];
+ const file=join(dir,key+n+'.json'),destination=join(dir,key+n);writeFileSync(file,JSON.stringify(base));
+ const restored=cli('restore','--bundle',file,'--destination',destination);
+ if(restored.status!==0){
+  console.log(JSON.stringify({key,n,exit:restored.status,reason:restored.stderr.trim(),destinationCreated:existsSync(destination)}));
+  assert.equal(n,101);assert.match(restored.stderr,/assets\.invalid/);assert.equal(existsSync(destination),false);
+ }else{
+  const fetch=cli('read-assets','--destination',destination,'--project','sample');assert.equal(fetch.status,0,fetch.stderr);
+  const readback=JSON.parse(fetch.stdout);const vals=key==='items'?readback.sections[0].items.map(t=>String(t.id)):readback.artifacts.map(a=>a.payload.content);
+  const wanted=key==='items'?Array.from({length:n},(_,i)=>String(i)):base.artifacts.map(a=>a.artifact_id);
+  assert.deepEqual([...vals].sort(),wanted.sort());assert.equal(n,100);
+  console.log(JSON.stringify({key,n,exit:restored.status,roundTripRecords:vals.length}));
+ }
+}

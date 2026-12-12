@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const url=p=>pathToFileURL(resolve(p)).href;
+const {ActionService}=await import(url('packages/kernel/dist/index.js'));
+const {ObservationLayer,retentionActions,observationKeys}=await import(url('horizontal/observation/dist/index.js'));
+const {observationActions:A}=await import(url('packages/contracts/dist/services/observation.js'));
+const {LOCAL_PERSON_ACTOR_ID}=await import(url('packages/contracts/dist/platform/actions.js'));
+const ui=await import(url('packages/plugin-sdk/dist/ui.js'));
+const {shippedPagePack}=await import(url('tests/fixtures/page-text-packs.ts'));
+const {observed}=await import(url('tests/fixtures/observation-block.ts'));
+const restore=ui.installTextForTest({locale:'zh',packs:[shippedPagePack('workbench','zh')]});
+globalThis.t=ui.t;globalThis.window=globalThis;
+const {mountWorkRecords}=await import(url('apps/workbench/src/browser/work-records/page.ts'));
+const clock=new Date('2026-11-14T12:00:00Z'),secrets=new Map();
+const layer=new ObservationLayer({home:process.env.MOLIS_WORK_HOME,env:{now:()=>clock,platformVersion:'1.0',projectClass:()=> 'user',readableProjects:async()=>['A','B']},keys:has=>observationKeys({get:k=>secrets.get(k)??null,createIfAbsent:(k,v)=>{if(secrets.has(k))return false;secrets.set(k,v);return true}},has)});
+const service=new ActionService(),{definitions,handlers}=layer.actions(()=>{});
+service.registerProvider({provider:{provider_id:'system.observation',title:'工作记录',kind:'system'},definitions,handlers});
+const user={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:null,audience:'user',principal:{kind:'human',entry:'workbench'},permissions:[]};
+const call=(def,input)=>service.invoke(user,def,input);
+function seed(id,project,iso){
+ const ms=Date.parse(iso);
+ layer.observed({...user,project_id:project,call_id:id,actor_id:'agent:worker',audience:'agent',principal:{kind:'assistant'}},{capability_id:'notes.save',provider_id:'notes-install',operation:'command'},
+ {invocation_id:id,started_at:ms-1,ended_at:ms,handler_started:true,input:{},result:{},outcome:{ok:true},aborted:false});
+}
+const rows=()=>observed(layer,db=>db.prepare('SELECT call_id FROM records ORDER BY call_id').all().map(x=>x.call_id)).value;
+const defs={settings:A.settingsGet,space:A.spaceGet,'preferences/read':retentionActions.read,coverage:A.coverageGet,'cleanup/preview':A.cleanupPreview,'cleanup/apply':A.cleanupApply};
+class Element {dataset={};innerHTML='';handlers={};open=false;isConnected=true;
+ addEventListener(type,fn){this.handlers[type]=fn} setAttribute(){} showModal(){this.open=true} close(){this.open=false}
+ closest(s){return s==='[data-wr-act]' && this.dataset.wrAct?this:null} hasAttribute(s){return s===this.attr}
+ querySelectorAll(){return []}}
+class Select extends Element{};class Input extends Element{};
+Object.assign(globalThis,{Element,HTMLSelectElement:Select,HTMLInputElement:Input});
+const root=new Element(),panel=new Element(),dialog=new Element(),error=new Element();
+root.querySelector=s=>({'[data-wr-panel]':panel,'[data-wr-dialog]':dialog,'[data-wr-error]':error}[s]);
+root.dataset.wrProjects=JSON.stringify(['A','B'].map(x=>({project_id:x,display_name:x})));
+const event=(type,element)=>root.handlers[type]({target:element,preventDefault(){}});
+const click=name=>{const e=new Element();e.dataset.wrAct=name;event('click',e)};
+const change=(s,value,kind)=>{const e=new kind();e.attr=s;e.value=value;event('change',e)};
+const pause=()=>new Promise(r=>setImmediate(r));
+const settle=async fn=>{for(let i=0;i<500;i++){if(fn())return;await pause()} assert.fail('expected UI event missing; '+error.innerHTML)};
+const gate=Promise.withResolvers();let hold=false,waiting=false,applied;
+globalThis.molisWorkRequest=async(path,{body})=>{
+ const k=path.replace('/api/observation/','');
+ if(k==='cleanup/preview' && hold){waiting=true;await gate.promise}
+ const value=await call(defs[k],body);if(k==='cleanup/apply')applied={body,value};return value;
+};
+try{
+ seed('previous-local-evening','A','2026-11-12T01:00:00Z');
+ seed('local-noon','B','2026-11-12T20:00:00Z');
+ seed('local-evening','B','2026-11-13T05:00:00Z');layer.flush();
+ assert.equal(rows().length,3);
+ const dayPreview=await call(A.cleanupPreview,{time_range:'custom',since:'2026-11-12',until:'2026-11-12'});
+ assert.deepEqual([dayPreview.scope.resolved_since,dayPreview.scope.resolved_until],['2026-11-12T00:00:00.000Z','2026-11-12T23:59:59.999Z']);
+ const actualDay=await call(A.cleanupPreview,{time_range:'custom',since:new Date(2026,10,12,0,0,0,0).toISOString(),until:new Date(2026,10,12,23,59,59,999).toISOString(),project_id:'A'});
+ const dateOnlyA=await call(A.cleanupPreview,{time_range:'custom',since:'2026-11-12',until:'2026-11-12',project_id:'A'});
+ assert.deepEqual([actualDay.matching_records,dateOnlyA.matching_records],[0,1]);
+ console.log('TZ',process.env.TZ,'当地日界',new Date(2026,10,12).toISOString(),'服务端范围',dayPreview.scope.resolved_since,dayPreview.scope.resolved_until,'A 按当地范围/日期框',actualDay.matching_records,dateOnlyA.matching_records);
+ mountWorkRecords(root);await settle(()=>panel.innerHTML.length>0);
+ click('openDlg');
+ change('data-wr-dlg-before','2026-11-14',Input);
+ change('data-wr-dlg-project','A',Select);
+ await settle(()=>dialog.innerHTML.includes('1 条') && dialog.innerHTML.includes('value="A" selected'));
+ const displayed=dialog.innerHTML.match(/<div class="wr-size">(.*?)<\/div>/)?.[1];
+ hold=true;change('data-wr-dlg-project','all',Select);await settle(()=>waiting);
+ const confirm=dialog.innerHTML.match(/<button[^>]*data-wr-act="applyDlg"[^>]*>/)?.[0];
+ assert.ok(confirm && !confirm.includes('disabled'));assert.ok(dialog.innerHTML.includes(displayed));assert.deepEqual(rows().sort(),['local-evening','local-noon','previous-local-evening']);
+ click('applyDlg');await settle(()=>applied);
+ assert.equal(applied.body.project_id,undefined);assert.equal(applied.value.deleted_records,3);assert.deepEqual(rows(),[]);
+ console.log('本人看到的上次预览',displayed,'全部项目预览尚在等待',waiting,'确认可点击',!confirm.includes('disabled'),'实际隔离 SQLite 删除数',applied.value.deleted_records,'剩余记录',rows().length);
+ gate.resolve();await pause();
+ seed('previous-local-evening','A','2026-11-12T01:00:00Z');
+ seed('local-noon','B','2026-11-12T20:00:00Z');
+ seed('local-evening','B','2026-11-13T05:00:00Z');layer.flush();
+ const removed=await call(A.cleanupApply,{time_range:'custom',since:'2026-11-12',until:'2026-11-12'});
+ assert.deepEqual(rows(),['local-evening']);assert.equal(removed.deleted_records,2);
+ console.log('本人选择 11 月 12 日；当地 11 日 17:00 被删，12 日 12:00 被删，12 日 21:00 被保留。剩余记录 ID',rows());
+}finally{gate.resolve();layer.close();restore()}

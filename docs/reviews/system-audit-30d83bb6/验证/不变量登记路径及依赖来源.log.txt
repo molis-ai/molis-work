@@ -1,0 +1,2 @@
+{"files": 260, "literals": 2410, "distinct": 1446, "missing": []}
+{"vendor_source": "8c2d29367760b31708682413b6dcdaffba5e6541", "doc_source": ["c6a51f748dd3f0471829779ab68aee242546ba71"], "package": "vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz", "bytes": 1832836, "sha256": "b3de8282a4677680e4ad2e4f52d2fa12b46eacb9302b8697030a951dc19125cb", "verified": true}

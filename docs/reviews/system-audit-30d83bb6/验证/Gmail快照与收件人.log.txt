@@ -1,0 +1,8 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+2026-12-11 04:32:53.063 xcodebuild[83945:11418777]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-11 04:32:53.268 xcodebuild[83945:11418776] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+26 封当前仍符合范围、此后无历史变更：首轮 25 条；再同步 0 条。第26封无详情请求。cursor 100
+实际收件人为本人 / 显示名含旧地址且实收为本人 / 仅显示名为本人： [{"priority":"high","reasons":["direct_recipient"]},{"priority":"medium","reasons":[]},{"priority":"high","reasons":["direct_recipient"]}]
+空对象与 messages 类型错误的返回均报成功，后者提交候选水位 100 ；无主题标题 (no subject)
+已构造长账号断点，地址 254 字符，序列化 473 ，再次读取结果 incremental
+Node v24.15.0 SHA 30d83bb6d8d9f54885dd7d20f3117787511968e1 ；响应来自内存，无出站请求；仅验证生产 provider 输出。

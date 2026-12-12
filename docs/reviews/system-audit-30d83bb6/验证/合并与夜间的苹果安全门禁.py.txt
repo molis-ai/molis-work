@@ -1,0 +1,17 @@
+from pathlib import Path
+import subprocess as sp
+from textwrap import dedent
+lines=Path('.github/workflows/ci.yml').read_text().splitlines()
+beg=next(i for i,s in enumerate(lines) if 'name: Required package gate passed' in s)
+src=next(i for i in range(beg,len(lines)) if lines[i].strip()=='run: |')+1
+end=next(i for i in range(src,len(lines)) if lines[i] and not lines[i].startswith('          '))
+bash=dedent('\n'.join(lines[src:end]))
+keys=[s.split(':',1)[0].strip() for s in lines[beg:src] if s.startswith('          ') and '${{' in s]
+for event in ('pull_request','merge_group','schedule','workflow_dispatch'):
+ for result in ('success','skipped','cancelled','failure'):
+  env={k:'success' if k.endswith('_RESULT') else '' for k in keys}
+  env.update(GITHUB_EVENT_NAME=event,SECURITY_INVARIANTS_MACOS_RESULT=result)
+  p=sp.run(['/bin/bash','-e','-c',bash],env=env,capture_output=True)
+  assert (p.returncode==0)==(result=='success' or (result=='skipped' and event in ('pull_request','merge_group')))
+  print(event,result,p.returncode)
+

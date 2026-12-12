@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const get=p=>import(pathToFileURL(resolve(p)));
+const {createPluginModelPort}=await get('apps/local-host/dist/plugin-model-service.js');
+const {defineInstructionPrompt,instructed}=await get('packages/contracts/dist/platform/model-prompts.js');
+const {checkPrologueLocalStructure}=await get('horizontal/agent-host/dist/index.js');
+
+test('结构化选择的对象枚举与标量枚举，同一份合法周报形式',async()=>{
+  const owner='64fa7cd0-b381-4312-88f2-ee1d0e3fd86b';
+  const prompt=defineInstructionPrompt({owner_id:owner,prompt_id:'weekly-report',version:1,title:'Weekly report',purpose:'Select a report layout',used_by:[],body:'Select the report layout.'});
+  let answer;const home={directory:process.env.MOLIS_WORK_HOME,completeText:()=>async()=>answer};
+  const port=createPluginModelPort(home,()=>[prompt]);
+  const ask=async (choice,allowed)=>{
+    const schema={type:'object',properties:{layout:{enum:allowed}},required:['layout']};
+    answer=JSON.stringify({layout:choice});
+    const out=await port.complete(owner,instructed(prompt,'Q4 weekly report'),{structured:{name:'layout',schema},signal:new AbortController().signal,beforeDispatch:async()=>{}});
+    let sdk='valid';try{checkPrologueLocalStructure(answer,schema)}catch(e){sdk=e.code}
+    return {out,sdk};
+  };
+  const obj=await ask({style:'bullets'},[{style:'bullets'}]);
+  assert.equal(obj.out.text,'{"layout":{"style":"bullets"}}');assert.equal(obj.out.json_invalid,true);assert.equal(obj.out.value,undefined);
+  const scalar=await ask('bullets',['bullets']);assert.deepEqual(scalar.out.value,{layout:'bullets'});assert.equal(scalar.out.json_invalid,undefined);
+  const wrong=await ask('grid',['bullets']);assert.equal(wrong.out.json_invalid,true);
+  console.log(JSON.stringify({objectMatch:obj.sdk,hostObjectMarkedInvalid:obj.out.json_invalid,scalarMatch:scalar.sdk,scalarMismatch:wrong.sdk}));
+});

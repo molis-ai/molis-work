@@ -1,0 +1,9 @@
+const assert=require('node:assert/strict');const {createRequire}=require('node:module');const path=require('node:path');
+const here=path.resolve('specs/archive/plugin-builder/ui');
+const loader=createRequire(path.join(here,'serve.mjs'));
+const builder=loader('esbuild');
+(async()=>{for(const [file,platform] of [['theme.ts','node'],['app.ts','browser']]){
+ let errors=[];try{await builder.build({entryPoints:[path.join(here,file)],platform,bundle:true,outfile:path.join('/private/tmp','preview-'+file+'.js'),write:false,logLevel:'silent',external:['/assets/*']});}catch(e){errors=e.errors||[];}
+ assert.ok(errors.some(x=>x.text.includes('../../../packages/design-system/')));
+ console.log(file,errors.map(e=>e.text));}
+})().catch(e=>{console.error(e);process.exitCode=1;});

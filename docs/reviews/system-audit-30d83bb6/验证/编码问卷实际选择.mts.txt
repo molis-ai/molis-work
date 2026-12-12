@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+const repo='<AUDIT_TREE>';
+const source=(name:string)=>pathToFileURL(join(repo,'tests','fixtures',name)).href;
+const {codingProductHost}=await import(source('coding-product-host.ts'));
+const {cogniaScriptedResponse,cogniaModelResponse}=await import(source('cognia-model-response.ts'));
+const question={why:'先确认要修哪一处。',questions:[
+  {prompt:'先修哪一个？',options:[{label:'登录',description:'影响所有人',recommended:true},{label:'导出',description:'只影响报表'}]},
+  {prompt:'顺手做什么？',required:false,multiple:true,options:[{label:'补测试'},{label:'写说明'}]},
+]};
+test('ordinary Coding asks two choices and records only the selected answers in the result', {timeout:90000}, async t=>{
+  const f=await codingProductHost(t,(_body,turn)=>turn===1?cogniaScriptedResponse({name:'ask-user',input:question}):cogniaModelResponse('收到。'),{memoryExtractAside:true});
+  const project=f.project.project_id,base='/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions';
+  const s=await f.call(project,base,{});assert.equal(s.status,200);
+  const path=base+'/'+s.body.session.session_id;
+  const start=await f.call(project,path+'/runs',{task:'登录和导出都坏了，先修哪个？',intent:'discuss',workspace_id:f.workspaceId,provider_id:'fixture',model_id:'fixture-model'});
+  assert.equal(start.status,200);
+  const ref=start.body.run.ref;let pending;
+  for(let until=Date.now()+15000;!pending;){
+    const page=await f.call(project,path);assert.equal(page.status,200);
+    const run=page.body.runs.find(r=>r.ref.run_id===ref.run_id);
+    pending=run?.awaiting_input?.find(p=>p.answerable && p.kind==='questionnaire');
+    if(pending)break;
+    assert.ok(Date.now()<until,'question not ready, phase '+run?.phase);
+    await new Promise(r=>setTimeout(r,40));
+  }
+  const sent=await f.call(project,path+'/control',{kind:'answer',run_id:ref.run_id,pending_id:pending.pending_id,pending_revision:pending.pending_revision,values:{q0:{picked:['0'],other:''},q1:{picked:['1'],other:''}}});
+  assert.equal(sent.status,200,JSON.stringify(sent.body));assert.equal((await f.ended(ref)).phase,'completed');
+  const next=f.requests.find(req=>req.messages.some(m=>Array.isArray(m.content)&&m.content.some(b=>b.type==='tool_result')));assert.ok(next);
+  const messages=next.messages, all=JSON.stringify(messages);
+  const parts=messages.flatMap(m=>Array.isArray(m.content)?m.content:[]);
+  const use=parts.find(part=>part.type==='tool_use' && part.name==='ask-user');assert.ok(use);
+  const result=parts.find(part=>part.type==='tool_result' && part.tool_use_id===use.id);assert.ok(result);
+  const answer=JSON.parse(result.content);
+  assert.deepEqual(answer.picked,[{question:0,labels:['登录']},{question:1,labels:['写说明']}]);
+  console.log(JSON.stringify({chosen:['登录','写说明'],originalWholeMessageMatches:['导出','补测试'].map(word=>all.includes(word)),result:result.content}));
+  assert.ok(all.includes('导出')&&all.includes('补测试'));
+
+});

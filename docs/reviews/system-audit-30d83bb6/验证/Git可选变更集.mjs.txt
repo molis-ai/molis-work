@@ -1,0 +1,26 @@
+import {pathToFileURL} from "node:url";
+import {resolve} from "node:path";
+import assert from "node:assert/strict";
+const product=relative=>import(pathToFileURL(resolve(relative)).href);
+const {PluginInputGraph,MemoryPluginWiringRepository,createPluginInputsClient}=await product("packages/plugin-runtime/dist/index.js");
+const {gitManifest}=await product("plugins/native/git/dist/manifest.js");
+const {codingManifest}=await product("plugins/native/coding/dist/manifest.js");
+const port=gitManifest.ports.inputs[0], sample={artifact_id:"sample-change-set",version:1,artifact_type_id:port.artifact_type_id,schema_version:port.schema_version,availability:"available",lifecycle_state:"active",payload:{message:"Example file change"}};
+const artifacts={read:ref=>ref.artifact_id===sample.artifact_id&&ref.version===sample.version?sample:null,library:()=>null};
+for(const [caseName,manifest] of [["shipped",gitManifest],["required control",{...gitManifest,ports:{...gitManifest.ports,inputs:[{...port,optional:false}]}}]]){
+ let deliveries=0;
+ const lifecycle={manifest:id=>id===manifest.plugin_uuid?manifest:codingManifest,enabledPluginIds:()=>[manifest.plugin_uuid,codingManifest.plugin_uuid],generation:()=>1,ensureStarted:async()=>({active:()=>true,contribution:{onUpstreamReady(){deliveries++}}})};
+ const graph=new PluginInputGraph({projectId:"example",repository:new MemoryPluginWiringRepository(),artifacts,lifecycle});
+ const client=createPluginInputsClient({manifest,graph,artifacts,requireGrant(){}});
+ const before=graph.status(manifest.plugin_uuid);
+ graph.bind({target_plugin_id:manifest.plugin_uuid,target_port:port.port,source_plugin_id:codingManifest.plugin_uuid,source_port:"changeset",origin:"user"});
+ graph.publish({plugin_id:codingManifest.plugin_uuid,port:"changeset",reference:{artifact_id:sample.artifact_id,version:sample.version}});
+ graph.evaluate(manifest.plugin_uuid); await graph.drain();
+ const snapshot={before,after:client.status(),directory:graph.view().plugins[0].ports[0].state,reference:client.reference(port.port),read:client.read(port.port),deliveries};
+ console.log(caseName,JSON.stringify(snapshot));
+ assert.equal(snapshot.directory,"selected");
+ assert.deepEqual(snapshot.reference,{artifact_id:sample.artifact_id,version:1});
+ if(caseName==="shipped"){assert.equal(snapshot.after.status,"missing");assert.equal(snapshot.read,null);assert.equal(deliveries,0);}
+ else{assert.equal(snapshot.after.status,"ready");assert.deepEqual(snapshot.read,sample);assert.equal(deliveries,1);}
+ await graph.close();
+}

@@ -1,0 +1,28 @@
+run-tests: 2 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/2] ok    packages/test-kit/tests/isolated-plugin-host.test.mjs  0.1s  3/3 tests
+✔ D85 isolated plugin harness boots with zero built-in plugins by default (0.585792ms)
+✔ D85 isolated plugin harness mounts only the target plugin and refuses unmounted cross-plugin calls (0.246125ms)
+✔ D85 isolated plugin harness allows explicit boundary stubs without loading sibling plugins (0.086625ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 80.455416
+
+[2/2] ok    tests/action-service.test.ts  1.7s  1/1 tests
+✔ W1-f two providers of the same capability and version agree across directory, metadata, dependency check and invoke; no provider named is ambiguous (7.442334ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1668.314
+
+
+run-tests: 2 of 2 files passed in 0.0 min (1 at a time)
+slowest: tests/action-service.test.ts 1.7s, packages/test-kit/tests/isolated-plugin-host.test.mjs 0.1s

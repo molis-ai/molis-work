@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';import {resolve} from 'node:path';
+class Storage{setItem(k,v){this[k]=String(v)}getItem(k){return Object.hasOwn(this,k)?this[k]:null}removeItem(k){delete this[k]}get length(){return Object.keys(this).length}key(i){return Object.keys(this)[i]??null}}
+Object.assign(globalThis,{Storage,localStorage:new Storage(),sessionStorage:new Storage(),addEventListener(){}});
+const source=f=>import(pathToFileURL(resolve('apps/workbench/src/browser',f)));
+const {installAccountCache}=await source('account-cache.ts');
+const {confirmUnsavedLeave}=await source('unsaved-leave.ts');
+const owner=installAccountCache('synthetic-draft');
+const transition={prepare:async()=>false,hasDrafts:owner.hasDrafts};
+const doc={querySelectorAll:()=>[]};
+for(const [type,key,area] of [['讨论','molis.discussion.draft:project:room:main',localStorage],['意见','molis-review-feedback:/example:id',sessionStorage]]){
+ for(const value of ['null','{}','[]','0','普通草稿']){
+  area.setItem(key,value);assert.equal(area.getItem(key),value);let asks=0;
+  const ok=await confirmUnsavedLeave({doc,purpose:'logout',transition,includeBrowserDrafts:true,isTopWindow:true,prompt:()=>'',confirm:async()=>{asks++;return false}});
+  assert.equal(asks,['null','{}','[]'].includes(value)?0:1);assert.equal(ok,asks===0);console.log(type,JSON.stringify(value),'提示次数',asks,'允许离开',ok);
+  area.removeItem(key);
+ }
+}
+localStorage.setItem('molis.discussion.draft:project:room:main','[]');await owner.clear();
+assert.equal(Object.keys(localStorage).length,0);console.log('同一份临时 Storage 的正常退出清理后，物理键数',Object.keys(localStorage).length);
+

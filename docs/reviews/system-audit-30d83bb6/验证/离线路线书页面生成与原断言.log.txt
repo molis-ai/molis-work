@@ -1,0 +1,22 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+路线书 146 批 / 432 项 / 423 依赖节点。依赖关系待解析 25 项 117.1, 117.2, 117.3, 117.4, 117.5, 117.6, 117.7, 117.8, 117.10, 117.9, 118.1, 118.2, 118.3, 118.4, 118.5, 118.6, 118.7, 119.1, 119.2, 119.3, 119.4, 119.5, 119.6, 119.7, 119.8
+外部前置核对 {'待合入': 14}
+批次 146 边 183 有子项拆分 104 有开工条件 133 字节 1039948
+
+{"sha":"30d83bb6d8d9f54885dd7d20f3117787511968e1","batches":146,"items":432,"openSupplied":0,"mergedSupplied":0,"statuses":{"待核实":167,"无需处理":99,"待认领":166}}
+✔ the published graph covers each delivery once in the source index, references existing nodes and has no hard cycles (2.052375ms)
+✔ only verified whole-item merges or moved tasks clear blockers; uncertain dependencies and progress cannot unlock work (2.126583ms)
+✔ a reviewed external prerequisite only clears its own gate (2.599833ms)
+✔ a task preparation handoff and the onboarding base are both required (1.172834ms)
+✔ the board renders one vertical stack per dependency level (0.893959ms)
+✔ stage and topic layouts both place every batch once in its assigned stage (5.638459ms)
+✔ the public revision and all batch source links refer to the checkout used to generate the page (0.137625ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 53.118542
+

@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {openTestHome} from "<AUDIT_TREE>/tests/fixtures/test-home.ts";
+import {artifactAnalysisContext} from "<AUDIT_TREE>/modules/artifacts/dist/index.js";
+test("成果文件导入必须保留 TSV 的空首列表头和空末列",async t=>{
+  const h=await openTestHome(t);
+  const project=await h.createProject("门店排班样例");
+  const prefix="/projects/"+project.project_id+"/api/artifacts";
+  const content="\t门店A\t门店B\r\n早班\t8\t9\r\n晚班\t7\t\r\n",bytes=Buffer.from(content);
+  const heads={origin:h.origin,"content-type":"application/json","x-molis-work-control-token":h.controlToken,"x-molis-work-idempotency-key":randomUUID()};
+  for (const type of ["txt","tsv"]){
+  const filename="排班表."+type;
+  const res=await fetch(h.origin+prefix+"/import",{method:"POST",headers:{...heads,"x-molis-work-idempotency-key":randomUUID()},body:JSON.stringify({source:"file",filename,...(type==="txt"?{content}:{}),original_file:{filename,mime:"text/tab-separated-values",data_base64:bytes.toString("base64")}})});
+  const imported=await res.json();
+  assert.equal(res.status,201,JSON.stringify(imported));
+  const path=prefix+"/"+encodeURIComponent(imported.artifact_id)+"/versions/"+imported.version;
+  const recordResponse=await fetch(h.origin+path+"/export",{headers:heads}); assert.equal(recordResponse.status,200,await recordResponse.clone().text());
+  const record=await recordResponse.json();
+  const original=await fetch(h.origin+path+"/file",{headers:heads});assert.equal(original.status,200);
+  const copy=Buffer.from(await original.arrayBuffer());
+  assert.deepEqual(copy,bytes);
+  const columns=(text:string)=>text.replace(/\r\n$/,"").split(/\r\n/).map(line=>line.split("\t"));
+  console.log(JSON.stringify({type,status:res.status,warnings:imported.warnings,bytesPreserved:copy.equals(bytes),source:columns(content),stored:columns(record.payload.content),reader:columns(artifactAnalysisContext(record).content)}));
+  assert.deepEqual(columns(record.payload.content),columns(content));
+  assert.deepEqual(columns(artifactAnalysisContext(record).content),columns(content));
+  }
+});

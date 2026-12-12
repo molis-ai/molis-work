@@ -1,0 +1,22 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+LATE {"early":["platform:appearance","invalidate:-","platform:appearance"],"atAttach":["invalidate:-"],"after":["invalidate:-","platform:appearance"]}
+FEED_SCOPE {"issued":{"self":["feed_item:bulletin","source:journal"],"search":["feed_item:bulletin"],"home":["feed_item:bulletin"],"mainline":["feed_item:bulletin"]},"received":{"self":["feed_item:bulletin","source:journal"],"search":["feed_item:bulletin","source:journal"],"home":["feed_item:bulletin","source:journal"],"mainline":["feed_item:bulletin","source:journal"]},"committed":1}
+STALE_CLOSE {"beforeSecondClose":2,"connections":3,"active":2}
+✔ 平台外观在渲染与晚订阅之间发生：宿主已发、先注册收到，晚注册未补，后来的同类正常到达 (11.449334ms)
+✔ 隔离的 Feed 新条目在 self 刷条目与来源，其他三个主题原只涉及条目 (1.0735ms)
+✔ 退订句柄关闭两次，第二次会移除一个新订阅所在的共享流索引 (0.910041ms)
+纽约三月八日中午登记每天 02:30 → 三月九日 3:30 ；在三月九日中午登记 → 三月十日 02:30。
+同一份公开读取：任务 repeat=none、含 at；schedule.subject.read 称「每天 14:07 运行」，并漏掉应执行的日期。
+真实 DueTimer → Schedule.onDue → 公开动作处理器 → 内存 SQLite。甲正在运行时移到明天，明天的设置保留，已返回的结果未入历史。
+乙在同一轮尚未启动时移至明天，旧页仍在今天启动乙；结果写入，并将明天的一次性任务置为停用。原定丙到点成功，一次性正常停用。
+普通输入的换行、连续空格均从 SQLite 与送入替代模型的请求读回。局部时间用进程 TZ，模型为测试双。
+关闭进入 Inbox 的成功定时操作，实际返回 100003 个 UTF-16 单元；唯一运行结果和任务回执都剩 100000，尾注缺失。
+✔ <TMPDIR>/mwa-schedule2-cases.mjs (1265.703333ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1270.215667

@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+▶ RAC-196-U2 RAC-357-U1 uninstall cleanup retries stay revoked, serialized and replayable across a Runtime restart
+  ✔ same Runtime (10.033ms)
+  ✔ new Runtime (0.911ms)
+✔ RAC-196-U2 RAC-357-U1 uninstall cleanup retries stay revoked, serialized and replayable across a Runtime restart (11.299709ms)
+✔ RAC-196-U4 failed cleanup lets its queued retry continue and cannot release the newer retry's queue marker (0.773917ms)
+✔ Supervisor replaces the content of a plugin the Host switched off, keeps it off, and enable starts the new content (1.30925ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1653.376291

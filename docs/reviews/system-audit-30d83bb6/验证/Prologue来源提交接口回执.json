@@ -1,0 +1,5 @@
+{
+  "sha": "8c2d29367760b31708682413b6dcdaffba5e6541",
+  "url": "https://github.com/molis-ai/molis-prologue/commit/8c2d29367760b31708682413b6dcdaffba5e6541",
+  "message": "feat(sdk): 单次调用可带声明的工具并按 schema 交回强制工具答案 (#246)\n\n单次 Run（不带驱动器）新增 StartRunInput.tools：只声明、不执行。两条内置协议线\n都把工具与 params.toolChoice 送出（\"required\" → OpenAI \"required\"、Anthropic\n{type:\"any\"}）。模型的调用照旧作为 tool-call 事件进账，collectRun 新增 toolCalls\n原样交回解析后的参数，不重编码成文字。\n\n正常完成时按声明核每个调用：没声明的名字 → TOOL_UNKNOWN，参数对不上 parameters →\nTOOL_ARGUMENTS_INVALID（只带调用编号和字段路径），这一跑以 failed 收场，调用仍留在\n账上和 toolCalls 里。声明重名或 schema 坏了发出前失败；带驱动器的 Agent 跑给了\nstart.tools 也在开跑前失败，不静默丢掉。声明的工具计入单次调用缓存指纹；\n没声明工具的调用行为与指纹不变。\n\n供 Molis Work W0-1b（决定 Q7：原生 json_schema → 唯一强制交答案工具 → 本地校验）使用。\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>"
+}

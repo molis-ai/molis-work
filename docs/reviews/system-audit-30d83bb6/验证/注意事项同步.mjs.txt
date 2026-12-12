@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const read = p=>import(pathToFileURL(path.resolve(p)));
+const { attentionSyncBindings }=await read('apps/local-host/dist/attention-sync.js');
+const { ATTENTION_TABLE_SQL,ATTENTION_SYNC_COLLECTION }=await read('packages/contracts/dist/platform/plugin-attention.js');
+const {effectiveAttention,attentionContentDigest}=await read('modules/attention-resumption/dist/index.js');
+const db=new DatabaseSync(':memory:');
+db.exec(ATTENTION_TABLE_SQL);
+const manifest={attention:{subjects:[{type:'review',object_kind:'note',reasons:[{id:'waiting'}]}]},sync:{collections:[ATTENTION_SYNC_COLLECTION]}};
+let definition;
+attentionSyncBindings(manifest,{project_id:'p',sync:{spaceId:'s',assertActive(){}},services:{sync:{collection(_id,def){definition=def;return {};}}}});
+const owner=definition.create(db,{spaceId:'s',authorize(){},project(){},canUploadProject(){return true}});
+const k=JSON.stringify(['p','attention','r']);
+const at='2026-12-11T00:00:00.000Z';
+const entry={entry_id:'r',incarnation:'instance',status:'open',subject_type:'review',subject_id:'doc',reason:'waiting',detail_json:'{}',revision:1,created_at:at,updated_at:at,completed_at:null};
+const incoming={format:1,spaceId:'s',note_for_new_reader:'extra-value',entry:{...entry,presentation_hint:'outline'}};
+owner.apply(k,incoming);
+const reread=owner.read(k);
+assert.equal(reread.entry.entry_id,'r');
+console.log(JSON.stringify({extraTopPreserved:Object.hasOwn(reread,'note_for_new_reader'),extraColumnPreserved:Object.hasOwn(reread.entry,'presentation_hint')}));
+const disposition={status:'done',seen_revision:1,seen_incarnation:'instance',content_digest:attentionContentDigest({...entry,detail:{}}),by:'person',at};
+const effective=()=>effectiveAttention('p','o',{...owner.read(k).entry,detail:{}},disposition).record.status;
+const prior=effective();
+owner.apply(k,{...incoming,entry:{...incoming.entry,revision:2}});
+console.log(JSON.stringify({prior,after:effective(),currentRevision:owner.read(k).entry.revision}));
+const {createSqliteReplica,queueReplicaChange,replicaSchemaSql,initializeReplica}=await read('packages/storage/dist/replica.js');
+const {openSqliteConnection}=await read('packages/storage/dist/index.js');
+const transportDb=openSqliteConnection(':memory:');
+transportDb.exec(ATTENTION_TABLE_SQL);transportDb.exec(replicaSchemaSql());initializeReplica(transportDb);
+const transportOwner=definition.create(transportDb,{spaceId:'s',authorize(){},project(){},canUploadProject(){return true}});
+const transport=createSqliteReplica(transportDb,{...transportOwner,authorize(){}});
+transport.receive({key:k,revision:1,base:0,operationId:'device-1:1',value:incoming});
+assert.deepEqual(transport.counts(),{pending:0,conflicts:0});
+transportDb.prepare('UPDATE molis_attention_entries SET status= ?, revision=2 WHERE entry_id=?').run('in_progress','r');
+queueReplicaChange(transportDb,k);
+const change=transport.next();
+assert.equal(change.value.entry.status,'in_progress');
+console.log(JSON.stringify({returnedStatus:change.value.entry.status,returnedExtraEnvelope:Object.hasOwn(change.value,'note_for_new_reader'),returnedExtraColumn:Object.hasOwn(change.value.entry,'presentation_hint'),base:change.base}));
+transportDb.close();
+db.close();
+const {attentionContentReplicationDefinition}=await read('modules/attention-resumption/dist/index.js');
+const {assertPortableConfig}=await read('packages/storage/dist/personal-config-replica.js');
+const validate=attentionContentReplicationDefinition(assertPortableConfig).validate;
+for(const count of [1000,1100]){
+ const rows={attention_dispositions:Array.from({length:count},(_,i)=>({project_id:'p',owner_plugin_uuid:'o',entry_id:'r'+i,status:'done',seen_revision:1,seen_incarnation:'instance',content_digest:'0'.repeat(64),by_actor:'person',at}))};
+ try{validate(rows,'p');console.log(JSON.stringify({count,bytes:Buffer.byteLength(JSON.stringify(rows)),accepted:true}));}
+ catch(error){console.log(JSON.stringify({count,bytes:Buffer.byteLength(JSON.stringify(rows)),accepted:false,code:error.code}));}
+}

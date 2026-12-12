@@ -1,0 +1,17 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"n":5,"candidateReads":[5],"submitReads":[5],"ownerTitle":201,"returnedFields":["kind","id","label","revision","plugin_title","snippet"],"reasons":["wrong-shape"]}
+{"n":32001,"candidateReads":[32000,1],"submitReads":[32000,1],"ownerTitle":201,"returnedFields":["kind","id","label","revision","plugin_title","snippet"],"reasons":["wrong-shape"]}
+{"n":96001,"candidateReads":[32000,32000,32000,1],"submitReads":[32000,32000,32000,1],"ownerTitle":201,"returnedFields":["kind","id","label","revision","plugin_title","snippet"],"reasons":["wrong-shape"]}
+✔ 选择器读现有分页主人，逐项记录 read 次数；选择的长标题能否再交给 Agent (54.00475ms)
+✔ AC-24 the candidates are objects of the asked kinds in the caller's project, each as its owner has it now (31.274834ms)
+✔ AC-24 a caller who cannot read a kind is offered none of it (4.344333ms)
+✔ AC-24 the candidate search is a read for people and their pages, never offered to a model (0.102333ms)
+✔ QEA-13 reference reads preserve cancellation instead of calling it an unavailable object (3.503375ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 371.318083

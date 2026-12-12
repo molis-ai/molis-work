@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,writeFileSync,copyFileSync,chmodSync,readFileSync,existsSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+const checkout = '<AUDIT_TREE>';
+const version=execFileSync('git',['-C',checkout,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+assert.equal(version,'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const outer=mkdtempSync('<TMPDIR>/mwa-shellfinish-install-');
+function file(name,body,executable=false) {
+  mkdirSync(dirname(name),{recursive:true});writeFileSync(name,body);
+  if(executable) chmodSync(name,0o755);
+}
+const installer = join(outer,'fixture-repo/apps/desktop/tooling/install-macos-app.sh');
+mkdirSync(dirname(installer),{recursive:true});copyFileSync(join(checkout,'apps/desktop/tooling/install-macos-app.sh'),installer);
+file(join(outer,'fixture-repo/tooling/release/profile.mjs'),"console.log('Test Workbench');");
+file(join(outer,'bin/uname'),'#!/bin/sh\nif [ "$1" = "-s" ]; then echo Darwin; else echo arm64; fi\n',true);
+file(join(outer,'bin/hdiutil'),`#!/bin/sh
+if [ "$1" = attach ]; then
+  printf "%s\\n" "$2" >> "$TEST_MOUNTS"
+  mkdir -p "$6/Test Workbench.app"; basename "$2" > "$6/Test Workbench.app/version-marker"
+fi
+`,true);
+file(join(outer,'bin/ditto'),'#!/bin/sh\n/bin/cp -R "$1" "$2"\n',true);
+const env={PATH:[join(outer,'bin'),dirname(process.execPath),'/bin','/usr/bin'].join(':'),HOME:join(outer,'user-home'),
+  TMPDIR:join(outer,'tmp'),MOLIS_WORK_HOME:join(outer,'isolated'),MOLIS_WORK_APP_DIR:join(outer,'app-dir'),MOLIS_WORK_SKIP_OPEN:'1',
+  TEST_MOUNTS:join(outer,'mounts.log'),LC_ALL:'C'};
+for(const k of ['HOME','TMPDIR','MOLIS_WORK_HOME','MOLIS_WORK_APP_DIR']) mkdirSync(env[k],{recursive:true});
+const filenames=['0.1.9','0.1.10'].map(v=>'Test Workbench-'+v+'-macos-arm64.dmg');
+for(const filename of filenames) file(join(outer,'fixture-repo/release/macos',filename),'local synthetic version\n');
+function run(args) {
+  const r=spawnSync('/bin/bash',[installer,...args],{env,encoding:'utf8'});assert.equal(r.status,0,r.stderr);
+  return readFileSync(join(env.MOLIS_WORK_APP_DIR,'Test Workbench.app/version-marker'),'utf8').trim();
+}
+const implicit=run([]);assert.equal(implicit,filenames[0]);
+const explicit=run([join(outer,'fixture-repo/release/macos',filenames[1])]);assert.equal(explicit,filenames[1]);
+console.log(JSON.stringify({case:'package selection',available:filenames,installedWithoutArguments:implicit,installedWithExplicitPath:explicit,isolatedDirectory:outer}));
+const {pathToFileURL}=await import('node:url');
+process.env.MOLIS_WORK_HOME=env.MOLIS_WORK_HOME;
+const {redirectSettingsAddress}=await import(pathToFileURL(join(checkout,'apps/local-host/dist/web-settings-arrival.js')));
+const manifest=JSON.parse(readFileSync(join(checkout,'apps/desktop/src-tauri/runtime-capabilities/main-running.json'),'utf8'));
+const allowedPath=new URL(manifest.remote.urls[0].replace('{port}','4173')).pathname.replace(/\*$/,'');
+const navReq={method:'GET',headers:{'sec-fetch-mode':'navigate','sec-fetch-dest':'document'}};
+for(const [label,projects,request] of [
+ ['project navigation',[{project_id:'project-example'}],navReq],
+ ['no project',[],navReq],
+ ['embedded HTML fetch',[{project_id:'project-example'}],{method:'GET',headers:{'sec-fetch-mode':'same-origin','sec-fetch-dest':'empty'}}],
+]){
+ const asked=new URL('http://127.0.0.1:4173/settings/update');
+ let status,location;const res={writeHead(s,h){status=s;location=h.location;return this},end(){}};
+ const redirected=await redirectSettingsAddress(request,res,asked,env.MOLIS_WORK_HOME,async()=>projects,{});
+ const landed=location?new URL(location,asked):asked;
+ if(label==='project navigation'){assert.equal(status,302);assert.equal(landed.pathname,'/projects/project-example/');assert.notEqual(landed.pathname,allowedPath);}
+ else assert.equal(redirected,false);
+ console.log(JSON.stringify({case:label,asked:asked.pathname,redirected,landing:landed.pathname+landed.search,capabilityDocument:allowedPath}));
+}
+const oldApp=join(outer,'another-project','old.app');
+file(join(oldApp,'version-marker'),'first build');
+const candidate=join(outer,'another-project','next.app');
+file(join(candidate,'version-marker'),'new build');
+for(const failRestore of [false,true]){
+  const targetDir=join(outer,failRestore?'bad-restore':'good-restore');
+  const target=join(targetDir,'Test Workbench.app');
+  file(join(target,'version-marker'),'first build');
+  file(join(outer,'bin/mv'),`#!/bin/sh
+if [ "$2" = "$TEST_INSTALL_TARGET" ]; then
+  case "$1" in
+    */.molis-work-install.*/*) exit 71;;
+    */.molis-work-backup.*/*) if [ "$TEST_DENY_RESTORE" = yes ]; then exit 72; fi;;
+  esac
+fi
+exec /bin/mv "$@"
+`,true);
+  const result=spawnSync('/bin/bash',[installer,candidate],{env:{...env,MOLIS_WORK_APP_DIR:targetDir,TEST_INSTALL_TARGET:target,TEST_DENY_RESTORE:failRestore?'yes':'no'},encoding:'utf8'});
+  const {readdirSync}=await import('node:fs');const left=readdirSync(targetDir);
+  assert.equal(result.status,1);assert.equal(existsSync(join(target,'version-marker')),!failRestore);assert.ok(result.stderr.includes('restored the previous installation'));
+  if(failRestore) assert.deepEqual(left,[]);
+  console.log(JSON.stringify({case:'interrupted replacement',restoreAvailable:!failRestore,previousAppPresent:existsSync(join(target,'version-marker')),filesLeft:left,reported:result.stderr.trim()}));
+}

@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+同一非零状态，替身返回 Input/output error 调度 bootstrap → kickstart
+同一非零状态，替身返回 unclassified error 调度 bootstrap
+只改根版本保持旧输出，改 Swift 源会重建新版本；未编译或签名 App

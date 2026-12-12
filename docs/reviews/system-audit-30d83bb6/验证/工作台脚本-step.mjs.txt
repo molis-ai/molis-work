@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict'; import {resolve} from 'node:path'; import {pathToFileURL} from 'node:url';
+const file=p=>import(pathToFileURL(resolve(p)));
+const {ASSISTANT_STEP_ROW_FACTORY_SCRIPT:js}=await file('apps/workbench/src/scripts/client/assistant-step-row.ts');
+const {interactionNextSteps}=await file('apps/local-host/src/agent-next-steps.ts');
+globalThis.CSS={escape:x=>x}; globalThis.t={text:k=>k};
+const id=interactionNextSteps([{pending_id:'q1',options:[{value:'a',label:'A'},{value:'b',label:'B'}]}],[],[],[],k=>k).find(s=>s.id.endsWith(':b')).id;
+function exercise(draft,disabled=false){
+ let submit=[],jumps=0,step;
+ const values={pick:draft}; const option={disabled,click(){values.pick='b'}};
+ const field={querySelector:s=>s==='[data-ix-option="b"]'?option:null};
+ const card={dataset:{question:'q1'},ixBase:JSON.stringify({pick:''}),ix:{read:()=>values},querySelector:s=>s==='[data-ix-field="pick"]'?field:s==='[type=submit]'?{click(){submit.push({...values})}}:null};
+ const thread={querySelectorAll:s=>s==='[data-ix-record]'?[]:[card]};
+ const row={querySelector:()=>null,addEventListener(){}};
+ const ui=eval(js)({row,thread,view:()=>({work:{work_id:'w'}}),open:()=>true,jumpTo(){jumps++},drawn(_r,_h,handlers){step=handlers.onStep},other(){throw Error('lost question')}});
+ ui.paint(); step(null,{dataset:{ixStepId:id}});return {values,submit,jumps};
+}
+assert.deepEqual(exercise(''),{values:{pick:'b'},submit:[{pick:'b'}],jumps:1});
+assert.deepEqual(exercise('a',true),{values:{pick:'a'},submit:[],jumps:1});
+const edited=exercise('a'); assert.deepEqual(edited,{values:{pick:'b'},submit:[{pick:'b'}],jumps:1});
+console.log(JSON.stringify({hostStep:id,clean:exercise(''),edited,disabled:exercise('a',true)}));

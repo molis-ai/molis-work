@@ -1,0 +1,35 @@
+{"stillVisible":true,"sameNode":false,"edited":false,"restoredOld":true,"writes":0}
+✖ a search keeping the prompt visible also keeps the unsaved textarea text (1948.223208ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3500.794792
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-prompt-search.mjs:9:1
+✖ a search keeping the prompt visible also keeps the unsaved textarea text (1948.223208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      true,
+  +   false,
+  -   true,
+      0
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-prompt-search.mjs:36:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ true, false, 0 ],
+    expected: [ true, true, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,12 @@
+from pathlib import Path
+import json,subprocess,os,tempfile
+p=Path('specs/coding-quality-assurance/spec.md')
+assert '废除独立 agent 0–100 凑数打分表' in p.read_text().splitlines()[5]
+assert '无凑数打分表' in Path('specs/agent-execution-governance/spec.md').read_text().splitlines()[185]
+with tempfile.TemporaryDirectory(dir='/private/tmp') as t:
+ home=Path(t)/'home';home.mkdir();m=Path(t)/'molis';m.mkdir()
+ node='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node'
+ a=subprocess.run([node,'scripts/check-spec-coverage.mjs','--json'],check=True,capture_output=True,env={**os.environ,'HOME':str(home),'MOLIS_WORK_HOME':str(m)})
+ data=json.loads(a.stdout);s=next(v for v in data['specs'] if v['file']==str(p));v=next(c for c in s['criteria'] if c['id']=='CQA-03')
+ assert v['retired'] is False and '低于 80 的被过滤' in v['text']
+ print('文档首部与 AEG-08 均废除打分，但当前规格索引导出',json.dumps(v,ensure_ascii=False))

@@ -1,0 +1,2 @@
+{"failFirst":false,"calls":2,"delivered":[["ui.candidates","dismissed","first"],["ui.candidates","dismissed","second"]],"remainingTimers":0}
+{"failFirst":true,"calls":2,"delivered":[["ui.candidates","dismissed","second"]],"remainingTimers":0}

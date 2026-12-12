@@ -1,0 +1,34 @@
+import {mkdtemp, mkdir, cp, readdir, readFile, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+const {packBundledReleasePackages}= await import(pathToFileURL(resolve('tooling/release/pack-bundled.mjs')));
+const source=resolve('plugins/content/design-accessibility');
+const original=JSON.parse(await readFile(join(source,'pack-content.json'),'utf8'));
+for(const kind of ['distinct','duplicate','directory without definition'])test(kind,async()=>{
+ const root=await mkdtemp(join(tmpdir(),'mwa-pack65-')),content=join(root,'plugins','content'),out=join(root,'observed');
+ await mkdir(content,{recursive:true});
+ for(const [name,description] of [['aa','本地样本甲'],['bb','本地样本乙']]){
+  const path=join(content,name);
+  if(kind==='directory without definition'&&name==='bb'){await mkdir(path);continue;}
+  await cp(source,path,{recursive:true});
+  const spec={...original,summary:description};
+  if(kind==='distinct'&&name==='bb')spec.plugin_uuid='44444444-4444-4444-8444-444444444444';
+  await writeFile(join(path,'pack-content.json'),JSON.stringify(spec));
+  if(spec.plugin_uuid!==original.plugin_uuid){
+   for(const file of await readdir(join(path,'locales'))){
+    const target=join(path,'locales',file);
+    await writeFile(target,(await readFile(target,'utf8')).replaceAll(original.plugin_uuid,spec.plugin_uuid));
+   }
+  }
+ }
+ let error;try{await packBundledReleasePackages(root,out);}catch(e){error=e.code??e.name;}
+ const files=await readdir(out).catch(()=>[]);
+ const manifests=[];
+ for(const f of files)manifests.push(JSON.parse(await readFile(join(out,f),'utf8')).payload.manifest);
+ console.log(JSON.stringify({kind,error:error??null,remaining:manifests.map(m=>[m.plugin_uuid,m.summary])}));
+ if(kind==='duplicate')assert.ok(error,'不能以最后一个同名包静默覆盖前一包');
+ if(kind==='distinct'){assert.equal(error,undefined);assert.equal(files.length,2);}
+});

@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand; zero built-in plugin CSS is injected into workbench or settings sheets (5.44575ms)
+✔ RAC-762 the component board's plugin rows link the sheets of the plugins whose rows they draw (41.609958ms)
+✔ RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and by the settings page the shell draws (22.657792ms)
+✔ RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand; zero built-in plugin CSS is injected into workbench or settings sheets (6.019833ms)
+✔ RAC-762 the component board's plugin rows link the sheets of the plugins whose rows they draw (43.244916ms)
+✔ RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and by the settings page the shell draws (22.016209ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1886.768333

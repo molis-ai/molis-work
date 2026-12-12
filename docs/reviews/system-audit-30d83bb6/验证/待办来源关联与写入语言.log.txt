@@ -1,0 +1,61 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"create21":"todo.invalid","totalSources":50,"lastSource":"材料 49","totalLinks":50,"lastLink":"交接 49","sourceCode":"todo.invalid","linkCode":"todo.invalid"}
+[["en","你手动记下"],["ja","你手动记下"],["zh","你手动记下"]]
+✖ 同一待办的普通短引用，比较创建、分次追加和关联后的实际保存 (35.99375ms)
+✖ 本人在英语、日语和中文界面新建一份没有来源的待办，观察写入的来源标题 (16.038541ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1677.537917
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-todo69.mts:1:863
+✖ 同一待办的普通短引用，比较创建、分次追加和关联后的实际保存 (35.99375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   50,
+  +   50
+  -   51,
+  -   51
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo69.mts:19:9)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 50, 50 ],
+    expected: [ 51, 51 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo69.mts:1:2142
+✖ 本人在英语、日语和中文界面新建一份没有来源的待办，观察写入的来源标题 (16.038541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 3
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo69.mts:30:42)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,14 @@
+✔ Goal Tree applies the width chosen with its splitter (518.44775ms)
+✔ Goal Tree applies the width chosen with its splitter (518.470166ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2645.109583
+[1211/145836.474015:ERROR:ui/display/mac/cv_display_link_mac.mm:195] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670
+[1211/145836.474338:ERROR:ui/display/mac/cv_display_link_mac.mm:195] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670
+[1211/145836.485041:ERROR:ui/display/mac/cv_display_link_mac.mm:195] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670
+{'before': [False, False], 'after': [True, True], 'directMatches': 0}

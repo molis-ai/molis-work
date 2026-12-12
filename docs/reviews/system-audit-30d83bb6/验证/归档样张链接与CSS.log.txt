@@ -1,0 +1,73 @@
+静态 HTML 入口 73 归档 kit 失配 54 处，涉及 25 页
+归档资源 docs/design/archive/05-materials-directories/index.html 13 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/appearance-selection/index.html 8 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/appearance-selection/index.html 9 ../kit/settings.css docs/design/archive/kit/settings.css
+归档资源 docs/design/archive/appearance-selection/index.html 27 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/assistant-background-tasks/index.html 7 ../kit/kit.css?v=2 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/assistant-background-tasks/index.html 32 ../kit/kit.js?v=1 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/authorization-review/index.html 7 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/authorization-review/index.html 9 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/basic-home/index.html 8 ../kit/kit.css?v=1 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/basic-home/index.html 10 ../kit/kit.js?v=1 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/batch-06-materials/index.html 8 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/batch-06-materials/index.html 10 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/capability-pack/index.html 10 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/capability-pack/index.html 11 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/capability-pack/index.html 12 ../kit/settings.css docs/design/archive/kit/settings.css
+归档资源 docs/design/archive/coding-daily-basics/index.html 8 ../kit/kit.css?v=5 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/coding-daily-basics/index.html 12 ../kit/kit.js?v=5 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/coding-env-recovery/index.html 8 ../kit/kit.css?v=5 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/coding-env-recovery/index.html 11 ../kit/kit.js?v=5 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/coding-execution-states/index.html 8 ../kit/kit.css?v=5 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/coding-execution-states/index.html 10 ../kit/kit.js?v=5 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/intelligent-surfaces-forms/index.html 7 ../kit/kit.css?v=2 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/intelligent-surfaces-forms/index.html 29 ../kit/kit.js?v=1 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/intelligent-surfaces-forms/specimens/index.html 7 ../../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/intelligent-surfaces-forms/specimens/index.html 15 ../../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/materials-recovery/index.html 8 ../kit/kit.css?v=5 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/materials-recovery/index.html 12 ../kit/kit.js?v=5 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/on-demand-help/index.html 7 ../kit/kit.css?v=2 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/on-demand-help/index.html 31 ../kit/kit.js?v=1 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/plugin-settings-adoption/index.html 7 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/plugin-settings-adoption/index.html 9 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/project-without-goals/index.html 7 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/project-without-goals/index.html 9 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/rule-stale-reload/index.html 9 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/rule-stale-reload/index.html 10 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/rule-stale-reload/index.html 11 ../kit/settings.css docs/design/archive/kit/settings.css
+归档资源 docs/design/archive/service-coverage-automation/index.html 10 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/service-coverage-automation/index.html 11 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/service-coverage-automation/index.html 12 ../kit/settings.css docs/design/archive/kit/settings.css
+归档资源 docs/design/archive/subagent-entry-59/index.html 1 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/subagent-entry-59/index.html 1 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/subagent-interaction-58/index.html 7 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/subagent-interaction-58/index.html 16 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/uninstall-retained/index.html 8 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/uninstall-retained/index.html 9 ../kit/settings.css docs/design/archive/kit/settings.css
+归档资源 docs/design/archive/uninstall-retained/index.html 27 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/work-line-32/index.html 7 ../kit/kit.css?v=2 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/work-line-32/index.html 32 ../kit/kit.js?v=1 docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/workbench-navigation/index.html 7 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/workbench-navigation/index.html 33 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/workbench-navigation/zones.html 7 ../kit/kit.css docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/workbench-navigation/zones.html 33 ../kit/kit.js docs/design/archive/kit/kit.js
+归档资源 docs/design/archive/workbench-shared-paths/index.html 7 ../kit/kit.css?v=2 docs/design/archive/kit/kit.css
+归档资源 docs/design/archive/workbench-shared-paths/index.html 34 ../kit/kit.js?v=1 docs/design/archive/kit/kit.js
+构建/采集根 docs/design/archive/05-materials-directories/export.mjs 21 docs False
+构建/采集根 docs/design/archive/05-materials-directories/shots.mjs 14 docs False
+构建/采集根 docs/design/archive/_catalog/export.mjs 14 docs False
+构建/采集根 docs/design/archive/component-board/build.mjs 14 docs False
+构建/采集根 docs/design/archive/intelligent-surfaces-forms/specimens/build.mjs 7 docs False
+构建/采集根 docs/design/archive/project-arrival-flow/prototype/build.mjs 10 docs False
+构建/采集根 docs/design/archive/rule-stale-reload/export.mjs 12 docs False
+构建/采集根 docs/design/archive/subagent-interaction-58/export.mjs 7 docs False
+构建/采集根 docs/design/archive/unified-input/extract-board.mjs 13 docs False
+构建/采集根 docs/design/archive/uninstall-retained/export.mjs 11 docs False
+构建/采集根 docs/design/kit/build.mjs 20 . True
+B37 索引/单页/依赖表状态并存
+docs/design/archive/unified-input/board.css 593 3 Unexpected }
+docs/design/archive/unified-input/input.css OK
+docs/design/kit/kit.css OK
+媒体文件头 {'JPEG': 65, 'PNG': 54, 'MP4': 3}
+Markdown 决策与共享件链接 {'archive': (173, {'specs': 157, 'docs': 15}), 'active': (53, {})}
+截图 QA 源码：capability-pack 在未等到根元素后仍采集并计数，相邻材料样张等待 #app 子元素

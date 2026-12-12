@@ -1,0 +1,41 @@
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+ordinary route conn-1 ready=0 sent=0
+ordinary route conn-1 ready=0 sent=0
+✖ RAC-493a S-54 a connection change is announced to the projects of that Home whose platform runs, starts none, and tells a released or another Home's nothing (1460.422791ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3076.033
+
+✖ failing tests:
+
+test at tests/security-invariants-connection-changed.test.ts:1:8357
+✖ RAC-493a S-54 a connection change is announced to the projects of that Home whose platform runs, starts none, and tells a released or another Home's nothing (1460.422791ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   {
+  -     event: 'host.connection.changed',
+  -     payload: {
+  -       connection_id: 'conn-1'
+  -     },
+  -     project: 'molis-work-v1-demo'
+  -   }
+  - ]
+  
+      at TestContext.<anonymous> (<AUDIT_TREE>/tests/security-invariants-connection-changed.test.ts:153:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ { project: 'molis-work-v1-demo', event: 'host.connection.changed', payload: [Object] } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

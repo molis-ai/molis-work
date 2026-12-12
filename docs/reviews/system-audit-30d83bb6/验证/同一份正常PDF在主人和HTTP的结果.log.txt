@@ -1,0 +1,32 @@
+{"at":"2026-12-11T02:14:21.384Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"originalBytes":590657,"httpJsonBytes":787599,"directText":true,"status":200,"httpText":true}
+{"originalBytes":9438021,"httpJsonBytes":12584084,"directText":true,"code":"actions.input_too_large","detail":"请求内容过大","status":413,"httpText":false}
+✖ 实际助理附件入口应接收两份小于合同25 MiB的单页PDF (1927.895084ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3755.017125
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-pdf-size.mts:1:2063
+✖ 实际助理附件入口应接收两份小于合同25 MiB的单页PDF (1927.895084ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  413 !== 200
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-pdf-size.mts:39:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 413,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

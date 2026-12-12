@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"callback":"你的补充「顺便把注册接口也覆盖一下」：AI 已读到","count":1}
+{"callback":"你的补充「顺便把注册接口也覆盖一下」：AI 已读到","count":2}
+✔ RCPT-312, RC-15: a change is made in place and said once on the page's status region, naming the supplement; the first paint says nothing (23.557792ms)
+{"callback":"你的补充「顺便把注册接口也覆盖一下」：AI 已读到","count":1}
+✔ RCPT-312, RC-15: a change is made in place and said once on the page's status region, naming the supplement; the first paint says nothing (22.795958ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1976.808417

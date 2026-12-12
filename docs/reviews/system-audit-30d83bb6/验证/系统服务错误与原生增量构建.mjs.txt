@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile, copyFile, readFile, stat, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+
+const root = process.cwd();
+assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), "30d83bb6d8d9f54885dd7d20f3117787511968e1");
+const { WebServiceProcess } = await import(pathToFileURL(path.join(root,"apps/local-host/dist/installer/web-service-process.js")));
+for (const [message, expected] of [["Input/output error", ["bootstrap","kickstart"]], ["unclassified error", ["bootstrap"]]]) {
+  const calls = [];
+  // 仅记录管理器要求发出的动作；没有启动、停止或读取任何实际系统服务。
+  const environment = {
+    plistPath: "/synthetic/example.plist", serviceTarget: () => "synthetic", domainTarget: () => "synthetic",
+    async launchctl(args) { calls.push(args[0]); return {code: 5, stdout: "", stderr: message}; },
+  };
+  await assert.rejects(new WebServiceProcess(environment).startAfterPortCheck());
+  assert.deepEqual(calls, expected);
+  console.log("同一非零状态，替身返回",message,"调度",calls.join(" → "));
+}
+if (process.platform === "darwin") {
+  const fixture = await mkdtemp(path.join(tmpdir(),"mwa-native-cache-"));
+  const native = path.join(fixture,"apps/local-host/native"), helper = path.join(native,"computer");
+  const output = path.join(helper,"bin/Molis Work Computer Helper.app/Contents/MacOS/computer-helper");
+  await mkdir(path.dirname(output),{recursive:true});
+  await mkdir(path.join(helper,"Sources"),{recursive:true});
+  const src = path.join(helper,"Sources/main.swift");
+  await writeFile(src,"// fixture");
+  for (const name of ["build-if-stale.mjs","computer/build.mjs"]) {
+    await copyFile(path.join(root,"apps/local-host/native",name),path.join(native,name));
+  }
+  // 只替换最下游编译/签名命令，写轻量版本标记。增量判定及其输入保持受检源码。
+  await writeFile(path.join(helper,"build.sh"),"cat '"+path.join(fixture,"package.json")+"' > '"+output+"'\n");
+  const manifest = path.join(fixture,"package.json");
+  await writeFile(manifest,'{"version":"1.0.0"}');
+  const build = () => execFileSync(process.execPath,[path.join(helper,"build.mjs")]);
+  build();
+  const stamp=(await stat(output)).mtimeMs;
+  await writeFile(manifest,'{"version":"1.0.1"}');
+  const late=new Date(stamp+60000);
+  await utimes(manifest,late,late);
+  build();
+  assert.equal(JSON.parse(await readFile(output,"utf8")).version,"1.0.0");
+  await utimes(src,late,late); build();
+  assert.equal(JSON.parse(await readFile(output,"utf8")).version,"1.0.1");
+  console.log("只改根版本保持旧输出，改 Swift 源会重建新版本；未编译或签名 App");
+}

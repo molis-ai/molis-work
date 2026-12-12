@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const at = name => import(pathToFileURL(resolve(name)).href);
+const S=await at('plugins/native/schedule/dist/index.js');
+const {openTestSqlite}=await at('packages/test-kit/dist/sqlite.js');
+const db=openTestSqlite(':memory:');
+try {
+ db.exec(S.SCHEDULE_JOBS_SCHEMA_SQL);
+ db.exec(S.SCHEDULE_DATABASE.schema);
+ for(const [name, reply] of [['ordinary','IMPORTANT: yes\nQuarterly report'],['quoted header','IMPORTANT: yes\nIMPORTANT: no\nQuarterly report']]){
+  const task=S.createScheduleConversationTask(db,{title:'Review',instructions:'Include the wording of the example in the body.',hour:9,minute:2,notify_important:true});
+  const runner=S.scheduledTaskRunner({run:async()=>({text:reply})});
+  const first=await runner.run({title:task.title,instructions:task.instructions,history:[]});
+  const result=await S.handleScheduleTaskWakeup(db,task.task_id,runner);
+  const got=S.getScheduleConversationTask(db,task.task_id);
+  const saved=got.turns.find(turn=>turn.kind==="assistant");
+  assert.equal(saved.kind,'assistant');assert.equal(first.important,true);
+  console.log(JSON.stringify({name,first,saved:{text:saved.text,important:saved.important},unread:got.unread,result}));
+  assert.equal(got.unread,name==='ordinary');assert.equal(saved.important,name==='ordinary');
+ }
+ const clock=()=>new Date(); const instant=clock();const fixed=()=>instant;
+ const task=S.createScheduleConversationTask(db,{title:'Review',instructions:'Question',hour:9,minute:2,notify_important:true},fixed);
+ await S.handleScheduleTaskWakeup(db,task.task_id,S.scheduledTaskRunner({run:async()=>({text:'IMPORTANT: no\nResponse'})}),fixed);
+ const turns=db.prepare('SELECT turn_id,kind,created_at FROM schedule_conversation_turns WHERE task_id=? ORDER BY rowid').all(task.task_id);
+ assert.deepEqual(turns.map(i=>i.kind),['user','assistant']);assert.equal(turns[0].created_at,turns[1].created_at);
+ // Retain the same timestamp and a valid UUID pair in the opposite lexical order. Only fixture IDs are fixed.
+ for(const [i,id] of ['scturn_ffffffff-ffff-4fff-8fff-ffffffffffff','scturn_00000000-0000-4000-8000-000000000000'].entries()){
+   db.prepare('UPDATE schedule_conversation_turns SET turn_id=? WHERE turn_id=?').run(id,turns[i].turn_id);
+ }
+ const retrieved=S.getScheduleConversationTask(db,task.task_id);
+ console.log('equal-time persisted sequence',turns.map(t=>t.kind),'read sequence',retrieved.turns.map(t=>t.kind));
+ assert.deepEqual(retrieved.turns.map(t=>t.kind),['assistant','user']);
+}finally{db.close();}
+

@@ -1,0 +1,24 @@
+from pathlib import Path
+import tarfile,json,hashlib,csv,sys
+def digest(data):return hashlib.sha256(data).hexdigest()
+out=csv.writer(sys.stdout,delimiter='\t',lineterminator='\n')
+out.writerow(['受控包','包内路径','成员正文SHA256','字节','行数','用途或定位'])
+for p in sorted(Path('vendor').glob('*/*.tgz')):
+    with tarfile.open(p) as tar:
+        files={m.name:m for m in tar if m.isfile()}
+        manifest=json.load(tar.extractfile(files['package/package.json']))
+        exports={}
+        def add(name,node,role):
+            if isinstance(node,str):
+                key='package/'+node.removeprefix('./')
+                assert key in files, (p,key)
+                exports.setdefault(key,[]).append(name+' '+role)
+            elif isinstance(node,dict):
+                for k,v in node.items():add(name,v,k)
+        for name,node in manifest.get('exports',{}).items():add(name,node,'')
+        for name,member in sorted(files.items()):
+            data=tar.extractfile(member).read()
+            role=', '.join(exports.get(name,[]))
+            if not role:
+                role=('发布清单' if name=='package/package.json' else '包内模块' if name.endswith('.js') else '配套类型' if name.endswith('.d.ts') else '源码映射' if name.endswith('.map') else '其他包内材料')
+            out.writerow([str(p),name,digest(data),len(data),len(data.splitlines()),role])

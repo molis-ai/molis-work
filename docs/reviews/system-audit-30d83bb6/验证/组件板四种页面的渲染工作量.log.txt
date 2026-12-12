@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"page":"overview","calls":5531,"keys":2283,"overflowTitleLookups":1,"overflowSectionPresent":false,"resultBytes":227665}
+{"page":"icons","calls":5564,"keys":2283,"overflowTitleLookups":1,"overflowSectionPresent":false,"resultBytes":380628}
+{"page":"display","calls":5585,"keys":2291,"overflowTitleLookups":1,"overflowSectionPresent":true,"resultBytes":289253}
+{"page":"all","calls":6120,"keys":2353,"overflowTitleLookups":1,"overflowSectionPresent":true,"resultBytes":1619324}

@@ -1,0 +1,22 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"input":"文*重点*","stored":[["文",[]],["重点",["em"]]]}
+{"input":"🙂*重点*","stored":[["🙂*重点*",[]]]}
+{"input":"𠮷*重点*","stored":[["𠮷*重点*",[]]]}
+{"input":"🙂**重点**","stored":[["🙂",[]],["重点",["strong"]]]}
+{"input":"🙂 *重点*","stored":[["🙂 ",[]],["重点",["em"]]]}
+✔ 逐字符输入的原文和行内标记 (3.695125ms)
+✔ real input rules consume the pending character, preserve styles and resume plain typing (3.520042ms)
+✔ typing links, checklists, quotes and dividers uses the same live plugin path (1.723791ms)
+✔ fence waits for a delimiter, supports language and does not interpret code contents (0.426959ms)
+✔ input rule Backspace restores exact typed syntax; history undo and redo restore transformations (1.153833ms)
+✔ shortcut before existing styled text keeps the tail and composition stays literal until committed (0.188208ms)
+✔ DOM replacement input uses its actual range, even when the prior selection differs (0.126708ms)
+✔ inline mentions and inline code keep their literal syntax intact (0.172125ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 378.265875

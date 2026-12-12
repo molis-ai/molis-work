@@ -1,0 +1,19 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ Inbox directory lists Attention reason, related object, and next step without copying a body (7.52075ms)
+✔ Inbox recommends an action while preserving the person's other choices (0.513875ms)
+✔ Inbox projection keeps references and ranks active entries first (0.468708ms)
+✔ 113-6 current suggestions page across tied times after the prior anchor is withdrawn (5.438ms)
+✔ Inbox declares and prepares its own stable Pages offer for Home without a model or business write (49.080833ms)
+✔ completed Inbox generation returns the currently edited original document without reading withdrawn materials or invoking the model again (23.969ms)
+✔ RAC-2289 a failed request with a long stored snapshot is taken over and generates from that snapshot (22.571417ms)
+✔ RAC-2289 a completed request still replays without a prompt, even when the retry carries long materials (8.529875ms)
+✔ RAC-2288 ordinary materials still generate the document (8.488458ms)
+✔ RAC-518: a binding is saved, read back with its revision, and replaced only by the revision that was read (1.82475ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3615.662792

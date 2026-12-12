@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"key":"control","raw":"原样保存这三个字。","shown":"原样保存这三个字。","documentKeepsLiteral":true,"storedInputKeepsLiteral":true}
+{"key":"label","raw":"两个文件名的筛选式为 *draft* 和 *review*。","shown":"两个文件名的筛选式为 draft 和 review。","documentKeepsLiteral":false,"storedInputKeepsLiteral":true}
+{"key":"brackets","raw":"原公式中的记号是 [甲](乙)，请逐字抄写。","shown":"原公式中的记号是 [甲](乙)，请逐字抄写。","documentKeepsLiteral":true,"storedInputKeepsLiteral":true}
+{"key":"spaces","raw":"组别 A  B；收尾。","shown":"组别 A  B；收尾。","documentKeepsLiteral":true,"storedInputKeepsLiteral":true}

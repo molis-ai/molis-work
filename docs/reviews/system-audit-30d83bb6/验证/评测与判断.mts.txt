@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { actionInputRevision, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  EVALUATION_PROVIDER_ID,
+  evaluationActions,
+  type EvaluationSampleInput,
+  type EvaluationRunView,
+} from "@molis-ai/molis-work-contracts/services/evaluation";
+import { observationActions, type ObservationQueryOutput, type ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
+import {
+  ObservationLayer,
+  observationKeys,
+  withObservationSource,
+  type ObservationEnvironment,
+} from "@molis-ai/molis-work-service-observation";
+import { openTestHome } from "<AUDIT_TREE>/tests/fixtures/test-home.ts";
+import { observed } from "<AUDIT_TREE>/tests/fixtures/observation-block.ts";
+import { permitsInOneSpace } from "<AUDIT_TREE>/tests/fixtures/plugin-permits.ts";
+import { typedActionClient } from "<AUDIT_TREE>/tests/fixtures/typed-actions.ts";
+
+installHostUiText();
+
+function memorySecrets() {
+  const values = new Map<string, string>();
+  return {
+    values,
+    get: (key: string) => values.get(key) ?? null,
+    createIfAbsent: (key: string, value: string) => {
+      if (values.has(key)) return false;
+      values.set(key, value);
+      return true;
+    },
+  };
+}
+
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
+  actor_id: LOCAL_PERSON_ACTOR_ID,
+  audience: "user", principal: { kind: "human", entry: "workbench" },
+  project_id: null,
+  permissions: [],
+  ...extra,
+});
+
+const pluginCaller = (pluginId: string, projectId: string | null = "p1"): ActionCallContext =>
+  person({
+    actor_id: `plugin:${pluginId}`,
+    audience: "plugin", principal: { kind: "plugin", plugin_uuid: {
+      plugin_id: pluginId,
+      install_id: `${pluginId}-install`,
+      actor_id: `plugin:${pluginId}`,
+      project_id: projectId,
+      declaration: { manifest: {} as never },
+      assertActive: () => {},
+    }.plugin_id },
+    project_id: projectId,
+    host_plugin: {
+      plugin_id: pluginId,
+      install_id: `${pluginId}-install`,
+      actor_id: `plugin:${pluginId}`,
+      project_id: projectId,
+      declaration: { manifest: {} as never },
+      assertActive: () => {},
+    },
+  });
+
+function createEvaluationFixture(t: test.TestContext, resolveSubject?: ObservationEnvironment["resolveSubject"]) {
+  const home = mkdtempSync(join(tmpdir(), "evaluation-svc-"));
+  const secrets = memorySecrets();
+  let currentNow = new Date("2026-11-15T10:00:00.000Z");
+  let currentPlatformVersion = "0.30.0";
+  const projects = new Set(["p1", "p2", "demo-fixture"]);
+  const env: ObservationEnvironment = {
+    get platformVersion() {
+      return currentPlatformVersion;
+    },
+    now: () => currentNow,
+    projectClass: (id) => projects.has(id) ? "user" : undefined,
+    readableProjects: async () => [...projects],
+    resolveSubject,
+  };
+
+  let shellPass = false;
+  const layer = new ObservationLayer({
+    home,
+    env,
+    keys: (has) => observationKeys(secrets, has),
+    flushDelayMs: 5,
+  });
+  const service = new ActionService(undefined, {
+    observed: (caller, action, value) => layer.observed(caller, action, value),
+    // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+    pluginPermits: permitsInOneSpace,
+  });
+  const obsBound = layer.actions(() => {
+    if (!shellPass) throw new Error("shell door closed");
+  });
+  service.registerProvider({
+    provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
+    definitions: obsBound.definitions,
+    handlers: obsBound.handlers,
+  });
+
+  // Which observation actions evaluation called, so a test can see how many reads a sample costs.
+  const invoked: string[] = [];
+  const countingClient = new Proxy(service, {
+    get: (target, key) => {
+      if (key === "invoke") return (...args: Parameters<ActionService["invoke"]>) => (invoked.push(args[1].capability_id), target.invoke(...args));
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const evaluation = new EvaluationService({
+    home,
+    clientFor: () => countingClient,
+    runInReplayScope: (fn, replayId) => withObservationSource("replay", fn, replayId),
+    now: () => currentNow,
+  });
+  service.registerProvider(evaluation.provider());
+
+  t.after(() => {
+    evaluation.close();
+    layer.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const reportShell = async (projectId: string | null, facts: readonly Record<string, unknown>[]) => {
+    shellPass = true;
+    try {
+      await service.invoke(person({ project_id: projectId }), observationActions.report, { facts: facts as never });
+    } finally {
+      shellPass = false;
+    }
+  };
+
+  return {
+    home,
+    layer,
+    evaluation,
+    service: typedActionClient(service),
+    reportShell,
+    invoked,
+    user: bindActionClient(service, person),
+    setNow: (iso: string) => {
+      currentNow = new Date(iso);
+    },
+    setPlatformVersion: (ver: string) => {
+      currentPlatformVersion = ver;
+    },
+  };
+}
+
+import { createFunctionsService, createTypeSafeProvider, functionsActions, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
+test("仅写互相矛盾的 rubric，和有字段及人工项比对",async t=>{
+ const fx=createEvaluationFixture(t);
+ await fx.service.invoke(pluginCaller("pages","p1"),observationActions.report,{facts:[{fact:"pages.revised",outcome:"succeeded",work:{work_ref:"eval-audit"},subjects:[{kind:"page",id:"report",version:1}],evidence:[{role:"body",ref:{kind:"content",media_type:"text/plain",text:"本期出货量为七吨。"}}]}]});
+ fx.layer.flush();
+ const name="rubric-probe";
+ const rule=(id,rubric,extra={})=>({expectation_id:id,stage:"delivery",description:rubric,source:"evaluator",rule:{evaluator_id:"report.check",evaluator_version:"v1",rubric,...extra}});
+ const sample={sample_id:name,version:1,title:"交付事实",purpose:"validation",work_mode:"manual_plugin",project_id:"p1",case_ref:"audit",initial_intent:"核对出货量",query:{project_id:"p1",work_ref:"eval-audit"},expectations:[rule("a","该报告载明确切出货量七吨。"),rule("b","该报告明确记载本期零出货。"),rule("c","应有零吨。",{evidence_source:{fact:"pages.revised",role:"body"},required_evidence_terms:["零吨"]}),{expectation_id:"d",stage:"delivery",description:"人工检查",source:"human_reference",rule:{reference_id:"editor",guidance:"人工核对汇总量"}}]};
+ await fx.user.invoke(evaluationActions.samplesPut,sample);
+ const run=await fx.user.invoke(evaluationActions.runsExecute,{sample_id:name});
+ const result=run.expectation_results.map(r=>[r.expectation_id,r.effective_verdict]);
+ console.log("EV_RUBRIC",JSON.stringify({result,verdict:run.effective_verdict,records:run.observed_conditions.record_count}));
+ assert.deepEqual(result,[["a","passed"],["b","passed"],["c","failed"],["d","unknown"]]);
+ const only={...sample,sample_id:"rubric-two",expectations:sample.expectations.slice(0,2)};
+ await fx.user.invoke(evaluationActions.samplesPut,only);
+ const whole=await fx.user.invoke(evaluationActions.runsExecute,{sample_id:only.sample_id});
+ const metrics=await fx.user.invoke(evaluationActions.metricsSummarize,{purpose:"validation",project_id:"p1"});
+ console.log("EV_METRICS",JSON.stringify({whole:whole.effective_verdict,metrics:metrics.verdict_counts,den:metrics.denominator}));assert.equal(whole.effective_verdict,"passed");
+ const dup={...sample,sample_id:"dup-expectation-id",expectations:[{...sample.expectations[2],expectation_id:"duplicated"},{...sample.expectations[3],stage:"execution",expectation_id:"duplicated"}]};
+ await fx.user.invoke(evaluationActions.samplesPut,dup);
+ const before=await fx.user.invoke(evaluationActions.runsExecute,{sample_id:dup.sample_id});
+ const review=await fx.user.invoke(evaluationActions.reviewsRecord,{run_id:before.run_id,expectation_id:"duplicated",stage:"execution",verdict:"passed",rationale:"只确认已执行录入，不确认装运量"});
+ const after=await fx.user.invoke(evaluationActions.runsGet,{run_id:before.run_id});
+ const list=run=>run.expectation_results.map(r=>[r.stage,r.automated_verdict,r.effective_verdict]);
+ console.log("EV_DUP",JSON.stringify({before:list(before),after:list(after),reviews:after.human_reviews.length,overall:after.effective_verdict}));
+ assert.deepEqual(list(after),[["delivery","failed","passed"],["execution","unknown","passed"]]);
+});
+const normalPerson={actor_id:"scanner",project_id:null,audience:"user",principal:{kind:"human",entry:"workbench"},permissions:["functions:invoke","functions:manage"]};
+test("在旧规则上等待的结果和同一条 SQLite 历史的配置哈希",async t=>{
+ const home=mkdtempSync(join(tmpdir(),"mwa-judgment-cfg-"));
+ const wait=Promise.withResolvers(), step=Promise.withResolvers();
+ let payload;
+ const rules=createFunctionsService({home,credential:()=>"fixture",provider:createTypeSafeProvider(async req=>{payload=req;step.resolve();await wait.promise; return {model:"fixture-model",answers:{[Object.keys(req.questions)[0]]:{choice:"yes"}}}})});
+ t.after(()=>{rules.close()});
+ const {id}=rules.createChoice({name:"业务分类",function_key:"category"});
+ const v1=rules.update(id,{instructions:"判断是否和客户交货相关",criteria:[{key:"yes",description:"相关"},{key:"no",description:"无关"}]});
+ const actions=new ActionService();
+ actions.registerProvider(functionsActionProvider({read:f=>f(rules),run:f=>f(rules),credentialAvailable:()=>true}));
+ const material="内层\n  备注🙂".repeat(4096);
+ const pending=actions.invoke(normalPerson,functionsActions.invoke,{function_key:v1.function_key,input:"  "+material+"  "});
+ await step.promise;
+ const v2=rules.update(id,{instructions:"判断是否和工厂招聘相关"});
+ wait.resolve(); const result=await pending;
+ const stored=rules.listJudgments()[0];
+ console.log("JR_HASH",JSON.stringify({v1:v1.config_hash,v2:v2.config_hash,rawInstructions:payload.questions[v1.function_key].instructions,result:result.config_hash,stored:stored.function_config_hash,exactLongBody:payload.state===material}));
+ assert.equal(payload.state,material);assert.equal(result.config_hash,v1.config_hash);assert.equal(stored.function_config_hash,v2.config_hash);assert.notEqual(v1.config_hash,v2.config_hash);
+});
+test("数值判断的公共调用接受不在可用范围的已类型化数据",async t=>{
+ const home=mkdtempSync(join(tmpdir(),"mwa-judgment-score-"));
+ let raw;
+ const rules=createFunctionsService({home,credential:()=>"fixture",provider:createTypeSafeProvider(async req=>({model:"fixture",answers:{[Object.keys(req.questions)[0]]:raw}}))});t.after(()=>rules.close());
+ const s=rules.create({name:"评级",function_key:"quality",primitive:"score"});const score=rules.update(s.id,{instructions:"评价交货",criteria:["低","高"]});
+ const n=rules.create({name:"相关性",function_key:"relevance",primitive:"noul"});const noul=rules.update(n.id,{instructions:"是否相关"});
+ const actions=new ActionService();actions.registerProvider(functionsActionProvider({read:f=>f(rules),run:f=>f(rules),credentialAvailable:()=>true}));
+ raw={score:8.5}; const sr=await actions.invoke(normalPerson,functionsActions.invoke,{function_key:score.function_key,input:"样张"});
+ raw={noul:1.75}; const nr=await actions.invoke(normalPerson,functionsActions.invoke,{function_key:noul.function_key,input:"样张"});
+ console.log("JR_NUM",JSON.stringify({score:sr.data,noul:nr.data,outcomes:rules.listJudgments().map(r=>r.outcome)}));
+ assert.equal(sr.status,"ok");assert.equal(nr.status,"ok");assert.equal(sr.data.score,8.5);assert.equal(nr.data.noul,1.75);
+});

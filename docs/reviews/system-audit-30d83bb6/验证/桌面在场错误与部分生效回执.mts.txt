@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
+import os from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { ComputerDesk, ComputerRecords, ComputerSettings } from "<AUDIT_TREE>/apps/local-host/dist/index.js";
+import { isHostSurfaceRefusal, type HostSurfaceContext } from "<AUDIT_TREE>/packages/contracts/dist/services/ui-surfaces.js";
+import { helperTransport } from "<AUDIT_TREE>/tests/fixtures/surface-transport.ts";
+import { desktopState, observeSurface, performSurface, surfaceTarget } from "<AUDIT_TREE>/tests/fixtures/surface-target.ts";
+
+const latch = () => { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; };
+function context() {
+  let live = true;
+  const denial = new Error("original desktop round revoked");
+  const control: HostSurfaceContext = { session_id: "same-session", beforeEffect() { control.assertCurrent(); }, assertCurrent() { if (!live) throw denial; } };
+  return { control, denial, revoke() { live = false; } };
+}
+
+async function fixture(t: TestContext, document?: (home: string) => string) {
+  const f = await helperTransport(t), started = f.helper.ensure(); await f.connected; f.hello(); await started;
+  const settings = new ComputerSettings(f.home); settings.setEnabled(true);
+  const records = new ComputerRecords(f.home), desk = new ComputerDesk({ helper: f.helper, settings, records });
+  const surface = desk.driver(); t.after(async () => { await surface.close(); desk.close(); });
+  const app = desktopState({ bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 42, front_pid: 42, active: true, hidden: false,
+    window: { title: "Original document", frame: [100, 100, 500, 400], window_id: 7, document: document?.(f.home) ?? "/private/Original.txt" }, windows: [] });
+  f.respondWith((op, params) => {
+    if (op === "monitor") return { watching: params.on === true };
+    if (op === "app.open" || op === "app.state") return app;
+    if (op === "apps.running" || op === "apps.installed") return { apps: [app] };
+    if (op === "focused.field") return { name: "Original field", secure: false };
+    if (op === "document") return { path: app.window.document };
+    if (op === "observe.tree") return { window: app.window, nodes: [{ role: "AXButton", name: "Save", depth: 0, frame: [110, 110, 50, 30] }], truncated: false, menus: [] };
+    if (op === "observe.screenshot") return { png: Buffer.from("redacted original window").toString("base64"), included_pids: [42], password_fields: 0, masked: 0 };
+    if (op === "observe.ocr") return { lines: [] };
+    if (op.startsWith("input.")) return { done: true };
+    return {};
+  });
+  const open = async (original: ReturnType<typeof context>) => {
+    surface.describeRound!(original.control, { run_id: "run-original", project_id: "project", goal: "Edit original document" });
+    await performSurface(surface, { what: "app", app: app.bundle_id }, original.control);
+    const id = desk.state().record_id; assert.ok(id); return id;
+  };
+  return { ...f, desk, records, surface, settings, app, open,
+    inputs: () => f.frames.filter(frame => frame.op.startsWith("input.") || frame.op === "app.open" || frame.op === "file.give") };
+}
+
+test("native partial fact on unavailable presence reaches the desktop surface caller", {timeout:15000}, async t=>{
+ const f=await fixture(t), original=context(); await f.open(original);
+ for(const [code,partial] of [["presence.unavailable",false],["presence.unavailable",true],["window.changed",true]] as const) {
+  const held=f.holdNext("input.key");
+  const promise=performSurface(f.surface,{what:"key",keys:["Enter"]},original.control).catch(e=>e);
+  await held.reached; held.reject(code,"simulated helper receipt",partial);
+  const err=await promise; assert.ok(isHostSurfaceRefusal(err));
+  t.diagnostic(JSON.stringify({code,nativePartial:partial,surfacePartial:err.partial,surfaceReason:err.refusal}));
+  assert.equal(err.partial,code==="window.changed");
+ }
+});

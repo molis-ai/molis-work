@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+SQLite 与 SDK 重开后逐字相同 [400,401,1501]
+✔ 本人记忆正文超过旧规格的 400 字后能否逐字读回 (101.910417ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2529.391459

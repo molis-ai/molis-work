@@ -1,0 +1,54 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[
+  {
+    "source": "reported",
+    "receipt": "reported",
+    "explanation": false,
+    "today": {
+      "input": 42,
+      "output": 8,
+      "cached_input": 0,
+      "rounds": 1,
+      "unreported_rounds": 0
+    },
+    "work": {
+      "tokens": 50,
+      "rounds": 1,
+      "unreported_rounds": 0
+    }
+  },
+  {
+    "source": "estimated",
+    "receipt": "estimated",
+    "explanation": true,
+    "today": {
+      "input": 42,
+      "output": 8,
+      "cached_input": 0,
+      "rounds": 1,
+      "unreported_rounds": 0
+    },
+    "work": {
+      "tokens": 50,
+      "rounds": 1,
+      "unreported_rounds": 0
+    }
+  },
+  {
+    "source": "unknown",
+    "receipt": "unknown",
+    "explanation": true,
+    "today": {
+      "input": 0,
+      "output": 0,
+      "cached_input": 0,
+      "rounds": 1,
+      "unreported_rounds": 1
+    },
+    "work": {
+      "tokens": 0,
+      "rounds": 1,
+      "unreported_rounds": 1
+    }
+  }
+]

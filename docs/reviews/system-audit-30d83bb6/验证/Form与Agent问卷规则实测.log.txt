@@ -1,0 +1,28 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"size":199,"pageLabel":199,"ownerLabel":199,"runtime":[],"plugin":[]}
+{"size":200,"pageLabel":200,"ownerLabel":200,"runtime":[],"plugin":[]}
+{"size":201,"pageLabel":200,"ownerLabel":201,"runtime":["wrong-shape"],"plugin":[]}
+{"id":"due_date","form":"needs_input","pluginFlaw":false,"vendor":"accepted"}
+{"id":"dueDate","form":"form.invalid","pluginFlaw":true,"vendor":"accepted"}
+{"id":"repeat-count","form":"form.invalid","pluginFlaw":true,"vendor":"accepted"}
+{"id":"2nd","form":"form.invalid","pluginFlaw":true,"vendor":"accepted"}
+{"questions":["first","next","third","fourth"],"sameLabels":true,"responseIncludesOriginal":false,"second":"drafted"}
+✔ 对象选择到主人改名后的答案，两边的实际判定 (1.765958ms)
+✔ 真实 Form 追问路径和锁定 SDK 读取同一题的 ID (0.824917ms)
+✔ Form追问的同前缀选项与第五题 (0.378083ms)
+✔ AC-10-8: the receipt is the card's own status line, which never leaves the page, carrying the Host's words (1.085791ms)
+✔ AC-10-8: the card keeps its name while the receipt shows, because the title it is labelled by stays (0.276917ms)
+✔ AC-10-3: focus that was in the card comes back to the composer, without scrolling the thread (0.223417ms)
+✔ AC-10-3: focus that already fell to the page while the answer was sent comes back to the composer (0.198875ms)
+✔ AC-10-3: focus the person moved elsewhere while the answer was on its way stays where they put it (0.2325ms)
+✔ AC-10-3: once this is no longer the session on screen, focus that fell to the page is not pulled into its composer (0.205834ms)
+✔ S1 the plugin SDK's rules and the Agent runtime's give the same verdict, question by question, on every case (1.548417ms)
+✔ S1 a question set a plugin's model wrote is checked before anyone is asked it (0.389541ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 367.242625

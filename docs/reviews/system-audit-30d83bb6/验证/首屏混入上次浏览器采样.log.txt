@@ -1,0 +1,10 @@
+✔ a partial report with an older browser measurement retains and summarizes those older pages (438.975084ms)
+ℹ {"currentHttp":["arrival-empty/en","arrival-empty/zh"],"priorBrowserByteIdentical":true,"summary":"workbench-demo/en cold: total 40/1 | page-assets 100.0% | html 0/0 css 0/0 js 40/1 font 0/0 api 0/0 | dcl 40 fcp 40 load 40 ms | load average 1.0\nworkbench-demo/en warm: total 40/1 | page-assets 100.0% | html 0/0 css 0/0 js 40/1 font 0/0 api 0/0 | dcl 40 fcp 40 load 40 ms | load average 1.0"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 469.742667

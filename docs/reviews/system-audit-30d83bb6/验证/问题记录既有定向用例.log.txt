@@ -1,0 +1,24 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ ISSUE-14 ISSUE-15 drafts preserve six images and original words; concurrent confirmation creates exactly once (13.9395ms)
+✔ ISSUE-36 ISSUE-39 a capture always creates the draft's record and keeps the page the person reported (10.482541ms)
+✔ ISSUE-37 drafts left behind by a page that is gone never lock the person out: the oldest idle one makes room (30.398292ms)
+✔ ISSUE-38 discard takes back only a record nobody changed since it was made (7.263625ms)
+✔ RAC-1663 decision 91: a page draft's words are prepared and saved whole, however long; the page the browser reports keeps its bounds (11.273125ms)
+✔ ISSUE-03 ISSUE-04 store preserves original words, persists versions and allows local saves across connections (19.259792ms)
+✔ ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a deleted cursor row (8.610625ms)
+✔ RAC-1662 decision 91: an issue's title, description and image name are kept whole on create and update, however long; only a blank title is refused (15.430667ms)
+✔ Issues update and delete succeed without expected_version or with stale expected_version (6.035625ms)
+✔ ISSUE-50 a draft saved by hand while the model was answering is the result, never a second record (16.531792ms)
+✔ ISSUE-51 suggesting a name for a saved record's edit writes nothing (7.308084ms)
+✔ RAC-1664 decision 91: structured titles and questions keep every line, and the person's words go to the model whole, however long (6.766875ms)
+✔ F-plugins-rest-w2-11: concurrent name calls share one model invocation and an active naming draft is not evicted by 8 newer drafts (5.953125ms)
+✔ Issue personal records transfer with identity, image data and editor CAS (18.225791ms)
+✔ large Issue images remain exact portable content for the attachment transport (18.82875ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7361.445625

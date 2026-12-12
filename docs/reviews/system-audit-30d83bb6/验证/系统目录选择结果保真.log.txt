@@ -1,0 +1,7 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"name":"排期","slash":false,"status":"picked","observed":"排期","matches":true}
+{"name":"排期","slash":true,"status":"picked","observed":"排期","matches":true}
+{"name":"排期 ","slash":false,"status":"picked","observed":"排期","matches":false}
+{"name":"排期 ","slash":true,"status":"picked","observed":"排期 ","matches":true}
+{"name":"排期\n十二月","slash":false,"status":"unavailable","matches":false}
+{"name":"排期\n十二月","slash":true,"status":"unavailable","matches":false}

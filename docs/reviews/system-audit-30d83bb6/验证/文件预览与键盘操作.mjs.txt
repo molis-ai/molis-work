@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const root=process.cwd();
+const uri=p=>pathToFileURL(join(root,p)).href;
+const {ChromeHarness}=await import(uri('packages/test-kit/dist/browser/index.js'));
+const {renderFilePreviewHtml,FILE_PREVIEW_CLIENT_SCRIPT}=await import(uri('packages/design-system/dist/file-preview.js'));
+const file=(type,data)=>({title:'sample',media_type:type,encoding:'utf8',data,truncated:false});
+const prim={escape:s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),text:k=>k};
+const mkPreview=new Function(FILE_PREVIEW_CLIENT_SCRIPT+';return renderFilePreview;')();
+const browser=await ChromeHarness.start(mkdtempSync(join(process.env.MOLIS_WORK_HOME,'focus-')),{startTimeoutMs:12000});
+if(!browser)throw Error('test Chrome missing');
+try{
+ const page=await browser.page();
+ const fixture=join(process.env.MOLIS_WORK_HOME,'preview-focus.html');
+ writeFileSync(fixture,'<!doctype html><html lang="ja"><body data-audit="ready"><button id="before">before</button><div role="tablist"><span id="first-holder"><button role="tab" aria-selected="true" id="one">one</button></span><button role="tab" id="two">two</button></div><button id="after">after</button><div id="log" style="height:100px;overflow:auto"><div style="height:600px"></div><input id="draft" value="abc"></div></body></html>');
+ await page.command('Page.navigate',{url:pathToFileURL(fixture).href});await page.wait("document.body?.dataset.audit === 'ready'");
+ for(const bundle of ['roving-focus-client','scroll-follow-client'])await page.evaluate(readFileSync(join(root,'packages/design-system/dist/'+bundle+'.js'),'utf8'));
+ await page.evaluate("window.frameBarrier=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+ const press=async(key,vc)=>{for(const type of ['keyDown','keyUp'])await page.command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:vc,nativeVirtualKeyCode:vc});};
+ const nextTab=async()=>{await page.evaluate("document.querySelector('#before').focus()");await press('Tab',9);return page.evaluate("document.activeElement.id");};
+ const original=await nextTab();
+ await page.evaluate("document.querySelector('#before').focus();document.querySelector('#first-holder').inert=true;window.frameBarrier()");
+ const inert=await nextTab();
+ await page.evaluate("document.querySelector('#before').focus();document.querySelector('#first-holder').hidden=true;window.frameBarrier()");
+ const hidden=await nextTab();
+ const earlier=await page.evaluate("(()=>{const scroller=document.querySelector('#log'),f=document.querySelector('#draft');scroller.scrollTop=scroller.scrollHeight;window.owner=window.molisFollow(scroller);window.owner.resume();f.focus({preventScroll:true});f.setSelectionRange(3,3);return [scroller.scrollTop,window.owner.state,f.selectionStart]})()");
+ await press('Home',36);
+ const later=await page.evaluate("(()=>{const s=document.querySelector('#log'),f=document.querySelector('#draft');return [s.scrollTop,window.owner.state,f.selectionStart]})()");
+ const md='Example: `**draft**` and **emphasis**.';
+ const markdown=renderFilePreviewHtml(file('text/markdown',md),prim);
+ const readText=await page.evaluate('(()=>{const n=document.createElement("section");n.innerHTML='+JSON.stringify(markdown)+';return [n.querySelector("code")?.textContent,n.textContent];})()');
+ const csv={};
+ for(const [key,data] of Object.entries({quoted:'col\n""',delimited:'col1,col2\n,',pastCap:['col1,col2',...Array(500).fill('a,b'),','].join('\n'),pastCapWithLf:['col1,col2',...Array(500).fill('a,b'),',',''].join('\n')})){
+  const f=file('text/csv',data),ssr=renderFilePreviewHtml(f,prim);assert.equal(mkPreview(f,prim),ssr);csv[key]={rows:(ssr.match(/<tr>/g)||[]).length-1,omitted:Number(ssr.match(/data-omitted-rows="(\d+)"/)?.[1]||0)};
+ }
+ assert.deepEqual([original,inert,hidden],['one','after','two']);assert.deepEqual([earlier[1],later[1],later[2]],['following','detached',0]);assert.equal(earlier[0],later[0]);assert.equal(readText[0],'draft');
+ assert.deepEqual(csv,{quoted:{rows:0,omitted:0},delimited:{rows:1,omitted:0},pastCap:{rows:500,omitted:0},pastCapWithLf:{rows:500,omitted:1}});
+ console.log(JSON.stringify({tab:{original,inert,hidden},follow:{before:earlier,after:later},readText,csv}));
+}finally{await browser.close();}

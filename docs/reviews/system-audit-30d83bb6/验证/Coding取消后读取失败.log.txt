@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"scenario":"normal","remoteWaitStillExists":false,"queuedTextKept":false,"controlCalls":0}
+{"scenario":"read-back-fails","remoteWaitStillExists":true,"queuedTextKept":false,"controlCalls":0}
+{"scenario":"read-back-works","remoteWaitStillExists":false,"queuedTextKept":false,"controlCalls":1}

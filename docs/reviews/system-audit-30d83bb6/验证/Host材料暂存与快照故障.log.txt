@@ -1,0 +1,8 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"case":"stage-text-after-partial-write","heldBytes":61,"actualBytes":10,"expectedTailPresent":false,"digestMatchesContent":false,"freshMatches":true}
+{"case":"onboarding-session-list","available":40,"files":40,"notice":null,"listCalls":[["list",0,40]],"unreadKeyPresent":false}
+{"case":"onboarding-session-list","available":41,"files":40,"notice":null,"listCalls":[["list",0,40]],"unreadKeyPresent":false}
+{"case":"kit-round-trip","rows":290,"charactersPerRow":19500,"bytes":16993608,"cap":16777216,"code":"actions.input_too_large","singleControlRows":1}
+{"case":"onboarding-reordered-after-retry","stop":1,"first":["A.md","B.md","C.md"],"next":["X.md","A.md","B.md"],"used":["A.md","A.md","B.md"],"issues":[]}
+{"case":"restore-after-publish-failure","after":["snapshot-a.txt",null],"kept":["last-edit-a.txt","last-edit-z.txt"],"ordinaryRetry":"restored","retried":["snapshot-a.txt","snapshot-z.txt"]}
+{"case":"history-across-projects-pure-source-expression","latestAvailable":"fresh-early-scope","returned":100,"latestPresent":false,"firstReturned":{"id":"old-0","at":"2026-10-10T10:00:00Z"}}

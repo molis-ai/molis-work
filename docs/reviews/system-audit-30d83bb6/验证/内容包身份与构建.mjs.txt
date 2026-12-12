@@ -1,0 +1,21 @@
+import {mkdtemp,mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const {packBundledContent,packSystemPack}=await import(pathToFileURL(resolve('tooling/plugin-cli/src/pack-bundled.ts')));
+const root=await mkdtemp(join(process.env.MOLIS_WORK_HOME,'contents-'));
+const id='f39b5ff3-6c0c-4a3c-b092-59ec1d4efbe3',unique='3200925d-6724-4c34-8570-b8876a214ade';
+for(const system of [false,true]){
+ const mode=system?'system':'bundled',out=join(root,mode,'output'),pack=system?packSystemPack:packBundledContent;
+ for(const [folder,uuid] of [['alpha',id],['beta',id],['gamma',unique]]){
+  const src=join(root,mode,folder),skills=join(src,'skills','ordinary-method');
+  await mkdir(skills,{recursive:true});
+  await writeFile(join(src,'pack-content.json'),JSON.stringify({plugin_uuid:uuid,name:folder,summary:'fixture',publisher_id:'molis-work',...(system?{system:{default_state:'auto'}}:{})}));
+  await writeFile(join(skills,'SKILL.md'),'---\nname: ordinary-method\ndescription: Read an ordinary document on request\napplies_to: assistant\n---\n\nRead the material for '+folder+'.\n');
+  await pack(src,out);
+ }
+ const files=await readdir(out);
+ const extract=async uuid=>{const p=JSON.parse(await readFile(join(out,uuid+'.json'),'utf8'));return p.payload?.manifest.name??p.manifest.name;};
+ assert.equal(files.length,2); assert.equal(await extract(id),'beta');assert.equal(await extract(unique),'gamma');
+ console.log(mode,'同 UUID 的两个不同目录均成功，留下的包',await extract(id),'；不同 UUID 对照',await extract(unique),'；最终文件数',files.length);
+}

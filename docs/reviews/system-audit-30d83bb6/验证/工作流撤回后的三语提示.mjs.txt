@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const imp=p=>import(pathToFileURL(resolve(p)));
+const {installTextForTest}=await imp("packages/plugin-sdk/dist/ui.js");
+const {shippedPagePack}=await imp("tests/fixtures/page-text-packs.ts");
+const {createWorkflowContentPorts}=await imp("plugins/native/workflows/dist/index.js");
+const {defineWorkflowContentActions}=await imp("packages/contracts/dist/platform/actions.js");
+const defs=defineWorkflowContentActions({id:"books",title:"资料",icon:"file",subject_kind:"book",read_permissions:[],write_permissions:[]});
+const views=Object.values(defs).map(d=>({...d,availability:{available:true},provider:{provider_id:"installed.books",title:"资料"}}));
+const saved=(await createWorkflowContentPorts({discover:async()=>views}).resolveStation({plugin:"books",station_id:"original"})).content;console.log(JSON.stringify(saved));
+for(const locale of ["zh","en","ja"]){
+ const restore=installTextForTest({locale,packs:["workbench","workflows"].map(n=>shippedPagePack(n,locale))});
+ try{const items=views.filter(d=>d.action.workflow_content.role!=="read");let caught;
+ try{await createWorkflowContentPorts({discover:async()=>items}).resolveStation({plugin:"books",station_id:"original",content:saved})}catch(e){caught=e}assert.equal(caught.code,"workflows.unavailable");console.log(locale,caught.message);assert.ok(caught.message.includes("{version}"));}finally{restore()}
+}

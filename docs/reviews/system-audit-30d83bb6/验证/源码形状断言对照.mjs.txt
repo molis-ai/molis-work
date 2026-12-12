@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const load = path => import(pathToFileURL(resolve(path)));
+const ts = createRequire(resolve("package.json"))("typescript");
+const {FUNCTIONS_CLIENT_FACTORY_SCRIPT: original} = await load("apps/workbench/dist/judgment-rules/client.js");
+const scopedStart = "const loadList = async (opts = {}) => {";
+const scopedEnd = "const draftBody";
+const scoped = source => source.slice(source.indexOf(scopedStart), source.indexOf(scopedEnd, source.indexOf(scopedStart)));
+const base = scoped(original);
+assert.ok(base.includes("fillEditor("));
+const spaced = original.replace(base, base.replaceAll("fillEditor(", "fillEditor ("));
+function tokens(source) {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, source);
+  const values = [];
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) values.push([token,scanner.getTokenText()]);
+  return values;
+}
+assert.deepEqual(tokens(spaced), tokens(original));
+assert.doesNotThrow(() => Function("return ("+spaced+")"));
+const count = source => [...scoped(source).matchAll(/fillEditor\(/g)].length;
+assert.equal(count(original),1);
+assert.equal(count(spaced),0);
+console.log(JSON.stringify({sameJavaScriptTokens:true,originalCount:count(original),spaceBeforeCallCount:count(spaced)}));

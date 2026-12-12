@@ -1,0 +1,9 @@
+import {resolveUiEnvironment} from '<AUDIT_TREE>/packages/plugin-sdk/dist/ui/environment.js';
+import assert from 'node:assert/strict';
+for (const tag of ['sr-Latn-RS','sr-Cyrl-RS']){
+ const {locale}=resolveUiEnvironment({spec:{id:'s',revision:1},skin:{id:'k',revision:1,recommended_font:{id:'f',revision:1}},locale:{tag,source:'explicit'}});
+ const format=t=>new Intl.DateTimeFormat(t,{month:'long',timeZone:'UTC'}).format(new Date('2020-02-01T00:00:00Z'));
+ const original=format(tag),fromContract=format(locale.formatting);
+ console.log(JSON.stringify({tag:locale.tag,formatting:locale.formatting,original,fromContract}));
+ assert.equal(original===fromContract,tag==='sr-Cyrl-RS');
+}

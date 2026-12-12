@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';import{resolve}from'node:path';import{pathToFileURL}from'node:url';
+const mod=await import(pathToFileURL(resolve('apps/workbench/src/scripts/client/assistant-side-context.ts')));
+globalThis.document={documentElement:{lang:'ja'},addEventListener(){}};globalThis.window={};globalThis.t={text:k=>k};
+class N{constructor(tag='',cls='',text=''){Object.assign(this,{tag,cls,text,dataset:{},kids:[],actions:[],classList:{add(){}}})}append(...ns){this.kids.push(...ns)}setAttribute(){}addEventListener(k,cb){if(k==='click')this.actions.push(cb)}get children(){return this.kids}all(){return[this,...this.kids.flatMap(n=>n instanceof N?n.all():[])]}}
+const el=(...x)=>new N(...x);const group=(name,sub)=>{const box=el('group','',name);box.append(sub);return box};
+const env=el(),tools=el(),requests=[],resolves=[];const scope=(id)=>({work_id:id,revision:1,state:'ready'});
+const around=eval(mod.ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT)({environmentBlock:()=>env,toolsBlock:()=>tools,keepFocus:(n,fn)=>fn(),api:path=>new Promise(r=>{requests.push(path);resolves.push(r)}),el,card:i=>el('card','',i.title),group,stack:items=>{const n=el();n.append(...items);return n},paintBlock:(where,t,i,content)=>where.kids=content?[content]:[]});
+const reply=id=>({environment:{scope:{kind:'project',title:'project-'+id}},connections:[{title:'account-'+id,state:'connected',tools:'callable'}],tools:{callable:[],unavailable:[]}});
+around.paint(scope('A'));around.paint(scope('B'));assert.equal(env.kids.length,0);resolves[0](reply('A'));await new Promise(setImmediate);
+const late=env.all().map(x=>x.text).filter(Boolean),lateTools=tools.all().map(x=>x.text);assert.ok(late.includes('project-A'));assert.ok(lateTools.includes('account-A'));assert.equal(requests.length,1);
+around.paint(scope('B'));resolves[1](reply('B'));await new Promise(setImmediate);assert.ok(env.all().some(x=>x.text==='project-B'));
+const opened=[];const mats=['one','two'].map((id,i)=>({kind:'file',material_id:id,title:'budget.txt',text:['A','B'][i]}));const node=el();const box=eval(mod.ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT)({el,readText:k=>k,group,kinds:{file:'file'},tile:()=>el(),glyph:()=>el(),block:()=>node,current:()=>({work:{work_id:'w'},rounds:[{run_id:'r',started_at:'2026-01-01',materials:mats}],objects:[]}),pending:()=>[],keepFocus:(n,fn)=>fn(),sidePanelHere:()=>true,sideAct:()=>el(),readBack:m=>()=>opened.push(m.text),paintBlock:(n,t,i,c)=>n.kids=[c]});
+box.paint();const tiles=node.all().filter(x=>x.tag==='button'&&x.text==='budget.txt');for(const t of tiles)for(const fn of t.actions)fn();assert.deepEqual(opened,['B']);
+mats[0].title='budget-draft.txt';box.paint();const names=node.all().filter(x=>x.tag==='button').map(x=>x.text);assert.ok(names.includes('budget-draft.txt')&&names.includes('budget.txt'));
+console.log(JSON.stringify({currentWork:'B',late,staleAccount:lateTools.includes('account-A'),requests,distinctSameTitle:tiles.length,opened,distinctNames:names}));

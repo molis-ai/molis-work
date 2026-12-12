@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+serve --state DIR --config FILE --host-home DIR [--host-url http://127.0.0.1:4173] [--port 4187]
+For LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE
+members --state DIR
+restore --bundle FILE --destination DIR
+read-assets --destination DIR --project SOURCE_PROJECT_ID
+serve --state DIR --config FILE --host-home DIR [--host-url http://127.0.0.1:4173] [--port 4187]
+For LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE
+members --state DIR
+restore --bundle FILE --destination DIR
+read-assets --destination DIR --project SOURCE_PROJECT_ID
+空命令 done 拼错的子命令 done stdout 上保留的额外 error 监听器 2
+显式 --help 结果 ERR_PARSE_ARGS_UNKNOWN_OPTION
+无效配置三次，已留下 owner.json true 持久成员数 1 当下仍开着的数据库描述符 3

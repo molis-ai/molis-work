@@ -1,0 +1,23 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const filename=resolve('tests/input-receipts-client.test.ts');
+const raw=readFileSync(filename,'utf8');
+const harness=raw.slice(0,raw.indexOf('test("RCPT-311')).replace('from "./fixtures/page-text.js"','from "'+pathToFileURL(resolve('tests/fixtures/page-text.ts')).href+'"').replace('from "@molis-ai/molis-work-design-system"','from "'+import.meta.resolve('@molis-ai/molis-work-design-system',pathToFileURL(filename).href)+'"');
+const block=raw.slice(raw.indexOf('test("RCPT-312, RC-15:'),raw.indexOf('test("RCPT-312, RC-15, D28:'));
+const twice=process.argv.includes('--twice');
+const runner=twice?'INPUT_RECEIPTS_CLIENT_SCRIPT.replace(/window\\.molisAnnounce\\?\\.\\(pending\\.join\\(readText\\("common\\.punctuation\\.semicolon"\\)\\)\\);/, old => old+old)':'INPUT_RECEIPTS_CLIENT_SCRIPT';
+const observed=harness.replace('let last: string | undefined;', 'let last: string | undefined; const all: string[] = [];').replace('last = text;', 'last = text; all.push(text); console.log(JSON.stringify({ callback: text, count: all.length }));').replace('return { ui, body, said };','return { ui, body, said, all };').replace('${INPUT_RECEIPTS_CLIENT_SCRIPT}', '${'+runner+'}');
+const unicode=`
+test('读回执链接标题是否保留跨边界人物图标', () => {
+ const {ui}=receipts();
+ const value='今日工作交接记录第十一🧑任务';
+ assert.equal(Array.from(value.slice(0,value.indexOf('🧑'))).length,11);
+ const turn={turn_id:'t',kind:'user',text:value,steer:{id:'s',state:'read'}};
+ ui.line(here,turn,{run_id:'r'});
+ const label=ui.link(here,'s')!.text;
+ const expected='关于补充「今日工作交接记录第十一🧑…」';
+ console.log(JSON.stringify({title:value,label,expected,wellFormed:label.isWellFormed()}));
+ assert.equal(label,expected);
+});`;
+writeFileSync('<TMPDIR>/mwa-rootcasesfinish-receipt-'+(twice?'double':'single')+'.test.mts',observed+block+(twice?'':unicode));

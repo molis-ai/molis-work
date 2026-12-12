@@ -1,0 +1,53 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ two processes sharing a Home keep each other's records, and a repeat rewrites only the last line (2.299833ms)
+✔ B-06 the last line is read from the end of the file, however long it is: a repeat after another process wrote it still folds into it (2.305583ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2102.27825
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+node:internal/modules/esm/resolve:310
+  return new ERR_PACKAGE_PATH_NOT_EXPORTED(
+         ^
+
+Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: No "exports" main defined in <AUDIT_TREE>/node_modules/@molis-ai/molis-work-app-workbench/package.json
+    at exportsNotFound (node:internal/modules/esm/resolve:310:10)
+    at packageExportsResolve (node:internal/modules/esm/resolve:601:13)
+    at resolveExports (node:internal/modules/cjs/loader:685:36)
+    at Module._findPath (node:internal/modules/cjs/loader:752:31)
+    at node:internal/modules/cjs/loader:1461:27
+    at j._resolveFilename (file://<AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-loq3nxmB.mjs:2:17957)
+    at nextResolveSimple (<AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-CeSc3Ioe.cjs:10:1006)
+    at <AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-CeSc3Ioe.cjs:9:4959
+    at <AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-CeSc3Ioe.cjs:9:4261
+    at resolveTsPaths (<AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-CeSc3Ioe.cjs:10:759) {
+  code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+}
+
+Node.js v24.15.0
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+三行：固定用例中所有断言均通过
+遗漏待处理行：固定用例中所有断言均通过
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+三行：固定用例中所有断言均通过
+遗漏待处理行：固定用例中所有断言均通过
+计算器用 OCR 读出结果：原案例 3 步通过；零步骤同样判为完成
+Mail 添加附件（sheet）：原案例 3 步通过；零步骤同样判为完成
+Electron 稀疏树走 OCR：原案例 3 步通过；零步骤同样判为完成
+画布应用走 OCR：原案例 3 步通过；零步骤同样判为完成
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ two processes sharing a Home keep each other's records, and a repeat rewrites only the last line (2.624833ms)
+✔ B-06 the last line is read from the end of the file, however long it is: a repeat after another process wrote it still folds into it (2.898583ms)
+✔ current decisions precede collapsed history without hiding execution failures (1.886417ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2467.336542

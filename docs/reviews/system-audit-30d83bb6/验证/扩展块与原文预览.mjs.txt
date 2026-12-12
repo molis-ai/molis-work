@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+const imp=p=>import(pathToFileURL(join(process.cwd(),p)));
+const {fixture}=await imp('tests/fixtures/pages-action-host.ts');
+const {pagesActions}=await imp('plugins/native/pages/dist/index.js');
+const {nodeFromUnknown}=await imp('plugins/native/pages/dist/schema.js');
+const paragraph=t=>({type:'paragraph',content:[{type:'text',text:t}]});
+await fixture(async ({bound})=>{
+ for (const variant of ['known','extra']){
+ const children=[paragraph('开头原文'),paragraph('结尾原文')];
+ if(variant==='extra') children.splice(1,0,{type:'sheet_caption_future',content:[{type:'text',text:'图例'}]});
+ const {document:created}=await bound.invoke(pagesActions.create,{title:variant,body:{type:'doc',content:children}});
+ const {document}=await bound.invoke(pagesActions.get,{id:created.id});
+ const view=await bound.invoke(pagesActions.fileContent,{subject:{kind:'pages_document',id:created.id}});
+ assert.equal(document.body.content.length,children.length);
+ assert.ok(JSON.stringify(document.body).includes('开头原文'));assert.ok(JSON.stringify(document.body).includes('结尾原文'));
+ const decoded=nodeFromUnknown(document.body).textContent;
+ for(const t of ['开头原文','结尾原文']) {assert.equal(view.data.includes(t),variant==='known');assert.equal(decoded.includes(t),variant==='known');}
+ assert.equal(view.truncated,false);
+ console.log(JSON.stringify({variant,storedBlocks:document.body.content.length,filePreview:view.data,truncated:view.truncated,editorRead:decoded}));
+ }
+});
+

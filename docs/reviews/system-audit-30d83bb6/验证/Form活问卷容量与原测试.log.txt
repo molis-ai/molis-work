@@ -1,0 +1,30 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"count":32,"status":"done","calls":33,"stored":["Where shall we meet?"]}
+✔ 在32份未作答问卷中提交第一份 (16.3955ms)
+{"count":33,"status":"form.invalid","calls":33,"stored":[]}
+✔ 在33份未作答问卷中提交第一份 (13.377ms)
+✔ AC-09 AC-26 a request that does not say enough is asked about first, in questions the shared card draws (10.704416ms)
+✔ AC-09 AC-26 the answer is checked against the questions asked, each field on its own, and then drafting goes on with it (7.450333ms)
+✔ AC-26 access that ends after the questions are written: the call still reports them, and the answered set cannot write them twice (5.992875ms)
+✔ AC-26 B-F1 a form changed while the person answered still gets the questions, on its latest version; a made-up interaction is refused (6.504708ms)
+✔ AC-26 BP form drafted questions kept: a second follow-up after an answer is shown like the first, and earlier answers go along (5.077417ms)
+✔ hardcoding-remediation B2 the call asks for the reply's structure, and an answer that fits it drives the result (4.540625ms)
+✔ AC-26 BP form drafted questions kept: a reply with nothing Form can hold writes nothing (23.481959ms)
+✔ P1-07 an answer outside the schema (json_invalid) keeps its raw text as an editable draft instead of discarding paid AI output (4.684542ms)
+✔ hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept (4.128917ms)
+✔ BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish (4.236875ms)
+✔ LOGIC-05 questions the form cannot store leave the answers in place, so the same card can be sent again (4.322625ms)
+✔ LOGIC-05 a failed save keeps the answers until the questions are actually stored (4.503542ms)
+✔ AC-26 「AI 生成题目」 is a well-formed metered model action that waits for the model off the project's queue (0.138458ms)
+✔ RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode characters and past it (4.677917ms)
+✔ RAC-1699 the questions it asks first are cut in whole characters: a prompt to 300, a label to 120, an option's description to the 300 UTF-16 units the question rules count (4.327708ms)
+✔ B-F1 a drafted question's title and option labels are kept whole, however long, and any number of options is kept (4.47ms)
+✔ RAC-1851 B-F1: the reason it gives for asking first is kept whole, however long (4.572542ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2144.156458

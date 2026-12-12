@@ -1,0 +1,14 @@
+source_lists 77 source_references 271 missing_paths 2
+specs/backlog/BL-evaluation-read-cost.md 63:61
+specs/plugin-frame-desktop-load/spec.md 01:72
+bd4516a32f fix: close BL-647/531/690/938/evaluation-read-cost/context-ledger-initialize-schema (#2934)
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ PWA-51 OCL-14: evaluation reads a work larger than the 500-record page instead of truncating it (98.493833ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1757.891375

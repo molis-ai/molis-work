@@ -1,0 +1,19 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ BL-side-browser-stale-frame-after-resize: two panels attaching at once start one screencast, and a resize restarts it at the new size (3.51875ms)
+✔ America/Los_Angeles: Jelly's "today" is the computer's date, and the series window rolls at its next midnight (2.949333ms)
+✔ Asia/Shanghai: Jelly's "today" is the computer's date, and the series window rolls at its next midnight (0.3145ms)
+✔ the calendar week starts on the UI language's first day: Sunday for en-US and ja, Monday for zh-CN (1.226542ms)
+✔ RAC-2739/RAC-2740 materials, title and requirements far past the old budget reach the model and the document whole (56.134125ms)
+✔ RAC-2739/RAC-2740 materials one document cannot hold are refused with the reason, before the model is asked (8.310708ms)
+▶ RAC-2163 a name of millions of characters is cut without spreading more than 400 units
+  ✔ page (1.162ms)
+  ✔ link (2.458375ms)
+✔ RAC-2163 a name of millions of characters is cut without spreading more than 400 units (3.900542ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3540.277625

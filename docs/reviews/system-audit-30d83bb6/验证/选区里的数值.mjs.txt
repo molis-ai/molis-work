@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const load=p=>import(pathToFileURL(resolve(p)));
+const {prepareGoalsFragmentOffers}=await load("plugins/native/goals/dist/fragment-offers.js");
+const {LocalProjectDatabase}=await load("apps/local-host/dist/index.js");
+const {GoalProjectApplication}=await load("tests/fixtures/goal-application.ts");
+test("ordinary leading decimals and negative numbers in the selected plan lose their sign or integer when the proposed steps are saved",t=>{
+  const home=mkdtempSync(join(tmpdir(),"mwa-goals-fragment-")),file=join(home,"project.db");
+  let db=new LocalProjectDatabase(file),app=new GoalProjectApplication(db);
+  t.after(()=>{db.close();rmSync(home,{recursive:true,force:true});});
+  const project_id="board";app.initializeBoard({project_id,actor_id:"u",idempotency_key:"init"});
+  const source=["3.5 毫米线材下单","-5 °C 保存样本","1. 核对箱数"];
+  const fragment={object:{kind:"pages_document",id:"sample",version:1,title:"QA"},granularity:"blocks",targets:source.map(text=>({kind:"text_range",role:"paragraph",text}))};
+  const proposal=prepareGoalsFragmentOffers({request_id:"example",fragment},{cursor:()=>null}).find(x=>x.offer_id==="breakdown");
+  const expected=["5 毫米线材下单","5 °C 保存样本","核对箱数"];
+  assert.deepEqual(proposal.input.items.map(item=>item.payload.title),expected);
+  const saved=app.goalTreeSubmission.submitGoalTreeProposal({...proposal.input,project_id,actor_id:"person"});
+  db.close();db=new LocalProjectDatabase(file);app=new GoalProjectApplication(db);
+  const read=app.goalTree.listGoalTreeProposals({project_id,proposal_id:saved.proposal.proposal_id}).proposals[0];
+  assert.deepEqual(read.items.map(item=>item.payload.title),expected);
+  assert.deepEqual(read.narrative.main_path,expected);assert.equal(read.state,"pending");
+  console.log(JSON.stringify({source,prepared:expected,afterReopen:read.narrative.main_path,proposalState:read.state}));
+});

@@ -1,0 +1,24 @@
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const code=readFileSync('apps/workbench/dist/account-client.js','utf8');
+class Element{
+ constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.listeners={};}
+ setAttribute(k,v){this.attrs[k]=v} removeAttribute(k){delete this.attrs[k]} hasAttribute(k){return k in this.attrs}
+ addEventListener(k,v){this.listeners[k]=v} append(...x){this.children.push(...x)} replaceChildren(...x){this.children=x}
+ closest(s){return s==='[data-unified-account-link]'?this:null}
+ querySelectorAll(s){return this.children.flatMap(x=>x instanceof Element?[...(s===x.tag||s==='[data-method]'&&x.dataset.method?[x]:[]),...x.querySelectorAll(s)]:[])}
+ querySelector(s){return this.querySelectorAll(s)[0]}
+ showModal(){this.open=true} focus(){}
+}
+async function open(methods){
+ const body=new Element('body'),document=new Element('document'); document.body=body;
+ document.createElement=t=>new Element(t);document.createTextNode=x=>x;
+ const requests=[];
+ const ctx={document,t:{text:k=>k},location:{href:'http://localhost/'},Element,URL,setInterval,clearInterval,setTimeout,clearTimeout,molisWorkRequest:async(path,options)=>{requests.push(path);return {data:path.endsWith('/session')?{state:'SIGNED_OUT'}:{methods}}}};
+ vm.runInNewContext(code,ctx);document.listeners.click({target:new Element('button'),preventDefault(){}});
+ await new Promise(r=>setImmediate(r));
+ const form=body.querySelector('form');
+ return {methods,visibleButtons:body.querySelectorAll('button').filter(b=>!b.hidden).map(b=>b.textContent),fields:form.querySelectorAll('input').map(x=>x.name),requests};
+}
+for(const methods of [['ACCOUNT_PASSWORD'],['GOOGLE'],[]]){const state=await open(methods);console.log(JSON.stringify(state));assert.deepEqual(state.fields,['address','password']);}

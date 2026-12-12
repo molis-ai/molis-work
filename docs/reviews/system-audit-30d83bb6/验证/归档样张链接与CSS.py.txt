@@ -1,0 +1,107 @@
+from pathlib import Path
+import re,os,json,subprocess
+from collections import Counter
+from html.parser import HTMLParser
+from urllib.parse import unquote,urlsplit
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+def allnames(scope):return subprocess.check_output(['git','ls-files','-z',scope]).decode().strip('\0').split('\0')
+design=allnames('docs/design')
+class Includes(HTMLParser):
+ def __init__(self,name):super().__init__();self.name=Path(name);self.deps=[]
+ def handle_starttag(self,tag,attrs):
+  a=dict(attrs);v=a.get('src') if tag=='script' else a.get('href') if tag=='link' and 'stylesheet' in a.get('rel','') else None
+  if v and not v.startswith(('/', '#')) and not urlsplit(v).scheme:
+   self.deps.append((str(self.name),self.getpos()[0],v,os.path.normpath(str(self.name.parent/unquote(urlsplit(v).path)))))
+allinc=[]
+for f in design:
+ if f.endswith('.html'):
+  r=Includes(f);r.feed(Path(f).read_text());allinc.extend(r.deps)
+bad=[r for r in allinc if '/archive/kit/' in r[-1] and not Path(r[-1]).is_file()]
+assert len(bad)==54 and len(set(r[0] for r in bad))==25
+assert all(Path('docs/design/kit',Path(r[-1]).name).is_file() for r in bad)
+print('静态 HTML 入口',sum(f.endswith('.html') for f in design),'归档 kit 失配',len(bad),'处，涉及',len({r[0] for r in bad}),'页')
+for item in bad:print('归档资源',*item)
+assert any(r[0].endswith('screen-polish/archive/bar.html') and r[-1]=='docs/design/kit/kit.js' and Path(r[-1]).is_file() for r in allinc)
+assert 'const escape = kit.escapeHtml' in Path('docs/design/archive/authorization-review/app.js').read_text()
+roots=[]
+for f in design:
+ if not f.endswith('.mjs'):continue
+ for i,l in enumerate(Path(f).read_text().splitlines(),1):
+  p=re.search(r"""const (root|repo) = (?:path\.)?resolve\(here,\s*["']([\./]+)["']\)""",l)
+  if p:
+   dest=os.path.normpath(str(Path(f).parent/p[2]))
+   roots.append((f,i,dest,Path(dest,'packages').is_dir()))
+for r in roots:print('构建/采集根',*r)
+assert ('docs/design/archive/project-arrival-flow/prototype/build.mjs',10,'docs',False) in roots
+assert ('docs/design/archive/intelligent-surfaces-forms/specimens/build.mjs',7,'docs',False) in roots
+assert ('docs/design/kit/build.mjs',20,'.',True) in roots
+assert '待用户确认' in Path('docs/design/README.md').read_text().splitlines()[21]
+assert '用户已拍板确认' in Path('docs/design/batch-37-workbench/README.md').read_text().splitlines()[2]
+ds=Path('specs/post-anticorruption-roadmap/reference/dependencies.md').read_text().splitlines()
+assert all('2288' in ds[i] and '交付' in ds[i] for i in (409,410))
+print('B37 索引/单页/依赖表状态并存')
+css=Path('docs/design/archive/unified-input/board.css').read_text()
+js=Path('docs/design/archive/unified-input/extract-board.mjs').read_text()
+assert '\n    0% {' in css and 'keptFrames.has(name)' in js
+node='''const fs=require("fs");const base=process.cwd()+"/node_modules/.pnpm/";const lib=fs.readdirSync(base).sort().find(n=>n.startsWith("postcss@"));const parse=require(base+lib+"/node_modules/postcss").parse;for(const f of process.argv.slice(1)){try{parse(fs.readFileSync(f,"utf8"),{from:f});console.log(f,"OK")}catch(e){console.log(f,e.line,e.column,e.reason)}}'''
+result=subprocess.check_output(['node','-e',node,'docs/design/archive/unified-input/board.css','docs/design/archive/unified-input/input.css','docs/design/kit/kit.css'],text=True)
+assert '593 3 Unexpected }' in result and result.count(' OK')==2
+print(result,end='')
+media=[f for f in design if f.endswith(('.png','.mp4'))]
+count=Counter()
+for n in media:
+ d=Path(n).read_bytes()[:12]
+ fmt='PNG' if d.startswith(b'\x89PNG') else 'JPEG' if d.startswith(b'\xff\xd8\xff') else 'MP4' if d[4:8]==b'ftyp' else '其他'
+ count[fmt]+=1
+assert len(media)==122 and count=={'JPEG':65,'PNG':54,'MP4':3}
+print('媒体文件头',dict(count))
+docslinks={}
+for section in ('archive','active'):
+ total=0
+ fixed=Counter()
+ for n in design:
+  if not n.endswith('.md') or (('/archive/' in n)!=(section=='archive')):continue
+  for i,line in enumerate(Path(n).read_text().splitlines(),1):
+   for link in re.findall(r'\[[^\]]*\]\(([^\s)]+)\)',line):
+    if not link.startswith('.'):continue
+    target=unquote(link.split('#')[0])
+    dest=os.path.normpath(str(Path(n).parent/target))
+    if '/specs/' not in '/'+dest and not target.startswith('../kit/'):continue
+    total+=1
+    if Path(dest).exists():continue
+    owner='specs/'+dest.split('specs/')[-1] if 'specs/' in dest else 'docs/design/kit/'+dest.split('/kit/')[-1]
+    assert Path(owner).is_file(),(n,i,dest,owner)
+    fixed[owner.split('/')[0]]+=1
+ docslinks[section]=(total,dict(fixed))
+print('Markdown 决策与共享件链接',docslinks)
+assert docslinks=={'archive':(173,{'specs':157,'docs':15}),'active':(53,{})}
+shots=Path('docs/design/archive/capability-pack/shots.mjs').read_text()
+probe=shots.split('const CHECK =',1)[1].split('const profile',1)[0]
+loop=shots.split('for (let i = 0; i < 60;',1)[1].split('const found =',1)[0]
+assert 'if (ready) break' in loop and 'throw ' not in loop and 'process.exit' not in loop and "problems.push" not in loop
+assert "(window.__errors || [])" in probe and '.kit-settings button' in probe and 'if (list &&' in probe and 'if (det &&' in probe and 'return out' in probe
+assert '.catch(() => false)' in loop and 'if (found.length) { problems.push' in shots and 'await page.screenshot' in shots and 'n += 1' in shots
+peer=Path('docs/design/archive/05-materials-directories/shots.mjs').read_text()
+assert 'await page.wait(`document.readyState' in peer and '!!document.querySelector("#app > *")' in peer
+print('截图 QA 源码：capability-pack 在未等到根元素后仍采集并计数，相邻材料样张等待 #app 子元素')
+taste=Path('docs/design/taste.md').read_text()
+assert '作为切片验收口径' in taste and '没有旧底栏插件条' in taste and '底栏 Dock / 插件切换器选插件' in taste
+chrome=Path('apps/workbench/src/immersive-shell.ts').read_text()
+assert 'data-plugin-picker-toggle' in chrome.split('export function renderImmersiveHeader(',1)[1].split('return',1)[0]
+sample=Path('docs/design/screen-polish/helm.js').read_text()
+assert '插件在左下角的账户条里，设置的左边。原型里没做这一页。' in sample
+print('品味验收：第32/39条冲突；产品头部包含插件切换器，底部定稿样张将插件账户入口与插件切换器分开')
+entry=Path('docs/design/archive/subagent-entry-59/app.js')
+broken=[]
+for lineno,row in enumerate(entry.read_text().splitlines(),1):
+ match=re.search(r"from ['\x22](\.\./[^'\x22]+)['\x22]",row)
+ if match:
+  dest=Path(os.path.normpath(str(entry.parent/match.group(1))))
+  if not dest.exists():broken.append((lineno,str(dest)))
+assert len(broken)==8 and all(dest.startswith('docs/') for _,dest in broken)
+app=Path('docs/design/folio-baseline/build.mjs').read_text()
+for stem in ('catalog-appearance-looks','catalog-appearance-styles','catalog-appearance'):
+ assert f'packages/design-system/dist/primitives/{stem}.js' in app
+ assert not Path(f'packages/design-system/src/primitives/{stem}.ts').exists()
+ assert Path(f'tooling/design-board/src/{stem}.ts').exists()
+print('59 号归档控制器有 8 个静态导入仍以 docs 为仓根；Folio 复刻依赖的 3 个样张模块已迁至 tooling/design-board')

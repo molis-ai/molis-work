@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';import {join,dirname} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const root=process.cwd(), sample=mkdtempSync(join(tmpdir(),'mwa-registry-'));
+mkdirSync(join(sample,'scripts'));
+for(const d of ['plugins','horizontal','apps','modules','packages','tooling']) symlinkSync(join(root,d),join(sample,d),'dir');
+const name='scripts/workspace-packages.mjs', original=readFileSync(name,'utf8');
+for(const path of original.matchAll(/from "(\.\/[\w-]+\.mjs)"/g)){const tail=path[1].slice(2);symlinkSync(join(root,'scripts',tail),join(sample,'scripts',tail));}
+writeFileSync(join(sample,name),original+'\nexport const fromManual = entry("horizontal/knowledge", "@molis-ai/molis-work-service-knowledge", "horizontal", "@molis-ai/molis-work-contracts/services/knowledge", "horizontal", "summary", "out of scope", "none", "production");\n');
+const lib=await import(pathToFileURL(join(sample,name)));
+const a=lib.fromManual,b=lib.WORKSPACE_PACKAGES.find(x=>x.path==='horizontal/knowledge');
+const shape=item=>({name:item.name,kind:item.kind,contract:item.contract,maturity:item.maturity??null,validation:lib.maturityWordError(item.path,item.maturity)??null});
+console.log(JSON.stringify({handbook:shape(a),registered:shape(b),sameOwner:a.owner.role===b.owner.role}));
+assert.notEqual(a.contract,b.contract);assert.equal(a.maturity,undefined);assert.equal(b.maturity,'production');
+

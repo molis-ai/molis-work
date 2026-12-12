@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const fromCheckout = p => pathToFileURL(resolve(p)).href;
+const { workflowsManifest } = await import(fromCheckout('plugins/native/workflows/dist/manifest.js'));
+const { parsePluginManifest } = await import(fromCheckout('packages/plugin-sdk/dist/manifest.js'));
+test('工作流程的现行清单与术语表所写身份在同一解析器的结果', () => {
+  assert.equal(parsePluginManifest(workflowsManifest).plugin_uuid, '738c293f-f4f6-4752-9526-2580d65c2ae4');
+  assert.throws(() => parsePluginManifest({...workflowsManifest, plugin_uuid:'io.molis.work.native.workflows'}));
+});

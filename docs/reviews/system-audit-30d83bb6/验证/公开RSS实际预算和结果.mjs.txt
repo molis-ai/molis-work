@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {LocalSqliteStorage,LOCAL_OPAQUE_BLOB_SCHEMA_SQL,createEvidenceContentStore} from '<AUDIT_TREE>/packages/storage/dist/index.js';
+import {createSourcePullRuntime,buildSourcePullIntent} from '<AUDIT_TREE>/apps/local-host/dist/index.js';
+import {listTestFeedSourceCatalog} from '<AUDIT_TREE>/tests/fixtures/feed-library.ts';
+const dir=process.env.MOLIS_WORK_HOME;
+const db=new LocalSqliteStorage(join(dir,'pull.sqlite'));db.db.exec(LOCAL_OPAQUE_BLOB_SCHEMA_SQL);
+const keys=new Map();const secrets={get:k=>keys.get(k)??null,put:(k,v)=>keys.set(k,v),delete:k=>keys.delete(k),createIfAbsent:(k,v)=>{if(keys.has(k))return false;keys.set(k,v);return true;},deleteIfPresent:k=>keys.delete(k),backend:()=>({kind:'aes-gcm-file',label:'isolated',masterKeyExternal:false,formatVersion:1})};
+const content=createEvidenceContentStore({rootDirectory:join(dir,'content'),secretStore:secrets});
+const entry=listTestFeedSourceCatalog()[0];
+let size=0; let fetches=0;
+const fetch=async()=>{fetches++;const items=Array.from({length:size},(_,i)=>'<item><guid>https://example.com/posts/'+i+'</guid><title>Article '+i+'</title><link>https://example.com/posts/'+i+'</link><description>Contents '+i+'</description></item>').join('');return new Response('<?xml version="1.0"?><rss version="2.0"><channel><title>Research</title><link>https://example.com/</link>'+items+'</channel></rss>',{status:200,headers:{'content-type':'application/rss+xml'}});};
+const runtime=createSourcePullRuntime({db:db.db,secretStore:secrets,content,fetch});
+try{
+ for(const [count,limits] of [[3,{}],[21,{}],[21,{max_items:21,deadline_ms:90000}],[1,{deadline_ms:999}],[1,{deadline_ms:1000}]]){
+  size=count;
+  const req=buildSourcePullIntent({kind:'public_feed',operation_id:crypto.randomUUID(),source_name:'Articles',definition_id:entry.id,...limits});
+  let r;try {r=await runtime.intelligenceCollect.executeExact(req);} catch(e){console.log(JSON.stringify({input:count,limits,threw:e.code??e.name,message:e.message,fetches}));continue;}
+  const b=r.budget;
+  console.log(JSON.stringify({input:count,limits,publicRequest:[req.budget.maxMaterials,req.budget.deadlineMs],returned:r.materials.length,outcome:r.outcome,requirementMet:r.requirementMet,warning:r.warnings,effective:b?.effective,stop:b?.stopReason,receipts:r.receipts.map(v=>[v.status,v.errorCode]),hashesReadable:r.materials.every(m=>content.has(m.contentRef)),fetches}));
+  if(count===3)assert.equal(r.materials.length,3);
+ }
+}finally{await runtime.shutdown();db.close();}

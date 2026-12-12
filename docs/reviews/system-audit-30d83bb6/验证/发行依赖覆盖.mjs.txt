@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdtemp, mkdir, writeFile, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {removedByOverrides, collectRuntimeDependencies} from "./apps/local-host/dist/installer/home-dependencies.js";
+
+const dir=await mkdtemp(path.join(tmpdir(),"mwa-yaml-"));
+const root=path.join(dir,"package.json");
+const parent="tiny-parent",child="excluded-child",pair=parent+">"+child;
+const metadata={name:"fixture",dependencies:{[parent]:"1.0.0"}};
+try {
+  await writeFile(root,JSON.stringify(metadata));
+  const mod=path.join(dir,"node_modules",parent); await mkdir(mod,{recursive:true});
+  await writeFile(path.join(mod,"package.json"),JSON.stringify({name:parent,version:"1.0.0",dependencies:{[child]:"1.0.0"}}));
+  for(const comment of [""," # same choice"]) {
+    const raw="overrides:\n  "+pair+": '-'"+comment+"\n";
+    await writeFile(path.join(dir,"pnpm-workspace.yaml"),raw);
+    const config=JSON.parse(execFileSync("ruby",["-ryaml","-rjson","-e","puts JSON.generate(YAML.safe_load(STDIN.read))"],{input:raw,encoding:"utf8"}));
+    assert.deepEqual(config,{overrides:{[pair]:"-"}});
+    const removed=await removedByOverrides(dir);
+    if(comment==="") assert.deepEqual((await collectRuntimeDependencies(root,metadata,removed)).map(d=>d.name),[parent]);
+    else await assert.rejects(collectRuntimeDependencies(root,metadata,removed),e=>e.code==="installer.source.asset_missing");
+    console.log("行尾注释",Boolean(comment),"YAML 取值",config.overrides[pair],"发行 owner 识别移除项",removed.has(pair), "收集结果",comment?"缺依赖":"通过");
+  }
+} finally {await rm(dir,{force:true,recursive:true});}
+

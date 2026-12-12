@@ -1,0 +1,8 @@
+set -eu
+cd '<AUDIT_TREE>'
+run_dir=$(mktemp -d <TMPDIR>/mwa-catalog-t0.XXXXXX)
+mkdir -p "$run_dir/home" "$run_dir/molis"
+export MOLIS_WORK_HOME="$run_dir/molis"
+for file in tests/integration-pagination.test.ts tests/feed-inbox-pages-loop.test.ts tests/catalog-connectors.test.ts; do
+  env HOME="$run_dir/home" PATH="<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin:$PATH" '<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node' scripts/run-tests.mjs '--test-name-pattern=all pages reach Signals|research adapter verifies|Notion search poll' "$file"
+done

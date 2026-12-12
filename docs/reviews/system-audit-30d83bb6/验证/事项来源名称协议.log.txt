@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[{"variation":"original","publicManifestProblems":[],"listed":true,"acceptsName":true},{"variation":"annotation","publicManifestProblems":[],"listed":true,"acceptsName":true},{"variation":"short-name","publicManifestProblems":[],"listed":true,"acceptsName":false}]

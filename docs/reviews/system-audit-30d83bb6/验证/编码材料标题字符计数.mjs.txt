@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const from = name => import(pathToFileURL(resolve(name)));
+const {codingProductHost} = await from("tests/fixtures/coding-product-host.ts");
+const {COMPOSER_PICK_OUTPUT_SCHEMA} = await from("packages/contracts/dist/platform/composer.js");
+const {assertActionInput} = await from("packages/kernel/dist/index.js");
+const {artifactSubjectId} = await from("packages/contracts/dist/modules/artifacts.js");
+test("fixed-version material labels admitted by the shared picker are stored by Coding", {timeout:60000}, async t=>{
+  const f=await codingProductHost(t,()=>{throw Error("no Coding model should run");});
+  const pid=f.project.project_id, base="/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", path="/api/platform/shelf/items";
+  const file=await f.call(pid,path,{filename:"meeting.md",bytes_base64:Buffer.from("普通会议纪要").toString("base64")});
+  assert.equal(file.status,200);
+  const endpoint=path+"/"+file.body.item.item_id+"/project-material";
+  const preview=await f.call(pid,endpoint);
+  const pin=await f.call(pid,endpoint,{expected_fingerprint:preview.body.fingerprint});
+  assert.equal(pin.status,200);
+  const version=pin.body.reference;
+  const ref={subject:{kind:"artifact",id:artifactSubjectId(version)},pin:{mode:"fixed",version}};
+  const created=await f.call(pid,base,{title:"周五复盘"});
+  assert.equal(created.status,200);
+  const session=base+"/"+created.body.session.session_id;
+  const cases=[["BMP1000","材".repeat(1000)],["astral1000","材".repeat(999)+"𠮷"],["BMP1001","材".repeat(1001)]];
+  const results=[];
+  for(const [sample,title] of cases){
+    const material={ref,title}; let picker=true;try{assertActionInput(COMPOSER_PICK_OUTPUT_SCHEMA,{items:[material]})}catch{picker=false;}
+    const result=await f.call(pid,session,{materials:[material]},undefined,"PATCH");
+    const after=await f.call(pid,session);
+    assert.equal(after.status,200);
+    const saved=after.body.materials?.[0]?.title;
+    const observed={sample,points:[...title].length,units:title.length,picker,status:result.status,persistedExact:saved===title,reason:result.body.error??null};
+    console.log(JSON.stringify(observed));results.push(observed);
+  }
+  assert.equal(f.requests.length,0);
+  assert.deepEqual(results.map(r=>[r.picker,r.status,r.persistedExact]),[[true,200,true],[true,200,true],[false,400,false]]);
+});

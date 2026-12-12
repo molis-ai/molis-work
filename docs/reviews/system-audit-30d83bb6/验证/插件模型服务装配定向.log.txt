@@ -1,0 +1,9 @@
+✔ services.model is for every plugin the Host runs itself on a platform that reaches a Home, each call held to what its action names: not for a platform without a Home; a sandboxed package gets the same client for its broker (119.282583ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2367.545167

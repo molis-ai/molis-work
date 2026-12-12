@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"n":50,"pages":1,"indexRows":50,"bodyRows":50,"distinct":50}
+{"n":100,"pages":2,"indexRows":200,"bodyRows":100,"distinct":100}
+{"n":200,"pages":4,"indexRows":800,"bodyRows":200,"distinct":200}
+✔ 分页读取全部可关联待办时逐次统计库返回的行数 (37.050166ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1680.850083

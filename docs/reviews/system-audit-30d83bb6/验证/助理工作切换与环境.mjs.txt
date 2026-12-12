@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const { ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT } = await import(pathToFileURL(resolve("apps/workbench/src/scripts/client/assistant-side-context.ts")));
+const factory = (0, eval)("(" + ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT + ")");
+globalThis.t = { text: key => key };
+const later = () => new Promise(r => setImmediate(r));
+const work = (id, revision) => ({ work_id: id, revision, state: "completed", executor: {kind:"assistant"} });
+const read = title => ({ environment:{scope:{kind:"project",title}}, connections:[], tools:{executor:"assistant",callable:[],unavailable:[]} });
+function fixture() {
+  const calls=[], requests=[], rows=[];
+  const side = {checkVisibility:()=>true};
+  const env={dataset:{},parentElement:side}, tools={dataset:{},parentElement:side};
+  const view=factory({environmentBlock:()=>env,toolsBlock:()=>tools,readText:k=>k,card:x=>x,
+    el:()=>({children:[],append(x){this.children.push(x)}}),stack:x=>x,group:(_,x)=>x,
+    keepFocus:(_,paint)=>paint(),paintBlock:(block,_title,_icon,contents)=>{ if (block===env) rows.push(contents?.[0]?.title ?? null) },
+    api:path=>{ const request=Promise.withResolvers(); calls.push(path);requests.push(request);return request.promise; }});
+  return {calls,requests,rows,view};
+}
+{
+  const {calls,requests,rows,view}=fixture();
+  view.paint(work("A",1)); view.paint(null); view.paint(work("B",1));
+  requests[0].resolve(read("校对 A")); await later();
+  console.log("选 B，A 返回；请求",calls,"环境末行",rows.at(-1));
+  assert.deepEqual(calls,["/works/A/surroundings"]); assert.equal(rows.at(-1),null);
+  view.paint(work("B",1));requests[1].resolve(read("翻译 B"));await later();
+  assert.equal(rows.at(-1),"翻译 B"); console.log("另一次重绘后",calls,rows.at(-1));
+}
+{
+  const {calls,requests,rows,view}=fixture();
+  view.paint(work("A",1)); view.paint(work("A",2));
+  requests[0].resolve(read("旧目录"));await later();
+  assert.deepEqual(calls,["/works/A/surroundings"]);assert.equal(rows.at(-1),"旧目录");
+  console.log("同工作已换 revision，旧响应仍重绘",rows.at(-1),calls);
+  view.paint(work("A",2));requests[1].resolve(read("新目录"));await later(); assert.equal(rows.at(-1),"新目录");
+  console.log("另一次重绘后",rows.at(-1));
+}

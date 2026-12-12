@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[{"kind":"full_pair","ascii":"{\\rtf1\\ansi\\uc1 {\\b A}\\par B\\u-10179?\\u-8570?C\\par}","text":"A\n\nB🚆C","warnings":[]},{"kind":"project_fixture","ascii":"{\\rtf1\\ansi {\\b A}\\par B\\u-10179?C\\par}","text":"A\n\nB\ud83dC","warnings":[]}]

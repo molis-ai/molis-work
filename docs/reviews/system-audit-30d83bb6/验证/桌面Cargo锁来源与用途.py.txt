@@ -1,0 +1,94 @@
+"""固定树锁与只读 Cargo 稀疏索引比对。树不变、无联网；对未缓存项不推定发布元数据。"""
+from pathlib import Path
+import json,tomllib,collections,csv,subprocess,re,hashlib,tarfile
+W=Path('<AUDIT_TREE>')
+P=Path('<TMPDIR>/mwa-workbenchwords')
+root=W/'apps/desktop/src-tauri';text=(root/'Cargo.lock').read_text()
+rows=tomllib.loads(text)['package'];manifest=tomllib.loads((root/'Cargo.toml').read_text())
+def k(r):return r['name']+'@'+r['version']
+def loc(name):
+ n=name.lower()
+ return ('1/'+n if len(n)==1 else '2/'+n if len(n)==2 else '3/'+n[0]+'/'+n if len(n)==3 else n[:2]+'/'+n[2:4]+'/'+n)
+cache_roots=[Path('<LOCAL_USER_DIR>/.cargo/registry'),Path('<TMPDIR>/mwa-rustdeps.UN6byoh2/cargo/registry')]
+srcs=[d for r in cache_roots for d in (r/'index').glob('*/.cache')]
+archives=[d for r in cache_roots for d in (r/'cache').glob('index.*')]
+published={}; proof={}; descriptions={}
+for r in rows:
+ key=k(r)
+ if 'source' not in r: continue
+ for d in srcs:
+  p=d/loc(r['name'])
+  if not p.is_file():continue
+  for part in p.read_bytes().split(b'\0'):
+   if part.startswith(b'{'):
+    item=json.loads(part)
+    if item['vers']==r['version'] and r['checksum']==item['cksum']:
+     published[key]=item;break
+  if key in published:break
+ for d in archives:
+  a=d/(r['name']+'-'+r['version']+'.crate')
+  if a.is_file():
+   if hashlib.sha256(a.read_bytes()).hexdigest()!=r['checksum']:raise ValueError(key+' digest drift')
+   proof[key]='归档哈希逐字节符合'
+   with tarfile.open(a) as tab:
+    stream=tab.extractfile(r['name']+'-'+r['version']+'/Cargo.toml')
+    descriptions[key]=' '.join(tomllib.loads(stream.read().decode())['package'].get('description','').split())
+   break
+rootkey='molis-work-desktop@0.1.0'
+direct=[]
+for sect,kind,target in [(manifest['dependencies'],'normal',None),(manifest['build-dependencies'],'build',None),(next(iter(manifest['target'].values()))['dependencies'],'normal','cfg(target_os = "macos")')]:
+ for name,v in sect.items():
+  v=v if isinstance(v,dict) else {'version':v}
+  direct.append(dict(name=name,req=v['version'],kind=kind,target=target,features=v.get('features',[]),optional=False,default_features=v.get('default-features',True)))
+published[rootkey]=dict(deps=direct,rust_version=manifest['package']['rust-version'],features={})
+idmap={k(r):r for r in rows}
+def child(raw):
+ n,*vs=raw.split();options=[k(r) for r in rows if r['name']==n and (not vs or r['version']==vs[0])]
+ assert len(options)==1;return options[0]
+edges=[(k(row),child(raw)) for row in rows for raw in row.get('dependencies',[])]
+wants=[]
+for a,b in edges:
+ candidates=[d for d in published.get(a,{}).get('deps',[]) if d.get('package',d['name'])==idmap[b]['name'] and d['kind']!='dev']
+ for index,d in enumerate(candidates): wants.append([a,b,d,idmap[b]['version']])
+nodejs="""const fs=require('node:fs');const sem=require(process.argv[1]);const d=JSON.parse(fs.readFileSync(0,'utf8'));console.log(JSON.stringify(d.map(([a,b,p,v])=>sem.satisfies(v,p.req.replaceAll(',',' '),{includePrerelease:true}))))"""
+matches=json.loads(subprocess.run(['node','-e',nodejs,str(W/'node_modules/.pnpm/semver@7.8.5/node_modules/semver')],input=json.dumps(wants),text=True,capture_output=True,check=True).stdout)
+exact=collections.defaultdict(list)
+for i,(a,b,d,v) in enumerate(wants):
+ if matches[i]: exact[(a,b)].append(d)
+def ed(d):
+ return '/'.join([d['kind'],d.get('target') or '各目标', d['req'], ('可选' if d['optional'] else '常规'),('默认特性' if d['default_features'] else '不启默认'),','.join(d['features']) or '—'])
+def write(name,head,items):
+ with Path(str(P)+name).open('w') as f:
+  z=csv.writer(f,delimiter='\t',lineterminator='\n');z.writerow(head);z.writerows(items)
+write('-cargo-edges.tsv',['引入者','被引入者','发布清单的全部匹配非开发边（声明不表明特性当次开启）'],[(a,b,' | '.join(ed(d) for d in exact[(a,b)]) or '缺本机精确版本发布元数据，锁仅给边') for a,b in edges])
+withsrc={k(r):r for r in rows if 'source' in r}
+allkeys={};line=1
+for block in text.split('[[package]]'):
+ if block.strip().startswith('name ='):
+  name=re.search('^name = "([^"]+)"',block,re.M)[1];version=re.search('^version = "([^"]+)"',block,re.M)[1];allkeys[name+'@'+version]=[line,line+block.count('\n')-1]
+ line+=block.count('\n')
+def children(a):return [b for x,b in edges if x==a]
+affinity={key:set() for key in idmap}
+for root_dep in children(rootkey):
+ seen=set();stack=[root_dep]
+ while stack:
+  b=stack.pop()
+  if b in seen:continue
+  seen.add(b);affinity[b].add(root_dep);stack.extend(children(b))
+byname={r['name']:[] for r in rows}
+for r in rows:byname[r['name']].append(r['version'])
+def caps(n):
+ override={'rustc-hash':'快速散列实现','bit-set':'基于位向量的集合','bit-vec':'紧凑的位向量','tracing':'结构化事件及诊断','tracing-core':'结构化诊断核心 API','displaydoc':'由文档注释生成 Display 实现','bumpalo':'区域分配器','combine':'组合式解析器','anyhow':'携带上下文的动态错误','fnv':'FNV 哈希实现','field-offset':'结构体字段偏移量','memoffset':'字段偏移量计算','log':'日志门面','uuid':'UUID 生成/表示','dyn-clone':'可克隆的 trait 对象'}
+ if n in override:return override[n]
+ for pattern,role in [
+  (r'^tauri-plugin-autostart$|^auto-launch$','登录启动与驻留设置'),(r'^tauri-build|^tauri-codegen|^tauri-macros|^tauri-winres|^tauri-plugin$|^cargo_|^cargo-|^embed-|^embed_|^swift-rs','构建脚本、应用配置/平台注册/生成代码'),(r'^tauri|^wry$|^tao|^muda$|^tray-icon$|^dpi$|^raw-window|^window-vibrancy$|^softbuffer$|^keyboard-types$','跨平台窗口/WebView/托盘及输入后端'),(r'^objc2|^block2|^dispatch2|^core-foundation|^core-graphics|^foreign-types','Apple 框架绑定与回调；具体框架按 feature 收入'),(r'^(win(?!now)|vswhom|webview2|redox|libredox|android|ndk|jni|cesu8|r-efi|wasi|wit-bindgen|wasm-|web-sys|js-sys)','非主机平台、系统绑定或按目标引入的传递依赖'),(r'^(atk|gdk|gtk|glib|gio|gobject|cairo|pango|javascriptcore|webkit2gtk|libappindicator|soup3|dbus|libdbus|x11|dlopen|system-deps|pkg-config|cfg-expr)','Linux/Gtk/WebKit 系统接线或其构建探测（见入边）'),(r'^(sha2|hmac|subtle|digest|block-buffer|cpufeatures|crypto-common|generic-array|typenum|base64|bs58|hex$)','身份确认、摘要或序列化编码（按实际引入者）'),(r'^(reqwest|http|hyper|tower|tokio|mio$|socket2|ipnet|cookie$|url|idna|form_urlencoded|percent-encoding|futures-|atomic-waker|try-lock|want$|tracing|sync_wrapper|mime$)','请求/套接字、异步传输或 URL 处理'),(r'^(serde|schemars|json|serialize-to-javascript|ref-cast|typeid|erased-serde|itoa|ryu|zmij|toml|plist$|quick-xml|winnow)','配置/JSON 数据交换、生成和解析'),(r'^(png|fdeflate|flate|deflate|brotli|alloc-no-stdlib|alloc-stdlib|adler2|miniz|simd-adler|crc32|ico$|cfb$|infer$)','图像、压缩、资源格式或文件类型'),(r'^(dom_query|cssparser|markup5ever|html5ever|selectors|tendril|precomputed-hash|web_atoms|dtoa|servo_arc|string_cache)','Web 资源/HTML/CSS 构建与解析'),(r'^icu|^unic|^utf8_|^writeable|^zerovec|^zerotrie|^zerofrom|^litemap|^tinystr|^potential_utf|^yoke|^displaydoc','Unicode/国际化与其数据派生（见入边）'),(r'^jiff|^time|^chrono$|^iana-|^deranged|^num-conv|^powerfmt','时间/时区与其表示'),(r'^(regex|aho-corasick|bit-set|bit-vec|memchr$)','匹配、正则或文本搜索'),(r'^(proc-macro|syn$|synstructure|quote$|ctor|dtor|darling|derive_more|heck$|ident_case|strsim$|paste$|thiserror|num_enum|defmt)','编译期派生/错误、宏展开/诊断'),(r'^(cc$|find-msvc|shlex|target-lexicon|rustc_|rustc-|rustversion|version[-_]|autocfg|cfg-if|semver$|glob$|walkdir|same-file|dunce|camino)','编译、路径与版本工具；semver 亦用于产品更新'),(r'^(indexmap|hashbrown|equivalent|foldhash|phf|siphasher|smallvec|tinyvec|bytes$|bytemuck|byteorder|bitflags|stable_deref_trait)','基础容器/数据布局/哈希'),(r'^(parking_lot|lock_api|scopeguard|crossbeam|portable-atomic|pin-project|slab|once_cell)','并发、调度或持有状态'),(r'^(getrandom|fastrand|uuid|dirs|option-ext|libc$|libloading|memoffset|field-offset|log$|anyhow|dyn-clone|fnv$|num-traits|new_debug_unreachable|combine|bumpalo|bytecount|unicode-|itertools)','通用 OS / 运行时工具，具体用途见实际父边')]:
+  if re.search(pattern,n):return role
+ return '本地桌面程序入口' if n=='molis-work-desktop' else '基础工具，查直接父边与逐项说明'
+parents=collections.defaultdict(list)
+for a,b in edges:parents[b].append(a)
+out=[]
+for key,r in idmap.items():
+ groups=affinity[key];meta=published.get(key,{});lines=allkeys[key];p=parents[key]
+ out.append([key,*lines,r.get('source','工作树根'),r.get('checksum','—'),meta.get('rust_version') or '未声明/未核',caps(r['name']),descriptions.get(key,'未取得该版本归档描述'),','.join(sorted(groups)) or '本地应用',','.join(p) or '无',proof.get(key,'本地 crates.io 稀疏索引条目/锁哈希已对回' if key in published and 'source' in r else '锁值可读，精确索引未核' if 'source' in r else '工作树清单'),'; '.join(d['kind']+' '+(d.get('target') or '各目标') for d in exact.get((rootkey,key),[])) or '传递依赖（逐入边条件见明细）'])
+write('-cargo.tsv',['包@版','锁起行','锁止行','来源','锁 SHA256','发布声明 Rust 下限','能力类别','发布归档清单对用途的说明','由哪些根依赖可达（跨目标锁图）','实际父节点','来源核对','直接引入条件/接续'],out)
+print('nodes',len(out),'edges',len(edges),'checked',sum(bool(exact[e]) for e in edges),'unresolved',[e for e in edges if not exact[e]][:15], 'exact-index',len(published)-1,'verified-archives',len(proof))

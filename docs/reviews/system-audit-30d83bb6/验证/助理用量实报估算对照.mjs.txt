@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { mkdtempSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const load=p=>import(pathToFileURL(resolve(p)));
+const {AssistantStore}=await load('apps/local-host/dist/assistant/assistant-store.js');
+const {AssistantUsageStats}=await load('apps/local-host/dist/assistant/assistant-budget.js');
+const {USAGE_HANDLERS}=await load('horizontal/agent-host/dist/adapters/prologue-stream-usage.js');
+const date='2026-12-09T12:01:00Z', who='local-reader';
+const dir=mkdtempSync(join(tmpdir(),'mwa96-usage-'));
+const cases=[];
+for(const source of ['reported','estimated','unknown']) {
+  const state={compaction_receipts:new Map(),compaction_unaccounted:0,usage_receipts:new Map()};
+  const tok=v=>({source,...source==='unknown'?{}:{tokens:v}});
+  USAGE_HANDLERS['usage-recorded'](state,{type:'usage-recorded',callId:'a',receipt:{input:tok(42),output:tok(8),cacheRead:{source:'unknown'},cacheWrite:{source:'unknown'},cost:{source:'unknown'}}});
+  const path=join(dir,source+'.sqlite'); let store=new AssistantStore(new DatabaseSync(path));
+  const work=store.create({actor_id:who,title:'Chart',scope:{kind:'personal'},origin:null});
+  const root=store.update(who,work.work_id,null,{session_id:'sample'});
+  store.addRound(root.work_id,{run_id:source,text:'Chart',materials:[],context:null,started_at:date});
+  const ports={timeZone:'UTC',host:async()=>({adapter:()=>({read:async()=>({phase:'completed',usage:state.usage,ended_at:date})})})};
+  const stats=new AssistantUsageStats(store,ports,who,()=>new Date(date),{parentOf:()=>null});
+  const today=await stats.today();const workResult=await stats.forWork(root);store.close();
+  store=new AssistantStore(new DatabaseSync(path));
+  assert.deepEqual(store.usage.since(who,'2026-12-09T00:00:00Z'),today);store.close();
+  cases.push({source,receipt:state.usage.coverage.input,explanation:!!state.usage.unavailable_reason,today,work:workResult});
+}
+assert.equal(cases[1].receipt,'estimated');
+assert.deepEqual(cases[0].today,cases[1].today);assert.deepEqual(cases[0].work,cases[1].work);
+assert.equal(cases[2].today.unreported_rounds,1);console.log(JSON.stringify(cases,null,2));

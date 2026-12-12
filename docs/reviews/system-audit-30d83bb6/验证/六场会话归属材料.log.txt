@@ -1,0 +1,1 @@
+{"version":"v24.15.0","source_sessions":6,"groups":1,"received_titles":6,"history_calls":["fixture-5"],"opening_lengths":[650,6,6],"results":6}

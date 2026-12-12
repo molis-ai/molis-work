@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ @ 提到的文件：裸名字在工作区根目录直接读，读到就附上；带 . 或 / 的路径维持原行为 (0.803875ms)
+✔ @ 一个目录时附上它这一层的列表，子目录标上 /；索引里也列出目录 (3.908792ms)
+✔ @path#name names one definition: the picker lists a file's definitions and only that block is attached (0.678958ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 281.04625

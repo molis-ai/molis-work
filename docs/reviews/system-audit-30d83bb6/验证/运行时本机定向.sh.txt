@@ -1,0 +1,6 @@
+set -eu
+cd <AUDIT_TREE>
+bin=<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin
+kitrun=$(mktemp -d <TMPDIR>/mwa-pluginrunfinish-run.XXXXXX)
+mkdir -p "$kitrun/home" "$kitrun/molis"
+env HOME="$kitrun/home" MOLIS_WORK_HOME="$kitrun/molis" PATH="$bin:$PATH" "$bin/node" scripts/machine-slot.mjs run test --label plugin-runtime-normal -- "$bin/node" "${1:-<TMPDIR>/mwa-pluginrunfinish-check.mjs}"

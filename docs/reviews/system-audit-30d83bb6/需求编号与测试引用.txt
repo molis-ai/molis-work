@@ -1,0 +1,818 @@
+Spec acceptance ids (report only: this run exits 0 whatever it finds; --strict is the gate)
+75 specs in progress: 61 numbered, 6 with an acceptance section and no ids, 1 exempt from ids, 7 with no acceptance section; 1820 test files read for citations. Archived specs that keep ids taken: 46.
+
+Numbered specs
+- specs/account-switch-refresh/spec.md [ASR]: 16 criteria; 12 cited by a test; 3 manual only; 1 with no proof (ASR-13)
+- specs/action-architecture/spec.md [EXR]: 3 criteria; 3 cited by a test; 0 manual only; 0 with no proof
+- specs/action-input-contracts/spec.md [AIC]: 20 criteria; 8 cited by a test; 0 manual only; 12 with no proof (AIC-02, AIC-04, AIC-05, AIC-06, AIC-07, AIC-12, AIC-13, AIC-16, AIC-17, AIC-18, AIC-19, AIC-20)
+- specs/agent-approval/spec.md [APR, BL]: 24 criteria; 20 cited by a test; 1 manual only; 3 with no proof (BL-359, BL-360, APR-10)
+- specs/agent-execution-governance/spec.md [AEG]: 16 criteria; 0 cited by a test; 2 manual only; 14 with no proof (AEG-01, AEG-02, AEG-03, AEG-04, AEG-05, AEG-06, AEG-07, AEG-08, AEG-09, AEG-10, AEG-11, AEG-12, AEG-15, AEG-16)
+- specs/ai-development-handbook/spec.md [ADH]: 23 criteria; 5 cited by a test; 18 manual only; 0 with no proof
+- specs/ai-input-receipts/spec.md [RCPT]: 7 criteria; 2 cited by a test; 1 manual only; 4 with no proof (RCPT-103, RCPT-104, RCPT-105, RCPT-106)
+- specs/ai-interaction-experience/spec.md [AC]: 16 criteria; 14 cited by a test; 0 manual only; 2 with no proof (AC-01, AC-13)
+- specs/architecture-convergence/spec.md [AC]: 24 criteria; 22 cited by a test; 0 manual only; 2 with no proof (AC-01, AC-13)
+- specs/assistant-service-connections/spec.md [ASC]: 85 criteria; 73 cited by a test; 3 manual only; 9 with no proof (ASC-41, ASC-42, ASC-43, ASC-46, ASC-48, ASC-49, ASC-63, ASC-64, ASC-41)
+- specs/automation-recommender/spec.md [AUT]: 10 criteria; 10 cited by a test; 0 manual only; 0 with no proof
+- specs/capability-pack/spec.md [CPK]: 14 criteria; 12 cited by a test; 1 manual only; 1 with no proof (CPK-08)
+- specs/catalog-consolidation/spec.md [CBC]: 6 criteria; 6 cited by a test; 0 manual only; 0 with no proof
+- specs/ci-acceleration/spec.md [CIP]: 12 criteria; 11 cited by a test; 1 manual only; 0 with no proof
+- specs/code-modernization/spec.md [MOD]: 10 criteria; 0 cited by a test; 1 manual only; 9 with no proof (MOD-01, MOD-02, MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-08, MOD-09)
+- specs/coding-harness-optimization/spec.md [CHO]: 39 criteria; 17 cited by a test; 7 manual only; 15 with no proof (CHO-01, CHO-05, CHO-07, CHO-14, CHO-15, CHO-17, CHO-18, CHO-19, CHO-20, CHO-22, CHO-25, CHO-28, CHO-36, CHO-38, CHO-39)
+- specs/coding-quality-assurance/spec.md [CQA]: 12 criteria; 0 cited by a test; 1 manual only; 11 with no proof (CQA-01, CQA-02, CQA-03, CQA-04, CQA-05, CQA-06, CQA-07, CQA-08, CQA-09, CQA-10, CQA-11)
+- specs/conversation-execution-ui/spec.md [CUI]: 13 criteria; 0 cited by a test; 1 manual only; 12 with no proof (CUI-01, CUI-02, CUI-03, CUI-04, CUI-05, CUI-06, CUI-07, CUI-08, CUI-10, CUI-11, CUI-12, CUI-13)
+- specs/documentation-consolidation/spec.md [DOC]: 7 criteria; 3 cited by a test; 4 manual only; 0 with no proof
+- specs/draft-and-return/spec.md [DRT]: 24 criteria; 10 cited by a test; 1 manual only; 13 with no proof (DRT-01, DRT-02, DRT-04, DRT-07, DRT-08, DRT-09, DRT-11, DRT-12, DRT-16, DRT-17, DRT-18, DRT-19, DRT-24); 1 retired
+- specs/feed-bounded-reads/spec.md [FBR]: 7 criteria; 6 cited by a test; 0 manual only; 1 with no proof (FBR-07)
+- specs/font-and-skin-system/spec.md [FSS]: 74 criteria; 54 cited by a test; 2 manual only; 18 with no proof (FSS-04, FSS-10, FSS-11, FSS-12, FSS-13, FSS-15, FSS-18, FSS-21, FSS-22, FSS-23, FSS-25, FSS-29, FSS-30, FSS-31, FSS-40, FSS-41, FSS-61, FSS-64)
+- specs/intelligent-surfaces/spec.md [IUI]: 26 criteria; 15 cited by a test; 2 manual only; 9 with no proof (IUI-09, IUI-11, IUI-12, IUI-16, IUI-17, IUI-18, IUI-19, IUI-23, IUI-25)
+- specs/observation-collection/spec.md [OCL]: 18 criteria; 17 cited by a test; 1 manual only; 0 with no proof
+- specs/onboarding-coverage/spec.md [ONB]: 57 criteria; 17 cited by a test; 4 manual only; 36 with no proof (ONB-01, ONB-02, ONB-03, ONB-04, ONB-05, ONB-06, ONB-07, ONB-08, ONB-10, ONB-11, ONB-12, ONB-13, ONB-14, ONB-15, ONB-16, ONB-17, ONB-18, ONB-19, ONB-20, ONB-21, ONB-25, ONB-26, ONB-27, ONB-31, ONB-32, ONB-34, ONB-39, ONB-47, ONB-48, ONB-50, ONB-51, ONB-53, ONB-54, ONB-55, ONB-56, ONB-57)
+- specs/personal-cloud-sync/spec.md [PCSYNC]: 30 criteria; 24 cited by a test; 3 manual only; 3 with no proof (PCSYNC-07, PCSYNC-08, PCSYNC-24)
+- specs/plugin-builder-upgrade/spec.md [PBU]: 15 criteria; 0 cited by a test; 3 manual only; 12 with no proof (PBU-01, PBU-02, PBU-03, PBU-04, PBU-05, PBU-06, PBU-07, PBU-08, PBU-09, PBU-10, PBU-13, PBU-14)
+- specs/plugin-equal-standing/spec.md [PEQ]: 17 criteria; 16 cited by a test; 1 manual only; 0 with no proof
+- specs/plugin-platform-v2/spec.md [PLP]: 8 criteria; 0 cited by a test; 1 manual only; 7 with no proof (PLP-01, PLP-02, PLP-03, PLP-04, PLP-05, PLP-06, PLP-07)
+- specs/plugin-specials-demotion/spec.md [PSD]: 8 criteria; 6 cited by a test; 0 manual only; 2 with no proof (PSD-05, PSD-07)
+- specs/plugin-tab-groups/spec.md [PTG]: 10 criteria; 6 cited by a test; 1 manual only; 3 with no proof (PTG-06, PTG-07, PTG-09)
+- specs/plugin-uuid-install/spec.md [UUID]: 10 criteria; 8 cited by a test; 0 manual only; 2 with no proof (UUID-04, UUID-08)
+- specs/proactive-assistant/spec.md [PWA]: 154 criteria; 34 cited by a test; 32 manual only; 88 with no proof (PWA-02, PWA-03, PWA-05, PWA-06, PWA-08, PWA-09, PWA-11, PWA-12, PWA-15, PWA-18, PWA-19, PWA-21, PWA-22, PWA-24, PWA-26, PWA-27, PWA-28, PWA-29, PWA-38, PWA-40, PWA-41, PWA-42, PWA-43, PWA-45, PWA-46, PWA-47, PWA-49, PWA-58, PWA-59, PWA-60, PWA-61, PWA-62, PWA-63, PWA-64, PWA-65, PWA-66, PWA-67, PWA-68, PWA-69, PWA-70, PWA-71, PWA-72, PWA-73, PWA-74, PWA-77, PWA-78, PWA-79, PWA-80, PWA-81, PWA-82, PWA-84, PWA-85, PWA-86, PWA-87, PWA-89, PWA-90, PWA-91, PWA-92, PWA-93, PWA-94, PWA-95, PWA-96, PWA-97, PWA-98, PWA-99, PWA-100, PWA-101, PWA-102, PWA-104, PWA-105, PWA-106, PWA-107, PWA-108, PWA-109, PWA-113, PWA-118, PWA-120, PWA-121, PWA-122, PWA-124, PWA-125, PWA-141, PWA-142, PWA-143, PWA-150, PWA-151, PWA-152, PWA-154); 6 retired
+- specs/product-experience-polish/spec.md [UXP]: 28 criteria; 0 cited by a test; 1 manual only; 27 with no proof (UXP-01, UXP-02, UXP-03, UXP-04, UXP-05, UXP-06, UXP-07, UXP-08, UXP-09, UXP-10, UXP-11, UXP-12, UXP-13, UXP-15, UXP-16, UXP-17, UXP-18, UXP-19, UXP-20, UXP-21, UXP-22, UXP-23, UXP-24, UXP-25, UXP-26, UXP-27, UXP-28)
+- specs/product-flow-governance/spec.md [PFG]: 26 criteria; 4 cited by a test; 12 manual only; 10 with no proof (PFG-04, PFG-05, PFG-06, PFG-07, PFG-08, PFG-09, PFG-18, PFG-19, PFG-20, PFG-25)
+- specs/prologue-adoption/spec.md [PA]: 39 criteria; 28 cited by a test; 0 manual only; 11 with no proof (PA-01, PA-02, PA-04, PA-05, PA-06, PA-10, PA-13, PA-14, PA-15, PA-20, PA-21)
+- specs/prologue-memory-strategy/spec.md [MEM]: 72 criteria; 37 cited by a test; 5 manual only; 30 with no proof (MEM-02, MEM-45, MEM-46, MEM-47, MEM-48, MEM-49, MEM-50, MEM-51, MEM-52, MEM-53, MEM-54, MEM-56, MEM-57, MEM-59, MEM-60, MEM-61, MEM-62, MEM-63, MEM-65, MEM-66, MEM-67, MEM-68, MEM-69, MEM-70, MEM-71, MEM-72, MEM-73, MEM-74, MEM-76, MEM-75)
+- specs/prompt-governance/spec.md [PRM]: 18 criteria; 0 cited by a test; 0 manual only; 18 with no proof (PRM-01, PRM-02, PRM-03, PRM-04, PRM-05, PRM-06, PRM-07, PRM-08, PRM-09, PRM-10, PRM-11, PRM-12, PRM-13, PRM-14, PRM-15, PRM-16, PRM-17, PRM-18)
+- specs/quality-experience-audit/spec.md [QEA]: 34 criteria; 17 cited by a test; 3 manual only; 14 with no proof (QEA-33, QEA-35, QEA-39, QEA-115, QEA-113, QEA-114, QEA-115, QEA-161, QEA-164, QEA-170, QEA-184, QEA-187, QEA-188, QEA-202)
+- specs/risk-plugin/spec.md [RISK]: 9 criteria; 8 cited by a test; 1 manual only; 0 with no proof
+- specs/scene-and-page-contract/spec.md [SPC]: 16 criteria; 8 cited by a test; 0 manual only; 8 with no proof (SPC-01, SPC-06, SPC-08, SPC-10, SPC-11, SPC-12, SPC-13, SPC-14)
+- specs/screen-polish/spec.md [POLISH]: 83 criteria; 32 cited by a test; 3 manual only; 48 with no proof (POLISH-01, POLISH-02, POLISH-03, POLISH-04, POLISH-06, POLISH-08, POLISH-09, POLISH-10, POLISH-12, POLISH-13, POLISH-14, POLISH-15, POLISH-17, POLISH-25, POLISH-28, POLISH-33, POLISH-34, POLISH-38, POLISH-39, POLISH-41, POLISH-42, POLISH-44, POLISH-45, POLISH-47, POLISH-48, POLISH-49, POLISH-50, POLISH-53, POLISH-55, POLISH-56, POLISH-57, POLISH-58, POLISH-59, POLISH-60, POLISH-61, POLISH-62, POLISH-63, POLISH-64, POLISH-65, POLISH-67, POLISH-70, POLISH-72, POLISH-73, POLISH-74, POLISH-77, POLISH-80, POLISH-81, POLISH-83)
+- specs/sessions-rebuild/spec.md [SRB]: 18 criteria; 13 cited by a test; 0 manual only; 5 with no proof (SRB-03, SRB-04, SRB-05, SRB-17, SRB-18)
+- specs/shared-sources-and-surfaces/spec.md [SSC]: 30 criteria; 28 cited by a test; 0 manual only; 2 with no proof (SSC-04, SSC-29)
+- specs/skill-packs/spec.md [SKP]: 12 criteria; 8 cited by a test; 1 manual only; 3 with no proof (SKP-05, SKP-06, SKP-09)
+- specs/slimming-and-unified-permissions/spec.md [SLIM]: 20 criteria; 20 cited by a test; 0 manual only; 0 with no proof
+- specs/spatial-transfer/spec.md [STF]: 15 criteria; 0 cited by a test; 2 manual only; 13 with no proof (STF-01, STF-02, STF-03, STF-05, STF-06, STF-07, STF-08, STF-09, STF-10, STF-11, STF-12, STF-13, STF-14)
+- specs/state-machine-platform/spec.md [SMP]: 21 criteria; 14 cited by a test; 0 manual only; 7 with no proof (SMP-02, SMP-10, SMP-14, SMP-16, SMP-17, SMP-18, SMP-21)
+- specs/subagent-interaction/spec.md [SAI]: 35 criteria; 33 cited by a test; 1 manual only; 1 with no proof (SAI-12)
+- specs/surface-composition/spec.md [SCS]: 17 criteria; 17 cited by a test; 0 manual only; 0 with no proof
+- specs/taskboard-refactor/spec.md [TB]: 10 criteria; 0 cited by a test; 0 manual only; 10 with no proof (TB-01, TB-02, TB-03, TB-04, TB-05, TB-06, TB-07, TB-08, TB-09, TB-10)
+- specs/team-collaboration/spec.md [TCO]: 13 criteria; 0 cited by a test; 2 manual only; 11 with no proof (TCO-01, TCO-02, TCO-03, TCO-04, TCO-05, TCO-07, TCO-08, TCO-11, TCO-12, TCO-13, TCO-14); 2 retired
+- specs/team-memory/spec.md [TMEM]: 14 criteria; 0 cited by a test; 1 manual only; 13 with no proof (TMEM-01, TMEM-02, TMEM-03, TMEM-04, TMEM-05, TMEM-06, TMEM-07, TMEM-09, TMEM-10, TMEM-11, TMEM-12, TMEM-13, TMEM-14)
+- specs/unified-account/spec.md [WUA]: 26 criteria; 21 cited by a test; 0 manual only; 5 with no proof (WUA-23, WUA-24, WUA-27, WUA-28, WUA-36)
+- specs/unified-input-voice/spec.md [UIV]: 24 criteria; 17 cited by a test; 1 manual only; 6 with no proof (UIV-05, UIV-06, UIV-07, UIV-08, UIV-10, UIV-20)
+- specs/unified-partition-plugins/spec.md [UPP]: 37 criteria; 16 cited by a test; 0 manual only; 21 with no proof (UPP-08, UPP-09, UPP-10, UPP-11, UPP-12, UPP-13, UPP-14, UPP-16, UPP-17, UPP-18, UPP-19, UPP-20, UPP-22, UPP-23, UPP-24, UPP-25, UPP-26, UPP-27, UPP-28, UPP-29, UPP-36)
+- specs/visual-ui-experience/spec.md [VUX]: 59 criteria; 31 cited by a test; 9 manual only; 19 with no proof (VUX-06, VUX-10, VUX-11, VUX-12, VUX-15, VUX-22, VUX-23, VUX-28, VUX-32, VUX-41, VUX-42, VUX-44, VUX-45, VUX-47, VUX-48, VUX-49, VUX-50, VUX-54, VUX-57)
+- specs/work-brief/spec.md [WBR]: 28 criteria; 15 cited by a test; 2 manual only; 11 with no proof (WBR-01, WBR-02, WBR-08, WBR-13, WBR-14, WBR-15, WBR-16, WBR-19, WBR-20, WBR-21, WBR-26)
+- specs/work-line/spec.md [WLN]: 40 criteria; 29 cited by a test; 1 manual only; 10 with no proof (WLN-01, WLN-02, WLN-04, WLN-05, WLN-21, WLN-22, WLN-25, WLN-26, WLN-29, WLN-31)
+- specs/work-mainline/spec.md [MLN]: 23 criteria; 14 cited by a test; 1 manual only; 8 with no proof (MLN-01, MLN-02, MLN-07, MLN-15, MLN-17, MLN-18, MLN-19, MLN-23)
+- specs/workbench-experience-upgrade/spec.md [UXUP]: 5 criteria; 4 cited by a test; 0 manual only; 1 with no proof (UXUP-04)
+
+Archived specs that keep ids taken (read for definitions only: a prefix stays reserved, a cited id is not stale)
+- specs/archive/113-refresh-dataset-risk-cognia-lingguang/spec.md [BCDR]: 3 ids; cited by 6 test files
+- specs/archive/accessible-editor-controls/spec.md [AEC]: 4 ids; cited by 0 test files
+- specs/archive/adoption-contract-loop/spec.md [ACL]: 10 ids; cited by 1 test file
+- specs/archive/attention-aggregate-performance/spec.md [AAP, VUX]: 7 ids; cited by 4 test files
+- specs/archive/batch-06-call-cost/spec.md [BCC]: 4 ids; cited by 0 test files
+- specs/archive/batch-06-runtime-cost/spec.md [BRC]: 3 ids; cited by 2 test files
+- specs/archive/batch-06-shared-tools/spec.md [BSH]: 18 ids; cited by 21 test files
+- specs/archive/batch-61-audit-fixes/spec.md [SCAF]: 8 ids; cited by 6 test files
+- specs/archive/bl-1064-node-sandbox/spec.md [SBXN]: 4 ids; cited by 0 test files
+- specs/archive/ci-conflict-reduction/spec.md [CCR]: 9 ids; cited by 6 test files
+- specs/archive/commercial-source-license/spec.md [CSL]: 5 ids; cited by 4 test files
+- specs/archive/d-track-ui-closeout/spec.md [DTC]: 3 ids; cited by 0 test files
+- specs/archive/daily-quality-d0038/spec.md [WAS]: 9 ids; cited by 3 test files
+- specs/archive/diff-frame-performance/spec.md [DFP]: 4 ids; cited by 0 test files
+- specs/archive/dual-instance-plugins/spec.md [DUAL]: 17 ids; cited by 0 test files
+- specs/archive/empty-goal-create/spec.md [EGCD]: 3 ids; cited by 0 test files
+- specs/archive/feed-product-version-replay/spec.md [FVR]: 3 ids; cited by 1 test file
+- specs/archive/frame-camera-pointer-sync/spec.md [FCS]: 4 ids; cited by 0 test files
+- specs/archive/golden-determinism-computer/spec.md [GDC]: 3 ids; cited by 0 test files
+- specs/archive/issue-home-v0/spec.md [ISSUE]: 13 ids; cited by 3 test files
+- specs/archive/long-turn-performance/spec.md [LTP]: 4 ids; cited by 0 test files
+- specs/archive/machine-slots-three/spec.md [SLOT]: 4 ids; cited by 3 test files
+- specs/archive/onboarding-language-503/spec.md [OPENFIX]: 2 ids; cited by 2 test files
+- specs/archive/page-client-lifecycle/spec.md [PCL]: 10 ids; cited by 4 test files
+- specs/archive/pages-assistant-surfaces/spec.md [PAS]: 10 ids; cited by 5 test files
+- specs/archive/plugin-picker-dock/spec.md [DOCK]: 13 ids; cited by 1 test file
+- specs/archive/plugin-project-database/spec.md [PLIB]: 15 ids; cited by 8 test files
+- specs/archive/plugin-project-partition/spec.md [PART]: 12 ids; cited by 0 test files
+- specs/archive/post-merge-review/spec.md [ACT, BELL, BUILDER, CODING, FLOW, PANEL, REPO, SOFT]: 61 ids; cited by 4 test files
+- specs/archive/pr-review-remediation/spec.md [PRR]: 22 ids; cited by 9 test files
+- specs/archive/project-knowledge/spec.md [PMAT]: 46 ids; cited by 24 test files
+- specs/archive/quiet-home-refresh/spec.md [QHR]: 2 ids; cited by 0 test files
+- specs/archive/repository-anti-corruption/spec.md [RAC]: 60 ids; cited by 31 test files
+- specs/archive/repository-cleanup/spec.md [CLN]: 12 ids; cited by 1 test file
+- specs/archive/review-evidence-maintenance/spec.md [QEV]: 4 ids; cited by 1 test file
+- specs/archive/roadmap-audit-repair/spec.md [RAR]: 15 ids; cited by 3 test files
+- specs/archive/sdk-contract-closeouts/spec.md [SCC]: 5 ids; cited by 6 test files
+- specs/archive/shared-ui-folds/spec.md [SCF]: 3 ids; cited by 2 test files
+- specs/archive/sqlite-driver-switch/spec.md [SQLD]: 11 ids; cited by 7 test files
+- specs/archive/status-ring-system/spec.md [RING]: 8 ids; cited by 13 test files
+- specs/archive/sync-conflict-keep-one-press/spec.md [SCKP]: 3 ids; cited by 1 test file
+- specs/archive/system-quality-fixes/spec.md [QRF]: 10 ids; cited by 14 test files
+- specs/archive/test-fixture-utf8-linux-head/spec.md [TFLH]: 4 ids; cited by 2 test files
+- specs/archive/test-suite-audit/spec.md [TSA]: 6 ids; cited by 7 test files
+- specs/archive/upgrade-continuity/spec.md [UPG]: 21 ids; cited by 1 test file
+- specs/archive/work-line-held-reviews/spec.md [WLHR]: 7 ids; cited by 5 test files
+
+Acceptance section, no ids yet
+- specs/coding-plugin/spec.md: line 78 "4. 验收条件"
+- specs/computer-use/spec.md: line 181 "9.1 验收状态（2026-10-18）"
+- specs/context-program/spec.md: line 432 "12. 跨三份的验收", line 538 "20.11 W2 的验收用例与浮条章节（2026-10-14，分支 `feature/context-w2-tests-docs`）", line 654 "21.5 决策记录（本线按体验定，用户验收时可推翻）"
+- specs/craft-finish/spec.md: line 60 "验收"
+- specs/hardcoding-remediation/spec.md: exempt (本文是整改总方案，验收落在各子 PR 自己的测试与第 10 节复查)
+- specs/molis-work-architecture-reorganization/spec.md: line 522 "13.4 代码边界验收门", line 673 "17. 本轮验收标准"
+- specs/ui-craft-floor/spec.md: line 53 "验收标准"
+
+No acceptance section (nothing to number): architecture-review-fixes, bl-product-followups, plugin-recent-and-artifact-read, post-anticorruption-roadmap, prologue-strategies, shell-page-exceptions, studio-icon-connection
+
+What --strict would fail on (692)
+- reserved-prefix: specs/agent-approval/spec.md: BL is the prefix of another id family (BACKLOG, post-merge review); give this spec's acceptance ids a prefix of their own
+- prefix-mixed: specs/agent-approval/spec.md: uses 2 prefixes (APR, BL); a spec's acceptance ids share one prefix, so an id says which spec it belongs to
+- criterion-without-id: specs/agent-approval/spec.md:212: a criterion beside numbered ones carries no id: - 2026-11-13 用户同意：主会话用当前 Codex，评审用 GPT-6.1 high，替代环境中不存在的指定 Claude 模型；按最新决定 34 主
+- criterion-without-id: specs/agent-approval/spec.md:213: a criterion beside numbered ones carries no id: - 2026-11-13 用户允许：在本批隔离分支修改与 #2009/#2020 重叠的 agent-host 公共合同及快照、存储恢复接线和最终关闭入口，整批
+- criterion-without-id: specs/agent-approval/spec.md:214: a criterion beside numbered ones carries no id: - 2026-11-13 用户扩展上述隔离修改许可至在途 #2047（第 31 批）：包括 `prologue-node-kit.ts`、`prologue-r
+- criterion-without-id: specs/agent-approval/spec.md:215: a criterion beside numbered ones carries no id: - 2026-11-13 用户批准 [有限委托合同 §2.5](delegation-contract-design.md#25-sdk-surface-最终释
+- criterion-without-id: specs/agent-approval/spec.md:216: a criterion beside numbered ones carries no id: - 2026-11-14 用户批准 [有限委托合同 §2.6](delegation-contract-design.md#surface-original-t
+- criterion-without-id: specs/agent-approval/spec.md:217: a criterion beside numbered ones carries no id: - 2026-11-13 用户选择 **B：列表加详情栏，窄屏上下排列**；[原型与走查](../../docs/design/archive/authoriz
+- criterion-without-id: specs/agent-approval/spec.md:218: a criterion beside numbered ones carries no id: - 2026-11-13 用户同意同一个 GPT-6.1 high 只读评审代理提前审合同设计，并代做公共合同合审，最终再审完整 PR。合同稿评审通过后进入实现
+- criterion-without-id: specs/agent-approval/spec.md:219: a criterion beside numbered ones carries no id: - 2026-11-15 用户批准更新两处门禁：Goals 原审批入口的检查改为禁止旧路径复出、验证 CLI 和 MCP 使用通用决定并沿原身份及常驻宿主；同步
+- criterion-without-id: specs/agent-approval/spec.md:220: a criterion beside numbered ones carries no id: - 2026-11-15 项目选择页去掉助理脚本的注释和行首缩进，浏览器脚本门禁继续核对原源码。相对 `653cf456d4`，中英文冷首屏缩小 21,679／
+- criterion-without-id: specs/agent-approval/spec.md:221: a criterion beside numbered ones carries no id: - 2026-11-15 桌面目标读取在 helper 重连或原监视失效后等新的监视确认。提交核对的是批准时捕获的原窗口，原应用退出时拒绝派发。协议回归断言确认
+- criterion-without-id: specs/agent-approval/spec.md:222: a criterion beside numbered ones carries no id: - 2026-11-15 助理停止按原 SDK Run 已提交的结束事件收口，已派发的效果可继续待核对。真实 SDK 回归先检查旧工作授权或原提案被拒，然后用同
+- criterion-without-id: specs/agent-approval/spec.md:223: a criterion beside numbered ones carries no id: - 2026-11-15 同步 main `6c3e004ba5`，保留 U4 签名插件升级与本批审批附带写入各自的提交许可。升级 Worker 复用同一 SQ
+- criterion-without-id: specs/agent-approval/spec.md:224: a criterion beside numbered ones carries no id: - 2026-11-15 合入主线 `4e2d506adc` 的 Work Brief。候选 `7be84e6d9d` 完成构建、边界与健康检查，Chromiu
+- criterion-without-id: specs/agent-approval/spec.md:225: a criterion beside numbered ones carries no id: - 2026-11-15 用户批准[第四项 SDK 修复](delegation-contract-design.md#sdk-recovery-durable
+- criterion-without-id: specs/agent-approval/spec.md:226: a criterion beside numbered ones carries no id: - 2026-11-15 Git 手动核对在证据提交时重新核对原请求、页面、账号与宿主。拒绝后原加密记录逐字节相等，重启后继续待核对。有效请求保存原证据，再由原
+- criterion-without-id: specs/agent-approval/spec.md:227: a criterion beside numbered ones carries no id: - 2026-11-15，已吸收第 41 批的隔离候选 `77b0eec841` 在真实工作台通过 12 条专用浏览器用例，覆盖授权管理、项目规则断线恢复、签名
+- criterion-without-id: specs/agent-approval/spec.md:228: a criterion beside numbered ones carries no id: - 2026-11-15 用户确认接手后的四项收尾决策：（A1）由用户在[私有试验 PR #1](https://github.com/molis-ai/bat
+- criterion-without-id: specs/agent-approval/spec.md:237: a criterion beside numbered ones carries no id: | H1、AUT-01～08 | B 布局操作授权和审批来源（`/settings/authorizations`），覆盖 1440／1024／390、中英、深
+- unnumbered: specs/coding-plugin/spec.md: has an acceptance section (line 78 "4. 验收条件") and no acceptance id; number the criteria, or say 验收编号：不适用（理由） near the top
+- unnumbered: specs/computer-use/spec.md: has an acceptance section (line 181 "9.1 验收状态（2026-10-18）") and no acceptance id; number the criteria, or say 验收编号：不适用（理由） near the top
+- unnumbered: specs/context-program/spec.md: has an acceptance section (line 432 "12. 跨三份的验收", line 538 "20.11 W2 的验收用例与浮条章节（2026-10-14，分支 `feature/context-w2-tests-docs`）", line 654 "21.5 决策记录（本线按体验定，用户验收时可推翻）") and no acceptance id; number the criteria, or say 验收编号：不适用（理由） near the top
+- unnumbered: specs/craft-finish/spec.md: has an acceptance section (line 60 "验收") and no acceptance id; number the criteria, or say 验收编号：不适用（理由） near the top
+- unnumbered: specs/molis-work-architecture-reorganization/spec.md: has an acceptance section (line 522 "13.4 代码边界验收门", line 673 "17. 本轮验收标准") and no acceptance id; number the criteria, or say 验收编号：不适用（理由） near the top
+- criterion-without-id: specs/plugin-specials-demotion/spec.md:292: a criterion beside numbered ones carries no id: - **PSD-04a**（命名放开，V16）：固定公钥第三方包以 `com.example.notes` 安装、创作台生成插件以 `studio.<编号>` 
+- criterion-without-id: specs/subagent-interaction/spec.md:361: a criterion beside numbered ones carries no id: - 上游窗口只包括 §12.3 的可信用户输入、原请求查询/接续去重、父子归属及按执行尝试回报，以及公开合同、行为验证、评审合入和官方包采用；不扩到其他模型、工
+- criterion-without-id: specs/subagent-interaction/spec.md:362: a criterion beside numbered ones carries no id: - 原属 43-1 的业务 SDK 子代理最小 Host 派发接线移入 59，包含既有助理角色准入、权限、无目录运行时和子任务投影。不包含完整助理团产品；已有 
+- criterion-without-id: specs/subagent-interaction/spec.md:363: a criterion beside numbered ones carries no id: - 独立合同评审确认：原 continue 即使用相同 agent key 也会新起；续跑只更新 registry，原回报去重仅按 child id。必须复用原
+- criterion-without-id: specs/subagent-interaction/spec.md:631: a criterion beside numbered ones carries no id: | 到达页 | +6,940 / 0 B | +6,963 / 0 B |
+- criterion-without-id: specs/subagent-interaction/spec.md:632: a criterion beside numbered ones carries no id: | 项目选择 | +12,831 / +5,891 B | +12,854 / +5,891 B |
+- criterion-without-id: specs/subagent-interaction/spec.md:633: a criterion beside numbered ones carries no id: | 新项目工作台 | +12,508 / 0 B | +12,531 / 0 B |
+- criterion-without-id: specs/subagent-interaction/spec.md:634: a criterion beside numbered ones carries no id: | 全插件工作台 | +12,508 / 0 B | +12,531 / 0 B |
+- unnumbered: specs/ui-craft-floor/spec.md: has an acceptance section (line 53 "验收标准") and no acceptance id; number the criteria, or say 验收编号：不适用（理由） near the top
+- prefix-shared: AC: the prefix AC is used by ai-interaction-experience and architecture-convergence; one prefix names one spec
+- prefix-shared: VUX: the prefix VUX is used by archive/attention-aggregate-performance and visual-ui-experience; one prefix names one spec, and an archived spec keeps its prefix
+- duplicate-id: APR-10: defined 2 times (specs/agent-approval/spec.md:120, specs/agent-approval/spec.md:261); an id is never reused
+- duplicate-id: APR-12: defined 2 times (specs/agent-approval/spec.md:122, specs/agent-approval/spec.md:257); an id is never reused
+- duplicate-id: APR-19: defined 2 times (specs/agent-approval/spec.md:129, specs/agent-approval/spec.md:236); an id is never reused
+- duplicate-id: AC-01: defined 2 times (specs/ai-interaction-experience/spec.md:308, specs/architecture-convergence/spec.md:43); an id is never reused
+- duplicate-id: AC-02: defined 2 times (specs/ai-interaction-experience/spec.md:309, specs/architecture-convergence/spec.md:44); an id is never reused
+- duplicate-id: AC-03: defined 2 times (specs/ai-interaction-experience/spec.md:310, specs/architecture-convergence/spec.md:45); an id is never reused
+- duplicate-id: AC-04: defined 2 times (specs/ai-interaction-experience/spec.md:311, specs/architecture-convergence/spec.md:46); an id is never reused
+- duplicate-id: AC-05: defined 2 times (specs/ai-interaction-experience/spec.md:312, specs/architecture-convergence/spec.md:47); an id is never reused
+- duplicate-id: AC-06: defined 2 times (specs/ai-interaction-experience/spec.md:313, specs/architecture-convergence/spec.md:48); an id is never reused
+- duplicate-id: AC-07: defined 2 times (specs/ai-interaction-experience/spec.md:314, specs/architecture-convergence/spec.md:49); an id is never reused
+- duplicate-id: AC-08: defined 2 times (specs/ai-interaction-experience/spec.md:315, specs/architecture-convergence/spec.md:50); an id is never reused
+- duplicate-id: AC-09: defined 2 times (specs/ai-interaction-experience/spec.md:316, specs/architecture-convergence/spec.md:51); an id is never reused
+- duplicate-id: AC-10: defined 2 times (specs/ai-interaction-experience/spec.md:317, specs/architecture-convergence/spec.md:52); an id is never reused
+- duplicate-id: AC-11: defined 2 times (specs/ai-interaction-experience/spec.md:318, specs/architecture-convergence/spec.md:53); an id is never reused
+- duplicate-id: AC-12: defined 2 times (specs/ai-interaction-experience/spec.md:319, specs/architecture-convergence/spec.md:54); an id is never reused
+- duplicate-id: AC-13: defined 2 times (specs/ai-interaction-experience/spec.md:829, specs/architecture-convergence/spec.md:55); an id is never reused
+- duplicate-id: AC-14: defined 2 times (specs/ai-interaction-experience/spec.md:830, specs/architecture-convergence/spec.md:56); an id is never reused
+- duplicate-id: AC-15: defined 2 times (specs/ai-interaction-experience/spec.md:831, specs/architecture-convergence/spec.md:57); an id is never reused
+- duplicate-id: AC-16: defined 2 times (specs/ai-interaction-experience/spec.md:832, specs/architecture-convergence/spec.md:58); an id is never reused
+- duplicate-id: ASC-38: defined 2 times (specs/assistant-service-connections/spec.md:424, specs/assistant-service-connections/spec.md:622); an id is never reused
+- duplicate-id: ASC-39: defined 2 times (specs/assistant-service-connections/spec.md:425, specs/assistant-service-connections/spec.md:623); an id is never reused
+- duplicate-id: ASC-40: defined 2 times (specs/assistant-service-connections/spec.md:426, specs/assistant-service-connections/spec.md:629); an id is never reused
+- duplicate-id: ASC-41: defined 2 times (specs/assistant-service-connections/spec.md:427, specs/assistant-service-connections/spec.md:631); an id is never reused
+- duplicate-id: AUT-01: defined 2 times (specs/automation-recommender/spec.md:66, specs/automation-recommender/spec.md:78); an id is never reused
+- duplicate-id: AUT-08: defined 2 times (specs/automation-recommender/spec.md:73, specs/automation-recommender/spec.md:80); an id is never reused
+- duplicate-id: MEM-75: defined 2 times (specs/prologue-memory-strategy/spec.md:3293, specs/prologue-memory-strategy/spec.md:3298); an id is never reused
+- duplicate-id: QEA-115: defined 2 times (specs/quality-experience-audit/spec.md:873, specs/quality-experience-audit/spec.md:892); an id is never reused
+- duplicate-id: SAI-01: defined 3 times (specs/subagent-interaction/spec.md:125, specs/subagent-interaction/spec.md:369, specs/subagent-interaction/spec.md:611); an id is never reused
+- duplicate-id: SAI-02: defined 2 times (specs/subagent-interaction/spec.md:126, specs/subagent-interaction/spec.md:612); an id is never reused
+- duplicate-id: SAI-03: defined 3 times (specs/subagent-interaction/spec.md:127, specs/subagent-interaction/spec.md:370, specs/subagent-interaction/spec.md:613); an id is never reused
+- duplicate-id: SAI-04: defined 2 times (specs/subagent-interaction/spec.md:128, specs/subagent-interaction/spec.md:614); an id is never reused
+- duplicate-id: SAI-05: defined 3 times (specs/subagent-interaction/spec.md:129, specs/subagent-interaction/spec.md:371, specs/subagent-interaction/spec.md:615); an id is never reused
+- duplicate-id: SAI-06: defined 3 times (specs/subagent-interaction/spec.md:130, specs/subagent-interaction/spec.md:372, specs/subagent-interaction/spec.md:616); an id is never reused
+- duplicate-id: SAI-07: defined 2 times (specs/subagent-interaction/spec.md:131, specs/subagent-interaction/spec.md:617); an id is never reused
+- duplicate-id: SAI-08: defined 2 times (specs/subagent-interaction/spec.md:132, specs/subagent-interaction/spec.md:618); an id is never reused
+- duplicate-id: SAI-09: defined 2 times (specs/subagent-interaction/spec.md:133, specs/subagent-interaction/spec.md:619); an id is never reused
+- duplicate-id: SAI-10: defined 2 times (specs/subagent-interaction/spec.md:134, specs/subagent-interaction/spec.md:620); an id is never reused
+- duplicate-id: SAI-11: defined 3 times (specs/subagent-interaction/spec.md:135, specs/subagent-interaction/spec.md:373, specs/subagent-interaction/spec.md:621); an id is never reused
+- duplicate-id: SAI-12: defined 2 times (specs/subagent-interaction/spec.md:136, specs/subagent-interaction/spec.md:622); an id is never reused
+- duplicate-id: SAI-13: defined 2 times (specs/subagent-interaction/spec.md:137, specs/subagent-interaction/spec.md:623); an id is never reused
+- duplicate-id: SAI-14: defined 2 times (specs/subagent-interaction/spec.md:138, specs/subagent-interaction/spec.md:624); an id is never reused
+- duplicate-id: SAI-15: defined 2 times (specs/subagent-interaction/spec.md:139, specs/subagent-interaction/spec.md:625); an id is never reused
+- duplicate-id: UIV-18: defined 2 times (specs/unified-input-voice/spec.md:176, specs/unified-input-voice/spec.md:186); an id is never reused
+- duplicate-id: VUX-27: defined 2 times (specs/visual-ui-experience/spec.md:150, specs/archive/attention-aggregate-performance/spec.md:44); an id is never reused
+- uncovered: specs/account-switch-refresh/spec.md:168: ASR-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:891: AIC-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:893: AIC-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:894: AIC-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:895: AIC-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:896: AIC-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:901: AIC-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:902: AIC-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:905: AIC-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:906: AIC-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:907: AIC-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:908: AIC-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/action-input-contracts/spec.md:909: AIC-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-approval/spec.md:208: BL-359 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-approval/spec.md:210: BL-360 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-approval/spec.md:261: APR-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:179: AEG-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:180: AEG-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:181: AEG-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:182: AEG-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:183: AEG-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:184: AEG-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:185: AEG-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:186: AEG-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:187: AEG-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:188: AEG-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:189: AEG-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:190: AEG-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:193: AEG-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/agent-execution-governance/spec.md:194: AEG-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/ai-input-receipts/spec.md:1075: RCPT-103 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/ai-input-receipts/spec.md:1076: RCPT-104 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/ai-input-receipts/spec.md:1077: RCPT-105 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/ai-input-receipts/spec.md:1078: RCPT-106 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/ai-interaction-experience/spec.md:308: AC-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/ai-interaction-experience/spec.md:829: AC-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/architecture-convergence/spec.md:43: AC-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/architecture-convergence/spec.md:55: AC-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:427: ASC-41 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:428: ASC-42 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:429: ASC-43 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:432: ASC-46 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:434: ASC-48 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:435: ASC-49 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:449: ASC-63 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:450: ASC-64 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/assistant-service-connections/spec.md:631: ASC-41 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/capability-pack/spec.md:207: CPK-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:74: MOD-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:75: MOD-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:76: MOD-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:77: MOD-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:78: MOD-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:79: MOD-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:80: MOD-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:81: MOD-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/code-modernization/spec.md:82: MOD-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:245: CHO-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:249: CHO-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:251: CHO-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:258: CHO-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:259: CHO-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:261: CHO-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:262: CHO-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:263: CHO-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:264: CHO-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:266: CHO-22 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:269: CHO-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:272: CHO-28 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:280: CHO-36 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:282: CHO-38 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-harness-optimization/spec.md:283: CHO-39 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:92: CQA-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:93: CQA-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:94: CQA-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:95: CQA-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:96: CQA-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:97: CQA-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:98: CQA-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:99: CQA-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:100: CQA-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:101: CQA-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/coding-quality-assurance/spec.md:102: CQA-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:169: CUI-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:170: CUI-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:171: CUI-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:172: CUI-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:173: CUI-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:174: CUI-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:175: CUI-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:176: CUI-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:181: CUI-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:182: CUI-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:185: CUI-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/conversation-execution-ui/spec.md:186: CUI-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:497: DRT-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:498: DRT-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:500: DRT-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:512: DRT-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:513: DRT-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:514: DRT-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:516: DRT-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:517: DRT-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:524: DRT-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:525: DRT-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:526: DRT-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:527: DRT-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/draft-and-return/spec.md:538: DRT-24 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/feed-bounded-reads/spec.md:26: FBR-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:266: FSS-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:272: FSS-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:273: FSS-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:274: FSS-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:275: FSS-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:277: FSS-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:280: FSS-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:283: FSS-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:284: FSS-22 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:285: FSS-23 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:287: FSS-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:291: FSS-29 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:292: FSS-30 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:293: FSS-31 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:303: FSS-40 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:304: FSS-41 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:327: FSS-61 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/font-and-skin-system/spec.md:330: FSS-64 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:382: IUI-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:384: IUI-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:385: IUI-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:389: IUI-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:390: IUI-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:391: IUI-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:392: IUI-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:396: IUI-23 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/intelligent-surfaces/spec.md:398: IUI-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:280: ONB-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:281: ONB-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:282: ONB-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:283: ONB-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:284: ONB-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:285: ONB-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:286: ONB-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:287: ONB-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:289: ONB-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:290: ONB-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:291: ONB-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:292: ONB-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:293: ONB-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:294: ONB-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:295: ONB-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:296: ONB-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:297: ONB-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:298: ONB-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:299: ONB-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:300: ONB-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:304: ONB-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:305: ONB-26 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:306: ONB-27 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:310: ONB-31 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:311: ONB-32 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:313: ONB-34 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:318: ONB-39 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:326: ONB-47 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:327: ONB-48 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:329: ONB-50 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:330: ONB-51 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:332: ONB-53 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:333: ONB-54 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:334: ONB-55 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:335: ONB-56 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/onboarding-coverage/spec.md:336: ONB-57 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/personal-cloud-sync/spec.md:417: PCSYNC-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/personal-cloud-sync/spec.md:418: PCSYNC-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/personal-cloud-sync/spec.md:434: PCSYNC-24 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:137: PBU-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:138: PBU-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:139: PBU-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:140: PBU-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:141: PBU-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:142: PBU-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:143: PBU-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:144: PBU-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:145: PBU-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:146: PBU-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:149: PBU-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-builder-upgrade/spec.md:150: PBU-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-platform-v2/spec.md:257: PLP-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-platform-v2/spec.md:258: PLP-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-platform-v2/spec.md:259: PLP-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-platform-v2/spec.md:260: PLP-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-platform-v2/spec.md:261: PLP-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-platform-v2/spec.md:262: PLP-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-platform-v2/spec.md:263: PLP-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-specials-demotion/spec.md:294: PSD-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-specials-demotion/spec.md:296: PSD-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-tab-groups/spec.md:53: PTG-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-tab-groups/spec.md:54: PTG-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-tab-groups/spec.md:56: PTG-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-uuid-install/spec.md:12: UUID-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/plugin-uuid-install/spec.md:16: UUID-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:975: PWA-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:976: PWA-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:978: PWA-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:979: PWA-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:981: PWA-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:982: PWA-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:984: PWA-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:985: PWA-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:988: PWA-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:991: PWA-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:992: PWA-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:994: PWA-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:995: PWA-22 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:997: PWA-24 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:999: PWA-26 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1000: PWA-27 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1001: PWA-28 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1002: PWA-29 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1011: PWA-38 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1013: PWA-40 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1014: PWA-41 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1015: PWA-42 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1016: PWA-43 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1018: PWA-45 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1019: PWA-46 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1020: PWA-47 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1022: PWA-49 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1031: PWA-58 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1032: PWA-59 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1033: PWA-60 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1034: PWA-61 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1035: PWA-62 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1036: PWA-63 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1037: PWA-64 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1038: PWA-65 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1039: PWA-66 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1040: PWA-67 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1041: PWA-68 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1042: PWA-69 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1043: PWA-70 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1044: PWA-71 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1045: PWA-72 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1046: PWA-73 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1047: PWA-74 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1050: PWA-77 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1051: PWA-78 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1052: PWA-79 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1053: PWA-80 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1054: PWA-81 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1055: PWA-82 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1057: PWA-84 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1058: PWA-85 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1059: PWA-86 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1060: PWA-87 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1062: PWA-89 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1063: PWA-90 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1064: PWA-91 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1065: PWA-92 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1066: PWA-93 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1067: PWA-94 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1068: PWA-95 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1069: PWA-96 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1070: PWA-97 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1071: PWA-98 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1072: PWA-99 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1073: PWA-100 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1074: PWA-101 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1075: PWA-102 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1077: PWA-104 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1078: PWA-105 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1079: PWA-106 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1080: PWA-107 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1081: PWA-108 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1082: PWA-109 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1086: PWA-113 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1091: PWA-118 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1093: PWA-120 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1094: PWA-121 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1095: PWA-122 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1097: PWA-124 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1098: PWA-125 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1114: PWA-141 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1115: PWA-142 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1116: PWA-143 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1123: PWA-150 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1124: PWA-151 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1125: PWA-152 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/proactive-assistant/spec.md:1127: PWA-154 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:190: UXP-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:191: UXP-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:192: UXP-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:193: UXP-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:194: UXP-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:195: UXP-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:196: UXP-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:197: UXP-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:198: UXP-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:199: UXP-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:200: UXP-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:201: UXP-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:202: UXP-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:204: UXP-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:205: UXP-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:206: UXP-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:207: UXP-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:208: UXP-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:212: UXP-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:213: UXP-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:214: UXP-22 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:215: UXP-23 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:216: UXP-24 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:217: UXP-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:218: UXP-26 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:219: UXP-27 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-experience-polish/spec.md:220: UXP-28 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:279: PFG-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:280: PFG-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:281: PFG-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:282: PFG-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:283: PFG-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:284: PFG-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:293: PFG-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:294: PFG-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:295: PFG-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/product-flow-governance/spec.md:300: PFG-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:548: PA-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:549: PA-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:551: PA-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:552: PA-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:553: PA-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:557: PA-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:560: PA-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:561: PA-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:562: PA-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:567: PA-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-adoption/spec.md:568: PA-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:1223: MEM-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3097: MEM-45 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3098: MEM-46 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3099: MEM-47 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3100: MEM-48 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3101: MEM-49 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3102: MEM-50 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3103: MEM-51 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3104: MEM-52 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3105: MEM-53 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3106: MEM-54 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3108: MEM-56 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3109: MEM-57 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3111: MEM-59 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3112: MEM-60 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3113: MEM-61 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3114: MEM-62 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3115: MEM-63 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3283: MEM-65 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3284: MEM-66 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3285: MEM-67 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3286: MEM-68 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3287: MEM-69 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3288: MEM-70 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3289: MEM-71 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3290: MEM-72 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3291: MEM-73 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3292: MEM-74 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3294: MEM-76 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prologue-memory-strategy/spec.md:3298: MEM-75 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:261: PRM-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:262: PRM-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:263: PRM-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:264: PRM-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:265: PRM-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:266: PRM-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:267: PRM-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:268: PRM-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:269: PRM-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:270: PRM-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:271: PRM-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:272: PRM-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:273: PRM-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:274: PRM-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:275: PRM-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:276: PRM-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:277: PRM-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/prompt-governance/spec.md:278: PRM-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:318: QEA-33 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:320: QEA-35 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:330: QEA-39 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:873: QEA-115 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:890: QEA-113 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:891: QEA-114 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:892: QEA-115 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:1204: QEA-161 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:1236: QEA-164 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:1272: QEA-170 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:1360: QEA-184 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:1374: QEA-187 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:1375: QEA-188 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/quality-experience-audit/spec.md:1428: QEA-202 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:708: SPC-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:713: SPC-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:715: SPC-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:717: SPC-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:718: SPC-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:719: SPC-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:720: SPC-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/scene-and-page-contract/spec.md:721: SPC-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1698: POLISH-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1699: POLISH-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1700: POLISH-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1701: POLISH-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1703: POLISH-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1708: POLISH-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1709: POLISH-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1710: POLISH-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1712: POLISH-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1713: POLISH-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1714: POLISH-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1715: POLISH-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1720: POLISH-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1731: POLISH-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1734: POLISH-28 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1745: POLISH-33 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1746: POLISH-34 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1750: POLISH-38 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1754: POLISH-39 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1756: POLISH-41 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1757: POLISH-42 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1759: POLISH-44 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1760: POLISH-45 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1762: POLISH-47 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1763: POLISH-48 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1764: POLISH-49 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1765: POLISH-50 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1768: POLISH-53 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1770: POLISH-55 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1771: POLISH-56 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1772: POLISH-57 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1773: POLISH-58 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1774: POLISH-59 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1775: POLISH-60 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1776: POLISH-61 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1780: POLISH-62 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1781: POLISH-63 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1782: POLISH-64 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1783: POLISH-65 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1785: POLISH-67 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1788: POLISH-70 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1790: POLISH-72 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1791: POLISH-73 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1792: POLISH-74 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1795: POLISH-77 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1798: POLISH-80 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1799: POLISH-81 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/screen-polish/spec.md:1801: POLISH-83 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/sessions-rebuild/spec.md:130: SRB-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/sessions-rebuild/spec.md:131: SRB-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/sessions-rebuild/spec.md:132: SRB-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/sessions-rebuild/spec.md:144: SRB-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/sessions-rebuild/spec.md:145: SRB-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/shared-sources-and-surfaces/spec.md:767: SSC-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/shared-sources-and-surfaces/spec.md:792: SSC-29 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/skill-packs/spec.md:121: SKP-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/skill-packs/spec.md:122: SKP-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/skill-packs/spec.md:125: SKP-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:234: STF-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:235: STF-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:236: STF-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:238: STF-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:239: STF-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:240: STF-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:241: STF-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:242: STF-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:243: STF-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:244: STF-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:245: STF-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:246: STF-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/spatial-transfer/spec.md:247: STF-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/state-machine-platform/spec.md:291: SMP-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/state-machine-platform/spec.md:299: SMP-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/state-machine-platform/spec.md:303: SMP-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/state-machine-platform/spec.md:305: SMP-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/state-machine-platform/spec.md:306: SMP-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/state-machine-platform/spec.md:307: SMP-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/state-machine-platform/spec.md:310: SMP-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/subagent-interaction/spec.md:622: SAI-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:306: TB-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:307: TB-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:308: TB-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:309: TB-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:310: TB-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:311: TB-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:312: TB-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:313: TB-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:314: TB-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/taskboard-refactor/spec.md:315: TB-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:105: TCO-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:106: TCO-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:107: TCO-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:108: TCO-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:109: TCO-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:111: TCO-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:112: TCO-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:115: TCO-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:116: TCO-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:117: TCO-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-collaboration/spec.md:118: TCO-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:115: TMEM-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:116: TMEM-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:117: TMEM-03 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:118: TMEM-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:119: TMEM-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:120: TMEM-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:121: TMEM-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:123: TMEM-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:124: TMEM-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:125: TMEM-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:126: TMEM-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:127: TMEM-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/team-memory/spec.md:128: TMEM-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-account/spec.md:175: WUA-23 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-account/spec.md:176: WUA-24 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-account/spec.md:194: WUA-27 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-account/spec.md:195: WUA-28 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-account/spec.md:482: WUA-36 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-input-voice/spec.md:164: UIV-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-input-voice/spec.md:165: UIV-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-input-voice/spec.md:166: UIV-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-input-voice/spec.md:167: UIV-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-input-voice/spec.md:169: UIV-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-input-voice/spec.md:178: UIV-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:438: UPP-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:439: UPP-09 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:440: UPP-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:441: UPP-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:442: UPP-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:443: UPP-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:444: UPP-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:446: UPP-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:447: UPP-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:448: UPP-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:449: UPP-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:450: UPP-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:452: UPP-22 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:453: UPP-23 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:454: UPP-24 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:455: UPP-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:456: UPP-26 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:457: UPP-27 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:458: UPP-28 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:459: UPP-29 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/unified-partition-plugins/spec.md:466: UPP-36 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:119: VUX-06 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:128: VUX-10 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:129: VUX-11 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:130: VUX-12 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:133: VUX-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:145: VUX-22 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:146: VUX-23 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:151: VUX-28 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:160: VUX-32 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:174: VUX-41 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:178: VUX-42 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:180: VUX-44 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:181: VUX-45 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:190: VUX-47 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:191: VUX-48 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:192: VUX-49 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:193: VUX-50 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:203: VUX-54 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/visual-ui-experience/spec.md:206: VUX-57 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:165: WBR-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:166: WBR-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:172: WBR-08 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:177: WBR-13 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:178: WBR-14 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:179: WBR-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:180: WBR-16 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:183: WBR-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:184: WBR-20 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:185: WBR-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-brief/spec.md:190: WBR-26 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:410: WLN-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:411: WLN-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:413: WLN-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:414: WLN-05 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:430: WLN-21 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:431: WLN-22 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:434: WLN-25 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:435: WLN-26 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:438: WLN-29 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-line/spec.md:441: WLN-31 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:213: MLN-01 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:214: MLN-02 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:219: MLN-07 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:227: MLN-15 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:229: MLN-17 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:230: MLN-18 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:231: MLN-19 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/work-mainline/spec.md:235: MLN-23 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- uncovered: specs/workbench-experience-upgrade/spec.md:110: UXUP-04 is cited by no test; put the id in the name or a comment of the test that proves it, or mark the criterion [人工] if a person is the proof
+- stale-reference: scripts/account-rapid-cycle.test.mjs: cites WAS-11, which no spec defines (also 1 other test file)
+- stale-reference: tests/agent-next-steps.test.ts: cites FLOW-05, which no spec defines (also 2 other test files)
+- stale-reference: tests/ci-product-subset-plan.test.ts: cites CIP-20, which no spec defines (also 2 other test files)
+- stale-reference: tests/coding-background-tasks.test.ts: cites CODING-35, which no spec defines
+- stale-reference: tests/coding-background-tasks.test.ts: cites CODING-50, which no spec defines
+- stale-reference: tests/coding-input-ports.test.ts: cites CODING-23, which no spec defines
+- stale-reference: tests/installed-plugin-host.test.ts: cites RAC-865, which no spec defines
+- stale-reference: tests/machine-slot.test.ts: cites SLOT-05, which no spec defines
+- stale-reference: tests/plugin-manifest.test.ts: cites DOC-10, which no spec defines
+- stale-reference: tests/security-invariants-plugin-connections.test.ts: cites RAC-652, which no spec defines
+- stale-reference: tests/space-surface-account-race.test.ts: cites WAS-10, which no spec defines

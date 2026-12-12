@@ -1,0 +1,3 @@
+import {spawnSync} from 'node:child_process';
+const p=spawnSync('/usr/bin/python3',['-IB',...process.argv.slice(2)],{stdio:'inherit'});
+process.exitCode=p.status??1;

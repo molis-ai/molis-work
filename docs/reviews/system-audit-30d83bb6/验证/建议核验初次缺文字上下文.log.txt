@@ -1,0 +1,21 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+file://<AUDIT_TREE>/packages/contracts/dist/platform/action-errors.js:110
+    const raise = (code, kind) => (message, details, text) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args });
+                                                              ^
+
+ActionError: 调了 t("workbench.automation-adoption.skill-detail")，但这个进程还没装文字上下文。写测试用 installTextForTest；要存下来以后才显示的句子，存 TextRef
+    at Object.text_no_context (file://<AUDIT_TREE>/packages/contracts/dist/platform/action-errors.js:110:63)
+    at noProvider (file://<AUDIT_TREE>/packages/plugin-sdk/dist/ui/text.js:18:43)
+    at requireProvider (file://<AUDIT_TREE>/packages/plugin-sdk/dist/ui/text.js:26:15)
+    at Object.assign.text.keyText [as text] (file://<AUDIT_TREE>/packages/plugin-sdk/dist/ui/text.js:31:22)
+    at choiceOf (file://<AUDIT_TREE>/apps/local-host/dist/automation-proactive.js:14:18)
+    at Array.map (<anonymous>)
+    at offerProjectAutomation (file://<AUDIT_TREE>/apps/local-host/dist/automation-proactive.js:66:28)
+    at show (file://<TMPDIR>/mwa-recommend47.mjs:15:35)
+    at file://<TMPDIR>/mwa-recommend47.mjs:16:43
+    at ModuleJob.run (node:internal/modules/esm/module_job:437:25) {
+  code: 'ui.text_no_context',
+  kind: 'internal'
+}
+
+Node.js v24.15.0

@@ -1,0 +1,28 @@
+import { SearchService } from '@molis-ai/molis-work-service-search';
+import { openTextSearchIndex } from '@molis-ai/molis-work-storage';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mock } from 'node:test';
+import assert from 'node:assert/strict';
+const home = mkdtempSync(join(tmpdir(),'mwa-sleep-fixture-')), index=openTextSearchIndex({homeDirectory:home});
+const keys=['p1','p2','p3'];
+for(const project of keys) index.saveSource({source_key:project+'/example',project_id:project,provider_id:'example',capability_id:'items',plugin_id:'example',title:project,collection_revision:'1',state:'ready',error:null,synced_at:1,checked_at:1});
+const sizes=[], projects=[], background=[], calls=[];
+const readSources=index.sources.bind(index);
+index.sources=()=>{const sources=readSources();sizes.push(sources.length);return sources;};
+mock.timers.enable({apis:['setTimeout']});
+const service=new SearchService({index,
+  canBackgroundRefresh: project=>{projects.push(project);return false;},
+  indexer:async project=>{calls.push(project);throw new Error('unexpected active source');},
+  background:refresh=>{const done=refresh();background.push(done);return done;}
+});
+try{
+  service.markRegistration('example',null);
+  const before=sizes.length;
+  mock.timers.tick(801);
+  await Promise.all(background);
+  console.log(JSON.stringify({before,after:sizes.length,sourceRowCounts:sizes,backgroundJobs:background.length,eligibilityChecked:projects,indexerCalls:calls}));
+  assert.equal(before,1);assert.equal(sizes.length,5);assert.equal(background.length,4);
+  assert.deepEqual(sizes,[3,3,3,3,3]);assert.deepEqual(projects.sort(),keys);assert.deepEqual(calls,[]);
+}finally{await service.close();index.close();mock.timers.reset();}

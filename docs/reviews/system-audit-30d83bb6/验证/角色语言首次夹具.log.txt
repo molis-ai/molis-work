@@ -1,0 +1,35 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"original":"ABCD","stored":"WXYZ","paged":"ABYZ","sameCollection":true,"nextMillisecondInvalidates":true}
+✔ two different saved texts in one clock tick allow a mixed subject page and leave the collection revision unchanged (10.525167ms)
+✖ ordinary role import persists the same supplied default in a Japanese locale (16.072625ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 241.2995
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-characters-cases.mjs:28:1
+✖ ordinary role import persists the same supplied default in a Japanese locale (16.072625ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(locale.startsWith('ja'))
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-characters-cases.mjs:30:70)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

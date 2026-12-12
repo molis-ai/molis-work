@@ -1,0 +1,166 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+普通文本、缺候选字段、合法空数组 [["open",0,"不是格式化回答"],["done",0,null],["done",0,null]]
+两份材料／同一份长材料 [[2,null,1,["核对盘点数据"]],[2,"测试模型第二次暂不可用",0,[]]]
+材料、标作摘录的文字、未核实、预选 [["应付差额 -500 元","应付差额 -500 元",false,true],["应付差额 -500 元","应付差额 +500 元",false,true],["下午仓库点货。上午开采购会。","上午开采购会下午仓库点货",false,true]]
+带不带历史日期的截止日 ["2026-10-06","2026-09-02"]
+120天及121天 ["2027-02-02",null]
+两级和三级折叠 [["conflict",true],["conflict",false]]
+✖ 错误形状与确实没有任务在保存后可区分 (60.6735ms)
+✖ 长材料第二段失败后首段候选应可重读 (25.001958ms)
+✖ 带相反金额或重排句子的摘录在批次中须标未核实且不默认勾选 (8.87ms)
+✖ 正文提到的上次盘点日不改变本次材料的明天 (8.420209ms)
+✖ 合法的120天与121天均可落到对应的日期 (8.506042ms)
+✖ 三种越来越强的同项判断合并后仍保留依赖 (16.011708ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1757.235292
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-todo70.mts:1:2245
+✖ 错误形状与确实没有任务在保存后可区分 (60.6735ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'done' !== 'open'
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70.mts:29:80)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'done',
+    expected: 'open',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70.mts:1:3053
+✖ 长材料第二段失败后首段候选应可重读 (25.001958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   '核对盘点数据'
+  - ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70.mts:40:39)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ '核对盘点数据' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70.mts:1:4121
+✖ 带相反金额或重排句子的摘录在批次中须标未核实且不默认勾选 (8.87ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+        false,
+        true
+      ],
+      [
+  +     false,
+        true,
+  -     false
+      ],
+      [
+  +     false,
+        true,
+  -     false
+      ]
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70.mts:48:9)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ false, true ], [ false, true ], [ false, true ] ],
+    expected: [ [ false, true ], [ true, false ], [ true, false ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70.mts:1:5197
+✖ 正文提到的上次盘点日不改变本次材料的明天 (8.420209ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      '2026-10-06',
+  +   '2026-09-02'
+  -   '2026-10-06'
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70.mts:55:38)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '2026-10-06', '2026-09-02' ],
+    expected: [ '2026-10-06', '2026-10-06' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70.mts:1:6094
+✖ 合法的120天与121天均可落到对应的日期 (8.506042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      '2027-02-02',
+  +   null
+  -   '2027-02-03'
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70.mts:60:36)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '2027-02-02', null ],
+    expected: [ '2027-02-02', '2027-02-03' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70.mts:1:6649
+✖ 三种越来越强的同项判断合并后仍保留依赖 (16.011708ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+        'conflict',
+        true
+      ],
+      [
+        'conflict',
+  +     false
+  -     true
+      ]
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70.mts:72:35)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 'conflict', true ], [ 'conflict', false ] ],
+    expected: [ [ 'conflict', true ], [ 'conflict', true ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,2 @@
+Common presentation cards set a visible owner glyph using the five declared cool hues: blue, indigo, purple, slate, steel
+Shell bindings independently use --plugin-tint: var(--ink-soft).

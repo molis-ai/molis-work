@@ -1,0 +1,13 @@
+import { PluginPageAuthority } from '<AUDIT_TREE>/apps/local-host/dist/plugin-page-authority.js';
+const connect = PluginPageAuthority.prototype.connect;
+PluginPageAuthority.prototype.connect = function (activation) {
+  const result = connect.call(this, activation);
+  if (activation.manifest.owner_files) {
+    process.stdout.write('registered owner-files activation ' + JSON.stringify({
+      name: activation.manifest.name, project: activation.project_id !== null,
+      hasFileResolver: typeof activation.resolveFiles === 'function',
+      declaredViews: activation.manifest.ui?.views?.length ?? 0
+    }) + '\n');
+  }
+  return result;
+};

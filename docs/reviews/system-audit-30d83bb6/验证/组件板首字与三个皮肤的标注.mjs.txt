@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const local=p=>import(pathToFileURL(resolve(p)));
+const {withPageText}=await local('tests/fixtures/page-text.ts');
+const {renderPrimitiveCatalog}=await local('tooling/design-board/dist/index.js');
+await local('apps/workbench/dist-board/board-text.js');
+const {BASELINE_DEFINITIONS,BASELINE_SPEC}=await local('packages/design-system/dist/index.js');
+const {resolveSkin,skinTokenDeclarations}=await local('packages/plugin-sdk/dist/ui.js');
+for (const lang of ['zh','en','ja']){
+ const markup=withPageText(lang,[],()=>renderPrimitiveCatalog({page:'language'}));
+ const signs=Array.from(markup.matchAll(/class="mw-craft-mono"><span class="project-monogram"[^>]*>([^<]*)<\/span><span>([^<]*)<\/span>/g),m=>({initial:m[1],name:m[2]}));
+ assert.equal(signs.length,5);
+ console.log(JSON.stringify({lang,signs}));
+ const card=markup.match(/class="mw-craft-radius" style="border-radius: var\(--r-card\)"><code>--r-card<\/code><small>([^<]+)<\/small>/)?.[1];
+ assert.ok(card);
+ if(lang==='zh')for(const id of ['soft-workbench','folio','pure-studio']){
+  const file=JSON.parse(readFileSync('packages/design-system/resources/skins/'+id+'.json','utf8'));
+  const result=resolveSkin(BASELINE_SPEC,BASELINE_DEFINITIONS.skin.definition,file);
+  assert.equal(result.ok,true);
+  const declaration=skinTokenDeclarations(result.value).match(/--r-card:\s*([^;]+);/)?.[1];
+  assert.ok(declaration);console.log(JSON.stringify({id,declaration,caption:card}));
+ }
+}

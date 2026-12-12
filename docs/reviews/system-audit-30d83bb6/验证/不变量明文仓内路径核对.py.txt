@@ -1,0 +1,12 @@
+from pathlib import Path
+import re, subprocess, csv, sys
+from collections import defaultdict
+root=Path.cwd()
+paths=set(subprocess.check_output(['git','-c','core.quotepath=false','ls-tree','-r','--name-only','-z','HEAD']).decode().rstrip('\0').split('\0'))
+docs=sorted(p for p in paths if p.startswith('docs/system/security-invariants/') and p.endswith('.md'))
+print('不变量文档\t行\t仓内路径\tGit中存在')
+for doc in docs:
+ for n,line in enumerate((root/doc).read_text().splitlines(),1):
+  for part in re.findall(r'`([^`]+)`',line):
+   if not re.fullmatch(r'(?:apps|packages|horizontal|tests|modules|scripts|tooling|plugins|docs|specs|vendor)/[^\s`*(){}<>，；]+\.(?:[cm]?[tj]sx?|rs|swift|sql|md|json|yml|yaml|sh)(?::\d+(?:-\d+)?)?',part):continue
+   path=part.split(':')[0];print(f'{doc}\t{n}\t{path}\t'+('是' if path in paths else '否'))

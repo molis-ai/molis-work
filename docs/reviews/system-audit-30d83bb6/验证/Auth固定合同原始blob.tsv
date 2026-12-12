@@ -1,0 +1,7 @@
+Auth 9762b882fd42697c19097e6c821d3f6162a1864d 的文件	GitHub 返回并与 Work 树相等的 Git blob SHA	固定来源
+schemas.json	a43aa4c9b979b4e3a5e510456a43ab8242c2135b	https://github.com/molis-ai/auth/blob/9762b882fd42697c19097e6c821d3f6162a1864d/contracts/unified-account/schemas.json
+openapi.json	5d65fca890ba49b67eecaa32e0da9a7a9b790aaa	https://github.com/molis-ai/auth/blob/9762b882fd42697c19097e6c821d3f6162a1864d/contracts/unified-account/openapi.json
+policy.json	9a219ac80de1c3530e56a44dc2618a7eaeebe916	https://github.com/molis-ai/auth/blob/9762b882fd42697c19097e6c821d3f6162a1864d/contracts/unified-account/policy.json
+fixtures.json	015bf57e5c036861058f5bf3a8a69fc78af038a5	https://github.com/molis-ai/auth/blob/9762b882fd42697c19097e6c821d3f6162a1864d/contracts/unified-account/fixtures.json
+validator-profile.json	f11ce071e6aae6ba3b4530ac9fe5b158a9cf7fb0	https://github.com/molis-ai/auth/blob/9762b882fd42697c19097e6c821d3f6162a1864d/contracts/unified-account/validator-profile.json
+validate.ts	d39bd5c0b8f78b14aa68c25102cb4f06af48335c	https://github.com/molis-ai/auth/blob/9762b882fd42697c19097e6c821d3f6162a1864d/contracts/unified-account/validate.ts

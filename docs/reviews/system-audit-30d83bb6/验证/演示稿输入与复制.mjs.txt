@@ -1,0 +1,150 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
+import {mkdtempSync, rmSync, readFileSync, writeFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+import {createRequire} from "node:module";
+import {spawnSync} from "node:child_process";
+const load=(name)=>import(pathToFileURL(path.resolve(name)).href);
+const {openPptStore}=await load("tests/fixtures/plugin-home-stores.ts");
+const {openPptStore:syncStore}=await load("tests/fixtures/plugin-sync-stores.ts");
+const {pptTestPorts}=await load("tests/fixtures/ppt-actions.ts");
+const {personalStorageSpace,ensureStorageSpace}=await load("packages/storage/dist/index.js");
+const ppt=await load("plugins/native/ppt/dist/index.js");
+const rootRequire=createRequire(path.resolve("plugins/native/ppt/package.json"));
+const {unzipSync,strFromU8}=rootRequire("fflate");
+function fixture(t,ports={}){
+  const home=mkdtempSync(path.join(os.tmpdir(),"mwa-ppt-"));
+  const store=openPptStore(home,"personal");
+  t.after(()=>{store.close();rmSync(home,{recursive:true,force:true});});
+  const {actions}=pptTestPorts(store,"personal",ports);
+  return {home,store,action:(k,input)=>actions.invoke(ppt.pptActions[k],input),content:(k,input)=>actions.invoke(ppt.pptContentActions[k],input)};
+}
+function xml(files,key){return strFromU8(files[key])}
+test("after ordinary replica exchange, the same blank deck and the same outline acquire different titles",async t=>{
+  const home=mkdtempSync(path.join(os.tmpdir(),"mwa-ppt-sync-"));
+  const space=personalStorageSpace("http://127.0.0.1:8787","work","fake-person");
+  const hs=["a","b"].map(i=>path.join(home,i));
+  hs.forEach(h=>ensureStorageSpace(h,space));
+  const [a,b]=hs.map(h=>syncStore(h,"personal"));
+  t.after(()=>{a.close();b.close();rmSync(home,{recursive:true,force:true});});
+  const ctx={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:"本人空间"}),hasArtifact:()=>true};
+  const left=a.replica(ctx),right=b.replica(ctx);
+  const source=a.create({});
+  const change=left.next();assert.ok(change);left.acknowledge(change.key,change.operationId,1);right.receive({...change,revision:1});
+  const before=b.get(source.id);assert.equal(source.untitled,true);assert.equal(before.untitled,undefined);
+  const body={id:source.id,text:"# 季度报告\n## 第一页\n- 信息相同"};
+  const apply=async store=>(await pptTestPorts(store,"personal").actions.invoke(ppt.pptActions.outline,body)).presentation;
+  const ca=await apply(a),cb=await apply(b);
+  assert.equal(ca.title,"季度报告");assert.equal(cb.title,source.title);assert.equal(cb.slides[0].bullets[0],"信息相同");
+  console.log(JSON.stringify({beforeTitleOnBoth:source.title,sourceFlag:source.untitled,destinationFlag:before.untitled??null,afterSameOutline:[ca.title,cb.title]}));
+});
+test("the real browser fields and save projection change untouched multiline observations accepted by the public action",async t=>{
+  const f=fixture(t),{presentation:deck}=await f.action("create",{title:"原始稿"});
+  const desc="第一段\n\n  缩进第二段",one="要点甲\n  要点内换行",two="普通要点";
+  const {presentation:before}=await f.action("update",{id:deck.id,description:desc,slides:[{id:"one",title:"标题",bullets:[one,two],notes:"备注\n\n  保留"}]});
+  const {buildSync}=rootRequire("esbuild");
+  const dir=mkdtempSync(path.join(os.tmpdir(),"mwa-ppt-dom-"));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const source=`
+    import {installSlides} from "./src/browser/slides.ts";
+    import {installEditor} from "./src/browser/editor.ts";
+    const el=Object.fromEntries(Object.entries({titleInput:"input",descriptionInput:"input",slideTitle:"input",slideBullets:"textarea",slideNotes:"textarea",colorPrimary:"div",colorBackground:"div",colorText:"div"}).map(([k,tag])=>[k,document.createElement(tag)]));
+    const before=JSON.parse(document.querySelector("#data").textContent);
+    const s={selected:before,read:before,slideKey:before.slides[0].id,editorSeq:1,editRev:1,savedRev:0};
+    let payload;
+    const page={el,s,open:()=>s.selected,showNote(){},remember(){},renderSlideList(){},paintStatus(){},host:{scope:{signal:new AbortController().signal}},request:async(m,url,body)=>{payload=body;return {presentation:{...before,...body,version:before.version+1}}}};
+    installSlides(page);installEditor(page);
+    for(const [k,field] of [["title","titleInput"],["description","descriptionInput"]])el[field].value=before[k];
+    for(const [k,field] of [["color_primary","colorPrimary"],["color_background","colorBackground"],["color_text","colorText"]])page.setColor(el[field],before[k]);
+    page.fillSlideFields(before.slides[0]); el.titleInput.value="只改标题";
+    page.save().then(()=>{document.querySelector("#out").textContent=JSON.stringify(payload)}).catch(e=>{document.querySelector("#out").textContent=e.stack});
+  `;
+  const code=buildSync({stdin:{contents:source,resolveDir:path.resolve("plugins/native/ppt")},bundle:true,platform:"browser",write:false}).outputFiles[0].text;
+  const html=path.join(dir,"form.html");
+  writeFileSync(html,'<!doctype html><script>globalThis.t={text:k=>k}</script><pre id="out"></pre><script type="application/json" id="data">'+JSON.stringify(before)+'</script><script>'+code+'</script>');
+  const chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const run=spawnSync(chrome,["--headless=new","--disable-gpu","--no-first-run","--disable-background-networking","--disable-component-update","--disable-sync","--host-resolver-rules=MAP * ~NOTFOUND","--user-data-dir="+path.join(dir,"profile"),"--dump-dom",pathToFileURL(html).href],{encoding:"utf8",timeout:25000,maxBuffer:4e6});
+  assert.equal(run.status,0,run.stderr?.slice(-2500));const p=JSON.parse(run.stdout.match(/<pre id="out">([^<]*)<\/pre>/)[1]);
+  assert.equal(p.title,"只改标题");const {presentation:saved}=await f.action("update",{id:deck.id,...p});
+  assert.equal(saved.description,"第一段  缩进第二段");assert.deepEqual(saved.slides[0].bullets,["要点甲","要点内换行",two]);assert.equal(saved.slides[0].notes,before.slides[0].notes);
+  const json=JSON.parse((await f.action("export",{id:deck.id})).content),pkg=unzipSync(Buffer.from((await f.action("pptx",{id:deck.id})).content_base64,"base64"));
+  assert.deepEqual(json.slides[0].bullets,saved.slides[0].bullets);assert.equal((xml(pkg,"ppt/slides/slide1.xml").match(/<a:buChar/g)||[]).length,3);
+  console.log(JSON.stringify({sourceDescription:desc,afterChangingOnlyTitle:saved.description,sourceBullets:[one,two],persistedBullets:saved.slides[0].bullets,zipBullets:3,notesUnchanged:true}));
+});
+test("a workflow export's untitled label becomes another deck's authored slide title",async t=>{
+  const f=fixture(t),{presentation:deck}=await f.action("create",{title:"上午汇报"});
+  const {presentation:orig}=await f.action("update",{id:deck.id,description:"整份说明",slides:[{id:"a",title:"",bullets:["值  含空格"],notes:"本人备注"}]});
+  const outgoing=await f.content("read",{item_id:deck.id});assert.ok(outgoing.body.includes("（未命名一页）"));
+  const delivered=await f.content("receive",{request_id:"normal-delivery",title:outgoing.title,body:outgoing.body});
+  const copy=(await f.action("get",{id:delivered.subject.id})).presentation;
+  assert.equal(orig.slides.length,1);assert.equal(copy.slides.length,2);assert.equal(copy.description,"");assert.equal(copy.slides[1].title,"（未命名一页）");
+  const repeat=await f.content("receive",{request_id:"normal-delivery",title:outgoing.title,body:outgoing.body});assert.equal(repeat.subject.id,copy.id);
+  console.log(JSON.stringify({original:[orig.description,orig.slides.map(x=>x.title)],workflowCopy:[copy.description,copy.slides.map(x=>x.title)],sameReceipt:true}));
+});
+test("actual local filesystem accepts eighty emoji in a PPTX name; examine the longer JSON suggestion separately",async t=>{
+  const f=fixture(t),title="😀".repeat(80),{presentation:d}=await f.action("create",{title});
+  const saved=await f.action("pptx",{id:d.id}), body=Buffer.from(saved.content_base64,"base64");
+  const nameLength=Buffer.byteLength(saved.filename);assert.equal(nameLength,325);
+  writeFileSync(path.join(f.home,saved.filename),body);
+  const d2=(await f.action("create",{title:"a".repeat(300)})).presentation;const json=await f.action("export",{id:d2.id});
+  assert.throws(()=>writeFileSync(path.join(f.home,json.filename),json.content),{code:"ENAMETOOLONG"});
+  writeFileSync(path.join(f.home,"正常的名字.pptx"),body);
+  assert.equal(unzipSync(body)["ppt/slides/slide1.xml"] instanceof Uint8Array,true);
+  console.log(JSON.stringify({titleCodePoints:[...title].length,filenameBytes:nameLength,emojiSaved:true,jsonFilenameLength:json.filename.length,longAsciiJsonWrite:"ENAMETOOLONG",shortNameWorks:true}));
+});
+test("a model answer that has already arrived can survive a concurrent edit, without a second model call",async t=>{
+  let calls=0,validations=0;const fired=Promise.withResolvers(),go=Promise.withResolvers();
+  const f=fixture(t,{complete:async()=>{calls++;fired.resolve();await go.promise;return {text:"# 模型整理\n## 模型页\n- 回应",validateResult(){validations++}}}});
+  const {presentation:d}=await f.action("create",{});const run=f.action("outlineAi",{id:d.id,text:"整句  不省略",replace:true,read_version:d.version});await fired.promise;
+  await f.action("update",{id:d.id,slides:[{id:"mine",title:"等模型时我写的",bullets:[],notes:""}]});go.resolve();
+  const {presentation:done}=await run;
+  assert.equal(calls,1);assert.equal(validations,1);assert.deepEqual(done.slides.map(s=>s.title),["等模型时我写的","模型页"]);
+  const rerender=await f.action("pptx",{id:d.id});assert.equal(rerender.slide_count,2);assert.equal(calls,1);
+  console.log(JSON.stringify({modelCalls:calls,resultChecks:validations,slideTitles:done.slides.map(s=>s.title),exported:rerender.slide_count}));
+});
+
+test("appending an outline clears the conflict badge from a preserved, untouched second version",async t=>{
+ const f=fixture(t);const {presentation:d}=await f.action("create",{title:"协作"});
+ const {presentation:r}=await f.action("update",{id:d.id,slides:[{id:"a",title:"首页",notes:"原稿",bullets:[]}]});
+ const put=notes=>f.action("update",{id:d.id,read_version:r.version,edited:["a"],slides:[{id:"a",title:"首页",notes,bullets:[]}]});
+ await put("乙的修改");const {presentation:merged}=await put("甲的修改");
+ assert.equal(merged.slides[1].copy_of,"a");
+ const {presentation:after}=await f.action("outline",{id:d.id,text:"## 新页\n- 没有动旧页",replace:false});
+ assert.deepEqual(after.slides.slice(0,2).map(x=>x.notes),["甲的修改","乙的修改"]);assert.equal(after.slides[1].copy_of,undefined);
+ console.log(JSON.stringify({beforeBadge:merged.slides[1].copy_of,afterBadge:after.slides[1].copy_of??null,oldVersionsRemain:after.slides.slice(0,2).map(x=>x.notes)}));
+});
+test("the live model port resolves the plugin prompt in the chosen language before a local synthetic completion",async t=>{
+ const {openTestHome}=await load("tests/fixtures/test-home.ts");
+ const {runWithLocale}=await load("apps/local-host/dist/web-locale.js");
+ const {bindActionClient}=await load("packages/contracts/dist/platform/actions.js");
+ const texts=[];const f=await openTestHome(t,{host:{completeText:async text=>{texts.push(text);return "# 提纲\n## 一页\n- 内容";}}});
+ const {reference}=await f.createProject("临时演示稿",["ppt"]);
+ const client=bindActionClient(f.host.actionClient(reference),()=>({actor_id:"fixture",project_id:reference.project_id,audience:"user",principal:{kind:"human",entry:"workbench"},permissions:ppt.PPT_ACTION_PERMISSIONS}));
+ const {presentation:d}=await client.invoke(ppt.pptActions.create,{});
+ for(const locale of ["zh","en","ja"]){
+   await runWithLocale(locale,()=>client.invoke(ppt.pptActions.outlineAi,{id:d.id,text:"保留  内部空白"}));
+ }
+ const sampled=texts.map(text=>({english:text.includes("Turn the person's text into a slide outline."),chinese:text.includes("把用户给的文字整理成幻灯片大纲"),source:text.includes("保留  内部空白")}));
+ console.log(JSON.stringify({actualHostSyntheticModel:sampled}));
+ assert.equal(sampled.length,3);assert.ok(sampled.every(x=>x.source));assert.ok(sampled.every(x=>x.english||x.chinese));
+});
+test("the current owner syncs a 600 KiB named presentation and the published module omits old README fixture helpers",async t=>{
+ const dir=mkdtempSync(path.join(os.tmpdir(),"mwa-ppt-guide-")),hs=["a","b"].map(x=>path.join(dir,x));const space=personalStorageSpace("http://127.0.0.1:8787","work","fixture");
+ hs.forEach(h=>ensureStorageSpace(h,space));const [a,b]=hs.map(h=>syncStore(h,"personal"));t.after(()=>{a.close();b.close();rmSync(dir,{recursive:true,force:true});});
+ const ctx={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:"示例"}),hasArtifact:()=>true};
+ const raw="w".repeat(600*1024),d=a.create({title:"超出旧示例"});a.update(d.id,{description:raw});const left=a.replica(ctx),right=b.replica(ctx);
+ const m=left.next();assert.ok(m);right.receive({...m,revision:1});assert.equal(b.get(d.id).description,raw);
+ assert.equal(typeof ppt.openPptStore,"undefined");assert.equal(typeof ppt.openPptCopyOwner,"undefined");assert.equal(typeof ppt.createPptSyncBindings,"function");
+ console.log(JSON.stringify({roundtrippedBytes:Buffer.byteLength(b.get(d.id).description),publicSyncBinding:true,oldPublicOpens:[typeof ppt.openPptStore,typeof ppt.openPptCopyOwner]}));
+});
+test("an ordinary local write error after model completion leaves the old deck and a manual resubmit requests a new result",async t=>{
+ const {DatabaseSync}=await import("node:sqlite");const {partitionLibraryFile}=await load("tests/fixtures/plugin-home-stores.ts");
+ let calls=0;const f=fixture(t,{complete:async()=>({text:"## 回答"+(++calls)+"\n- 仍能比对",validateResult(){}})});
+ const {presentation:d}=await f.action("create",{title:"草稿"});const args={id:d.id,text:"同一段  原话",replace:true,read_version:d.version};
+ const db=new DatabaseSync(partitionLibraryFile(f.home,"personal",ppt.PPT_PLUGIN_ID));t.after(()=>db.close());
+ db.exec("CREATE TRIGGER fail_once BEFORE UPDATE ON presentations BEGIN SELECT RAISE(ABORT, 'temporary-local-write-failure'); END");
+ await assert.rejects(f.action("outlineAi",args));assert.equal(calls,1);assert.equal((await f.action("get",{id:d.id})).presentation.version,d.version);
+ db.exec("DROP TRIGGER fail_once");const {presentation:done}=await f.action("outlineAi",args);assert.equal(calls,2);assert.equal(done.slides[0].title,"回答2");
+ console.log(JSON.stringify({transientLocalFailure:true,previousDeckKept:true,explicitResubmitCalls:calls,onlyPersistedAnswer:done.slides[0].title}));
+});

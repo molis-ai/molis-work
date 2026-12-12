@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {pluginPageFiles} from '<AUDIT_TREE>/apps/local-host/dist/plugin-page-files.js';
+const home=process.env.MOLIS_WORK_HOME;assert.ok(home.startsWith('<TMPDIR>/mwa-rootcasesfinish-run.'));
+const root=join(home,'owner');
+mkdirSync(join(root,'docs'),{recursive:true});
+const files=Array.from({length:101},(_,i)=>'docs/note-'+i+'.txt');
+for(const path of files)writeFileSync(join(root,path),'sample');
+let checked=[];
+const resolve=pluginPageFiles(root,{entries:[{name:'docs',kind:'directory'}],read_permission:'records:read'},p=>checked.push(p));
+for(const count of [100,101,1]){checked=[];let result;
+ try{ const paths=resolve(files.slice(-count));result={resolved:paths.length,last:paths.at(-1)===join(root,files.at(-1))};}catch(e){result={code:e.code};}
+ console.log(JSON.stringify({selected:count,checks:checked,...result}));assert.equal('resolved' in result,count!==101);
+}

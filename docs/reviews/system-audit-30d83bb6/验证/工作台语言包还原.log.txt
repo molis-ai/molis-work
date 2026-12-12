@@ -1,0 +1,3 @@
+{"assistantBoardOnlyKeys":21,"assetBytes":489752,"language":"zh","html":"zh-CN","asset":"/assets/locale/workbench.zh.f03f73c7655ef5d89eef5337.js","base":9046,"catalog":2293,"scene":2}
+{"assistantBoardOnlyKeys":21,"assetBytes":525773,"language":"en","html":"en","asset":"/assets/locale/workbench.en.5f50842ae8e28586fcdf8136.js","base":9046,"catalog":2293,"scene":2}
+{"assistantBoardOnlyKeys":21,"assetBytes":647350,"language":"ja","html":"ja","asset":"/assets/locale/workbench.ja.a2357b2107d8f80a6fc438d4.js","base":9046,"catalog":2293,"scene":2}

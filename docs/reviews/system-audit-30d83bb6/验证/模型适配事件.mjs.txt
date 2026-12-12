@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { mock } from "node:test";
+
+const root = resolve(process.argv[2] ?? "<AUDIT_TREE>");
+assert.equal(execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), "30d83bb6d8d9f54885dd7d20f3117787511968e1");
+assert.match(process.version, /^v24\.15\.\d+$/u);
+const manifest = join(root, "package.json");
+const { tsImport } = createRequire(manifest)("tsx/esm/api");
+const { createPrologueInference } = await tsImport("./horizontal/agent-host/src/adapters/prologue-inference.ts", pathToFileURL(manifest).href);
+const base = { protocol: "openai-chat-completions", endpoint: "synthetic:local", model: "fixture", max_output_tokens: 64, prompt: "请读材料并给出结论", credential_ref: "", resolveCredential: () => null };
+
+function fixture(input) {
+  const ready = Promise.withResolvers();
+  const counts = { cancel: 0, archive: 0 };
+  const run = { ref: { kind: "run", id: "test" }, cancel: async () => { counts.cancel++; }, subscribe: consume => { ready.resolve(consume); return () => {}; } };
+  const runtime = { sessions: { create: async () => ({ startRun: async () => run, archive: async () => { counts.archive++; } }) }, startAgentRun: async () => ({ run }) };
+  const client = createPrologueInference(runtime, async () => ({ ref: undefined, assertCurrent: async () => {} }), (_guard, work) => work());
+  const progress = [];
+  const answer = client.completeTextResult({ ...base, ...input, onProgress: event => { if (event.type === "text-delta") progress.push(event.text); } });
+  return { ready: ready.promise, answer, progress, counts, close: () => client.close() };
+}
+
+const expiry = new AbortController();
+const clock = mock.method(AbortSignal, "timeout", () => expiry.signal);
+try {
+  const f = fixture({ timeout_ms: 1000, keep_partial_on_cancel: true });
+  const emit = await f.ready;
+  emit({ type: "text-delta", text: "已收到开头" });
+  expiry.abort(new DOMException("合成时钟到期", "TimeoutError"));
+  await assert.rejects(f.answer, error => { console.log("首字后到期", error.code ?? error.name, "取消次数", f.counts.cancel); return true; });
+  assert.deepEqual(f.progress, ["已收到开头"]); assert.deepEqual(f.counts, { cancel: 1, archive: 1 });
+  await f.close();
+} finally { clock.mock.restore(); }
+
+const materials = [{ material_id: "draft", title: "草稿", text: "这是合成材料。", delivery: "on-demand" }];
+const intro = ("Reading next table.\n" + " ".repeat(64) + "|\n").repeat(7);
+const final = "本轮的结论是蓝色。";
+for (const rounds of [1, 15]) {
+  const f = fixture({ text_materials: materials });
+  const emit = await f.ready;
+  for (let i = 0; i < rounds; i++) {
+    emit({ type: "text-delta", text: intro });
+    emit({ type: "tool-call", call: { name: "read_text_material", id: "read-" + i } });
+    emit({ type: "tool-result", result: { text: "下一页" } });
+  }
+  emit({ type: "text-delta", text: final });
+  emit({ type: "completed" });
+  const answer = await f.answer;
+  if (rounds === 1) { assert.equal(answer.value, final); assert.equal(answer.kept, undefined); }
+  else { assert.equal(answer.kept, "truncated"); assert.equal(answer.value, intro.repeat(rounds).slice(0, 8192)); assert.equal(answer.value.includes(final), false); }
+  assert.deepEqual(f.counts, { cancel: rounds === 1 ? 0 : 1, archive: 1 });
+  console.log("读取轮数", rounds, "结果", answer.kept ?? "completed", "正文单位", answer.value.length, "包含最终结论", answer.value.includes(final));
+  await f.close();
+}
+
+const { resolveOriginalInput } = await tsImport("./horizontal/agent-host/src/adapters/prologue-original-inputs.ts", pathToFileURL(manifest).href);
+const store = { read: async () => ({ ref: { id: "session-test" }, attempts: [] }) };
+const draft = { input_id: "original-test", written_by: "person", occurred_at: "2026-01-01T00:00:00.000Z" };
+for (const [text, allowed] of [["稿".repeat(100_000), true], ["稿".repeat(100_001), false], ["📚".repeat(50_001), false]]) {
+  const resolved = resolveOriginalInput(store, "session-test", { original_input: { ...draft, text } });
+  if (allowed) assert.equal((await resolved).text, text);
+  else await assert.rejects(resolved, error => { assert.match(error.message, /原始输入身份或正文不一致/); return true; });
+  console.log("初始原件", text.length, "UTF-16单位，", Buffer.byteLength(text), "字节，受理", allowed);
+}
+
+const { inferenceMaterialReader } = await tsImport("./horizontal/agent-host/src/adapters/prologue-inference-materials.ts", pathToFileURL(manifest).href);
+const draftMaterial = { material_id: "draft", title: "草稿", text: "甲甲甲甲", delivery: "on-demand" };
+const reader = inferenceMaterialReader([draftMaterial], async () => {}, 30000);
+const page = async cursor => JSON.parse(await reader.run({ args: { material_id: "draft", page_size: 2, ...(cursor ? {cursor} : {}) } }));
+const first = await page();
+draftMaterial.text = "乙乙乙乙";
+const last = await page(first.next_cursor);
+assert.equal(first.text + last.text, "甲甲乙乙"); assert.equal(last.next_cursor, null);
+console.log("两次按同一游标读，原调用方在中间继续编辑，内容", first.text + last.text);
+
+const { reviewEnding } = await tsImport("./horizontal/agent-host/src/adapters/ending-review.ts", pathToFileURL(manifest).href);
+let sent;
+const wordReview = { sessions: { create: async () => ({ startRun: async input => {
+  sent = input; return { ref: { id: "review", revision: 1 }, cancel: async () => {}, subscribe: observe => {
+    observe({ type: "text-delta", text: '{"last":"next_step"}' }); observe({type:"completed"}); return () => {};
+  } };
+}, archive: async () => {} }) } };
+const claims = await reviewEnding(wordReview, { model: "m", instructions: "按固定格式交结论", protocol: "local", endpoint: "synthetic:local", dispatch: fn => fn() },
+    { facts: { calls: [], said: "" }, reply: "说明示例", materials: [], request: "本人输入" }, new AbortController().signal);
+assert.deepEqual(claims, ["will_do"]); assert.equal(sent.params.structured, undefined);
+console.log("普通文本回复进入结束审查", claims, "结构配置", sent.params.structured);
+
+const sdkManifest = join(root, "horizontal/agent-host/node_modules/@prologue/sdk");
+const { buildOpenAICompatibleBody } = await import(pathToFileURL(join(sdkManifest,"dist/model/plugin/openai-compatible.js")).href);
+const schema = { type: "object", properties: { title: { type: "string" } }, required: ["title"] };
+for (const mode of ["local", "native"]) {
+  const request = buildOpenAICompatibleBody({ model: "fixture", messages: [{ role: "user", text: "合成材料" }], params: { structured: { mode, name: "fixture", schema } } });
+  const body = JSON.parse(new TextDecoder().decode(request));
+  assert.equal(body.response_format?.type, mode === "local" ? undefined : "json_schema");
+  assert.equal(body.tools, undefined);
+  console.log("固化 SDK 客户端的请求体，仅构造不发送", mode, "response_format", body.response_format?.type ?? "无", "tools", body.tools ?? "无");
+}

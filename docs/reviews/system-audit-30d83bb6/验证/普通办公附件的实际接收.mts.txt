@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {openTestHome} from "<AUDIT_TREE>/tests/fixtures/test-home.ts";
+import {xlsx,pptx} from "<AUDIT_TREE>/tests/fixtures/office-files.ts";
+test("本人用助理页面的真实 HTTP 入口递交普通工作簿与幻灯片",async t=>{
+  const h=await openTestHome(t);
+  for(const [name,data,marker] of [["计划.xlsx",xlsx([["工序","日期"],["装订","周四"]]),"装订\t周四"],["说明.pptx",pptx("本人合成的发布安排"),"本人合成的发布安排"]] as const){
+    const result=await h.web.post("/api/assistant/attachments",{name,data:Buffer.from(data).toString("base64")});
+    const mat=result.material;
+    console.log(JSON.stringify({name,kind:mat.kind,kept:!!mat.file_attachment,text:mat.text}));
+    assert.ok(mat.file_attachment);
+    assert.ok(mat.text.includes(marker));
+  }
+});

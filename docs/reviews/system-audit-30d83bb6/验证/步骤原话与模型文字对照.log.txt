@@ -1,0 +1,9 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+合成合法回报 用户插入：版本说明；完成条件：检查两处改动 恢复出的条件 检查两处改动 本人原条件 检查两处改动
+合成合法回报 用户插入：核对“完成条件：”字样；完成条件：检查两处改动 恢复出的条件 ”字样； 本人原条件 检查两处改动
+合成合法回报 用户插入：版本说明；完成条件：检查两处改动；由用户处理 恢复出的条件 检查两处改动；由用户处理 本人原条件 检查两处改动
+记忆候选 结构化 {"duplicates":[["doc-a","doc-b"]],"conflicts":[]}
+记忆候选 仅说明和对象片段 {"duplicates":[["doc-a","doc-b"]],"conflicts":[]}
+试用评审实际解析器：围栏 JSON 被采用；同对象前有一句解释即无结果。

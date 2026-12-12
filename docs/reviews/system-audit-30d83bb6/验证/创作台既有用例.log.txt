@@ -1,0 +1,40 @@
+run-tests: 3 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/3] ok    tests/plugin-studio-settings.test.ts  0.3s  4/4 tests
+✔ SLIM-17 every built-in standard is on by default and reaches the builder's prompt (0.34875ms)
+✔ SLIM-17 a role's layer changes only what it names, over the Studio-wide one (0.365958ms)
+✔ decision 91: the person's rewritten standard and own rules reach the builder's prompt verbatim (0.175333ms)
+✔ SLIM-17 saving takes any shape and reads it back as saved; nothing is refused, reset goes back to the built-in standards (22.267416ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 230.225959
+
+[2/3] ok    tests/plugin-studio-agent.test.ts  1.8s  1/1 tests
+✔ SLIM-17 deleting a draft ends its conversation: the round stops and the conversation is archived (31.884666ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1813.655916
+
+[3/3] ok    tests/plugin-studio-build.test.ts  0.3s  1/1 tests
+✔ 3b one-click install: the latest build packages as a standard code package under the draft's own UUID; nothing built is refused (84.427ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 302.101041
+
+
+run-tests: 3 of 3 files passed in 0.0 min (1 at a time)
+slowest: tests/plugin-studio-agent.test.ts 1.8s, tests/plugin-studio-settings.test.ts 0.3s, tests/plugin-studio-build.test.ts 0.3s

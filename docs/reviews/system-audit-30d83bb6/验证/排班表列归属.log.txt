@@ -1,0 +1,30 @@
+{"bytes":1864,"earlyStore":"门店2","lateStore":"门店65","retained":true}
+✖ 一张普通排班表中的数据应仍对应原门店 (470.172083ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2106.624916
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-office-columns.mts:1:338
+✖ 一张普通排班表中的数据应仍对应原门店 (470.172083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  '门店65' !== '门店80'
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-office-columns.mts:16:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '门店65',
+    expected: '门店80',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

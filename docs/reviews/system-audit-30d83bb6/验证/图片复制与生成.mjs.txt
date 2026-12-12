@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const fromTree=name=>pathToFileURL(path.resolve(name)).href;
+const {imageRuntimeFixture,imageTerminal,imageUntil,IMAGE_PNG}=await import(fromTree("tests/fixtures/images-runtime.ts"));
+const {imagesActions:actions,imagesCollection,imagesManifest}=await import(fromTree("plugins/native/images/dist/index.js"));
+const bytes=Buffer.from(IMAGE_PNG,"base64");
+async function setup(t,generate,amend=x=>x){
+  const calls=[];
+  const f=await imageRuntimeFixture(t,{provider:{origin:"https://fixture.invalid"},context:ctx=>amend({...ctx,services:{...ctx.services,imageGeneration:{...ctx.services.imageGeneration,generate:async(req,control)=>{calls.push(req);return {images:await generate(req,control)}}}}})});
+  const {connection}=await f.connection();const client=f.client();
+  const start=(request_id,prompt)=>client.invoke(actions.start,{request_id,connection_id:connection.id,prompt});
+  return {f,client,start,calls};
+}
+function exportJob(f,job){
+  const db=new DatabaseSync(f.library(),{readOnly:true});
+  try{
+    const files={read:name=>readFileSync(path.join(f.assetsDirectory(),path.basename(name)))};
+    const owner=imagesCollection(files,"project-a").create(db,{spaceId:"space-a",project:id=>({id,title:"临时项目"}),canUploadProject:()=>true});
+    return owner.read(JSON.stringify(["project-a","image",job.id]));
+  }finally{db.close()}
+}
+test("exact accepted prompt at generation and in history; boundary between local admission and portable history",async t=>{
+  const {f,client,start,calls}=await setup(t,async()=>[{bytes,mime:"image/png"}]);
+  const raw="\n    请保留首行格式\n\n  第二段  \n";const {job:short}=await start("edged",raw);await imageTerminal(client,short.id);
+  const {job:again}=await start("edged",raw.trim());assert.equal(again.id,short.id);
+  assert.equal(short.prompt,raw.trim());assert.equal(calls[0].prompt,raw.trim());assert.equal(exportJob(f,short).record.prompt,raw.trim());
+  const size=100001,long="x".repeat(size);const {job}=await start("large",long);const done=await imageTerminal(client,job.id);
+  assert.equal(done.prompt,long);assert.equal(done.status,"succeeded");assert.equal(calls[1].prompt,long);assert.equal(done.images.length,1);
+  assert.throws(()=>exportJob(f,done),{code:"images.invalid"});
+  console.log(JSON.stringify({edgedInput:raw,historyShort:short.prompt,dispatchShort:calls[0].prompt,sameIdForTrimmed:true,longUnits:done.prompt.length,localStatus:done.status,exportCode:"images.invalid"}));
+});
+test("all paid outputs kept locally but portable records reject an image count over one hundred",async t=>{
+  const {f,client,start,calls}=await setup(t,async req=>Array.from({length:req.prompt==="101"?101:100},()=>({bytes,mime:"image/png"})));
+  for(const count of [100,101]){const {job}=await start("images-"+count,String(count));const done=await imageTerminal(client,job.id);assert.equal(done.images.length,count);
+    if(count===100)assert.equal(exportJob(f,done).images.length,100);else assert.throws(()=>exportJob(f,done),{code:"images.invalid"});}
+  console.log(JSON.stringify({counts:[100,101],portable:[100,"images.invalid"],calls:calls.length,actualCharges:"not_measured"}));
+});
+test("cancel a running generation, then settle the provider and compare due keys with a successful job",async t=>{
+  const entered=Promise.withResolvers(),release=Promise.withResolvers(),due=new Set(),executions=[];
+  t.after(()=>release.resolve());
+  const {f,client,start,calls}=await setup(t,async req=>{if(req.prompt==="等待"){entered.resolve();await release.promise}return [{bytes,mime:"image/png"}]},ctx=>({...ctx,services:{...ctx.services,
+    due:{register:entry=>{const result=ctx.services.due.register(entry);due.add(entry.entry_key);return result},cancel:key=>{const result=ctx.services.due.cancel(key);due.delete(key);return result}},
+    background:{...ctx.services.background,start:async(...args)=>{const run=await ctx.services.background.start(...args);executions.push(run);return run}},
+  }}));
+  const {job}=await start("cancel","等待");await entered.promise;const stopped=(await client.invoke(actions.cancel,{id:job.id})).job;
+  release.resolve();await executions[0].result.catch(()=>{});await new Promise(resolve=>setImmediate(resolve));assert.equal(stopped.status,"cancelled");assert.equal(due.has("job:"+job.id),true);
+  assert.equal((await client.invoke(actions.get,{id:job.id})).job.images.length,0);assert.equal(f.assets().length,0);
+  const {job:second}=await start("ok","生成");await imageTerminal(client,second.id);await executions.at(-1).result;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(due.has("job:"+second.id),false);
+  const db=new DatabaseSync(path.join(f.home,"home","home.db"),{readOnly:true});
+  try{const rows=db.prepare("SELECT entry_key FROM due_entries WHERE partition_id=? AND source=? AND plugin_id=?").all("project-a","plugin",imagesManifest.plugin_uuid);assert.deepEqual(rows.map(r=>r.entry_key),["job:"+job.id])}finally{db.close()}
+  assert.deepEqual(await f.platform.deliverDue(imagesManifest.plugin_uuid,{source:"plugin",entry_key:"job:"+job.id,due_at:new Date().toISOString(),late:false}),{});
+  console.log(JSON.stringify({persistedDueRows:1,remindersOnDelivery:0,cancelledStillDue:due.has("job:"+job.id),successfulStillDue:due.has("job:"+second.id),cancelledImages:stopped.images.length,calls:calls.length}));
+});
+test("same original start replay after deleting its history reaches vendor a second time",async t=>{
+  const {f,client,start,calls}=await setup(t,async()=>[{bytes,mime:"image/png"}]);
+  const [a,b]=await Promise.all([start("resend","同一份"),start("resend","同一份")]);assert.equal(a.job.id,b.job.id);await imageTerminal(client,a.job.id);
+  assert.equal(calls.length,1);await client.invoke(actions.delete,{id:a.job.id});assert.deepEqual(f.assets(),[]);
+  const c=await start("resend","同一份");await imageTerminal(client,c.job.id);assert.notEqual(c.job.id,a.job.id);assert.equal(calls.length,2);
+  console.log(JSON.stringify({concurrentSameRow:a.job.id===b.job.id,afterDeleteNewRow:c.job.id!==a.job.id,dispatches:calls.length}));
+});
+test("startup removes 22 newly prepared immutable images before business rows reference them; original remains readable",async t=>{
+  const {f,client,start}=await setup(t,async()=>[{bytes,mime:"image/png"}]);
+  const {job}=await start("saved","已持久化的原图");const done=await imageTerminal(client,job.id), kept=done.images[0];
+  const folder=f.assetsDirectory(), fn=k=>path.join(folder,path.basename(k));
+  const tools={
+    read:k=>existsSync(fn(k))?readFileSync(fn(k)):null,
+    write:async op=>op({mkdir:()=>{},stat:k=>existsSync(fn(k))?{kind:"file"}:null,writeFile:(k,b)=>writeFileSync(fn(k),b,{flag:"wx"})}),
+  };
+  const {prepareImages,preparedImages}=await import(fromTree("plugins/native/images/dist/sync-files.js"));
+  const parts=Array.from({length:22},(_,n)=>({id:"stage-"+n,mime_type:"image/png",byte_length:bytes.length,data_base64:IMAGE_PNG}));
+  await prepareImages(tools,"staging-job",parts,()=>{});
+  assert.equal(f.assets().length,23);assert.equal(preparedImages(tools,"staging-job",parts).length,22);
+  await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
+  assert.deepEqual(f.assets(),[kept.filename]);assert.throws(()=>preparedImages(tools,"staging-job",parts),{code:"images.invalid"});
+  assert.equal((await client.invoke(actions.image,{id:job.id,image_id:kept.id})).base64,IMAGE_PNG);
+  await prepareImages(tools,"staging-job",parts,()=>{});assert.equal(preparedImages(tools,"staging-job",parts).length,22);
+  console.log(JSON.stringify({prepared:22,beforeRestart:23,afterRestart:1,originalEqual:true,preparedAgain:22}));
+});
+test("advanced API format change alone leaves the old preset's pixel sizes in the Gemini ratio field",async()=>{
+  const originalT=globalThis.t,originalOption=globalThis.Option;
+  globalThis.t=Object.assign(k=>k,{text:(k,values)=>values?.sizes??k});globalThis.Option=class{constructor(v){this.value=v}};
+  try{
+    const {syncParameters}=await import(fromTree("plugins/native/images/src/browser/connections.ts"));
+    const fields=new Map(); const field=key=>{if(!fields.has(key))fields.set(key,{replaceChildren(...nodes){this.values=nodes.map(o=>o.value)},querySelectorAll:()=>[]});return fields.get(key)};
+    const saved={id:"x",name:"可编辑",base_url:"https://api.openai.com/v1",model:"gpt-image-1.5",api_format:"gemini"};
+    const page={s:{cid:"x",conns:[saved]},root:{querySelector:()=>null},field,pickedConn:()=>saved,syncGenerate(){}};
+    syncParameters(page);assert.equal(field("ratio-field").hidden,false);assert.ok(field("ratio-options").values.includes("1024x1024"));
+    saved.model="own-model";syncParameters(page);assert.deepEqual(field("ratio-options").values,[]);
+    console.log(JSON.stringify({protocol:"gemini",oldPresetOffers:"1024x1024",customOptionsAfterModelChange:0}));
+  }finally{globalThis.t=originalT;globalThis.Option=originalOption}
+});
+test("production Prologue adapter with a loopback HTTPS provider reports the actual history and output boundaries",async t=>{
+  const reports=[];
+  const distinct=["iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4IycHAALyARlzRAvLAAAAAElFTkSuQmCC", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQ2yIHAAHkAPGJDyAPAAAAAElFTkSuQmCC", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQ07gDAAGKASO5TDRNAAAAAElFTkSuQmCC", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4s0UEAAQUAaWMqpwxAAAAAElFTkSuQmCC", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYotEEAALyAV+uM5bDAAAAAElFTkSuQmCC"];
+  const f=await imageRuntimeFixture(t,{respond:(input,response)=>{
+    const count=input.prompt==="检查返回张数"?101:input.prompt==="五张不同颜色"?5:1;
+    response.writeHead(200,{"content-type":"application/json"});
+    response.end(JSON.stringify({data:Array.from({length:count},(_,i)=>({b64_json:distinct[i%5]}))}));
+  }});
+  const client=f.client(),{connection}=await f.connection();
+  for(const [key,prompt] of [["long","x".repeat(100001)],["five","五张不同颜色"],["many","检查返回张数"]]){
+    const {job}=await client.invoke(actions.start,{connection_id:connection.id,request_id:key,prompt});
+    const done=await imageTerminal(client,job.id);
+    assert.equal(done.prompt,prompt);
+    let portable;
+    try{portable=exportJob(f,done).images.length}catch(error){portable=error.code}
+    if(key==="five"){const saved=await Promise.all(done.images.map(image=>client.invoke(actions.image,{id:done.id,image_id:image.id})));assert.deepEqual(saved.map(x=>x.base64),distinct.slice(0,4));}
+    reports.push({key,inputPreserved:f.calls.some(call=>call.prompt===prompt),status:done.status,count:done.images.length,error:done.error,portable});
+  }
+  console.log(JSON.stringify({actualAdapterAndLoopbackHttps:reports,explicitLocalRequests:f.calls.length}));
+  assert.equal(reports.length,3);assert.ok(reports.every(r=>r.inputPreserved&&r.status==="succeeded"));
+  assert.deepEqual(reports.map(r=>[r.count,r.portable]),[[1,"images.invalid"],[4,4],[4,4]]);
+});

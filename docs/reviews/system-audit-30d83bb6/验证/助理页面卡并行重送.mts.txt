@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const mod=p=>import(pathToFileURL(join(process.cwd(),p)).href);
+const {AssistantService,AssistantStore,LocalHost,assistantRoundActions}=await mod('apps/local-host/dist/index.js');
+const {AgentHost}=await mod('horizontal/agent-host/dist/index.js');
+const {testPermissionService,withTestPermissions}=await mod('tests/fixtures/test-permissions.ts');
+const path=join(process.env.MOLIS_WORK_HOME,'cards.sqlite');
+const db=new DatabaseSync(path),store=new AssistantStore(db);
+const local=withTestPermissions(new LocalHost({runtimeFactory:{open:()=>({}),close:()=>{}}}));
+const host=new AgentHost({permissions:testPermissionService()}),project={project_id:'p',storage_key:'memory:repeat-card'};
+const reference={capability_id:'pages.docs.update',provider_id:'94020ba8-1177-4976-a21a-f2ee58b702e2'};
+const def={capability_id:reference.capability_id,operation:'command',action:{title:'Update document',description:'Update document',kind:'operation',effect:'local_write',scope:'project',audiences:['agent'],permissions:['pages:write'],subject_kinds:[],input_schema:{type:'object',properties:{text:{type:'string'}}},output_schema:{type:'object',properties:{saved:{type:'boolean'}},required:['saved']}}};
+let calls=0;const registry=local.actionRegistry(project);registry.registerProvider({provider:{provider_id:reference.provider_id,kind:'plugin',title:'Pages'},definitions:[def],handlers:[{...def,async handle(){calls++;return{saved:true}}}]});
+try{
+ const assistant=new AssistantService(store,{pages:async()=>['home'],host:async()=>host,authority:async work=>assistantRoundActions(local,work,()=>new Set()),projectTitle:async()=>'Project'},'user');
+ const sourceTitle='日'.repeat(120)+'終';
+ const original={message_id:'same-card-message-1',source:{surface:'local-page',title:sourceTitle},card:{title:'Prepare',summary:'Prepare a card',reference,input:{text:'ordinary selection'}}};
+ const place=()=>assistant.offers.offerFromPage(original,{project_ref:project});
+ const [a,b]=await Promise.all([place(),place()]); const c=await place();
+ const cards=db.prepare('SELECT count(*) AS n FROM assistant_cards').get().n;
+ const works=db.prepare('SELECT count(*) AS n FROM assistant_works').get().n;
+ const titleLengths=[a,b].map(v=>Array.from(store.card(v.work_id,v.card.card_id).from.title).length);
+ db.close();
+ const reopened=new DatabaseSync(path,{readOnly:true});const afterReopen=reopened.prepare('SELECT count(*) AS n FROM assistant_cards').get().n;reopened.close();
+ const result={sameWork:a.work_id===b.work_id,sameCard:a.card.card_id===b.card.card_id,subsequentMatches:[a,b].map(r=>r.card.card_id===c.card.card_id),works,cards,afterReopen,calls,titleLengths,originalLength:Array.from(sourceTitle).length};
+ console.log(JSON.stringify(result));
+ assert.equal(cards,2);assert.equal(afterReopen,2);assert.equal(calls,0);assert.equal(result.sameCard,false);assert.equal(result.subsequentMatches.filter(Boolean).length,1);
+}finally{await local.close();if(db.isOpen)db.close();}

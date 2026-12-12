@@ -1,0 +1,14 @@
+{"path":"/plugins/work-brief?frame=workbench","status":404,"type":"application/json; charset=utf-8","oldPredicate":true,"hasUUID":false,"hasBriefView":false,"sample":"{\"error\":\"找不到这个 Molis Work 项目\"}"}
+{"path":"/projects/project-fa5dee08-0392-47a1-bbf5-c44ab48c19be/?openPlugin=work-brief","status":200,"type":"text/html; charset=utf-8","oldPredicate":true,"hasUUID":true,"hasBriefView":true,"sample":"data-desktop-surface=\"work-brief\""}
+{"path":"/projects/project-fa5dee08-0392-47a1-bbf5-c44ab48c19be/plugins/work-brief?frame=workbench","status":404,"type":"application/json; charset=utf-8","oldPredicate":true,"hasUUID":false,"hasBriefView":false,"sample":"{\"error\":\"页面或接口不存在\"}"}
+{"path":"/projects/project-fa5dee08-0392-47a1-bbf5-c44ab48c19be/plugins/1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8?frame=workbench","status":404,"type":"application/json; charset=utf-8","oldPredicate":true,"hasUUID":false,"hasBriefView":false,"sample":"{\"error\":\"页面或接口不存在\"}"}
+✔ trace the built-in Work Brief document cited by the landing-page case (1050.763833ms)
+✔ RAC-2621.4 a page key nothing registers has no page, framed or not, even as the first request after a start; a built-in Home plugin's key frames no package (519.376333ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4786.294583

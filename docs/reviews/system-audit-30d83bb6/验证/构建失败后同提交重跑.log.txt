@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ an interrupted first build leaves the volume looking ready on retry (1257.715ms)
+ℹ {"label":"initial","status":41,"phases":["npm config","npm install","pnpm install","pnpm build"],"stdout":"linux-repro: build HEAD fe76c1e10ebdd13e63a924854cc3316e1c3b1adf\n"}
+ℹ {"label":"retry","status":42,"phases":[],"stdout":"linux-repro: test HEAD fe76c1e10ebdd13e63a924854cc3316e1c3b1adf\n"}
+ℹ {"label":"forced","status":0,"phases":["npm config","npm install","pnpm install","pnpm build","test wanted [\"--jobs\",\"1\",\"tests/source.test.ts\",\"--test-name-pattern=checked out\"]"],"stdout":"linux-repro: build HEAD fe76c1e10ebdd13e63a924854cc3316e1c3b1adf\nlinux-repro: test HEAD fe76c1e10ebdd13e63a924854cc3316e1c3b1adf\n"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1349.207125

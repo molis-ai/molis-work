@@ -1,0 +1,36 @@
+{"label":"关于补充「今日工作交接记录第十一\ud83e…」","wellFormed":false,"regular":"关于补充「今日交接」"}
+✖ 回执里能读到完整的第十二个图标 (3147.148167ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5816.35
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-receipt-browser.mjs:9:1
+✖ 回执里能读到完整的第十二个图标 (3147.148167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   label: '关于补充「今日工作交接记录第十一\ud83e…」',
+  -   label: '关于补充「今日工作交接记录第十一🧑…」',
+      regular: '关于补充「今日交接」',
+  +   wellFormed: false
+  -   wellFormed: true
+    }
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-receipt-browser.mjs:22:9)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { label: '关于补充「今日工作交接记录第十一\ud83e…」', wellFormed: false, regular: '关于补充「今日交接」' },
+    expected: { label: '关于补充「今日工作交接记录第十一🧑…」', wellFormed: true, regular: '关于补充「今日交接」' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,160 @@
+import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "file://<AUDIT_TREE>/packages/ui-host/dist/index.js";
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after, type TestContext } from "node:test";
+import { actionErrorResponse } from "file://<AUDIT_TREE>/packages/plugin-sdk/dist/index.js";
+import { ChromeHarness, locateTestChrome, type ChromeContext } from "file://<AUDIT_TREE>/packages/test-kit/dist/browser/index.js";
+import { ShelfStore } from "file://<AUDIT_TREE>/modules/shelf/dist/store.js";
+import { hashBytes } from "file://<AUDIT_TREE>/modules/shelf/dist/index.js";
+import { SHELF_CLIENT_FACTORY_SCRIPT } from "file://<AUDIT_TREE>/modules/shelf/dist/surface/index.js";
+import { createShelfRouteHandlers, shelfStorePorts } from "file://<AUDIT_TREE>/modules/shelf/dist/surface/index.js";
+import { SHELF_STYLES } from "file://<AUDIT_TREE>/modules/shelf/dist/surface/index.js";
+import { renderShelfWorkbench } from "file://<AUDIT_TREE>/modules/shelf/dist/surface/index.js";
+import { pageText, pageTextScript, withPageText } from "file://<AUDIT_TREE>/tests/fixtures/page-text.ts";
+import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles } from "file://<AUDIT_TREE>/tests/shelf-direct-actions.ts";
+
+// Storage and HTTP handlers are real.
+
+let sharedChromePromise: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
+async function getSharedChrome(executable: string): Promise<ChromeHarness> {
+  sharedChromePromise ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "molis-shelf-chrome-"));
+    const harness = await ChromeHarness.start(dir, { executable, startTimeoutMs: 20_000 });
+    return { dir, harness };
+  })();
+  return (await sharedChromePromise).harness;
+}
+after(async () => {
+  const launched = await sharedChromePromise?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
+});
+
+async function openShelfBrowser(t: TestContext) {
+  const chrome = locateTestChrome();
+  if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
+  const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
+  const shelf = new ShelfStore(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home));
+  await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "请先配置 AI 模型" }))) }));
+  const requests: string[] = [];
+  let delayNextRead: (() => Promise<void>) | undefined;
+  let delayNextFile: (() => Promise<void>) | undefined;
+  const delaySnapshot = () => {
+    let ready!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { ready = resolve; });
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    delayNextRead = () => { ready(); return wait; };
+    return { started, release };
+  };
+  const delayFile = () => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    delayNextFile = () => { entered.resolve(); return release.promise; };
+    return { started: entered.promise, release: () => release.resolve() };
+  };
+  const zh = pageText("zh", "shelf");
+  const escape = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  const snapshot = await shelf.snapshot();
+  const html = `<!doctype html><html data-resolved-theme="light"><head><meta charset="utf-8"><style>
+    [hidden]{display:none!important}body{margin:0;font-family:system-ui}*{box-sizing:border-box}
+    :root{--content-side:#f5f5f4;--content-paper:#fff;--content-ink:#242424;--content-muted:#777;--content-line:#ddd}
+    [data-shelf=workbench]{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:900px}
+    ${SHELF_STYLES}</style></head><body data-desktop-surface="shelf">
+    ${withPageText("zh", ["shelf"], () => renderShelfWorkbench({ ...snapshot, selected_id: null, primitives: { escape, text: zh } }))}
+    <script src="/fixture.js"></script></body></html>`;
+  const script = `document.querySelector('[data-shelf=workbench]').hidden=false;
+    ${pageTextScript("zh", "shelf")}
+    ${UI_REQUEST_CLIENT_SCRIPT}
+    window.mountShelf=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async()=>null,copyText:text=>navigator.clipboard.writeText(text),translate:globalThis.t.text});bootShelf();`;
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url || "/", "http://localhost");
+    requests.push(`${request.method} ${url.pathname}`);
+    if (url.pathname === "/") { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(html); return; }
+    if (url.pathname === "/fixture.js") { response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); response.end(script); return; }
+    try {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      const bytes = Buffer.concat(chunks);
+      const result = await routes.handle({ method: request.method === "POST" ? "POST" : "GET", pathname: url.pathname, query: url.searchParams, body: bytes.length ? JSON.parse(bytes.toString("utf8")) : {} });
+      if (!result) { response.writeHead(404); response.end(); return; }
+      if (request.method === "GET" && url.pathname === "/api/platform/shelf/" && delayNextRead) { const wait = delayNextRead; delayNextRead = undefined; await wait(); }
+      if (request.method === "GET" && url.pathname.endsWith("/file") && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
+      const file = result.bytes === undefined ? undefined : Buffer.from(result.bytes);
+      // Match the Host transport: the bytes in this response determine the editor's ETag.
+      response.writeHead(result.status, { "content-type": result.mime || "application/json; charset=utf-8", "cache-control": "no-store",
+        ...(file ? { etag: `"${hashBytes(file)}"` } : {}) });
+      response.end(file ?? JSON.stringify(result.body));
+    } catch (error) {
+      const failure = actionErrorResponse(error);
+      response.writeHead(failure.status, { "content-type": "application/json" }); response.end(JSON.stringify(failure.body));
+    }
+  });
+  let context: ChromeContext | undefined;
+  t.after(async () => {
+    await context?.close();
+    server.closeAllConnections();
+    if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(home, { recursive: true, force: true });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address === "object");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const browser = await getSharedChrome(chrome);
+  context = await browser.context();
+  const command = <T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string) => browser.command<T>(method, params, sessionId);
+  const targetId = await context.createTarget("about:blank");
+  const { sessionId } = await command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+  await command("Page.enable", {}, sessionId);
+  const evaluate = async <T = unknown>(expression: string): Promise<T> => {
+    const result = await command<{ result: { value: T }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
+    return result.result.value;
+  };
+  const waitFor = (expression: string) => evaluate(`new Promise((resolve,reject)=>{const end=Date.now()+12000;
+    const check=()=>{if(${expression})resolve(true);else if(Date.now()>end)reject(new Error('Condition timed out: '+${JSON.stringify(expression)}));else setTimeout(check,25)};check()})`);
+  await command("Page.navigate", { url: origin }, sessionId);
+  await waitFor("document.querySelector('[data-shelf-list=materials] [data-shelf-item]') && document.querySelector('[data-shelf-bar]')?.textContent.length > 0");
+  return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile };
+}
+
+
+import {CONTEXT_ACTIONS_FACTORY_SCRIPT,PANE_MESSAGES_SCRIPT} from "file://<AUDIT_TREE>/apps/workbench/dist/index.js";
+for(const [name,text] of [["single","交班检查"],["hierarchy","今日交班\n  红组：早班\n    小宁：开门\n\n\n  蓝组：晚班"]]) {
+ test("选中的排班原样交给助理-"+name,{timeout:35000}, async t=>{
+  const b=await openShelfBrowser(t);assert.ok(b);
+  const file=join(b.home,"排班.txt");await writeFile(file,text);
+  const docs=await b.command("DOM.getDocument",{},b.sessionId);
+  const input=await b.command("DOM.querySelector",{nodeId:docs.root.nodeId,selector:"[data-shelf-file]"},b.sessionId);
+  await b.command("DOM.setFileInputFiles",{nodeId:input.nodeId,files:[file]},b.sessionId);
+  await b.waitFor("document.querySelector('[data-shelf-preview] pre')?.textContent==="+JSON.stringify(text));
+  await b.evaluate(`(()=>{
+   window.auditFacts = {};
+   const send=window.molisWorkRequest;
+   window.molisWorkRequest=async(path,opts)=>{
+     if(path.endsWith("/candidates")||path.endsWith("/judge")){
+       const focus=opts.body.focus; window.auditFacts.forwarded=focus;
+       return {plan:{context_id:focus.context_id, primary:["k"],more:[],candidates:[{key:"k",title:"记下这一段",hint:"",available:true,apply:"record",action:{capability_id:"pages.docs.update",provider_id:"pages"},source:{provider_id:"pages"}}]}, receipt:{}};
+     }
+     if(path.endsWith("/prepare"))return {summary:"记下这一段",action:{capability_id:"pages.docs.update",provider_id:"pages"},input:{}};
+     if(path.endsWith("/api/assistant/cards")){window.auditFacts.card=opts.body.card;return {work_id:"owned-test"}}
+     if(path.startsWith("/api/contextual/"))return {};
+     return send(path,opts);
+   };
+   (${CONTEXT_ACTIONS_FACTORY_SCRIPT})({translate:key=>key,route:path=>path,showToast(){},paneMessages:${PANE_MESSAGES_SCRIPT}});
+   const node=document.querySelector("[data-shelf-preview] pre");
+   const range=document.createRange();range.selectNodeContents(node);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+   window.auditFacts.browserSelection=selection.toString();
+  })()`);
+  await b.waitFor("window.auditFacts.forwarded?.targets.length");
+  const visible=await b.evaluate("({browserSelection:auditFacts.browserSelection,targets:auditFacts.forwarded.targets})");console.log(JSON.stringify(visible));
+  assert.equal(visible.browserSelection,text);
+  await b.evaluate('document.dispatchEvent(new CustomEvent("molis:assistant-starter-choose",{detail:{object_key:auditFacts.forwarded.context_id,key:"k"}}))');
+  await b.waitFor("window.auditFacts.card?.materials?.length");
+  const handed=await b.evaluate('auditFacts.card.materials[0].text');
+  console.log(JSON.stringify({name,handed,exact:handed===text}));assert.equal(handed,text);
+ });
+}

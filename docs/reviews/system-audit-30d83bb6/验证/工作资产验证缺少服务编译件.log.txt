@@ -1,0 +1,22 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"n":100,"register":"ok","registeredProjects":1}
+{"n":101,"register":"im.continuity.invalid_scope","registeredProjects":0}
+{"key":"artifacts","n":100,"exit":1,"reason":"node:internal/modules/esm/resolve:271\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '<AUDIT_TREE>/node_modules/@molis-ai/molis-work-app-server/dist/index.js' imported from <AUDIT_TREE>/apps/desktop/launchers/cli/main.ts\n    at finalizeResolution (node:internal/modules/esm/resolve:271:11)\n    at moduleResolve (node:internal/modules/esm/resolve:861:10)\n    at defaultResolve (node:internal/modules/esm/resolve:988:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:697:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:714:38)\n    at nextStep (node:internal/modules/customization_hooks:189:26)\n    at resolveBaseSync (file://<AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-loq3nxmB.mjs:2:10932)\n    at resolveDirectorySync (file://<AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-loq3nxmB.mjs:2:12238)\n    at resolveTsPathsSync (file://<AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-loq3nxmB.mjs:2:13445)\n    at resolve (file://<AUDIT_TREE>/node_modules/.pnpm/tsx@4.23.11/node_modules/tsx/dist/register-loq3nxmB.mjs:2:15991) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file://<AUDIT_TREE>/node_modules/@molis-ai/molis-work-app-server/dist/index.js'\n}\n\nNode.js v24.15.0","destinationCreated":false}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+100 !== 101
+
+    at file://<TMPDIR>/mwa-assets46-source.mjs:31:10 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 100,
+  expected: 101,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

@@ -1,0 +1,3 @@
+{"name":"ordinary","first":{"text":"Quarterly report","important":true,"marked":true},"saved":{"text":"Quarterly report","important":true},"unread":true,"result":{"detail":"important"}}
+{"name":"quoted header","first":{"text":"IMPORTANT: no\nQuarterly report","important":true,"marked":true},"saved":{"text":"Quarterly report","important":false},"unread":false,"result":{"detail":"ok"}}
+equal-time persisted sequence [ 'user', 'assistant' ] read sequence [ 'assistant', 'user' ]

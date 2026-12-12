@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+const root=process.cwd(),url=p=>pathToFileURL(join(root,p)).href,req=createRequire(url('package.json'));
+const {ChromeHarness}=await import(url('packages/test-kit/dist/browser/index.js'));
+const {COMPOSER_PLAIN_LABELS}=await req('tsx/esm/api').tsImport('./tests/fixtures/composer-labels.ts',url('package.json'));
+const browser=await ChromeHarness.start(mkdtempSync(join(process.env.MOLIS_WORK_HOME,'composer-flight-')),{startTimeoutMs:12000});
+if(!browser) throw Error('test Chrome unavailable');
+try {
+ const page=await browser.page();const fixture=join(process.env.MOLIS_WORK_HOME,'composer-isolated.html');writeFileSync(fixture,'<!doctype html><html lang="ja"><body data-audit-fixture="local"></body></html>');await page.command('Page.navigate',{url:pathToFileURL(fixture).href});await page.wait("document.body?.dataset.auditFixture === 'local' && typeof crypto.randomUUID === 'function'");
+
+ await page.evaluate(readFileSync(join(root,'packages/design-system/dist/composer-client.js'),'utf8'));
+ await page.evaluate(readFileSync(join(root,'packages/design-system/dist/composer-loader-client.js'),'utf8'));
+ await page.evaluate('window.auditLabels='+JSON.stringify(COMPOSER_PLAIN_LABELS));
+ const value=await page.evaluate(`(async()=>{
+ const tick=()=>new Promise(r=>setTimeout(r,0)),root=document.body.appendChild(document.createElement('div'));
+ const resolvers=[]; window.molisWorkRequest=(path,opts)=>{if(path!=='/api/composer/sources')throw Error(path);return new Promise(resolve=>resolvers.push({resolve,layer:opts.body.layer}));};
+ const h=window.molisComposer(root,{kind:'plain',entry:'local-source',sources:true,labels:window.auditLabels,submit:async()=>({state:'sent'})}); await h.ready();
+ const press=()=>root.querySelector('[data-composer-add]').click(),title=()=>root.querySelector('[data-composer-source]')?.textContent;
+ const withTitle=title=>({sources:[{provider:'ordinary',title,capability_id:'ordinary.pick',provider_id:'ordinary'}]});
+ press();press();press(); if(resolvers.length!==2)throw Error('unexpected fetch count '+resolvers.length);
+ resolvers[1].resolve(withTitle('新版')); await tick(); const newer=title();
+ resolvers[0].resolve(withTitle('旧版')); await tick(); const final=title();h.destroy();root.remove();delete window.molisWorkRequest;
+ const mention=async(words,sources=true)=>{
+ const elem=document.body.appendChild(document.createElement('div')), calls=[];
+ const m=window.molisComposer(elem,{kind:'plain',entry:'refs',sources,labels:window.auditLabels,mentions:async q=>{calls.push(q);return [{title:'ordinary.txt',hint:'local',insert:'ordinary.txt'}];},submit:async()=>({state:'sent'})});await m.ready();
+ const field=elem.querySelector('textarea');
+ const input=(value,data)=>{field.value=value;field.setSelectionRange(value.length,value.length);field.dispatchEvent(new InputEvent('input',{bubbles:true,data}));};
+ input('@','@');input('@'+words,words);const menuOpened=!!elem.querySelector('[data-compose-menu]:not([hidden])');
+ if(menuOpened) await new Promise((resolve,reject)=>{const menu=elem.querySelector('[data-compose-menu]:not([hidden])'); const obs=new MutationObserver(()=>{if(menu.querySelector('[data-composer-mention]')){obs.disconnect();clearTimeout(timeout);resolve();}});const timeout=setTimeout(()=>{obs.disconnect();reject(Error('owner callback did not render'));},5000);obs.observe(menu,{childList:true,subtree:true});});
+ const kept=field.value==='@'+words;m.destroy();elem.remove();return {chars:Array.from(words).length,units:words.length,menuOpened,queries:calls.length,kept};};
+ const slash=async n=>{
+ const elem=document.body.appendChild(document.createElement('div')),word='あ'.repeat(n);
+ const m=window.molisComposer(elem,{kind:'plain',entry:'slash',labels:window.auditLabels,commands:[{label:'ordinary',slash:word,hint:'ordinary',run:()=>{}}],submit:async()=>({state:'sent'})});await m.ready();
+ const f=elem.querySelector('textarea');for(const t of ['/','/'+word]){f.value=t;f.setSelectionRange(t.length,t.length);f.dispatchEvent(new InputEvent('input',{bubbles:true,data:t==='/'?'/':word}));}
+ const row=!!elem.querySelector('[data-compose-menu]:not([hidden]) [data-composer-command]');const menu=!!elem.querySelector('[data-compose-menu]:not([hidden])');const kept=f.value==='/'+word;m.destroy();elem.remove();return {n,row,menu,kept};};
+ return {newer,final,refs:[await mention('🌱'.repeat(100)),await mention('🌱'.repeat(101)),await mention('short',false),await mention('short',true)],slash:[await slash(80),await slash(81)]};
+ })()`);
+ console.log(JSON.stringify(value));assert.match(value.newer,/新版/);assert.match(value.final,/旧版/);
+ assert.deepEqual(value.refs.map(x=>[x.menuOpened,x.queries,x.kept]),[[true,1,true],[false,0,true],[false,0,true],[true,1,true]]);
+ assert.deepEqual(value.slash.map(x=>[x.menu,x.kept]),[[true,true],[false,true]]);
+}finally{await browser.close();}

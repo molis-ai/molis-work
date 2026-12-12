@@ -1,0 +1,14 @@
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const copies=['docs/design/kit/kit-bridge.js','docs/design/archive/workbench-shared-paths/kit-bridge.js'];
+for(const file of copies){
+ const code=readFileSync(file,'utf8');
+ for(const pathname of ['/assistant-proactive-paths/','/assistant-proactive-paths/index.html']){
+  const data=new Map(),window={};
+  vm.runInNewContext(code,{window,location:{search:'?lang=en&theme=dark',pathname},URLSearchParams,localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},MutationObserver:class{observe(){}},document:{body:{}},setTimeout(){}});
+  const state=data.get('molis-proto.assistant-proactive-paths.v1')??null;
+  assert.equal(Boolean(state),pathname.endsWith('/'));
+  console.log(JSON.stringify({file,pathname,storage:Object.fromEntries(data),pageReads:state}));
+ }
+}

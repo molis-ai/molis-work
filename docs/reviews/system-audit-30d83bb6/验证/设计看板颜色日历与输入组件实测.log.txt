@@ -1,0 +1,40 @@
+{"routeStatus":200,"actualBoard":true,"fade":true}
+{"cells":32,"paintChanged":11,"staleUntilRecomputed":11,"sample":{"before":["rgb(21, 32, 43)","rgb(245, 247, 250)","15.4 : 1"],"after":["rgb(21, 32, 43)","rgb(248, 240, 226)","15.4 : 1"],"afterUnrelatedChange":["rgb(21, 32, 43)","rgb(248, 240, 226)","14.6 : 1"]}}
+{"calendar":{"beforeTitle":"2026年9月","afterTitle":"2026年10月","monthBefore":"8","monthAfter":"9","days":35,"sameDates":true,"firstAfter":"2026-08-31"}}
+{"simulatedIMEEnterActivations":[1,1]}
+✖ 开发看板内的对比度、日历与输入合成 (2322.452583ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4762.244833
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-board60-components.mjs:8:1
+✖ 开发看板内的对比度、日历与输入合成 (2322.452583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   composingNavigation: 1,
+  +   staleDates: true,
+  +   staleRatios: 11
+  -   composingNavigation: 0,
+  -   staleDates: false,
+  -   staleRatios: 0
+    }
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-board60-components.mjs:51:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { staleRatios: 11, staleDates: true, composingNavigation: 1 },
+    expected: { staleRatios: 0, staleDates: false, composingNavigation: 0 },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

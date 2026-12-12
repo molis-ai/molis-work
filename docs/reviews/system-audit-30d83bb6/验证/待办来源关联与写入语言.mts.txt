@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+import {installTextForTest,pluginTextOwner} from '<AUDIT_TREE>/packages/plugin-sdk/dist/ui.js';
+import {todoManifest} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+const access={actor:'user' as const,actorId:'person'};
+const source=(i:number)=>({kind:'manual' as const,title:'材料 '+i,reason:'用于排班',excerpt:'本人记录 '+i,open:null,subject:null});
+test('同一待办的普通短引用，比较创建、分次追加和关联后的实际保存',()=>{
+ const temp=mkdtempSync(join(process.env.MOLIS_WORK_HOME!,'records-'));
+ let db=openTodoStore(temp);const first=db.create({title:'交接清单',sources:Array.from({length:20},(_,i)=>source(i))},access).item;
+ let createCode,sourceCode,linkCode;
+ try{db.create({title:'另一份交接清单',sources:Array.from({length:21},(_,i)=>source(i))},access);}catch(e){createCode=e.code}
+ for(let i=20;i<51;i++){try{db.addSource(first.id,source(i),access);}catch(e){sourceCode=e.code;break;}}
+ for(let i=0;i<51;i++){try{db.link(first.id,{add:{kind:'material',subject:{kind:'post',id:'ref-'+i},title:'交接 '+i,relation:null,outcome:null,open:null}},access);}catch(e){linkCode=e.code;break;}}
+ db.close();db=openTodoStore(temp);const persisted=db.get(first.id,access);db.close();
+ console.log(JSON.stringify({create21:createCode,totalSources:persisted.sources.length,lastSource:persisted.sources.at(-1)?.title,totalLinks:persisted.links.length,lastLink:persisted.links.at(-1)?.title,sourceCode,linkCode}));
+ assert.deepEqual([persisted.sources.length,persisted.links.length],[51,51]);
+});
+test('本人在英语、日语和中文界面新建一份没有来源的待办，观察写入的来源标题',()=>{
+ const out=[];
+ for(const locale of ['en','ja','zh']){
+ const pack=JSON.parse(readFileSync('plugins/native/todo/locales/'+locale+'.json','utf8'));
+ const stop=installTextForTest({locale,packs:[pack],owners:[pluginTextOwner(todoManifest)]});
+ const temp=mkdtempSync(join(process.env.MOLIS_WORK_HOME!,'locale-'));
+ let db=openTodoStore(temp);
+ try {const {item}=db.create({title:'Plan'},access);db.close();db=openTodoStore(temp);out.push([locale,db.get(item.id,access).sources[0].title]);}finally{db.close();stop();}
+ }
+ console.log(JSON.stringify(out));assert.equal(new Set(out.map(i=>i[1])).size,3);
+});

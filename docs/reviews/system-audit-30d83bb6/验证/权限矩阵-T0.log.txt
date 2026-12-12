@@ -1,0 +1,32 @@
+(node:79655) [MOLIS_PERMISSION_REVOKE_LISTENER_FAILED] Warning: a listener of onRevoked failed: boom
+Error: boom
+    at <anonymous> (<AUDIT_TREE>/tests/permission-matrix.test.ts:207:35)
+    at emit (<AUDIT_TREE>/horizontal/permissions/src/permission-service.ts:221:11)
+    at write (<AUDIT_TREE>/horizontal/permissions/src/permission-service.ts:294:5)
+    at revokeSync (<AUDIT_TREE>/horizontal/permissions/src/permission-service.ts:395:5)
+    at Object.revoke (<AUDIT_TREE>/horizontal/permissions/src/permission-service.ts:503:42)
+    at TestContext.<anonymous> (<AUDIT_TREE>/tests/permission-matrix.test.ts:210:17)
+    at async Test.run (node:internal/test_runner/test:1208:7)
+    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ matrix-01 Layer 0 floors: pathFloor blocks everyone including human; C-03 credential paths block AI/plugins even with allow grant (2.033167ms)
+✔ matrix-02 cross-space C-11 isolation and personal space bidirectional cross-space switch (0.43625ms)
+✔ matrix-03 explicit deny and C-09 disabled subject override allow/scope_default; non-person sources cannot lift explicit deny (0.278334ms)
+✔ matrix-04 direct human action_as_grant across all 5 EffectClasses (C-08 requires user_action for external_send and destructive) (0.184625ms)
+✔ matrix-05 in-scope cross-capability defaults across all 5 EffectClasses and workspace-auto exec trust tier (0.195958ms)
+✔ matrix-06 directory two-tier model: read-only blocks everyone; read-write allows local_write while destructive still prompts (C-08) (0.210833ms)
+✔ matrix-07 permanent persistence across cache invalidation vs single-use call-bound once grants (0.431792ms)
+✔ matrix-08 C-09 immediate revocation emits onRevoked and aborts revocationSignal even if another listener throws (2.130375ms)
+✔ matrix-09 C-05 and C-11 caller guards: non-human cannot mutate or list grants; system subject cannot hold lasting allow (0.474875ms)
+✔ matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission, memory destructive assistant_on_request; others refused (0.229ms)
+✔ matrix-11 local:* and THIS_COMPUTER_SERVICES home-vs-partition scoping and sticky deny on revoke (0.26075ms)
+✔ matrix-12 external MCP client space switch, MCP server tool-prefix isolation, and browser/desktop_app non-defaulting (0.170375ms)
+✔ SLIM-18 same-scope enabled capabilities allow via scope_default while prompting C-08 and isolating ordinary projects (0.196458ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 192.830334

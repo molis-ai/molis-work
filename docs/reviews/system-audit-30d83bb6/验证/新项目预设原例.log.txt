@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ Q5: a new project under the release profile starts with Schedule (2.452667ms)
+✔ Q5: dev and test profiles that need Schedule still get it (1.077917ms)
+✔ Q5: the Host's built-in registry reads its initial list from the active release profile (0.0495ms)
+✔ Q5: a profile without the field gives no defaults, and a new project starts with none (0.421625ms)
+✔ Pages 切换文档会先保存离开的草稿，旧响应不能把新正文写进旧文档 (49.6525ms)
+✔ Pages 保存失败时不发布、不关闭、不切走草稿 (17.253917ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2355.201083

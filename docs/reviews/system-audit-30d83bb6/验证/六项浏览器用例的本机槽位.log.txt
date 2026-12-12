@@ -1,0 +1,8 @@
+{"file":"schedule-operation-recovery.test.ts","browser":true,"singleLocal":"light"}
+{"file":"schedule-reminder-recovery.test.ts","browser":true,"singleLocal":"light"}
+{"file":"mcp-access-browser.test.ts","browser":true,"singleLocal":"light"}
+{"file":"artifacts-actions-browser.test.ts","browser":true,"singleLocal":"light"}
+{"file":"runtime-plugin-http-discovery.test.ts","browser":true,"singleLocal":"light"}
+{"file":"goal-relation-http.test.ts","browser":true,"singleLocal":"light"}
+{"file":"onboarding-journey.e2e.test.ts","browser":true,"singleLocal":"heavy"}
+{"file":"pages-input-rules.test.ts","browser":false,"singleLocal":"light"}

@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"case":"memory-labels","label":"all","requested":41,"listed":40,"thirdUnits":80,"validUnicode":false}
+{"case":"memory-labels","label":"last alone","requested":1,"listed":1,"last":{"title":"Title 41","owner":"Docs"}}
+{"case":"scene-list","state":"running","builtin":"coding","builtinListed":{"name":"Coding","summary":"与 Agent 协作编写代码，完整记录每一轮。","scope":"home"},"externalListed":{"name":"Example Field","summary":"与 Agent 协作编写代码，完整记录每一轮。","scope":"project"},"builtinAudienceAccepted":true,"externalAudienceAccepted":true}
+{"case":"scene-list","state":"disabled","builtin":"coding","builtinListed":{"name":"Coding","summary":"与 Agent 协作编写代码，完整记录每一轮。","scope":"home"},"builtinAudienceAccepted":true,"externalAudienceAccepted":false}
+{"case":"scene-list","state":"uninstalled","builtin":"coding","builtinListed":{"name":"Coding","summary":"与 Agent 协作编写代码，完整记录每一轮。","scope":"home"},"builtinAudienceAccepted":true,"externalAudienceAccepted":false}
+{"case":"scene-list","state":"absent","builtin":"coding","builtinListed":{"name":"Coding","summary":"与 Agent 协作编写代码，完整记录每一轮。","scope":"home"},"builtinAudienceAccepted":true,"externalAudienceAccepted":false}
+{"case":"public-page-selection","inputLength":8,"copyLength":8,"copyMatches":true,"tail":"项一\n\n\n\n项二","copyIsWellFormed":true,"captureText":"项一\n\n项二","captureMatches":false,"captureTruncated":false}
+{"case":"public-page-selection","inputLength":200014,"copyLength":200000,"copyMatches":false,"tail":"aaaaaaa\ud83d","copyIsWellFormed":false,"captureMatches":false,"captureTruncated":true}
+{"case":"public-page-selection","inputLength":11,"copyLength":11,"copyMatches":true,"tail":"lo short","copyIsWellFormed":true,"captureText":"Hello short","captureMatches":true,"captureTruncated":false}
+{"case":"panel-select-all-copy","readSelectionRequests":0,"keys":[["a","down"],["a","up"],["c","down"],["c","up"]],"selectCommand":["selectAll"],"clipboard":["Previous subset"]}
+{"case":"panel-cut","cutCommand":["cut"],"clipboardAtCut":"Complete new selection","requests":0}
+{"case":"external-mcp-descriptor","originalUnits":440,"resultWellFormed":false,"fullSuffixPresent":false,"marker":false,"structurallyEqual":true,"fingerprintEqual":false}
+{"case":"duplicate-import-target","preview":["applicable","applicable"],"reported":[{"key":"system:example/normal","revision":1},{"key":"system:example/normal","revision":2}],"history":[{"revision":1,"body":"first body"},{"revision":2,"body":"second body"}],"exported":["second body"]}
+{"case":"prompt-updated-after-preview","selected":2,"applied":1,"skipped":["base_mismatch"],"saved":[{"key":"system:example/normal","body":"Saved"}],"effective":"New default 2","workbenchCount":1}

@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ decision 91: a commit message goes to Git as written, however long; only its edges are trimmed (222.677959ms)
+✔ 重命名是两条记录，读错就会把后面所有条目都错开 (0.611ms)
+✔ 同时有暂存与未暂存改动的文件两边都出现 (0.051ms)
+✔ 每种未合并状态都算冲突，而不是只认 UU (0.066334ms)
+✔ 未跟踪与被忽略分得清，忽略的不进任何列表 (0.041333ms)
+✔ 分支行读出 HEAD 与领先/落后 (0.102917ms)
+✔ Git unstage restores both names of a rename; unborn files can be removed from index without deleting disk files (673.775166ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4604.222791

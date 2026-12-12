@@ -1,0 +1,25 @@
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync,readdirSync} from "node:fs";
+import {join,resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+import assert from "node:assert/strict";
+const {applyMigrations}=await import(pathToFileURL(resolve("apps/sync-worker/testing.mjs")).href);
+const ref=new DatabaseSync(":memory:"),actual=new DatabaseSync(":memory:");
+const root=resolve("server/migrations");
+for(const f of readdirSync(root).filter(f=>f.endsWith(".sql")).sort())ref.exec(readFileSync(join(root,f),"utf8"));
+await applyMigrations({prepare:sql=>actual.prepare(sql)});
+const schema=db=>db.prepare("select type,name,sql from sqlite_schema order by type,name").all();
+const refSchema=schema(ref),testSchema=schema(actual);
+const clean=rows=>rows.map(o=>({type:o.type,name:o.name,sql:o.sql?.replaceAll(/\s+/g," ").trim()??null}));
+const expected=clean(refSchema),received=clean(testSchema);
+let diffs=expected.filter(o=>!received.some(q=>q.name===o.name&&q.type===o.type&&q.sql===o.sql));
+console.log("schema parity",JSON.stringify({full:expected.length,test:received.length,differences:diffs.map(o=>[o.type,o.name]),version:actual.prepare("SELECT version FROM sync_schema").get().version}));
+assert.deepEqual(received,expected);
+const owned=actual.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'im_%' ORDER BY name").all().map(o=>o.name);
+console.log("discussion tables",JSON.stringify(owned));assert.ok(owned.length);
+for(const version of [4,5]){
+ const historic=new DatabaseSync(":memory:");historic.exec(readFileSync(resolve("apps/sync-worker/fixtures/baseline-v"+version+".sql"),"utf8"));
+ console.log("historic",version,historic.prepare("SELECT EXISTS(SELECT 1 FROM sync_schema WHERE version=1) AS accepted").get());
+ historic.close();
+}
+ref.close();actual.close();

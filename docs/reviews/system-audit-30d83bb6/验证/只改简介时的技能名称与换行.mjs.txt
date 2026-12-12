@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {SkillWorkshop} from '<AUDIT_TREE>/apps/local-host/dist/agent-definitions/skill-workshop.js';
+const root=process.env.MOLIS_WORK_HOME; assert.ok(root.startsWith('<TMPDIR>/mwa-rootcasesfinish-run.'));
+let reply;const dispatch=[];
+const studio=new SkillWorkshop({withSkills:async (_c,fn)=>fn([],new Map()),resolve:p=>p.data,model:()=>async (_prompt,opts)=>{dispatch.push({schema:!!opts?.structured});return {value:reply,validateResult(){}};}},root);
+const caller={actor_id:'person',project_id:'p',beforeEffect:async()=>{}};
+const before={name:'My  Field',description:'before',applies_to:'assistant',body:'part1\r\n\tpart2'};
+for (const value of [JSON.stringify({description:'after'}),'Plain model response']){
+ reply=value;
+ const result=await studio.revise(caller,{scope:'project',fields:before,instruction:'Change only the description'});
+ console.log(JSON.stringify({case:reply.startsWith('{')?'description alone':'plain',sentStructured:dispatch.at(-1).schema,originalName:before.name,returnedName:result.name,originalBody:before.body,returnedBody:result.body,description:result.description,invalid:result.json_invalid??false}));
+ if(reply.startsWith('{')){assert.equal(result.name,'My Field');assert.equal(result.body,'part1\n\tpart2');assert.equal(result.description,'after');}else{assert.equal(result.name,before.name);assert.equal(result.body,before.body);}
+}

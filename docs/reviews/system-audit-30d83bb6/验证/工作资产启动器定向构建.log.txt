@@ -1,0 +1,5 @@
+Scope: 2 of 67 workspace projects
+apps/server build$ tsc -p tsconfig.json
+tooling/plugin-cli build$ tsc -p tsconfig.json
+apps/server build: Done
+tooling/plugin-cli build: Done

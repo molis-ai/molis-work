@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"key":"short","n":16,"minimumBodyUnits":101,"modelCalls":1,"document":true,"modelTextStoredWhole":true,"state":"completed"}
+{"key":"long-model","n":16,"minimumBodyUnits":101,"modelCalls":1,"document":true,"modelTextStoredWhole":true,"state":"completed"}
+{"key":"near","n":1499990,"minimumBodyUnits":1500075,"modelCalls":1,"documentCount":2,"state":"failed","error":"pages.invalid","message":"正文过长"}
+{"key":"over","n":1500001,"minimumBodyUnits":1500086,"modelCalls":0,"documentCount":2,"state":null,"error":"pages.body_too_large","message":"所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目"}

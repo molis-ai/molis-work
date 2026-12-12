@@ -1,0 +1,25 @@
+✖ Schedule ordinary model link goes to Settings and returns to the typed draft (63992.282416ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 65648.117833
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-schedulehint-browser.mjs:8:1
+✖ Schedule ordinary model link goes to Settings and returns to the typed draft (63992.282416ms)
+  Error: CDP timeout: Page.navigate (elapsed 60004ms; limit 60000ms)
+      at <anonymous> (<AUDIT_TREE>/packages/test-kit/src/browser/cdp.ts:305:52)
+      at new Promise (<anonymous>)
+      at ChromeHarness.command (<AUDIT_TREE>/packages/test-kit/src/browser/cdp.ts:301:12)
+      at Object.command (<AUDIT_TREE>/tests/fixtures/goal-browser.ts:235:32)
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-schedulehint-browser.mjs:13:11)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    cause: { nodeCpuMs: 56, eventLoopActiveMs: 53, eventLoopIdleMs: 59950 },
+    diagnostics: { chromeMessages: 2, chromeTopMethods: [ [Object], [Object] ] }
+  }

@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"scope":"kit","status":0,"summary":"kit.css 460386 kit.js 188089 dist/ 6 files"}
+{"sourceExportsBoard":"undefined","boardExportsIt":"string","boardRule":true,"trackedRule":true,"rebuiltRule":false}
+{"file":"kit.css","trackedBytes":503382,"rebuiltBytes":461167,"equal":false}
+{"file":"kit.js","trackedBytes":318051,"rebuiltBytes":318696,"equal":false}
+{"file":"settings.css","trackedBytes":732581,"rebuiltBytes":710358,"equal":false}
+{"scope":"folio-baseline","status":1,"summary":"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<fixture>/packages/design-system/dist/primitives/catalog-appearance-looks.js' imported from <fixture>/docs/design/folio-baseline/build.mjs"}
+{"scope":"archive/_catalog","status":1,"summary":"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<fixture>/docs/apps/workbench/dist/page-assets.js' imported from <fixture>/docs/design/archive/_catalog/export.mjs"}
+{"scope":"archive/subagent-entry-59","status":1,"summary":"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<fixture>/docs/apps/workbench/dist/styles/task-float.js' imported from <fixture>/docs/design/archive/subagent-entry-59/export.mjs"}
+{"scope":"archive/subagent-interaction-58","status":1,"summary":"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<fixture>/docs/packages/design-system/dist/index.js' imported from <fixture>/docs/design/archive/subagent-interaction-58/export.mjs"}
+{"scope":"archive/uninstall-retained","status":1,"summary":"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<fixture>/docs/apps/workbench/dist/styles/settings-plugins.js' imported from <fixture>/docs/design/archive/uninstall-retained/export.mjs"}
+{"scope":"archive/05-materials-directories","status":1,"summary":"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<fixture>/docs/apps/workbench/dist/page-assets.js' imported from <fixture>/docs/design/archive/05-materials-directories/export.mjs"}
+{"scope":"archive/rule-stale-reload","status":1,"summary":"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<fixture>/docs/apps/workbench/dist/judgment-rules/ui.js' imported from <fixture>/docs/design/archive/rule-stale-reload/export.mjs"}

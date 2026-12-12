@@ -1,0 +1,24 @@
+import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+const parent = pathToFileURL('<AUDIT_TREE>/apps/workbench/package.json').href;
+const resolve = name => import.meta.resolve(name,parent);
+const {DEVICE_PREFERENCES_CLIENT_SCRIPT: script} = await import(resolve('@molis-ai/molis-work-design-system'));
+for (const canWrite of [true,false]) {
+  const data=new Map(), handlers=new Map();
+  class Control { closest(selector){return selector==='[data-theme-option]'?this:null;} getAttribute(){return 'dark';} }
+  const document={documentElement:{dataset:{}},querySelectorAll(){return [];},addEventListener(k,h){handlers.set(k,h);}};
+  const window={addEventListener(){}, dispatchEvent(){},matchMedia(){return {matches:false,addEventListener(){}};}};
+  const environment={document,window,Element:Control,CustomEvent:class {},localStorage:{getItem:k=>data.get(k)??null,setItem(k,v){if(!canWrite)throw Error('storage unavailable'); data.set(k,v);}}};
+  runInNewContext(script,environment);
+  handlers.get('click')({target:new Control()});
+  const afterClick=document.documentElement.dataset.theme, publicValue=environment.molisWorkPreferences.theme();
+  environment.molisWorkPreferences.sync();
+  const afterSwitch=document.documentElement.dataset.theme;
+  assert.equal(afterClick,'dark');assert.equal(afterSwitch,canWrite?'dark':'system');
+  console.log(JSON.stringify({canWrite,afterClick,publicValue,afterSwitch}));
+}
+for(const specifier of ['@molis-ai/molis-work-design-system/floating','@molis-ai/molis-work-plugin-sdk/browser']){
+  try {const file=resolve(specifier), api=await import(file);console.log(JSON.stringify({specifier,placeFloating:typeof api.placeFloating}));assert.equal(typeof api.placeFloating,'function');}
+  catch(error){if(specifier.endsWith('/floating'))assert.equal(error.code,'ERR_PACKAGE_PATH_NOT_EXPORTED');else throw error;console.log(JSON.stringify({specifier,code:error.code}));}
+}

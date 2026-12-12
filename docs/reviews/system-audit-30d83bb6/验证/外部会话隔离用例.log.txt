@@ -1,0 +1,22 @@
+{"before":1,"during":0,"skip":1,"state":"complete","restored":"keep","restoredEqual":true}
+✔ previously visible real file, transient read error, and successful rescan (73.822625ms)
+{"bytes":2441568,"listedOrder":["middle","long"],"listedActivity":"2026-01-01T00:00:00.000Z","historyLast":"2026-11-10T00:00:00.000Z","exactOriginal":true}
+✔ last message after the discovery prefix is readable but the list gives it its January timestamp (70.992958ms)
+{"baseRevisions":[0,0],"decisions":["A","B"],"savedRevisions":[1,2,3],"afterClear":"no_relation"}
+{"source":"第一段\n\n第二段","personEntry":"第一段\n第二段","truncated":false}
+✔ two views share a filing revision; second decision survives and clear returns to automatic rules (55.848209ms)
+✔ Copilot CLI multiline person block with a blank paragraph in the log (0.758458ms)
+{"bigCount":0,"bigState":"version_unreadable","bigReason":"version_mismatch","smallId":"gem-big"}
+✔ one valid Gemini document over 4MiB is classified as an unsupported version (70.5825ms)
+{"immediate":["第一条"],"afterExpiry":["第一条","补充的第二条"]}
+✔ Kimi fallback picks wire, and retains a stale history until the primary cache TTL (68.031625ms)
+{"requests":[["original",null],["closing",null],["closing","page2"],["reopened","page2"],["refresh",null],["refresh","page2"]],"afterReopen":["a","b","prior"],"status":"complete","refreshed":["a","b"]}
+✔ close after indexing page one then resume from disk retains a session removed from the source (53.516209ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1902.441542

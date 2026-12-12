@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const base='<AUDIT_TREE>';
+const {rtf}=await import(pathToFileURL(join(base,'tests/fixtures/office-files.ts')).href);
+const {readOriginalText}=await import(pathToFileURL(join(base,'apps/local-host/dist/artifact-original-text.js')).href);
+const valid=Buffer.from(String.raw`{\rtf1\ansi\uc1 {\b A}\par B\u-10179?\u-8570?C\par}`);
+const records=[];
+for(const [kind,bytes] of [['full_pair',valid],['project_fixture',rtf('A','B🚆C')]]){
+ const {text,warnings}=await readOriginalText({filename:'notes.rtf',bytes:Buffer.from(bytes)});
+ records.push({kind,ascii:Buffer.from(bytes).toString('utf8'),text,warnings});
+}
+console.log(JSON.stringify(records));
+assert.ok(records[0].ascii.includes('-10179')&&records[0].ascii.includes('-8570'));
+assert.ok(records[1].ascii.includes('-10179')&&!records[1].ascii.includes('-8570'));
+assert.deepEqual(records.map(row=>row.warnings),[[],[]]);
+assert.equal(records[0].text,'A\n\nB🚆C');
+assert.equal(records[1].text,'A\n\nB\ud83dC');

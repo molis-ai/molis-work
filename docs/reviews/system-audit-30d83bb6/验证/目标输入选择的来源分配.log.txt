@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"counts":[81],"rendered":80,"firstSource":80,"lastSource":"file-0-79","requests":["/api/side/files/sources?first_pages=1"]}
+{"counts":[81,1],"rendered":41,"firstSource":40,"lastSource":"file-1-0","requests":["/api/side/files/sources?first_pages=1"]}
+{"counts":[81,0],"rendered":40,"firstSource":40,"lastSource":"file-0-39","requests":["/api/side/files/sources?first_pages=1"]}
+{"counts":[2,1],"rendered":3,"firstSource":2,"lastSource":"file-1-0","requests":["/api/side/files/sources?first_pages=1"]}

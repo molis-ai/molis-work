@@ -1,0 +1,22 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ runtime stop reasons keep their distinct next steps in each page language (54.971917ms)
+✔ usage counts finished Assistant receipts by local end date and by delegating work (3.351625ms)
+✔ live drag correspondence follows rows through nesting and real column reflow (1.192958ms)
+✔ duplicate text and selected groups retain separate animation targets (0.42225ms)
+✔ moving the only callout child keeps its slot instead of matching its old parent (0.116209ms)
+✔ dragging one copied block leaves its identical sibling visible in place (0.163459ms)
+✔ preview changes no live state; one final drop is one undo after prior typing (1.08875ms)
+✔ RAC-35 streamed UTF-8, CRLF, empty lines and a final line without newline preserve progress and the saved answer (9.386084ms)
+✔ RAC-35 stream uses the common POST controls, protects their casing and never retries (0.146166ms)
+✔ RAC-35 HTTP and streamed failures retain code, status, details and body call_id (0.522792ms)
+✔ RAC-35 missing terminal, broken input, duplicate terminal and data after the terminal are refused (0.765041ms)
+✔ RAC-35 caller cancellation and unmounted scopes refuse queued progress/results and cancel the reader (0.297083ms)
+✔ RAC-35 the serialized browser program exposes the same stream reader without module dependencies (19.784125ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3081.70875

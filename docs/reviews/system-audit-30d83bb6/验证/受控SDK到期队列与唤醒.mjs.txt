@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+const base=join(process.cwd(),'horizontal/agent-host/node_modules/@prologue/sdk');
+const tgz='vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz';
+for(const f of ['dist/orchestration/core/queue.js','dist/kernel/core/timer.js','dist/composition/core/assemble-orchestration.js'])assert.deepEqual(readFileSync(join(base,f)),execFileSync('tar',['-xOzf',tgz,'package/'+f]));
+const {createLocalQueue}=await import(pathToFileURL(join(base,'dist/orchestration/core/queue.js')));
+const {armBoundedTimeout}=await import(pathToFileURL(join(base,'dist/kernel/core/timer.js')));
+const realSet=globalThis.setTimeout,realClear=globalThis.clearTimeout,now=50*86400000;
+const out=[];
+try{
+ for(const days of [0,2,30]){
+  let armed;const delays=[],runs=[],landed=[];
+  globalThis.setTimeout=(fn,delay)=>{armed={fn,delay,unref(){}};return armed};
+  globalThis.clearTimeout=t=>{if(armed===t)armed=undefined};
+  const task=(key,dueAtMs)=>({value:{id:key,key,sessionId:'s',work:{kind:'audit',payload:{}},state:'queued',dueAtMs,attempts:0,maxAttempts:1,runs:0}});
+  const store={async list(){return [task('past',now-days*86400000),task('future',now+3600000)]},async put(row){landed.push([row.id,row.value.state])}};
+  const q=createLocalQueue({store,newId:()=>'',now:async()=>now,detached:()=>false,runner:async(t)=>runs.push(t.key),arm(delay,fire){delays.push(delay);return armBoundedTimeout(delay,fire)}});
+  await q.hydrate();assert.equal(armed.delay,0);armed.fn();await new Promise(r=>setImmediate(r));
+  const row={daysLate:days,runs:[...runs],nextRequestedMs:delays.at(-1),actualFirstTimerSliceMs:armed.delay,expectedUntilFutureMs:3600000,persistedStates:landed};
+  out.push(row);
+  assert.equal(row.nextRequestedMs,3600000+days*86400000);assert.equal(row.actualFirstTimerSliceMs,Math.min(2147483647,row.nextRequestedMs));assert.deepEqual(runs,['past']);assert.equal(q.find('future').state,'queued');
+  q.detachTimers();
+ }
+}finally{globalThis.setTimeout=realSet;globalThis.clearTimeout=realClear}
+console.log(JSON.stringify(out));

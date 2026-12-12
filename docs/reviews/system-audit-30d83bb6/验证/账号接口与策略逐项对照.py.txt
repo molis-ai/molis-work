@@ -1,0 +1,42 @@
+# coding: utf-8
+from pathlib import Path
+import json,collections,sys
+base=Path('horizontal/account/src/upstream')
+x=json.loads((base/'openapi.json').read_text()); pol=json.loads((base/'policy.json').read_text())
+rows={r['operationId']:r for r in pol['permissions']}; schemas=json.loads((base/'schemas.json').read_text())['$defs']
+prefix='./schemas.json#/$defs/';ref=lambda s:{'$ref':prefix+s}; st={'type':'string'}; params=[]; psets=[]; sec=[]; diffs=[]; rendered=[]
+for route,methods in x['paths'].items():
+ for method,o in methods.items():
+  id=o['operationId'];p=rows[id]
+  assert set(o)<=set('operationId tags x-implementation-status x-authority security parameters responses requestBody x-session-required-purposes'.split()) and o['x-implementation-status']=='CONTRACT_ONLY' and o['x-authority']==p['authority']
+  assert len(o['tags'])==1
+  if 'requestBody' in o:
+   req=p['inputSchema']; assert req in schemas and o['requestBody']=={'required':True,'content':{'application/json':{'schema':ref(req)}}}
+  else:assert p['inputSchema'] is None
+  for k in [400,401,403,404,409,429,501,503]:
+   name='Error'+str(k);assert name in schemas and o['responses'][str(k)]=={'description':name,'headers':{'Cache-Control':{'schema':dict(st,const='no-store')}},'content':{'application/json':{'schema':ref(name)}}}
+  tags='304' in o['responses'];assert set(o['responses'])==({str(v) for v in [200,400,401,403,404,409,429,501,503]}|({'304'} if tags else set()))
+  if tags: assert o['responses']['304']=={'description':'Current representation unchanged','headers':{'ETag':{'schema':st}}}
+  name=o['responses']['200']['description'];schema=schemas[name];actual=schema.get('properties',{}).get('data',{}).get('$ref','').rsplit('/',1)[-1];body=p['outputSchema']
+  if body!=actual:diffs.append((id,body,name,actual))
+  h={'Cache-Control':{'schema':dict(st,const='private, no-cache' if tags else 'no-store')}}
+  if tags:h['ETag']={'schema':st}
+  dual=o['responses']['200']['headers']['Cache-Control']['schema'].get('enum')
+  if dual:assert dual==['private, no-cache','no-store'];h['Cache-Control']={'schema':dict(st,enum=dual)}
+  assert o['responses']['200']=={'description':name,'headers':h,'content':{'application/json':{'schema':ref(name)}}}
+  if o['security'] not in sec:sec.append(o['security'])
+  par=[]
+  for q in o['parameters']:
+   if q not in params:params.append(q)
+   par.append(params.index(q))
+  if par not in psets:psets.append(par)
+  qid=next((q for q in o['parameters'] if q['name']=='Idempotency-Key'),{})
+  if bool(qid.get('required'))!=(p['idempotency']=='REQUIRED'):diffs.append((id,'idem',qid.get('required'),p['idempotency']))
+  line=' '.join([method,route,id,o['tags'][0],f's{sec.index(o["security"])}',f'p{psets.index(par)}',name]+(['304/缓存由响应选'] if dual else ['304'] if tags else [])+o.get('x-session-required-purposes',[]))
+  rendered.append(line)
+assert set(rows)==set(v['operationId'] for d in x['paths'].values() for v in d.values())
+print('参数索引：形状、类型、上下限、必选；接口行引用这些组。')
+for i,q in enumerate(params):print(i,q['in'],q['name'],q.get('required','optional'),json.dumps(q['schema'],separators=(',',':')))
+print('参数组合',psets);print('认证组合',sec);print('差异',diffs)
+for line in rendered:print(line)
+

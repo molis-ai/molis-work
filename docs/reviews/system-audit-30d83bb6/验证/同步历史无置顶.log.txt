@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"edits":30,"head":30,"remaining":2,"retainedEditIndices":[0,29],"receipts":30,"pins":0,"discovered":[{"key":"note-one","currentRevision":30,"versions":1}]}

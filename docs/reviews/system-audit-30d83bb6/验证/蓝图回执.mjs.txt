@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AdoptionStore, blueprintProvider, blueprintConfigReplica, BLUEPRINTS_HOME_TABLES } from '@molis-ai/molis-work-service-blueprints';
+import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
+import { blueprintActions } from '@molis-ai/molis-work-contracts/services/blueprints';
+import { openHomeBlockDatabase } from '@molis-ai/molis-work-storage';
+const home=mkdtempSync(join(tmpdir(),'mwa-blueprints-'));
+const title={literal:'Review'}, note={part_id:'note',layer:'personal',required:false,proposal:{kind:'content',type:'notes.outline.v1',body:{}}};
+const base={title,purpose:{audience:title,work:title,inputs:title,outputs:title,first_result:title}, parts:[note],
+  steps:[{step_id:'next',title,part_ids:['note']}],example_task:{title,input:title,step_ids:['next'],result:{part_id:'note',location:title}}};
+const actor=LOCAL_PERSON_ACTOR_ID;
+const caller={actor_id:actor,project_id:null,audience:'user',principal:{kind:'human'},locale:'en',beforeEffect:async()=>{}};
+const key='demo.colour', binding={provider_id:'demo',project_scoped:false,read:{provider_id:'demo',capability_id:'demo.read'},write:{provider_id:'demo',capability_id:'demo.write'}};
+let value='blue',revision=1,writes=0;
+const access={discover:async()=>[{text_owner:'demo',entry:{key,title,layers:['personal'],schema:{type:'string'}},binding}],
+  read:async()=>[{key,state:'ok',value,source:'personal',revision:String(revision),layers:{personal:value},layer_revisions:{personal:String(revision)}}],
+  write:async()=>{writes++;throw new Error('Unexpected owner write');}
+};
+const provider=blueprintProvider({home,locale:()=>'en',access:async()=>access,notify:()=>{}});
+const call=(action,input)=>provider.handlers.find(h=>h.capability_id===action.capability_id).handle(caller,input);
+const setting={part_id:'colour',layer:'personal',required:true,proposal:{kind:'setting',key,value:'blue'}};
+const {draft}=await call(blueprintActions.draftSave,{blueprint:{...base,parts:[setting,note]}});
+const preview=await call(blueprintActions.preview,{source:draft.source,target:{kind:'personal'},part_ids:['colour']});
+assert.equal(preview.parts[0].decision,'reuse');
+value='green';revision++;
+const adopted=await call(blueprintActions.apply,{preview_id:preview.preview_id,part_ids:['colour'],request_id:'demo-reuse'});
+const reopened=await call(blueprintActions.read,{adoption_id:adopted.adoption_id});
+console.log('reuse',JSON.stringify({previewDecision:preview.parts[0].decision,proposed:setting.proposal.value,ownerValue:value,ownerWrites:writes,apply:adopted.steps[0],read:reopened.apply_steps[0]}));
+assert.deepEqual(reopened.apply_steps[0],{part_id:'colour',state:'applied',outcome:'reused'});
+assert.equal(writes,0);
+const home2=mkdtempSync(join(tmpdir(),'mwa-blueprints-sync-')), store=new AdoptionStore(home2);
+const incomplete=store.saveDraft(caller,{blueprint:{...base,steps:[]}},'en');
+const complete=store.saveDraft(caller,{blueprint:base},'en');
+const db=openHomeBlockDatabase(home2,BLUEPRINTS_HOME_TABLES);
+try{
+ const replica=blueprintConfigReplica(db,actor,'isolated',()=>{});
+ let failure;
+ try{replica.next();}catch(error){failure={code:error.code,failedKey:error.details?.sync_key};}
+ assert.equal(failure?.failedKey,incomplete.draft.source.draft_id);
+ const outgoing=replica.next({excludeKeys:[failure.failedKey]});
+ assert.equal(outgoing.key,complete.draft.source.draft_id);
+ assert.deepEqual(outgoing.value.data.blueprint,base);
+ console.log('incomplete',JSON.stringify({savedWarnings:incomplete.warnings?.length,failedCode:failure.code,failedIncomplete:true,completeStillExported:true}));
+}finally{db.close();}
+const h3=mkdtempSync(join(tmpdir(),'mwa-blueprints-incomplete-'));
+const p3=blueprintProvider({home:h3,locale:()=>'en',access:async()=>access,notify:()=>{}});
+const invoke=(def,input)=>p3.handlers.find(h=>h.capability_id===def.capability_id).handle(caller,input);
+await invoke(blueprintActions.draftSave,{blueprint:base});
+const inputDraft={title:'Notes to finish'};
+const incompleteTitle=await invoke(blueprintActions.draftSave,{blueprint:inputDraft});
+const reRead=await invoke(blueprintActions.draftRead,{draft_id:incompleteTitle.draft.source.draft_id});
+assert.deepEqual(reRead.draft.blueprint,inputDraft);
+let listErr,previewErr;
+try{await invoke(blueprintActions.library,{});}catch(e){listErr=e.name;}
+try{await invoke(blueprintActions.preview,{source:incompleteTitle.draft.source,target:{kind:'personal'},part_ids:[]});}catch(e){previewErr=e.name;}
+console.log('library',JSON.stringify({draftWarnings:incompleteTitle.warnings?.length,unchangedText:reRead.draft.blueprint.title,listErr,previewErr}));
+assert.equal(listErr,'SyntaxError');assert.equal(previewErr,'TypeError');
+const {createSyncJsonContent}=await import('@molis-ai/molis-work-plugin-sdk');
+const h4=mkdtempSync(join(tmpdir(),'mwa-blueprints-size-')), s4=new AdoptionStore(h4);
+const larger=Object.fromEntries(['audience','work','inputs','outputs','first_result'].map(p=>[p,{literal:'Review the next scene. '.repeat(2600)}]));
+const longDraft={...base,purpose:larger};
+const held=s4.saveDraft(caller,{blueprint:longDraft},'en');
+assert.equal(held.warnings?.length??0,0);
+const draftId=held.draft.source.draft_id;
+const env={space_id:'isolated',data:{locale:'en',blueprint:longDraft}};
+const size=Buffer.byteLength(JSON.stringify(env));
+assert(size>256*1024);
+const db4=openHomeBlockDatabase(h4,BLUEPRINTS_HOME_TABLES);
+try{
+ const replica=blueprintConfigReplica(db4,actor,'isolated',()=>{});
+ let failure;
+ try{replica.next();}catch(error){failure={code:error.code,failedKey:error.details?.sync_key};}
+ assert.equal(failure?.failedKey,draftId);
+ const codec=createSyncJsonContent({spaceId:'isolated',authorize:()=>{}});
+ const encoded=await codec.encodeAsync(draftId,env);
+ const decoded=await codec.decode(draftId,encoded.value,async ref=>encoded.blobs.find(blob=>blob.digest===ref.digest).bytes);
+ assert.deepEqual(decoded,env);
+ console.log('size',JSON.stringify({storedWarnings:held.warnings?.length??0,logicalBytes:size,singleTextBytes:Buffer.byteLength(larger.work.literal),failedCode:failure.code,codecBlobs:encoded.blobs.length,manifestBytes:Buffer.byteLength(JSON.stringify(encoded.value)),encodedBytes:encoded.blobs.reduce((sum,item)=>sum+item.size,0),codecRoundTrip:true}));
+}finally{db4.close();}

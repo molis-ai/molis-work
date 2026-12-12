@@ -1,0 +1,5 @@
+{"source": "docs/archive/README.md", "line": 9, "link": "../system/HUGE-CLASS-MIGRATION.md"}
+{"source": "docs/archive/README.md", "line": 9, "link": "../../tooling/gates/limits.json"}
+{"source": "docs/design/archive/assistant-cards/README.md", "line": 3, "link": "../../../specs/work-brief/design.md"}
+{"source": "docs/design/archive/assistant-cards/README.md", "line": 6, "link": "../../../DESIGN.md"}
+{"source": "docs/design/archive/assistant-cards/README.md", "line": 15, "link": "../../../specs/work-brief/design.md"}

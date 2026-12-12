@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+首字后到期 agent.inference.failed 取消次数 1
+读取轮数 1 结果 completed 正文单位 9 包含最终结论 true
+读取轮数 15 结果 truncated 正文单位 8192 包含最终结论 false
+初始原件 100000 UTF-16单位， 300000 字节，受理 true
+初始原件 100001 UTF-16单位， 300003 字节，受理 false
+初始原件 100002 UTF-16单位， 200004 字节，受理 false
+两次按同一游标读，原调用方在中间继续编辑，内容 甲甲乙乙
+普通文本回复进入结束审查 [ 'will_do' ] 结构配置 undefined
+固化 SDK 客户端的请求体，仅构造不发送 local response_format 无 tools 无
+固化 SDK 客户端的请求体，仅构造不发送 native response_format json_schema tools 无

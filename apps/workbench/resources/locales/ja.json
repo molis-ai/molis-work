@@ -1679,7 +1679,6 @@
     "workbench.assistant-notice.waiting-review": "「{title}」が変更の確認を待っています。",
     "workbench.assistant-outcome.open-title": "「{title}」を開く",
     "workbench.assistant-outcome.try-the-same-words-again": "同じ内容でもう一度試す",
-    "workbench.assistant-outcome.what-this-turn-made": "このターンの成果",
     "workbench.assistant-parked-answer.answer-question": "上の質問に回答",
     "workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start": "回答しましたが、次のターンを開始できませんでした：",
     "workbench.assistant-parked-answer.check-last-turn": "前のターンの結果を確認してから続行してください",

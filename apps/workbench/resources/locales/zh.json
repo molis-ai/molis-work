@@ -1689,7 +1689,6 @@
     "workbench.assistant-notice.waiting-review": "「{title}」在等你确认一项修改",
     "workbench.assistant-outcome.open-title": "打开「{title}」",
     "workbench.assistant-outcome.try-the-same-words-again": "用同样的话再试一次",
-    "workbench.assistant-outcome.what-this-turn-made": "这一轮做出的结果",
     "workbench.assistant-parked-answer.answer-question": "回答上面的问题",
     "workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start": "已回答，下一轮没能开始：",
     "workbench.assistant-parked-answer.check-last-turn": "核对上一轮的实际结果后再继续",

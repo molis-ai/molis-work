@@ -1763,7 +1763,6 @@
     "workbench.assistant-notice.waiting-review": "“{title}” is waiting for you to confirm a change.",
     "workbench.assistant-outcome.open-title": "Open “{title}”",
     "workbench.assistant-outcome.try-the-same-words-again": "Try the same words again",
-    "workbench.assistant-outcome.what-this-turn-made": "What this turn made",
     "workbench.assistant-parked-answer.answer-question": "Answer the question above",
     "workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start": "Answered, but the next turn couldn’t start: ",
     "workbench.assistant-parked-answer.check-last-turn": "Check the last turn’s results before continuing",

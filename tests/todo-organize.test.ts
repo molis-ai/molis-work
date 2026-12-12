@@ -633,7 +633,7 @@ test("RAC-2159: the most one call carries: 40000 characters of 🟢, shared by s
   }
 });
 
-test("RAC-2413/2414: organizing passes the whole over-budget request and evidence as a readable material", async t => {
+test("RAC-2413/2414: an over-budget request stays separate from inline evidence", async t => {
   const f = fixture(t, nothing);
   const request = "围绕项目逐项整理。\r\n  原样的空格与换行 🟢".repeat(12_000) + "\n到这里为止";
   const title = "这个已有事项也要交给模型";
@@ -645,10 +645,25 @@ test("RAC-2413/2414: organizing passes the whole over-budget request and evidenc
   assert.equal(material!.delivery, "on-demand");
   assert.ok(f.prompts[0]!.data.includes(material!.material_id));
   assert.ok(!f.prompts[0]!.data.includes("到这里为止"));
-  assert.ok(material!.text.includes(JSON.stringify(request)));
-  assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: material!.text }).map(item => item.text), materials.map(item => item.text));
-  assert.ok(material!.text.includes(existing.id) && material!.text.includes(title));
+  assert.equal(material!.text, request);
+  assert.equal(f.deliveries[0]!.length, 1);
+  assert.deepEqual(JSON.parse(f.prompts[0]!.data.split("\n")[0]!), { request_material_id: material!.material_id });
+  assert.deepEqual(givenMaterials(f.prompts[0]!).map(item => item.text), materials.map(item => item.text));
+  assert.ok(f.prompts[0]!.data.includes(existing.id) && f.prompts[0]!.data.includes(title));
   assert.equal((await f.me.invoke(organize.get, { id: batch.batch_id })).batch.materials[0]!.read, "read");
+});
+
+test("an inline request stays outside on-demand evidence", async t => {
+  const f = fixture(t, nothing);
+  const title = "M".repeat(180_001) + "🪁evidence-tail";
+  const request = "Only  Lin's work\n🪁scope-tail";
+  await f.me.invoke(organize.extract, { request, materials: [ofText("Send the draft.", { title })] });
+  const [evidence] = f.deliveries[0]!;
+  assert.equal(f.deliveries[0]!.length, 1);
+  assert.deepEqual(JSON.parse(f.prompts[0]!.data), { request, material_id: evidence!.material_id });
+  assert.ok(evidence!.text.includes(title));
+  assert.ok(!evidence!.text.includes("scope-tail"));
+  assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: evidence!.text }).map(item => item.text), ["Send the draft."]);
 });
 
 test("split adoption records only newly enabled dependencies in the second undo batch", async t => {

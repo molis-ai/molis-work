@@ -8,7 +8,7 @@ import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
 import { todoErrors } from "./error.js";
-import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
+import { organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult } from "./organize.js";
 import type { TodoAccess, TodoStores } from "./store.js";
@@ -123,13 +123,9 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
-          const prompt = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
-          const material = prompt.data.length > TODO_ORGANIZE_DATA_MAX_CHARS
-            ? { material_id: "organize-input", title: "Todo organizing input", text: prompt.data, delivery: "on-demand" as const }
-            : undefined;
-          const reply = await ports.complete(material ? { ...prompt,
-            data: JSON.stringify({ material_id: material.material_id }) } : prompt,
-            { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(material ? { text_materials: [material] } : {}) });
+          const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
+          const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}),
+            output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
           if (reply.json_invalid) unread = reply.text;
           else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
         } catch (error) {

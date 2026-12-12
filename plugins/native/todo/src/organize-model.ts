@@ -3,6 +3,7 @@ import type { TodoOrganizeReply } from "./model-replies.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
@@ -31,7 +32,7 @@ export interface TodoOrganizeParse {
 const TODO_ORGANIZE_PART_CHARS = 40_000;
 
 /** Above the inline budget, the call reads the same data through its material tool. */
-export const TODO_ORGANIZE_DATA_MAX_CHARS = 180_000;
+const TODO_ORGANIZE_DATA_MAX_CHARS = 180_000;
 
 const CHANGE_FIELDS = ["title", "due_date", "due_time", "planned_date", "notes"] as const;
 
@@ -132,7 +133,7 @@ export function organizeParts(materials: readonly TodoOrganizeMaterial[]): TodoO
 
 export function organizePrompt(prompt_id: string, input: {
   materials: readonly TodoOrganizeMaterial[]; pieces: readonly TodoOrganizePiece[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
-}): PromptCall {
+}): { prompt: PromptCall; text_materials?: PluginModelRequest["text_materials"] } {
   const data = {
     today: input.today,
     me: input.me ?? [],
@@ -143,9 +144,19 @@ export function organizePrompt(prompt_id: string, input: {
     existing: input.existing.map(item => ({ id: item.id, title: item.title, status: item.status, due_date: item.due_date, planned_date: item.planned_date,
       waiting: item.waiting, edited_by_you: item.edited_fields })),
   };
-  // The person's request is the task, before the fence; everything inside it is data under the fixed notice (S-13).
-  const request = input.request?.trim() ? `${JSON.stringify({ request: input.request.trim() })}\n` : "";
-  return { prompt_id, data: request + fencedMaterials(data, "MATERIALS_" + crypto.randomUUID()) };
+  // Keep the person's scope and untrusted evidence distinct, including when both need the reader (S-13, decision 91).
+  const request = input.request?.trim();
+  const evidence = fencedMaterials(data, "MATERIALS_" + crypto.randomUUID());
+  const evidenceId = "organize-evidence", requestId = "organize-request";
+  const byReference = request && JSON.stringify({ request, material_id: evidenceId }).length > TODO_ORGANIZE_DATA_MAX_CHARS;
+  const scope = byReference ? { request_material_id: requestId } : { request };
+  const inline = request ? JSON.stringify(scope) + "\n" + evidence : evidence;
+  const readEvidence = inline.length > TODO_ORGANIZE_DATA_MAX_CHARS;
+  const prompt = { prompt_id, data: readEvidence ? JSON.stringify({ ...scope, material_id: evidenceId }) : inline };
+  const text_materials = [];
+  if (request && byReference) text_materials.push({ material_id: requestId, title: "Requested scope", text: request, delivery: "on-demand" as const });
+  if (readEvidence) text_materials.push({ material_id: evidenceId, title: "Todo evidence", text: evidence, delivery: "on-demand" as const });
+  return text_materials.length ? { prompt, text_materials } : { prompt };
 }
 
 const cleanText = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";

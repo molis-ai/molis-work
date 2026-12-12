@@ -5,7 +5,6 @@ import { mcpClientCredentialStorePath } from "../mcp-client-credentials.js";
 
 interface RuntimeIntegrationPlanPaths {
   homeDirectory: string;
-  userHomeDirectory: string;
   receiptPath(runtimeId: SupportedRuntimeId): string;
   backupPath(runtimeId: SupportedRuntimeId, planId: string): string;
 }
@@ -37,7 +36,7 @@ export class RuntimeIntegrationPlanner {
     if (nextConfig !== snapshot.configText) {
       changes.push({
         kind: "runtime_config",
-        target_path: adapter.configPath(this.paths.userHomeDirectory),
+        target_path: adapter.configPath,
         operation: snapshot.configInspection.state === "absent" ? "add" : "replace",
         before: snapshot.configInspection.summary,
         after: `Molis Work MCP（命令 ${snapshot.artifacts.launcherPath}；环境仅含 MOLIS_WORK_HOME、MOLIS_WORK_MCP_AUDIENCE、MOLIS_WORK_RUNTIME_ID、MOLIS_WORK_CLIENT_AUTH，不含密钥）`,
@@ -80,7 +79,7 @@ export class RuntimeIntegrationPlanner {
       return preparedWithStatus(common, snapshot, receipt, status, message);
     }
     if (
-      receipt.config_path !== adapter.configPath(this.paths.userHomeDirectory)
+      receipt.config_path !== adapter.configPath
       || snapshot.configInspection.entryFingerprint !== receipt.config_entry_fingerprint
     ) {
       return preparedWithStatus(common, snapshot, receipt, "conflict", "Molis Work 接入后相关配置已被改动。为避免删除用户修改，本次不会移除。");
@@ -94,7 +93,7 @@ export class RuntimeIntegrationPlanner {
       { kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory), operation: "remove", before: "本机密钥库里此客户端的连接凭据", after: "撤销此客户端连接凭据，包含在途调用" },
       {
         kind: "runtime_config",
-        target_path: adapter.configPath(this.paths.userHomeDirectory),
+        target_path: adapter.configPath,
         operation: "remove",
         before: snapshot.configInspection.summary,
         after: "只移除 Molis Work MCP entry，保留其他 Runtime 配置",
@@ -128,7 +127,7 @@ export class RuntimeIntegrationPlanner {
       owner: INTEGRATION_OWNER,
       runtime_id: snapshot.adapter.id,
       action,
-      config_path: snapshot.adapter.configPath(this.paths.userHomeDirectory),
+      config_path: snapshot.adapter.configPath,
       config_hash: snapshot.configHash,
       launcher_path: snapshot.artifacts?.launcherPath ?? null,
     };

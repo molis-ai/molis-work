@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, sep } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
@@ -271,6 +271,46 @@ test("detect and prepare are read-only and public plans never expose the user's 
     assert.equal(await readFile(codexConfig, "utf8"), beforeCodex);
     assert.equal(await readFile(claudeConfig, "utf8"), beforeClaude);
     assert.equal(await pathMissing(join(fixture.home, "runtime-integrations")), true);
+  });
+});
+
+test("runtime integration follows the registered Codex and OpenCode roots from detection through removal", async () => {
+  await withFixture(async fixture => {
+    const configEnvironment = { CODEX_HOME: join(fixture.directory, "my codex"), XDG_CONFIG_HOME: join(fixture.directory, "xdg") };
+    const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
+      runtimeExecutables: { codex: null, opencode: null }, validateConnection: () => true };
+    const integration = new RuntimeIntegrationService({ ...options, configEnvironment });
+    const relative = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: "./codex", XDG_CONFIG_HOME: "other" } });
+    for (const [id, config, fallback, original] of [
+      ["codex", join(configEnvironment.CODEX_HOME, "config.toml"), join(fixture.userHome, ".codex", "config.toml"), 'model = "keep"\n'],
+      ["opencode", join(configEnvironment.XDG_CONFIG_HOME, "opencode", "opencode.json"), join(fixture.userHome, ".config", "opencode", "opencode.json"), '{"model":"keep"}\n'],
+    ] as const) {
+      await mkdir(dirname(fallback), { recursive: true });
+      await writeFile(fallback, original);
+      assert.equal((await relative.detect(id)).config_path, fallback);
+      assert.equal((await integration.detect(id)).connection_state, "not_detected");
+      await mkdir(dirname(config), { recursive: true });
+      await writeFile(config, original);
+      const detection = await integration.detect(id);
+      assert.equal(detection.config_path, config);
+      assert.equal(detection.connection_state, "not_connected");
+      const plan = await integration.prepare(id, "connect");
+      assert.equal(plan.changes[0]!.target_path, config);
+      assert.equal(await readFile(config, "utf8"), original);
+      configEnvironment[id === "codex" ? "CODEX_HOME" : "XDG_CONFIG_HOME"] = fixture.userHome;
+      const connected = await integration.confirm({ runtime_id: id, plan_id: plan.plan_id, decision: "confirmed" });
+      assert.equal(connected.status, "connected");
+      assert.equal((await readRuntimeConfigBackup(fixture.home, id, plan.plan_id)).contents, original);
+      assert.match(await readFile(config, "utf8"), /molis-work/);
+      assert.equal(await readFile(fallback, "utf8"), original);
+      const remove = await integration.prepare(id, "remove");
+      assert.equal(remove.changes[0]!.target_path, config);
+      assert.equal((await integration.confirm({ runtime_id: id, plan_id: remove.plan_id, decision: "confirmed" })).status, "removed");
+      const remaining = await readFile(config, "utf8");
+      assert.match(remaining, /keep/);
+      assert.doesNotMatch(remaining, /molis-work/);
+      assert.equal(await readFile(fallback, "utf8"), original);
+    }
   });
 });
 

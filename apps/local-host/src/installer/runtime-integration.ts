@@ -11,7 +11,7 @@ import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/loca
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { readInstalledRelease } from "./home-files.js";
 import type { RuntimeIntegrationServiceOptions, PreparedPlan, RuntimeIntegrationDetection, SupportedRuntimeId, RuntimeIntegrationAction, RuntimeIntegrationPlan, RuntimeIntegrationConfirmation, RuntimeIntegrationResult, RuntimeAdapter, RuntimeSnapshot, ConfigInspection, InstalledArtifacts, IntegrationReceipt, RuntimeConnectionState } from "./runtime-integration-contract.js";
-import { ADAPTERS, adapterFor } from "./runtime-config-adapters.js";
+import { runtimeAdapters, adapterFor } from "./runtime-config-adapters.js";
 import { applyRuntimeIntegration, serializeRuntimeConfirmation } from "./runtime-integration-apply.js";
 import { RuntimeIntegrationPlanner } from "./runtime-integration-planner.js";
 import { captureRuntimeConfigBackup, runtimeConfigBackupPath } from "./runtime-config-backups.js";
@@ -21,6 +21,7 @@ import { resolveConfiguredHome } from "../product-home.js";
 import { hasMcpClientCredential } from "../mcp-client-credentials.js";
 
 export class RuntimeIntegrationService {
+  private readonly adapters: readonly RuntimeAdapter[];
   private readonly planner: RuntimeIntegrationPlanner;
 
   readonly homeDirectory: string;
@@ -35,32 +36,34 @@ export class RuntimeIntegrationService {
     this.homeDirectory = resolveConfiguredHome(options.homeDirectory);
     this.userHomeDirectory = path.resolve(options.userHomeDirectory ?? os.homedir());
     this.options = options;
-    this.planner = new RuntimeIntegrationPlanner({ homeDirectory: this.homeDirectory, userHomeDirectory: this.userHomeDirectory, receiptPath: id => this.receiptPath(id), backupPath: (id, plan) => runtimeConfigBackupPath(this.homeDirectory, id, plan) });
+    const env = options.configEnvironment ?? (options.userHomeDirectory === undefined ? process.env : {});
+    this.adapters = runtimeAdapters(this.userHomeDirectory, env);
+    this.planner = new RuntimeIntegrationPlanner({ homeDirectory: this.homeDirectory, receiptPath: id => this.receiptPath(id), backupPath: (id, plan) => runtimeConfigBackupPath(this.homeDirectory, id, plan) });
   }
 
   clientDescriptors(): readonly { id: string; title: string }[] {
-    return ADAPTERS.map(adapter => ({ id: `runtime:${adapter.id}`, title: adapter.displayName }));
+    return this.adapters.map(adapter => ({ id: `runtime:${adapter.id}`, title: adapter.displayName }));
   }
 
   async detectAll(): Promise<RuntimeIntegrationDetection[]> {
-    return Promise.all(ADAPTERS.map((adapter) => this.detect(adapter.id)));
+    return Promise.all(this.adapters.map((adapter) => this.detect(adapter.id)));
   }
 
   async detect(runtimeId: SupportedRuntimeId): Promise<RuntimeIntegrationDetection> {
-    const snapshot = await this.snapshot(adapterFor(runtimeId));
+    const snapshot = await this.snapshot(adapterFor(this.adapters, runtimeId));
     const connectionState = connectionStateFor(snapshot);
     return {
       runtime_id: snapshot.adapter.id,
       display_name: snapshot.adapter.displayName,
       executable_path: snapshot.executablePath,
-      config_path: snapshot.adapter.configPath(this.userHomeDirectory),
+      config_path: snapshot.adapter.configPath,
       connection_state: connectionState,
       message: detectionMessage(connectionState, snapshot.adapter.displayName),
     };
   }
 
   async prepare(runtimeId: SupportedRuntimeId, action: RuntimeIntegrationAction): Promise<RuntimeIntegrationPlan> {
-    const adapter = adapterFor(runtimeId);
+    const adapter = adapterFor(this.adapters, runtimeId);
     const snapshot = await this.snapshot(adapter);
     const receipt = await this.readReceipt(adapter.id);
     const prepared = action === "connect"
@@ -72,7 +75,7 @@ export class RuntimeIntegrationService {
 
   confirm(confirmation: RuntimeIntegrationConfirmation, assertCurrent: () => void = () => {}): Promise<RuntimeIntegrationResult> {
     const request = structuredClone(confirmation);
-    const target = adapterFor(request.runtime_id).configPath(this.userHomeDirectory);
+    const target = adapterFor(this.adapters, request.runtime_id).configPath;
     return serializeRuntimeConfirmation(target, () => this.confirmPrepared(request, assertCurrent));
   }
 
@@ -142,7 +145,7 @@ export class RuntimeIntegrationService {
 
     return applyRuntimeIntegration(prepared, {
       assertCurrent,
-      homeDirectory: this.homeDirectory, userHomeDirectory: this.userHomeDirectory,
+      homeDirectory: this.homeDirectory,
       receiptPath: this.receiptPath(plan.runtime_id), validate: () => this.validateAppliedPlan(prepared, assertCurrent),
       writeBackup: (contents, mode) => captureRuntimeConfigBackup(this.homeDirectory, plan.runtime_id, plan.plan_id, contents, mode, assertCurrent),
       writeReceipt: (receipt, mode) => this.writeReceipt(receipt, assertCurrent, mode),
@@ -152,9 +155,9 @@ export class RuntimeIntegrationService {
 
   private async snapshot(adapter: RuntimeAdapter): Promise<RuntimeSnapshot> {
     const executablePath = await this.findRuntimeExecutable(adapter);
-    const runtimeDetected = executablePath != null || await anyPathExists(adapter.detectionPaths(this.userHomeDirectory));
+    const runtimeDetected = executablePath != null || await anyPathExists(adapter.detectionPaths);
     const artifacts = await this.installedArtifacts();
-    const configPath = adapter.configPath(this.userHomeDirectory);
+    const configPath = adapter.configPath;
     const configText = await readTextOrNull(configPath);
     const inspectionArtifacts = artifacts ?? { launcherPath: path.join(this.homeDirectory, "bin", "molis-work-mcp") };
     const desired = adapter.desiredConnection(inspectionArtifacts, this.homeDirectory);

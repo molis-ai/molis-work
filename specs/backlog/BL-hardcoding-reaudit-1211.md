@@ -32,7 +32,7 @@
 | M11 | `horizontal/agent-host/src/adapters/prologue-waits.ts:24-37` | 「在等什么」的标签写死中文，存进合同字段；会话名靠正则从标题里切出来 | 合同存 `kind` 和参数，界面用 `t()` 拼 |
 | M12 | `apps/workbench/src/browser/characters/import-client.ts:295` | 角色任务只能交给进程内的自带 Coding，外装插件找不到也收不到 | Manifest 声明「接受角色任务」，经插件框桥转发 |
 | M13 | `apps/local-host/src/project-deleted-owners.ts:106` | 删除项目的确认框不列外装插件的分区库 | 已修。删除确认展示分区的已安装插件及卸载后保留的库。 |
-| M14 | `apps/local-host/src/installer/runtime-config-adapters.ts:11-13` | 安装器写死 `~/.codex` 和 `~/.config`，不认 `CODEX_HOME`、`XDG_CONFIG_HOME` | 路径从 `EXTERNAL_TOOLS` 推出 |
+| M14 | `apps/local-host/src/installer/runtime-config-adapters.ts` | 安装器写死 `~/.codex` 和 `~/.config` | 本分支与角色导入共用工具目录登记，按 `CODEX_HOME`、`XDG_CONFIG_HOME` 探测、预览、连接和移除。见 [验证范围](../bl-next-1212/spec.md)。 |
 | M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 用 `materialFormatOf()` |
 | M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 用 `effectivePluginManifests` |
 

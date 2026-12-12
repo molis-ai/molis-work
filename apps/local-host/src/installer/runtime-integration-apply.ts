@@ -20,7 +20,6 @@ export async function serializeRuntimeConfirmation<T>(target: string, apply: () 
 interface ApplyPorts {
   assertCurrent?: () => void;
   homeDirectory: string;
-  userHomeDirectory: string;
   receiptPath: string;
   validate(): Promise<boolean>;
   writeBackup(contents: string, mode: number | undefined): Promise<void>;
@@ -32,7 +31,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
   let withdrawn = false;
   const current = () => { try { ports.assertCurrent?.(); } catch (error) { withdrawn = true; throw error; } }; current();
   const plan = prepared.publicPlan;
-  const configPath = prepared.adapter.configPath(ports.userHomeDirectory);
+  const configPath = prepared.adapter.configPath;
   const originalConfigIdentity = prepared.beforeConfigText == null ? null : await fs.lstat(configPath);
   current();
   const receiptBefore = await readTextOrNull(ports.receiptPath); current();

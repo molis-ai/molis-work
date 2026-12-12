@@ -493,16 +493,16 @@ function renderFeedSetupPanel(model: FeedUiModel): string {
   const otherOptions = others.map(row => `<option value="${p.escape(row.integration_id)}" data-service-id="${p.escape(row.service_id)}" data-feed-account-title="${p.escape(row.title)}">${p.escape(row.title)}${row.integration_id === row.service_id ? "" : " · " + p.escape(row.integration_id)}${row.bound === undefined ? "" : " · " + uiText(row.bound ? "feed.ui.connected" : "feed.ui.disconnected")}</option>`).join("");
   const otherCard = others.length ? `<article class="feed-connector-card" data-feed-setup-kind="account" hidden><div><strong>${uiText("feed.add-source.other-account")}</strong></div><p>${uiText("feed.ui.other-account-explain")}</p><form class="feed-account-source" data-feed-add-account=""><label><span>${uiText("feed.ui.account-service")}</span><select data-feed-account-service required>${otherOptions}</select></label><label><span>${uiText("feed.ui.source-name")}</span><input data-feed-account-name required value="${p.escape(others[0]!.title)}"></label><button class="mw-btn mw-btn--primary" type="submit">${uiText("feed.ui.create-source")}</button></form><a class="mw-btn mw-btn--link" href="${p.escape(connectorSettingsHref(model, others[0]!.service_id))}" data-feed-account-settings>${uiText("feed.ui.open-connectors")}</a></article>` : "";
   const choices = [
-    ["research_library", "book", "feed.add-source.research-library", "feed.add-source.published-research"],
-    ["custom_rss", "rss", "feed.add-source.rss-atom", "feed.add-source.paste-url"],
-    ...(model.source_catalog.length ? [["rss", "list", "feed.add-source.feed-directory", "feed.add-source.existing-feed"] as const] : []),
-    ["web_query", "search", "feed.add-source.web-search", "feed.add-source.keywords"],
-    ["youtube_channel", "play", "feed.add-source.youtube", "feed.add-source.channel-id"],
-    ["github", "tree", "feed.add-source.github", "feed.add-source.unread-notifications"],
-    ["gmail", "message", "feed.add-source.gmail", "feed.add-source.mail-scope"],
-    ...(others.length ? [["account", "link", "feed.add-source.other-account", "feed.add-source.other-account-hint"] as const] : []),
+    ["research_library", "book", uiText("feed.add-source.research-library"), uiText("feed.add-source.published-research")],
+    ["custom_rss", "rss", uiText("feed.add-source.rss-atom"), uiText("feed.add-source.paste-url")],
+    ...(model.source_catalog.length ? [["rss", "list", uiText("feed.add-source.feed-directory"), uiText("feed.add-source.existing-feed")] as const] : []),
+    ["web_query", "search", uiText("feed.add-source.web-search"), uiText("feed.add-source.keywords")],
+    ["youtube_channel", "play", uiText("feed.add-source.youtube"), uiText("feed.add-source.channel-id")],
+    ["github", "tree", uiText("feed.add-source.github"), uiText("feed.add-source.unread-notifications")],
+    ["gmail", "message", uiText("feed.add-source.gmail"), uiText("feed.add-source.mail-scope")],
+    ...(others.length ? [["account", "link", uiText("feed.add-source.other-account"), uiText("feed.add-source.other-account-hint")] as const] : []),
   ];
-  const sourceChoiceRows = choices.map(([kind, icon, title, hint]) => `<button type="button" class="feed-source-choice" data-feed-choose-kind="${kind}"><span class="feed-source-choice__mark" aria-hidden="true">${p.icon(icon)}</span><strong>${uiText(title)}</strong><small>${uiText(hint)}</small></button>`).join("");
+  const sourceChoiceRows = choices.map(([kind, icon, title, hint]) => `<button type="button" class="feed-source-choice" data-feed-choose-kind="${kind}"><span class="feed-source-choice__mark" aria-hidden="true">${p.icon(icon)}</span><strong>${title}</strong><small>${hint}</small></button>`).join("");
   const taskPanels = renderTaskConfigPanels(model);
   return `<section class="feed-setup-panel" data-feed-sources-dialog aria-labelledby="feed-source-dialog-title" hidden><div class="feed-task-dialog-shell mw-form">
     <header class="mw-form__header"><div><h2 id="feed-source-dialog-title">${uiText("feed.ui.add-source")}</h2><p data-feed-setup-description>${uiText("feed.ui.choose-source-2")}</p></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-feed-sources-close aria-label="${uiText("feed.ui.close")}">${p.icon("x")}</button></header>

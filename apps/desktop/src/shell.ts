@@ -32,12 +32,38 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     const frame=document.querySelector('[data-side-body^="plugin:shelf/"] > iframe[data-side-frame]');
     frame?.contentWindow?.postMessage({type:"molis:shelf-desktop-event",name,detail:detail??null},location.origin);
   };
+  const noticeKeys={
+    "original-not-registered":"workbench.desktop-shelf.original-not-registered",
+    "batch-partial-failed":"workbench.desktop-shelf.batch-partial-failed",
+    "folder-too-large":"workbench.desktop-shelf.folder-too-large",
+    "no-items-to-process":"workbench.desktop-shelf.no-items-to-process",
+    "action-failed":"workbench.desktop-shelf.action-failed",
+    "add-failed":"workbench.desktop-shelf.add-failed",
+    "service-unreachable":"workbench.desktop-shelf.service-unreachable",
+    "file-read-failed":"workbench.desktop-shelf.file-read-failed",
+    "folder-read-failed":"workbench.desktop-shelf.folder-read-failed",
+    "invalid-filename":"workbench.desktop-shelf.invalid-filename",
+    "busy":"workbench.desktop-shelf.busy",
+    "no-browser":"workbench.desktop-shelf.no-browser",
+    "no-browser-hotkey":"workbench.desktop-shelf.no-browser-hotkey",
+    "need-accessibility":"workbench.desktop-shelf.need-accessibility",
+    "need-accessibility-retry":"workbench.desktop-shelf.need-accessibility-retry",
+    "need-browser-automation":"workbench.desktop-shelf.need-browser-automation",
+    "browser-no-url":"workbench.desktop-shelf.browser-no-url",
+    "browser-show-address-bar":"workbench.desktop-shelf.browser-show-address-bar",
+    "files-self":"workbench.desktop-shelf.files-self",
+    "files-browser":"workbench.desktop-shelf.files-browser",
+    "files-need-accessibility":"workbench.desktop-shelf.files-need-accessibility",
+    "files-need-finder":"workbench.desktop-shelf.files-need-finder",
+    "files-empty-finder":"workbench.desktop-shelf.files-empty-finder",
+    "files-empty":"workbench.desktop-shelf.files-empty",
+  };
   globalThis.molisWorkShelfNotice=(message,partial=false,originalWarning=null,notice=null)=>{
     if(typeof CustomEvent!=="function"||typeof window==="undefined"||typeof window.dispatchEvent!=="function")return;
     message=String(message||"");
     const tr=(code,args)=>{
-      if(typeof code!=="string"||!/^[a-z0-9-]+$/.test(code)||typeof globalThis.t?.text!=="function")return null;
-      const out=globalThis.t.text("workbench.desktop-shelf."+code,args??undefined);
+      if(typeof code!=="string"||!Object.hasOwn(noticeKeys,code)||typeof globalThis.t?.text!=="function")return null;
+      const out=globalThis.t.text(noticeKeys[code],args??undefined);
       const miss=globalThis.t.text("common.text.unavailable");
       return out&&out!=="…"&&out!==miss?out:null;
     };
@@ -148,37 +174,6 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     });
   }
 })();`;
-
-/**
- * Stable `workbench.desktop-shelf.*` keys resolved by `molisWorkShelfNotice` when native Rust
- * commands send structured `ShelfNoticeCode` payloads (kept server-side so browser bytes stay lean).
- */
-export const DESKTOP_SHELF_NOTICE_KEYS = [
-  "workbench.desktop-shelf.original-not-registered",
-  "workbench.desktop-shelf.batch-partial-failed",
-  "workbench.desktop-shelf.folder-too-large",
-  "workbench.desktop-shelf.no-items-to-process",
-  "workbench.desktop-shelf.action-failed",
-  "workbench.desktop-shelf.add-failed",
-  "workbench.desktop-shelf.service-unreachable",
-  "workbench.desktop-shelf.file-read-failed",
-  "workbench.desktop-shelf.folder-read-failed",
-  "workbench.desktop-shelf.invalid-filename",
-  "workbench.desktop-shelf.busy",
-  "workbench.desktop-shelf.no-browser",
-  "workbench.desktop-shelf.no-browser-hotkey",
-  "workbench.desktop-shelf.need-accessibility",
-  "workbench.desktop-shelf.need-accessibility-retry",
-  "workbench.desktop-shelf.need-browser-automation",
-  "workbench.desktop-shelf.browser-no-url",
-  "workbench.desktop-shelf.browser-show-address-bar",
-  "workbench.desktop-shelf.files-self",
-  "workbench.desktop-shelf.files-browser",
-  "workbench.desktop-shelf.files-need-accessibility",
-  "workbench.desktop-shelf.files-need-finder",
-  "workbench.desktop-shelf.files-empty-finder",
-  "workbench.desktop-shelf.files-empty",
-] as const;
 
 /** Shell ports consumed by the Host's Workbench renderer for both browser and native pages. */
 export const desktopWorkbenchRendererPorts = {

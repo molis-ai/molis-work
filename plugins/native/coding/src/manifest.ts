@@ -1,5 +1,4 @@
 import { codingPrompts } from "./prompts.js";
-import { CODING_DEFAULT_LOCALE } from "./words.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
@@ -225,7 +224,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.card-run", method: "POST", path: "/sessions/:sessionId/cards/:cardId/run" },
     { route_id: "coding.card-dismiss", method: "POST", path: "/sessions/:sessionId/cards/:cardId/dismiss" },
   ],
-  ui: { locales: { default: CODING_DEFAULT_LOCALE, available: ["zh", "en", "ja"], text_prefix: "coding" },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "coding" },
     help: {
       default_topic: "page",
       topics: [{

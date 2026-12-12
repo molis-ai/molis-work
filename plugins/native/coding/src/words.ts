@@ -2,8 +2,6 @@ import type { TextArgValue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { say, t, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-export const CODING_DEFAULT_LOCALE = "zh";
-
 /** A value is an SDK text argument or another of Coding's keys read in the same language (a field's name). */
 type Values = Readonly<Record<string, TextArgValue | { readonly key: string }>>;
 export type CodingText = (key: string, values?: Values) => string;

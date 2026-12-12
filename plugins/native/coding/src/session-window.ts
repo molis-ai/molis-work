@@ -2,7 +2,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { createHash } from "node:crypto";
 import { isTerminalAgentPhase, type AgentRunUsage, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { submittedPlan } from "./plan-content.js";
-import { CODING_DEFAULT_LOCALE } from "./words.js";
+import { codingManifest } from "./manifest.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -128,5 +128,5 @@ export function codingRunForDisplay<Run extends AgentRunView>(run: Run, locale?:
     return kept.length === item.output.length ? item : { ...item, output: kept, output_hidden_lines: Math.max(0, all.length - limit) };
   });
   const shown = { ...run, activity };
-  return { ...shown, fingerprint: createHash("sha256").update(JSON.stringify([locale ?? CODING_DEFAULT_LOCALE, shown])).digest("hex").slice(0, 20) };
+  return { ...shown, fingerprint: createHash("sha256").update(JSON.stringify([locale ?? codingManifest.ui.locales!.default, shown])).digest("hex").slice(0, 20) };
 }

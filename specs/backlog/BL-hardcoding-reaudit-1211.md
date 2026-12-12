@@ -118,4 +118,19 @@
 | L59 | `apps/local-host/src/extension-host/worker-adapters.ts:67` | 按 `error.message` 判断错误归属 |
 | L60 | `prologue-stream-usage.ts:29` | 只统计美元费用 |
 
+| L61 | `server/src/team-ai/invocation.mjs:10-11`、`team-ai-http.ts:56` | 团队 AI 署名写死中文并存进观测（12-12 最终核对） |
+| L62 | `team-ai-http.ts:53-59`、`server/src/team-ai/bindings.mjs:42-49` | 团队 AI 回答丢了截断信号（#3077 同类） |
+| L63 | `apps/local-host/src/artifact-actions.ts:120-121` | 插件自存版本一律 JSON.parse，不看 media_type |
+| L64 | `team-memory-http.ts:32`、`server/src/team_memory.rs:56` | 团队记忆 16,000 字节上限未在 §4 登记，报错不说原因 |
+| L65 | `packages/contracts/src/services/assistant-budgets.ts:14-15` | 一次带全 schema 的工具上限 128，没考虑模型窗口 |
+| L66 | `server/src/team-ai/gateway.mjs:24-26` | 团队 AI prompt 上限 530,000 字节未登记；兜底文字写死中文 |
+| L67 | `team-memory-http.ts:33-37`、`team_memory.rs:57-86` | 发布前的拒绝词表缺 R8 注释，TS 与 Rust 各写一份 |
+| L68 | `team-approval-vote.ts:22` 等 4 处 | 团队请求 15 秒固定墙钟 |
+| L69 | `horizontal/placement/src/index.ts:503,514,538-539` | 把状态拼进 cause 字符串再读回来 |
+| L70 | `packages/contracts/src/modules/model-providers.ts:44` | 120K 默认窗口手抄 SDK 常量；48K 手算 |
+| L71 | `workbench/browser/team-space-switcher.ts:63-64,75` | 回环只认 127.0.0.1；数字格式跟系统地区 |
+| L72 | `apps/local-host/src/space-sync-http.ts:140` | 用 error.message 认错误身份 |
+| L73 | `page-drafts.ts:277` 等 3 处 | `form-draft:` 前缀写了三份 |
+| L74 | `server/src/realtime/room.mjs:6` | 实时单帧 2 MiB 未在 §4 登记 |
+
 做完一条就把这一行改成「已合 #N」；全部做完后删除本条目。

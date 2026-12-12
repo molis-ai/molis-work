@@ -25,7 +25,7 @@ test("a work card reaches the Shelf whole within the local JSON budget", { timeo
   const { item } = await received.json() as { item: { item_id: string } };
   const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
-  const stored = await f.host.homeActionClient().invoke(caller, a.readText, { item_id: item.item_id });
+  const stored = await bindActionClient(f.host.homeActionClient(), () => caller).invoke(a.readText, { item_id: item.item_id });
   assert.equal(stored.text, text);
   assert.equal((await send("字".repeat(90_000))).status, 413);
 });

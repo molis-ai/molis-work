@@ -82,9 +82,11 @@ html[data-resolved-theme="dark"] .login-body dialog.login-sheet {
 .login-sheet .mw-input-group:focus-within { border-color: var(--sign-ink); box-shadow: 0 0 0 .5px var(--sign-ink); outline: none; }
 .login-sheet .login-field > span {
   position: absolute; left: 15px; color: var(--sign-muted); font-size: 14px; font-weight: inherit;
-  line-height: 18px; transform-origin: left center; pointer-events: none;
+  line-height: 18px; transform-origin: left center; transform: var(--login-label-transform, none); pointer-events: none;
 }
-.login-sheet .login-field:has(input:not(:placeholder-shown)) > span { transform: translateY(-9px) scale(.79); }
+.login-sheet .login-field:has(> .mw-input:not(:placeholder-shown)) {
+  --login-label-transform: translateY(-9px) scale(.79);
+}
 .login-sheet .login-field .mw-input { min-width: 0; padding-inline: 15px 10px; background: transparent; }
 .login-sheet .login-field .mw-input:not(:placeholder-shown) { padding-top: 14px; }
 .login-sheet .login-password { padding-right: 14px; }

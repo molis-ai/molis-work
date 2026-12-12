@@ -1,4 +1,5 @@
 import { codingPrompts } from "./prompts.js";
+import { CODING_DEFAULT_LOCALE } from "./words.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
@@ -58,7 +59,7 @@ export const codingManifest: PluginManifest = {
   plugin_uuid: CODING_PLUGIN_ID,
   name: "Coding", name_text: { key: "coding.directory.name" },
   sync: codingSync,
-  summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },
+  summary: "Plan, implement, and review code changes in an authorized workspace. Keep a record of each turn.", summary_text: { key: "coding.directory.summary" },
   memory_scene: "coding",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -224,7 +225,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.card-run", method: "POST", path: "/sessions/:sessionId/cards/:cardId/run" },
     { route_id: "coding.card-dismiss", method: "POST", path: "/sessions/:sessionId/cards/:cardId/dismiss" },
   ],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "coding" },
+  ui: { locales: { default: CODING_DEFAULT_LOCALE, available: ["zh", "en", "ja"], text_prefix: "coding" },
     help: {
       default_topic: "page",
       topics: [{

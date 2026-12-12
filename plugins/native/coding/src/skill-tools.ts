@@ -9,44 +9,55 @@ import { codingData } from "./model-data.js";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
 const key = (ref: ExactActionReference) => JSON.stringify([ref.capability_id, ref.provider_id]);
-const readBodies = skillCatalogActions.readBodies;
+const { readBodies, readResource } = skillCatalogActions;
+
+interface RoundSkills {
+  automatic: SkillCatalogEntry[];
+  selectedFiles: boolean;
+}
 
 /**
- * The read tool a round carries when it has automatic Skills to offer (SKP-10): `skills.body.read@1`, offered as the exact catalog action. It is
- * added only when the round has at least one automatic Skill and within the Character's tools when one is chosen; a tool the Character never
- * had is simply not there. The Host still reads the round's directory at start (`frozenActions`) with the round's `skill_round`, so a Host
- * without this action refuses the round there rather than the model finding a dead tool. The Host writes `skill_round` on the calls this tool
- * makes, so an automatic Skill's body is readable and an unnamed `manual` one stays `not_named`.
+ * The pre-round directory often omits the catalog's reads: only the Host can attach `skill_round`. Use exact action identities
+ * within the Character's ceiling. The Host checks these again at start, then checks the installed method and path at every read.
  */
 export function withSkillTools(chosen: readonly ExactActionReference[], offered: readonly ActionView[], character: readonly ExactActionReference[] | null | undefined,
-  offer: boolean): ExactActionReference[] {
-  if (!offer) return [...chosen];
-  // The plugin's own directory listing is no round yet (no `skill_round`), so it does not show the catalog's reads; take the exact action the
-  // contract names instead, preferring the version the Host offers when that listing does show it.
-  const listed = offered.find(view => view.provider.provider_id === SKILLS_PROVIDER_ID && view.capability_id === readBodies.capability_id);
-  const ref = listed ? { capability_id: listed.capability_id, provider_id: listed.provider.provider_id }
-    : { capability_id: readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
+  skills: RoundSkills): ExactActionReference[] {
   const tools = [...chosen];
-  if (tools.some(tool => key(tool) === key(ref)) || (character && !character.some(allowed => key(allowed) === key(ref)))) return tools;
-  tools.push(ref);
+  const include = ({ capability_id }: { capability_id: string }) => {
+    const ref = { capability_id, provider_id: SKILLS_PROVIDER_ID };
+    if (character && !character.some(allowed => key(allowed) === key(ref))) return false;
+    const view = offered.find(item => item.provider.provider_id === ref.provider_id && item.capability_id === capability_id);
+    if (view && !view.availability.available) return false;
+    if (!tools.some(tool => key(tool) === key(ref))) tools.push(ref);
+    return true;
+  };
+  const mayChoose = skills.automatic.length > 0 && include(readBodies);
+  if (skills.selectedFiles || (mayChoose && skills.automatic.some(entry => entry.resources.length))) include(readResource);
   return tools;
 }
 
 type Control = Pick<ActionExecutionContext, "signal" | "beforeEffect">;
 
-/**
- * The Skills set to 「自动」 for Coding in this scope, one catalog listing per round (SKP-10). Read as this installation with its own
- * `skills:read`; only the metadata, never a body. A host without the catalog, or one that refuses this listing, offers none: the round goes
- * on without automatic Skills rather than failing, as project knowledge does. A cancelled call still stays cancelled.
- */
-export async function autoSkillsOf(actions: Pick<PluginActionClient, "invoke"> | undefined, control?: Control): Promise<SkillCatalogEntry[]> {
-  if (!actions) return [];
+/** One metadata read under this installation's `skills:read`. A pick may need files even when automatic choices are off.
+ * Only the Host decides whether a selection counts as named. An unselected manual Skill never contributes a tool or a row. */
+export async function roundSkillsOf(actions: Pick<PluginActionClient, "invoke"> | undefined, selected: readonly SkillSelection[],
+  automatic: boolean, control?: Control): Promise<RoundSkills> {
+  const scope: RoundSkills = { automatic: [], selectedFiles: false };
+  if (!actions || (!automatic && !selected.length)) return scope;
+  const chosen = new Set(selected.map(skillSelectionKey));
   try {
-    const listed = await actions.invoke(skillCatalogActions.list, { view: "model", applies_to: "coding", states: ["auto"] }, control);
-    return listed.skills.filter(entry => entry.availability.available);
+    const { skills } = await actions.invoke(skillCatalogActions.list, {
+      view: "model", applies_to: "coding", states: chosen.size ? ["auto", "manual"] : ["auto"],
+    }, control);
+    for (const entry of skills) {
+      if (!entry.availability.available || entry.state === "off") continue;
+      if (chosen.has(skillSelectionKey(entry.ref))) scope.selectedFiles ||= entry.resources.length > 0;
+      else if (automatic && entry.state === "auto") scope.automatic.push(entry);
+    }
+    return scope;
   } catch (error) {
-    if (control?.signal?.aborted) throw error;
-    return [];
+    if (control?.signal?.aborted || (error as { code?: unknown })?.code === "actions.cancelled") throw error;
+    return { automatic: [], selectedFiles: false };
   }
 }
 
@@ -55,11 +66,10 @@ export async function autoSkillsOf(actions: Pick<PluginActionClient, "invoke"> |
  * read, and how to read one with the round's tool. Skills the person named or chose this round are left out: their bodies already travel with
  * it and are the ones to follow. Null when the round carries no read tool or has nothing to offer, so nothing is said or added then.
  */
-export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[], selected: readonly SkillSelection[]): AgentTextMaterial | null {
+export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[]): AgentTextMaterial | null {
   if (!tools.some(tool => key(tool) === key({ capability_id: readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID }))) return null;
-  const chosen = new Set(selected.map(skillSelectionKey));
   // Agent Host carries large instruction materials as ordered parts. Never drop the tail of the catalog.
-  const listed = entries.filter(entry => !chosen.has(skillSelectionKey(entry.ref))).map(skillChoiceRow);
+  const listed = entries.map(skillChoiceRow);
   if (!listed.length) return null;
   return {
     material_id: autoCatalog.material_id,

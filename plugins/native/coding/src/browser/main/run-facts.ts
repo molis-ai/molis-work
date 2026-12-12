@@ -1,4 +1,4 @@
-import { materialLabel, methodLabel } from "../../material-labels.js";
+import { catalogLabels, materialLabel, methodLabel } from "../../material-labels.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
@@ -15,8 +15,10 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
   if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), format.list.text(f.subagent_workspaces.map(item => item.directory.canonical_path)), true]);
   values.push([readText("coding.facts.role"), f.role_id]);
-  if (f.skills.length) values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(methodLabel))]);
-  else unused.push(readText("coding.attach.method"));
+  if (f.skills.length) {
+    const label = catalogLabels(page.s.state.skills ?? []);
+    values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(skill => skill.origin === "own" ? methodLabel(skill) : label(skill)))]);
+  } else unused.push(readText("coding.attach.method"));
   if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), format.list.text((f.action_tools || []).map(ref => ref.capability_id + " · " + ref.provider_id))]);
   else unused.push(readText("coding.attach.actions"));
   if (f.mcp_tools?.length) values.push([readText("coding.facts.mcp"), format.list.text(f.mcp_tools.map(tool => (tool.server_label || tool.server) + " / " + tool.tool + " · " + readText("coding.facts.configuration", { version: tool.configuration_version }) + " · " + tool.version))]);

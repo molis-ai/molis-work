@@ -17,7 +17,7 @@ import { resolveGoalContext } from "./goal-context.js";
 import { codingData } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
-import { autoSkillMaterial, autoSkillsOf, withSkillTools } from "./skill-tools.js";
+import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
 import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
 import { modelUnavailableMessage } from "./models.js";
 import { attachMentions, workspaceFileReader } from "./mentions.js";
@@ -288,17 +288,17 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const chosenMcpTools = mcpSelection(body.mcp_tools ?? []);
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
   const selectedMaterials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
-  // Read the Runtime's offered actions, automatic Skills metadata (SKP-10) and repository HEAD revision before `knowledge.list`,
+  // Read the Runtime's offered actions, Skills metadata (SKP-10) and repository HEAD revision before `knowledge.list`,
   // so read-only Git inspection does not contend with background knowledge organizing triggered by listing.
-  const [offered, auto, codeRevision] = await allSettledOrThrow([
+  const [offered, roundSkills, codeRevision] = await allSettledOrThrow([
     codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]),
-    body.auto_skills !== false ? autoSkillsOf(context.services?.actions, control) : Promise.resolve([]),
+    roundSkillsOf(context.services?.actions, chosenSkills, body.auto_skills !== false, control),
     roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree),
   ]);
   const selectedActions = withKnowledgeTools(chosenActions, offered, characterTools);
   if (role === "planner" && (chosenMcpTools.length || selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
     && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingFailure("coding.server.plan-tools");
-  const action_tools = withSkillTools(selectedActions, offered, characterTools, auto.length > 0);
+  const action_tools = withSkillTools(selectedActions, offered, characterTools, roundSkills);
   // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
   const text_materials = await resolveMaterials(context, selectedMaterials, control);
@@ -315,7 +315,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (body.reask !== undefined) text_materials.push(await reaskMaterial(context, record, body.reask, codingActions(context, beforeWrite)));
   const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task}`, control);
   if (catalog) text_materials.push(catalog);
-  const skills = autoSkillMaterial(auto, action_tools, chosenSkills);
+  const skills = autoSkillMaterial(roundSkills.automatic, action_tools);
   if (skills) text_materials.push(skills);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }

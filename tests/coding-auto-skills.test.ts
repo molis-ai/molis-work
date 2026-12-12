@@ -205,6 +205,8 @@ test("SKP-10: changing language or editing the catalog instructions preserves th
     assert.ok(!messages.includes("手动纪要") && !messages.includes("助理纪要") && !messages.includes("关着的纪要"));
     const tools = roundTools(wire);
     assert.ok(tools.some(tool => tool.description.includes(READ_LABEL)));
+    assert.ok(!tools.some(tool => tool.description.includes(`[${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readResource.capability_id}]`)),
+      "an automatic skill without any files needs no file reader");
     const signature = { actions: run.frozen.action_tools, host: run.frozen.host_tools, tools: tools.map(({ name, description }) => ({ name, description })) };
     baseline ??= signature;
     assert.deepEqual(signature, baseline, "the locale does not change grants or tool declarations");

@@ -1,3 +1,4 @@
+import { lingguangManifest } from "../plugins/native/lingguang/dist/manifest.js";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pageText, withPageText } from "./fixtures/page-text.js";
@@ -575,13 +576,13 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
   } };
   const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", version: 3, title: "周报" }, belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G1", title: "留存" },
     surroundings: { heading_path: ["风险"] } });
-  const recalled = await recallForJudgment(f, { directory: "memory-a", actions });
+  const recalled = await recallForJudgment(f, await actions.discover(), actions.invoke);
   assert.deepEqual(recalled, { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }] });
   const asked = calls.find(call => call.capability_id === "memory.recall")!.input;
   assert.deepEqual(asked.situation, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object_kind: "pages_document",
     objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "pages_document", id: "d1" }, { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G1" }] });
   assert.ok(asked.query.startsWith("风险 我们认为") && asked.limit <= 8 && asked.budget_chars <= 1000);
-  assert.deepEqual(await recallForJudgment(f, { directory: "memory-b", actions: { ...actions, discover: async () => views.slice(0, 2) } }), { state: "ok", items: [] }, "no memory here, nothing recalled");
+  assert.deepEqual(await recallForJudgment(f, views.slice(0, 2), actions.invoke), { state: "ok", items: [] }, "no memory here, nothing recalled");
 
   const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), { scope: "memory-c", actor_id: "user", actions: () => actions }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -617,7 +618,7 @@ test("RAC-2165 decision 91: memory.recall receives the heading and complete sele
     return { state: "ok", items: [] };
   } };
   const queryFor = async (text: string) => {
-    await recallForJudgment(focus({ surroundings: { heading_path: ["标题"] }, targets: [{ kind: "text_range", role: "paragraph", text }] }), { directory: `rac-2165-${asked.length}`, actions });
+    await recallForJudgment(focus({ surroundings: { heading_path: ["标题"] }, targets: [{ kind: "text_range", role: "paragraph", text }] }), await actions.discover(), actions.invoke);
     return asked.at(-1)!;
   };
   for (const selection of [fill(296) + PAIR + "z".repeat(3100), fill(295) + PAIR, fill(10) + "\uD83D"]) {
@@ -629,7 +630,7 @@ test("RAC-2166 decision 91: a recalled memory reaches the judgment whole, its ki
   const memory = provider("system.memory", "记忆");
   const text = `  偏好\n\n${"😀 风险写在前面\t".repeat(7000)}结尾`;
   const actions = { discover: async () => [view(memory, "memory.recall")], invoke: async () => ({ state: "ok", items: [{ kind: "preference", text }] }) };
-  const recalled = (await recallForJudgment(focus(), { directory: "rac-2166", actions })).items;
+  const recalled = (await recallForJudgment(focus(), await actions.discover(), actions.invoke)).items;
   assert.deepEqual(recalled, [{ kind: "preference", text }]);
 });
 
@@ -671,7 +672,8 @@ test("RAC-2167 the labels and the occurrence reported to memory are cut at 40, 4
 test("decision 97: the bar says a destination's button and its provider's name in the page's language, read from the plugin's own words", async () => {
   installHostUiText();
   const lingguang = { provider_id: LINGGUANG_PLUGIN_ID, plugin_id: LINGGUANG_PLUGIN_ID, kind: "plugin", title: "灵光", title_text: { owner: LINGGUANG_PLUGIN_ID, key: "lingguang.directory.name" } } as ActionView["provider"];
-  const create = lingguangActions.create;
+  const create = lingguangManifest.actions!.find(item => item.capability_id === lingguangActions.create.capability_id)!;
+  assert.ok(create.action.description_text);
   const views: ActionView[] = [{ capability_id: create.capability_id, provider_id: LINGGUANG_PLUGIN_ID, operation: "command", provider: lingguang, availability: { available: true }, action: create.action } as ActionView];
   const actions = { discover: async () => views, invoke: async () => ({}) };
   const server = createServer((request, response) => {
@@ -681,21 +683,31 @@ test("decision 97: the bar says a destination's button and its provider's name i
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const entry = async (locale: string) => {
-    const response = await fetch(base + "/api/contextual/candidates", { method: "POST", headers: { "content-type": "application/json", "x-test-locale": locale },
+  const entry = async (locale: string, route: "candidates" | "judge") => {
+    const response = await fetch(base + "/api/contextual/" + route, { method: "POST", headers: { "content-type": "application/json", "x-test-locale": locale },
       body: JSON.stringify({ pane_id: "main", focus: focus({ context_id: "ctx-" + locale }) }) });
     const body = await response.json() as { plan: { candidates: ContextualCandidate[] } };
     return body.plan.candidates.find(item => item.origin === "intake")!;
   };
   try {
-    const english = await entry("en"), chinese = await entry("zh");
-    // Whatever Lingguang's own dictionary says in each language; the bar adds nothing of its own.
-    const words = (locale: string) => (JSON.parse(readFileSync(new URL(`../plugins/native/lingguang/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
-    const said = (locale: string) => [words(locale)[create.action.intake!.verb_text!.key], words(locale)[lingguang.title_text!.key]];
-    assert.deepEqual([english.title, english.provider_title], said("en"));
-    assert.deepEqual([chinese.title, chinese.provider_title], said("zh"));
-    assert.notDeepEqual(said("en"), said("zh"));
-    assert.equal(english.key, chinese.key, "the words are not the identity: one entry, the same key in each language");
+    const declared = create.action.intake!.describe;
+    const seen = new Set<string>();
+    const hints = new Set<string>();
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const words = (JSON.parse(readFileSync(new URL(`../plugins/native/lingguang/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+      for (const route of ["candidates", "judge"] as const) {
+        const item = await entry(locale, route);
+        assert.equal(item.title, words[create.action.intake!.verb_text!.key]);
+        assert.equal(item.provider_title, words[lingguang.title_text!.key]);
+        assert.equal(item.hint, words[create.action.description_text!.key]);
+        seen.add(item.key);
+        hints.add(item.hint);
+      }
+      const option = contextualCandidates(views, focus({})).find(item => item.origin === "intake")!;
+      assert.equal(option.hint, declared, "rendering the toolbar cannot rewrite the declaration");
+    }
+    assert.equal(seen.size, 1, "all toolbars return the same provider and capability");
+    assert.ok(hints.size > 1, "the displayed help comes from the active locale");
   } finally {
     server.close();
   }
@@ -963,25 +975,19 @@ test("F-host-subsystems-05 recallForJudgment forwards AbortSignal and judgment s
   const memoryView = view(provider("system.memory", "Memory"), "memory.recall");
   let forwardedSignal: AbortSignal | undefined;
   let invokeCount = 0;
-  const caller = {
-    directory: JSON.stringify(["/home", "proj-a", "alice"]),
-    actions: {
-      discover: async () => [memoryView],
-      invoke: async (_ref: ActionReference, _input: unknown, signal?: AbortSignal) => {
-        invokeCount += 1;
-        forwardedSignal = signal;
-        return { state: "ok", items: [{ kind: "preference", text: "结论先行" }] };
-      },
-    },
+  const invoke = async (_ref: ActionReference, _input: unknown, signal?: AbortSignal) => {
+    invokeCount += 1;
+    forwardedSignal = signal;
+    return { state: "ok", items: [{ kind: "preference", text: "结论先行" }] };
   };
   const live = new AbortController();
-  const recalled = await recallForJudgment(focus(), caller, live.signal);
+  const recalled = await recallForJudgment(focus(), [memoryView], invoke, live.signal);
   assert.equal(recalled.state, "ok");
   assert.equal(forwardedSignal, live.signal, "recallForJudgment must pass signal through to actions.invoke");
 
   const aborted = new AbortController();
   aborted.abort(new Error("recall cancelled"));
-  await assert.rejects(recallForJudgment(focus(), caller, aborted.signal), /recall cancelled/);
+  await assert.rejects(recallForJudgment(focus(), [memoryView], invoke, aborted.signal), /recall cancelled/);
   assert.equal(invokeCount, 1, "already-aborted signal must skip memory.recall invoke");
 
   const candidates = fragmentCandidates(directory(), focus());

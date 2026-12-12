@@ -7,7 +7,7 @@ import path from "node:path";
 import { ActionError, type ActionReference, type ActionView, type FragmentActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { ContextualJudgeRequest, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { contextualCandidates, judgmentFraming, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
 import { modelDispatch, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
@@ -59,48 +59,72 @@ export interface ContextualHttpPorts {
 }
 
 /** `directory` names whose directory this is: the Home, the project and the person (BCC-11). A project id alone is not unique across Homes. */
-type Caller = { readonly directory: string; readonly actions: ContextualActions };
+interface Directory {
+  views: readonly ActionView[];
+  hints: ReadonlyMap<string, string>;
+}
+type Caller = { readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
 
 const DIRECTORY_TTL_MS = 3_000;
 const services = new Map<string, ContextualJudgmentService<Caller>>();
-const directories = new Map<string, { at: number; views: Promise<readonly ActionView[]> }>();
+const directories = new Map<string, { at: number; load: Promise<Directory> }>();
+const actionKey = (provider: string, capability: string) => JSON.stringify([provider, capability]);
 
-// A selection change asks twice (rules at once, the judgment shortly after) and may recall and report: one discovery serves all.
-const directory = (caller: Caller): Promise<readonly ActionView[]> => {
-  const cached = directories.get(caller.directory);
-  if (cached && Date.now() - cached.at < DIRECTORY_TTL_MS) return cached.views;
-  const views = caller.actions.discover();
-  directories.set(caller.directory, { at: Date.now(), views });
-  views.catch(() => { if (directories.get(caller.directory)?.views === views) directories.delete(caller.directory); });
-  return views;
-};
+// The rule result and the later judgment share one discovery. A slow judgment keeps the exact display
+// words of the directory that supplied its choices even if another request refreshes the cache.
+function callerFor(ports: ContextualHttpPorts): Caller {
+  const directory = JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id, activeLocale()]);
+  const actions = wordedActions(ports);
+  let held: Promise<Directory> | undefined;
+  return { directory, actions, catalog() {
+    if (held) return held;
+    const cached = directories.get(directory);
+    if (cached && Date.now() - cached.at < DIRECTORY_TTL_MS) return held = cached.load;
+    const load = actions.catalog();
+    directories.set(directory, { at: Date.now(), load });
+    load.catch(() => { if (directories.get(directory)?.load === load) directories.delete(directory); });
+    return held = load;
+  } };
+}
+const directory = async (caller: Caller) => (await caller.catalog()).views;
+
+/** Only the returned toolbar sees localized descriptions. Judgment and its cache use the declared hint. */
+async function displayPlan(caller: Caller, result: ContextualJudgeResponse): Promise<ContextualJudgeResponse> {
+  const { hints } = await caller.catalog();
+  if (!hints.size) return result;
+  const candidates = result.plan.candidates.map(candidate => {
+    const hint = hints.get(actionKey(candidate.action.provider_id, candidate.action.capability_id));
+    return hint ? { ...candidate, hint } : candidate;
+  });
+  return { ...result, plan: { ...result.plan, candidates } };
+}
 
 /**
  * The directory in the page's language (decision 97): a destination's button (`verb_text`) and its provider's name (`title_text`) are read from
  * their owners' words, so everything built from it — candidates, drafts, created things — says them as the page does. Identity is untouched.
  */
-function wordedActions(ports: ContextualHttpPorts): ContextualActions {
+function wordedActions(ports: ContextualHttpPorts): ContextualActions & { catalog(): Promise<Directory> } {
   const actions = ports.actions();
   let readers: Promise<ReadonlyMap<string, PluginTextReader | null>> | undefined;
-  return {
-    invoke: (reference, input, signal) => actions.invoke(reference, input, signal),
-    discover: async select => {
-      const views = await actions.discover(select);
-      readers ??= ports.textReaders?.() ?? Promise.resolve(new Map());
-      const words = resolveActionLibraryWords(views, { projectReaders: await readers, libraryKeyTitles: false });
-      // Nothing to say in other words: the directory itself, as discovered.
-      if (words.verbs.size === 0 && words.providers.size === 0) return views;
-      return views.map(view => {
-        const verb = words.verbs.get(view), provider = words.providers.get(view);
-        if (verb === undefined && provider === undefined) return view;
-        const { intake, attach } = view.action;
-        return { ...view, ...(provider === undefined ? {} : { provider: { ...view.provider, title: provider } }),
-          ...(verb === undefined ? {} : { action: { ...view.action,
-            ...(verb.intake !== undefined && intake ? { intake: { ...intake, verb: verb.intake } } : {}),
-            ...(verb.attach !== undefined && attach ? { attach: { ...attach, verb: verb.attach } } : {}) } }) };
-      });
-    },
+  const catalog = async (select?: ActionSelection): Promise<Directory> => {
+    const views = await actions.discover(select);
+    readers ??= ports.textReaders?.() ?? Promise.resolve(new Map());
+    const words = resolveActionLibraryWords(views, { projectReaders: await readers, libraryKeyTitles: false });
+    const hints = new Map<string, string>();
+    for (const [view, hint] of words.descriptions) hints.set(actionKey(view.provider.provider_id, view.capability_id), hint);
+    if (words.verbs.size === 0 && words.providers.size === 0) return { views, hints };
+    return { hints, views: views.map(view => {
+      const verb = words.verbs.get(view), provider = words.providers.get(view);
+      if (verb === undefined && provider === undefined) return view;
+      const { intake, attach } = view.action;
+      return { ...view, ...(provider === undefined ? {} : { provider: { ...view.provider, title: provider } }),
+        ...(verb === undefined ? {} : { action: { ...view.action,
+          ...(verb.intake !== undefined && intake ? { intake: { ...intake, verb: verb.intake } } : {}),
+          ...(verb.attach !== undefined && attach ? { attach: { ...attach, verb: verb.attach } } : {}) } }) };
+    }) };
   };
+  return { catalog, discover: async select => (await catalog(select)).views,
+    invoke: (reference, input, signal) => actions.invoke(reference, input, signal) };
 }
 
 /** The platform memory's capability when this directory has it; absent means no memory here, and nothing changes. */
@@ -113,14 +137,15 @@ const memoryAction = (views: readonly ActionView[], capabilityId: "memory.recall
  */
 export async function recallForJudgment(
   focus: SurfaceFocus,
-  caller: Caller,
+  views: readonly ActionView[],
+  invoke: ContextualActions["invoke"],
   signal?: AbortSignal,
 ): Promise<{ state: "ok" | "off"; items: readonly { kind: string; text: string }[] }> {
-  const view = memoryAction(await directory(caller), "memory.recall");
+  const view = memoryAction(views, "memory.recall");
   if (!view) return { state: "ok", items: [] };
   signal?.throwIfAborted();
   const query = [focus.surroundings?.heading_path.at(-1), ...focus.targets.map(target => target.text)].filter(Boolean).join(" ");
-  const out = await caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
+  const out = await invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
     query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },
         ...(focus.belongs_to ? [{ plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id }] : [])] },
@@ -183,7 +208,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
     ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
       wording: { revision: () => judgmentWordingRevision(home), text: focus => prepareQuestions(home, focus) },
       locale: () => modelRoundLocale(home) } : {}),
-    recall: (focus, caller, signal) => recallForJudgment(focus, caller, signal),
+    recall: async (focus, caller, signal) => recallForJudgment(focus, await directory(caller), caller.actions.invoke, signal),
     screen: screenModelMaterial,
   });
   services.set(key, service);
@@ -281,13 +306,13 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id")}`;
     if (route === "cancel") { service.cancel(pane); sendJson(response, 200, { ok: true }); return true; }
     // The directory is kept per page language too: it carries the words of that language.
-    const caller: Caller = { directory: JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id, activeLocale()]), actions: wordedActions(ports) };
+    const caller = callerFor(ports);
     const ownerOf = needsOwnerPlugin(body) ? kindOwners(await caller.actions.discover()) : undefined;
     const judgeRequest: ContextualJudgeRequest = { ...readJudgeRequest(body, ownerOf), pane_id: pane };
-    if (route === "candidates") { sendJson(response, 200, await service.candidates(judgeRequest, caller)); return true; }
+    if (route === "candidates") { sendJson(response, 200, await displayPlan(caller, await service.candidates(judgeRequest, caller))); return true; }
     if (route === "judge") {
       // The page gave up on this context (the person moved on): stop waiting on the model for it.
-      sendJson(response, 200, await whileWaited(response, signal => service.judge(judgeRequest, caller, signal)));
+      sendJson(response, 200, await whileWaited(response, async signal => displayPlan(caller, await service.judge(judgeRequest, caller, signal))));
       return true;
     }
     if (route === "signal") {

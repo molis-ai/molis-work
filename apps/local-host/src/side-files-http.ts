@@ -40,9 +40,9 @@ async function ownerPreview(subjectId: string, views: readonly ActionView[], inv
     const artifact = runtime.artifacts.query.getArtifactVersion(runtime.project_id, reference);
     return { artifact, declaration: artifact && projectArtifactDeclaration(runtime.store.db, artifact) };
   });
-  // Only the declared owner previews its type, and only versions it produced.
+  // Only the declared owner previews its type, and only versions it produced. A Host-owned type (an imported file's `system.artifacts`)
+  // is declared by a system provider, which has no plugin id: its provider id is its owner.
   if (!artifact || artifact.availability !== "available" || !declaration?.preview || artifact.producer_plugin_id !== declaration.plugin_id) return null;
-  // The owner is a plugin by its UUID, or one of the platform's own providers (the 成果库's documents), which carry no plugin id.
   const view = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === declaration.plugin_id && item.capability_id === declaration.preview!.capability_id && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
   if (!view) return null;
   try { return await invoke(view, { artifact }) as FileContent; } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }

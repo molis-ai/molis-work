@@ -144,9 +144,9 @@ test("deleting a project clears what every Home library keeps for it and leaves 
     }
     assert.deepEqual(held(home, kept), before, "another project's data is untouched");
     assert.equal(countIn(home, "personal", "todo", "SELECT COUNT(*) n FROM todo_items"), 2, "the personal space's todos stay");
-    const pluginOwners = ["pages", "form", "dataset", "ppt", "workflows", "todo", "lingguang", "images", "risk"].map(uuidOf);
-    for (const owner of [...pluginOwners, "functions"]) {
-      assert.ok(result.deletion.owner_steps.some(step => step.owner_id === owner && step.state === "complete"), `${owner} is recorded in the receipt as done`);
+    // A plugin's library step is named by its Manifest UUID; the judgment rules stay the Host's own `functions` step.
+    for (const [owner, id] of [...["pages", "form", "dataset", "ppt", "workflows", "todo", "lingguang", "images", "risk"].map(plugin => [plugin, uuidOf(plugin)]), ["functions", "functions"]]) {
+      assert.ok(result.deletion.owner_steps.some(step => step.owner_id === id && step.state === "complete"), `${owner} is recorded in the receipt as done`);
     }
     assert.deepEqual(catalog.listProjectDeletions()[0]?.owner_steps, result.deletion.owner_steps);
   });

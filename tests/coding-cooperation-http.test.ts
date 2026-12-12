@@ -125,7 +125,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     const first = await call(`/sessions/${C}/delegations/${id}/deliveries`, "POST", { run_id: "r1", kind: "report", note: "已补三个测试" });
     assert.equal(first.status, 200, JSON.stringify(first.body));
     const delivery = first.body.delegation.deliveries[0];
-    assert.equal(delivery.artifact.artifact_id, `coding-report:${encodeURIComponent(C)}:r1`, "the round's report was fixed and handed over");
+    assert.deepEqual(delivery.artifact, (await call(`/sessions/${C}/runs/r1/report`)).body.reference, "the round's report was fixed and handed over");
     // P1-07: returning a delivery without a reason is allowed; returning with a reason still surfaces it to the receiver.
     const backNoReason = await call(`/sessions/A/delegations/${id}/deliveries/${delivery.delivery_id}`, "POST", { decision: "reject" });
     assert.equal(backNoReason.status, 200, JSON.stringify(backNoReason.body));
@@ -162,7 +162,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     // What the delivery was is on the reply: the fixed report it carried, and why the first was returned.
     const replies = box.list({ from: session("sdk-1") });
     assert.deepEqual(replies.map((reply: any) => [reply.kind, reply.inReplyTo.id, reply.state, reply.attachments[0].id]),
-      [["reply", id, "rejected", `coding-report:${encodeURIComponent(C)}:r1`], ["reply", id, "rejected", `coding-report:${encodeURIComponent(C)}:r1`], ["reply", id, "completed", `coding-report:${encodeURIComponent(C)}:r2`]]);
+      [["reply", id, "rejected", delivery.artifact.version_uuid], ["reply", id, "rejected", delivery.artifact.version_uuid], ["reply", id, "completed", again.artifact.version_uuid]]);
 
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

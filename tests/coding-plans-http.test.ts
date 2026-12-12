@@ -52,7 +52,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
         starts.push(structuredClone(input[1]));const run=makeRun(`execute-${starts.length}`,input[1].role_id,"已收到");
         run.frozen.execution_plan=structuredClone(input[1].execution_plan);
         if(input[1].execution_plan)run.step_board={taskboard_id:`board-${starts.length}`,plan:1,version:3,terminal:true,nodes:input[1].execution_plan.steps.map((step:any)=>({id:step.id,state:"succeeded",reports:[{note:"原步骤证据",at_ms:10}]}))};
-        run.frozen.text_materials=input[1].text_materials.map((material: any)=>({material_id:material.material_id,title:material.title,source_artifact_id:material.source_artifact_id,source_version:material.source_version}));runs.push(run);
+        run.frozen.text_materials=input[1].text_materials.map((material: any)=>({material_id:material.material_id,title:material.title,source_version_uuid:material.source_version_uuid,subject:material.subject,read_revision:material.read_revision}));runs.push(run);
         return {ref:run.ref,frozen:run.frozen} as Output;
       }
       throw new Error(`Unexpected capability ${definition.capability_id}`);
@@ -101,15 +101,17 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       { spaceId: "space-alice", projectId: DEMO_PROJECT_ID, authorize() {} },
       { appendEvent: event => database.appendEvent(event), eventCursor: id => database.eventCursor(id) });
     try {
-      const bundle = replication(store).read(fixed.confirmed.artifact_id)!;
+      const bundle = replication(store).read(`coding-plan:app:${fixed.revision}`)!;
       // What the confirmation really wrote is what the Manifest declares: the Host refuses any other pair (declared-types.ts).
       const declared = codingManifest.process_items!.produces.find(type => type.artifact_type_id === bundle.versions[0]!.artifact_type_id);
       assert.equal(bundle.versions[0]!.artifact_type_id, CODING_PLAN_TYPE);
       assert.equal(bundle.versions[0]!.schema_version, declared?.schema_version);
-      assert.deepEqual(bundle.versions[0]!.payload, fixed);
+      const { confirmed, ...payload } = fixed;
+      assert.equal(bundle.versions[0]!.version_uuid, confirmed.version_uuid);
+      assert.deepEqual(bundle.versions[0]!.payload, payload);
       assert.equal(JSON.stringify(bundle).includes(home), false, "the owner's fixed bytes contain no original directory");
       replication(targetStore).apply(bundle);
-      assert.deepEqual(replication(targetStore).read(fixed.confirmed.artifact_id), bundle);
+      assert.deepEqual(replication(targetStore).read(`coding-plan:app:${fixed.revision}`), bundle);
       assert.equal(codingSessions(targetHome, DEMO_PROJECT_ID).list(DEMO_PROJECT_ID).length, 0, "restoring a process item starts no session");
       await codingSessions(targetHome, DEMO_PROJECT_ID).create(noEffect,{ project_id: DEMO_PROJECT_ID, session_id: "app", title: "Observed plan", runtime_id: "prologue", at: new Date().toISOString() });
       // Devices do not share a running JS plugin activation. Close the source before opening the target in this process.
@@ -122,10 +124,10 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     } finally { await releaseProjectPlugins(targetStore, DEMO_PROJECT_ID); store = originalStore; activeHome = home; targetStore.close(); }
     const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
     for (const [revision, schema_version] of [[900, 2], [901, 1]] as const) {
-      const reference = { artifact_id: `coding-plan:app:${revision}`, version: 1 };
-      processItems.commands.registerVersion({ project_id: DEMO_PROJECT_ID, ...reference, schema_version,
+      const line = { artifact_id: `coding-plan:app:${revision}`, version: 1 };
+      processItems.commands.registerVersion({ project_id: DEMO_PROJECT_ID, ...line, schema_version,
         artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
-        content: { kind: "inline", payload: { ...localFixed, revision, confirmed: reference } } });
+        content: { kind: "inline", payload: { ...localFixed, revision } } });
       const refused=await request(`/plan?revision=${revision}`);
       assert.equal(refused.status,400,JSON.stringify(refused.body));
       if(schema_version===2)assert.equal(refused.body.code,"artifacts.plugin_incompatible");
@@ -180,7 +182,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);store.close();store = new LocalProjectDatabase(dbPath);
     const reopened=(await request()).body;
     assert.deepEqual(reopened.taskboard_plans,changed.taskboard_plans);assert.deepEqual(reopened.subagents,changed.subagents);
-    const unreadable=makeRun("lost-plan","builder");unreadable.frozen.text_materials=[{material_id:"lost",title:"lost",source_artifact_id:"coding-plan:app:999",source_version:1},{material_id:"foreign",title:"foreign",source_artifact_id:"coding-plan:other:1",source_version:1}];runs.push(unreadable);
+    const unreadable=makeRun("lost-plan","builder");unreadable.frozen.text_materials=[{material_id:"lost",title:"lost",subject:{kind:"coding_plan",id:"app"},read_revision:"999",source_version_uuid:"342aff9b-3894-5477-8d17-13cacc38716f"},{material_id:"foreign",title:"foreign",subject:{kind:"coding_plan",id:"other"},read_revision:"1",source_version_uuid:"accd7fd8-21b9-5fc8-b5c3-9f6a5b630a36"}];runs.push(unreadable);
     const lost=(await request()).body.taskboard_plans.at(-1);
     assert.equal(lost.run_id,"lost-plan");assert.equal(lost.revision,999);assert.equal(lost.plan,null);assert.match(lost.error,/不能替代/);
     assert.equal((await request()).body.taskboard_plans.length,3,"foreign plan references do not expose another session's plan");
@@ -196,8 +198,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const stacked=(await request()).body.runs.find((run:any)=>run.ref.run_id==="stacked").turns.find((turn:any)=>turn.kind==="assistant");
     assert.doesNotMatch(stacked.html,/retained|historical/);assert.match(stacked.html,/结论：见 \[附注\] 一节/);
     assert.equal((await request("", "GET", undefined, "other")).body.taskboard_plans.length,0);
-    assert.equal(starts[0].text_materials![0].source_artifact_id, fixed.confirmed.artifact_id);
-    assert.notEqual(starts[1].text_materials![0].source_artifact_id, fixed.confirmed.artifact_id);
+    assert.equal(starts[0].text_materials![0].source_version_uuid, fixed.confirmed.version_uuid);
+    assert.notEqual(starts[1].text_materials![0].source_version_uuid, fixed.confirmed.version_uuid);
     const firstRun=runs.find(run=>run.ref.run_id==="execute-1")!;
     const stepPath="/runs/execute-1/steps/step-1",evaluation={action:"accepted",notes:"已独立核对",taskboard_id:"board-1",board_version:3,expected_revision:0};
     assert.equal((await request(stepPath,"POST",evaluation,"other")).status,400,"another app session cannot accept this run");
@@ -252,11 +254,11 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(unavailableReport.model_answer, "已收到", "missing board never discards the original answer");
     delete firstRun.step_board_error;
     const originalExecution = firstRun.frozen.execution_plan!;
-    firstRun.frozen.execution_plan = { ...originalExecution, source: { artifact_id: "coding-plan:other:1", version: 1 } };
+    firstRun.frozen.execution_plan = { ...originalExecution, source: { version_uuid: "a4473f1b-3d3e-5630-9201-ffa22bff12fd" } };
     assert.match((await request(reportPath)).body.report.steps.unavailable_reason, /原计划来源/);
     firstRun.frozen.execution_plan = originalExecution;
     const savedReport = (await request(reportPath, "POST", {})).body;
-    assert.equal(savedReport.reference.version, 1);
+    assert.equal(savedReport.version, 1);
     assert.deepEqual(savedReport.report.steps, previewReport.report.steps);
     response = await request(stepPath, "POST", { ...evaluation, expected_revision: 2, notes: "后续复核已经通过" });
     assert.equal(response.status, 200, JSON.stringify(response.body));

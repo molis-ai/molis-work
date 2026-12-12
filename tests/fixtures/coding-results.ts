@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionError, actionViewFor } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord, ProcessItemRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -17,20 +18,20 @@ export const PROJECT_ID = "project-1";
 export const PROJECT_PATH = "/projects/project-1";
 export const OWNER = "web-user";
 
-const key = (ref: ArtifactReference) => `${ref.artifact_id}@${ref.version}`;
+const key = (ref: ArtifactReference) => ref.version_uuid;
 
-const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "artifact_id" | "artifact_type_id" | "payload">): FixedVersionRecord => ({
+const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "version_uuid" | "artifact_id" | "artifact_type_id" | "payload">): FixedVersionRecord => ({
   version: 1, project_id: PROJECT_ID, schema_version: 1, producer_plugin_id: CODING_PLUGIN, 
   producer_binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", owner_actor_id: OWNER, content_kind: "inline", content_ref: null, content_digest: "digest",
   size_bytes: 1, metadata: {}, scope: "team_project", availability: "available", unavailable_reason: null, lifecycle_state: "active",
   supersedes_version: null, created_by: OWNER, created_at: "2026-10-20T08:30:00.000Z", archived_at: null, archived_by: null, ...over });
 
-export const REPORT_REFERENCE: ArtifactReference = { artifact_id: "coding-report:session-a:run-1", version: 1 };
+export const REPORT_REFERENCE: ArtifactReference = { version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" };
 export const REPORT_BODY = "## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲";
 
 /** A Coding run report as the 成果库 holds it. */
 export function reportRecord(over: Partial<ArtifactVersionRecord> = {}): ArtifactVersionRecord {
-  return { ...fixed({ ...REPORT_REFERENCE, artifact_type_id: "coding.report.v1", metadata: { title: "已固定的原报告" },
+  return { ...fixed({ ...REPORT_REFERENCE, artifact_id: "coding-report:session-a:run-1", artifact_type_id: "coding.report.v1", metadata: { title: "已固定的原报告" },
     payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: REPORT_BODY } }),
   origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-a" }, revision: "run-1" }, title: "已固定的原报告", media_type: "application/json", trace: [], ...over };
 }
@@ -38,12 +39,12 @@ export function reportRecord(over: Partial<ArtifactVersionRecord> = {}): Artifac
 /** Another session's report, whose identity inside agrees with the one it is held under. */
 export function reportOf(sessionId: string, runId: string, over: Partial<ArtifactVersionRecord> = {}): ArtifactVersionRecord {
   const title = `报告 ${runId}`;
-  return reportRecord({ artifact_id: `coding-report:${sessionId}:${runId}`, metadata: { title }, title,
+  return reportRecord({ version_uuid: randomUUID(), artifact_id: `coding-report:${sessionId}:${runId}`, metadata: { title }, title,
     payload: { title, run_id: runId, source: { session_id: sessionId }, body_markdown: `正文 ${runId}` },
     origin: { kind: "pinned", subject: { kind: "coding_session", id: sessionId }, revision: runId }, ...over });
 }
 
-export const CHANGESET_REFERENCE: ArtifactReference = { artifact_id: "coding-changeset:session-a:run-1", version: 1 };
+export const CHANGESET_REFERENCE: ArtifactReference = { version_uuid: "b4300c92-dc91-5595-9c6d-f92b22c94f28" };
 
 /** One file changed with its review, one created, one rejected, and one whose write is not known. */
 export const CHANGE_SET: CodingChangeSet = {
@@ -71,7 +72,7 @@ export const CHANGE_SET_MARKDOWN = [
 
 /** A Coding change set as its process-item store holds it (exchange data, not a 成果). */
 export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessItemRecord {
-  return fixed({ ...CHANGESET_REFERENCE, artifact_type_id: "coding.changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET) as unknown as ProcessItemRecord["payload"], ...over });
+  return fixed({ ...CHANGESET_REFERENCE, artifact_id: "coding-changeset:session-a:run-1", artifact_type_id: "coding.changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET) as unknown as ProcessItemRecord["payload"], ...over });
 }
 
 /**
@@ -98,7 +99,7 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
     if (record.lifecycle_state !== "active" || record.availability !== "available") throw new ActionError("artifacts.plugin_incompatible", "原成果已归档或已失效");
     return record;
   };
-  const listed = (record: FixedVersionRecord, kind: "artifact" | "process_item") => ({ artifact_id: record.artifact_id, version: record.version, kind,
+  const listed = (record: FixedVersionRecord, kind: "artifact" | "process_item") => ({ version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version, kind,
     artifact_type_id: record.artifact_type_id, schema_version: record.schema_version, title: typeof record.metadata.title === "string" ? record.metadata.title : null,
     producer_plugin_id: record.producer_plugin_id });
   // The platform narrows by the caller's filter after the declarations, as `listConsumable` does (BL-375).

@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
@@ -52,14 +53,15 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal(refused.status, 403, JSON.stringify(refused.body));
     const elsewhereMaterial = await request(elsewhere, 'POST', elsewhereInput);
     assert.equal(elsewhereMaterial.status, 200, JSON.stringify(elsewhereMaterial.body));
-    assert.equal(elsewhereMaterial.body.reference.version, 1);
+    assert.ok(isUuid(elsewhereMaterial.body.reference.version_uuid));
     assert.equal((await request(`/api/settings/projects/${projects[0]}/plugins`, 'POST', { plugin_id: 'artifacts', expected_revision: await projectPluginRevisionAt(origin, projects[0]) })).status, 400);
     const projectMaterial = `/projects/${projects[0]}/api/platform/shelf/items/${shelfItem.body.item.item_id}/project-material`;
     const materialPreview = await request(projectMaterial);
     assert.equal(materialPreview.status, 200);
     const fixedMaterial = await request(projectMaterial, 'POST', { expected_fingerprint: materialPreview.body.fingerprint });
     assert.equal(fixedMaterial.status, 200, JSON.stringify(fixedMaterial.body));
-    assert.equal(fixedMaterial.body.reference.version, 1);
+    assert.ok(isUuid(fixedMaterial.body.reference.version_uuid));
+    assert.notEqual(fixedMaterial.body.reference.version_uuid, elsewhereMaterial.body.reference.version_uuid);
     assert.deepEqual((await request(projectMaterial, 'POST', { expected_fingerprint: materialPreview.body.fingerprint })).body.reference, fixedMaterial.body.reference, "the same text saved again keeps its version");
     assert.equal((await request(`/projects/${projects[0]}/api/platform/shelf/material-output`)).status, 404, "there is no material output to choose any more");
     const plugin = (project: string) => `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8`;

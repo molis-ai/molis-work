@@ -438,7 +438,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     content: { kind: "inline", payload: { title: "已保存的原报告", run_id: "run-original", source: { session_id: "session-fixed" },
       body_markdown: "## 原任务结果\n固定正文，不能使用后来的会话。\n\n<script>attack()</script>\n\n[危险](javascript:attack())" } } });
   const original = library.artifacts.commands.registerVersion(input).artifact;
-  const path = `/artifacts/${encodeURIComponent(fixedId)}/versions/1`;
+  const path = `/artifacts/versions/${original.version_uuid}`;
   const opened = await direct(path);
   assert.equal(opened.status, 302);
   assert.equal(new URL(opened.headers.get("location")!, "http://x").searchParams.get("openItem"), path);
@@ -452,15 +452,15 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     assert.ok(html.includes("openPlugin=coding") && html.includes("openItem=session-fixed"));
     assert.doesNotMatch(html, /<script>attack\(\)<\/script>|href="javascript:/);
   }
-  assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, {artifact_id:fixedId,version:1}), original);
-  library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original"});
-  const forged = await (await surface(`/artifacts/${encodeURIComponent("coding-report:session-forged:run-original")}/versions/1`)).text();
+  assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, {version_uuid:original.version_uuid}), original);
+  const wrongSource = library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original"}).artifact;
+  const forged = await (await surface(`/artifacts/versions/${wrongSource.version_uuid}`)).text();
   assert.doesNotMatch(forged, /data-artifact-business-preview|在 Coding 打开原对象/);
-  library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,artifact_id:fixedId,version:1,actor_id:"report-owner"});
+  library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner"});
   const archived = await (await surface(path)).text();
   assert.match(archived, /这个版本已归档/);
   assert.match(archived, /data-artifact-business-preview/, "archiving preserves historical reading");
-  library.artifacts.commands.markUnavailable({project_id:DEMO_PROJECT_ID,artifact_id:fixedId,version:1,actor_id:"report-owner",reason:"正文来源失效"});
+  library.artifacts.commands.markUnavailable({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner",reason:"正文来源失效"});
   const unavailable = await (await surface(path)).text();
   assert.doesNotMatch(unavailable, /data-artifact-business-preview|在 Coding 打开原对象/);
 });
@@ -478,11 +478,11 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
     producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload }, metadata: { title: "购物车的固定变更" } });
   const recorded = library.processItems.commands.registerVersion(input).artifact;
-  assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: fixedId, version: 1 }), null);
-  assert.deepEqual(library.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: fixedId, version: 1 }), recorded);
+  assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: recorded.version_uuid }), null);
+  assert.deepEqual(library.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: recorded.version_uuid }), recorded);
   const list = await (await surface("/artifacts")).text();
   assert.doesNotMatch(list, /购物车的固定变更|coding-changeset/);
-  const path = `/artifacts/${encodeURIComponent(fixedId)}/versions/1`;
+  const path = `/artifacts/versions/${recorded.version_uuid}`;
   const response = await surface(path);
   assert.equal(response.status, 404);
   const html = await response.text();
@@ -491,9 +491,9 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
   // Coding cannot write it straight into the 成果库: its Manifest declares change sets as process items (A7).
   assert.throws(() => library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library" }), { code: "artifacts.artifact.type_undeclared" });
   // Another producer writing the same type into the 成果库 still gets no change set preview of its own.
-  library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library",
-    producer: { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", binding_signature: "installed-binding" } });
-  const direct = await (await surface(`/artifacts/${encodeURIComponent("coding-changeset:session-fixed:in-library")}/versions/1`)).text();
+  const other = library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library",
+    producer: { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", binding_signature: "installed-binding" } }).artifact;
+  const direct = await (await surface(`/artifacts/versions/${other.version_uuid}`)).text();
   assert.doesNotMatch(direct, /data-artifact-business-preview|在 Coding 查看固定变更并返回原任务/);
 });
 

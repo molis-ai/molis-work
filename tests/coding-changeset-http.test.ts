@@ -2,6 +2,7 @@ import { fakeIntegrationResults, pluginActions, withFakeAgentHost } from "./fixt
 import type { WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,6 +52,10 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
     assert.equal((await request(prefix+'?fixed=1')).status, 400);
     assert.equal(reads, priorMissing, "missing fixed artifacts must not read runtime to rebuild");
     const saved = await request(prefix, "POST"); assert.equal(saved.status, 200); assert.equal(saved.body.output, null);
+    const pinned = "?version_uuid=" + saved.body.reference.version_uuid;
+    assert.deepEqual((await request(prefix + pinned)).body.reference, saved.body.reference);
+    assert.equal((await request(prefix + "?version_uuid=" + randomUUID())).status, 400, "an unknown UUID cannot read the saved head");
+    assert.equal((await request(prefix.replace('/app/', '/foreign/') + pinned)).status, 400, "a known UUID still belongs to its original session");
     assert.equal((await request(prefix.replace('/app/', '/foreign/'))).status, 400);
     const reading = await request(prefix+'?change_index=1'); assert.match(reading.body.html, /latest &lt;script&gt;/); assert.doesNotMatch(reading.body.html, /latest <script>/);
     const auto = await request(prefix+'?change_index=1&net=auto');
@@ -86,7 +91,7 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
     assert.deepEqual((await request(catalogPath)).body, catalog.body);
     assert.equal((await request(prefix+'/feedback', 'POST', { comments })).status, 200);
     assert.equal(reads, priorReads);
-    const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?artifact_id=${encodeURIComponent(saved.body.reference.artifact_id)}&version=1&change_index=1`);
+    const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?version_uuid=${encodeURIComponent(saved.body.reference.version_uuid)}&change_index=1`);
     assert.equal(diff.status, 200); assert.equal(diff.body.view.rows.at(-1).text, 'latest <script>');
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
@@ -182,7 +187,7 @@ test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integratio
     assert.match(gone.body.html, /data-kind="delete"/); assert.doesNotMatch(gone.body.html, /data-kind="insert"/);
     // DEL-08: a file the subtask added reads as created from nothing.
     assert.match((await request(prefix + "?fixed=1&change_index=3")).body.patch, /^--- \/dev\/null\n\+\+\+ b\/src\/new\.ts\n/);
-    const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?artifact_id=${encodeURIComponent(saved.body.reference.artifact_id)}&version=1&change_index=1`);
+    const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?version_uuid=${encodeURIComponent(saved.body.reference.version_uuid)}&change_index=1`);
     assert.equal(diff.status, 200); assert.equal(diff.body.view.files[1].kind, "deleted"); assert.equal(diff.body.view.removed, true);
     assert.match(diff.body.html, /这个文件被删除了/); assert.deepEqual(diff.body.view.rows.map((row: { kind: string }) => row.kind), ["delete", "delete"]);
     { const output = await fetch(`http://127.0.0.1:${address.port}${prefix}/output`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expected_reference: null }) }); assert.equal(output.status, 200, await output.text()); }

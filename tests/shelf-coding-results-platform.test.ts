@@ -20,7 +20,6 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
  * decide alongside the consumer type declaration (specs/coding-plugin 验收 W5-01-CODING-13..14; batch 113 P 0a). The consumers below are fixtures that exercise ordinary plugin declarations; the platform Shelf itself keeps its producer copy_out policy.
  */
 
-const REPORT = { artifact_id: "coding-report:session-a:run-1", version: 1 };
 const BODY = "## 完整原文\r\n含 ``` 与 <script>。\n最后一行🌲";
 const OWNER = "web-user";
 // What Shelf declares, without Shelf's own words for the reason: a fixture plugin may only name its own keys, common ones or plain text.
@@ -28,11 +27,12 @@ const shelfPermission = shelfManifest.permissions.filter(row => row.permission =
 const refused = (code: string) => (error: unknown) => { assert.equal((error as { code?: string }).code, code); return true; };
 
 async function seed(home: TestHome, project: TestProject) {
-  await home.host.withProject(project.reference, owner => {
-    owner.artifacts.commands.registerVersion({ ...pinnedArtifact("已固定的原报告"), project_id: project.project_id, actor_id: OWNER, ...REPORT,
+  return home.host.withProject(project.reference, owner => {
+    const { artifact } = owner.artifacts.commands.registerVersion({ ...pinnedArtifact("已固定的原报告"), project_id: project.project_id, actor_id: OWNER, artifact_id: "coding-report:session-a:run-1", version: 1,
       artifact_type_id: "coding.report.v1", schema_version: 1,
       producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
       content: { kind: "inline", payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: BODY } } });
+    return { version_uuid: artifact.version_uuid };
   });
 }
 
@@ -58,20 +58,20 @@ async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, p
 
 test("W5-01-CODING-13 a plugin declaring the report type gets Coding's own Markdown through the real Host, which rejects missing versions", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Coding text", [builtinPluginUuid("coding")]);
-  await seed(home, project);
+  const reference = await seed(home, project);
   const shelfLike = await consumer(t, home, project, { name: "shelf-like", permissions: shelfPermission, grants: ["artifact:read"] });
-  const document = await shelfLike.invoke(codingResultDocument, { reference: REPORT });
-  assert.deepEqual([document.reference, document.title, document.markdown], [REPORT, "已固定的原报告", BODY]);
+  const document = await shelfLike.invoke(codingResultDocument, { reference });
+  assert.deepEqual([document.reference, document.title, document.markdown], [reference, "已固定的原报告", BODY]);
   assert.equal(typeof document.saved_at, "string");
-  await assert.rejects(shelfLike.invoke(codingResultDocument, { reference: { artifact_id: "coding-report:session-a:absent", version: 1 } }), refused("artifacts.plugin_denied"),
+  await assert.rejects(shelfLike.invoke(codingResultDocument, { reference: { version_uuid: "58e72162-2e92-5870-8e79-bc4aa45217d1" } }), refused("artifacts.plugin_denied"),
     "a missing version is refused at the Host before the producer reads a body");
-  await assert.rejects(shelfLike.invoke(codingResultDocument, { reference: { ...REPORT, version: 2 } }), refused("artifacts.plugin_denied"));
+  await assert.rejects(shelfLike.invoke(codingResultDocument, { reference: { version_uuid: "b2a43236-403c-5ee6-b5bd-e0d697bbf9ac" } }), refused("artifacts.plugin_denied"));
 });
 
 test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin declaring the consumed type reads by the default action policy until the person denies it; without Coding in the project, or as a person or an MCP client, the text is not reachable", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Coding text refused", [builtinPluginUuid("coding")]), without = await home.createProject("No Coding", [builtinPluginUuid("schedule")]);
-  await seed(home, project);
-  const input = { reference: REPORT };
+  const reference = await seed(home, project);
+  const input = { reference };
   // BL-566: action permission never replaces the consumed type; PW-6 still answers the action grant independently.
   const missingType = await consumer(t, home, project, { name: "no-type", permissions: shelfPermission, grants: ["artifact:read"], consumes: false });
   await assert.rejects(missingType.invoke(codingResultDocument, input), refused("artifacts.plugin_denied"));

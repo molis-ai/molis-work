@@ -128,7 +128,7 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   /** What the service holds for this session, read past the page. */
   const stored = (id: string) => evaluate<Record<string, unknown>>(`(async()=>{const made=posts.find(one=>one.path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions')).path;
     return (await fetch(made+'/'+${JSON.stringify(encodeURIComponent(id))}+'?window=1')).json();})()`);
-  /** Opens an item the way the workbench does: a session by its id, a fixed change as `coding-changeset:<session>:<run>`. */
+  /** Opens an item the way the workbench does: a session by its id, a fixed change by its version path. */
   const openItem = (itemId: string) => evaluate(`document.querySelector('${coding}').dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{itemId:${JSON.stringify(itemId)}}}))`);
   /** Puts the request hooks back into Coding's page after the page loaded again (a language change, rule 93): they start empty. */
   const intercept = async () => {

@@ -144,7 +144,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const created = await request("/sessions", "POST", { title: "目标关联" }); assert.equal(created.status, 200, JSON.stringify(created.body));
     const id = created.body.session.session_id, sessionPath = `/sessions/${id}`;
     const start = () => request(`${sessionPath}/runs`, "POST", { task: "只读已关联目标", intent: "discuss", workspace_id: workspaceId, provider_id: "p", model_id: "m", goal_id: "foreign", text_materials: [{ text: "伪造目标与已验收" }] });
-    const pick = (value: any) => request(`${sessionPath}/goal`, "PUT", { goal_id: value.snapshot.goal.goal_id, expected_artifact_id: value.reference.artifact_id, text: "伪造正文" });
+    const pick = (value: any) => request(`${sessionPath}/goal`, "PUT", { goal_id: value.snapshot.goal.goal_id, expected_digest: value.digest, text: "伪造正文" });
     assert.equal((await request("/goals/foreign")).status, 400);
     await assert.rejects(goalActions.invoke(goalPluginActions.contract, { goal_id: "foreign", project_id: "other" } as never), { code: "goals.not_found" });
     // A Goal too large for one material is refused as too large (413, agent.material_too_large), not as malformed input.
@@ -184,14 +184,15 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal((await start()).status, 400, "changed Goal blocks execution until reviewed");
     assert.equal(starts.length, 2);
     const next = (await request("/goals/next")).body;
-    assert.equal((await pick(next)).status, 200);
+    const nextPick = await pick(next);
+    assert.equal(nextPick.status, 200);
     assert.equal((await request(`${sessionPath}/runs/run-1/report/progress`)).status, 400, "unsaved preview cannot write Goal progress");
     assert.equal((await request(`${sessionPath}/runs/run-1/report?fixed=1`)).status, 400, "a missing fixed source must not turn into a newly assembled preview");
     assert.equal((await request(`${sessionPath}/runs/run-1/report/output`, "POST", { expected_reference: null })).status, 400, "an unsaved preview cannot become a fixed output");
     const report = await request(`${sessionPath}/runs/run-1/report`, "POST");
     assert.equal(report.status, 200, JSON.stringify(report.body));
     assert.equal(report.body.report.goal.goal_id, "original");
-    assert.deepEqual(report.body.report.goal.reference, original.reference);
+    assert.deepEqual(report.body.report.goal.reference, picked.body.selected.reference);
     assert.equal(report.body.report.goal.agreement_version, 1, "historical ownership uses the frozen agreement, not current agreement 2");
     assert.match(report.body.report.body_markdown, /工作约定 v1 · 目标事件 \d+/);
     const catalog = await request("/reports");
@@ -202,7 +203,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal(catalog.body.reports[0].body_markdown, undefined, "the directory does not download all report bodies");
     const outputPath = `${sessionPath}/runs/run-1/report/output`;
     assert.equal((await request(outputPath)).body.current, null);
-    const firstOutput = await request(outputPath, "POST", { expected_reference: null, reference: { artifact_id: "forged", version: 99 } });
+    const firstOutput = await request(outputPath, "POST", { expected_reference: null, reference: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" } });
     assert.equal(firstOutput.status, 200, JSON.stringify(firstOutput.body));
     assert.deepEqual(firstOutput.body.current, report.body.reference, "output source is the saved report, never the browser payload");
     const progressPath = `${sessionPath}/runs/run-1/report/progress`;
@@ -215,7 +216,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
 
     assert.equal(progressPreview.current.goal.goal_id, "original");
     const progressInput = (view: any) => ({ expected_goal_cursor: view.current.state.goal_event_cursor, summary: "已完成只读评审，数量边界仍待用户确认。",
-      next_step: "由用户阅读固定报告后决定下一步。", goal_id: "next", actor_id: "intruder", source: { artifact_id: "forged", version: 99 } });
+      next_step: "由用户阅读固定报告后决定下一步。", goal_id: "next", actor_id: "intruder", source: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" } });
     await note("original", "after-progress-preview");
     // D6: recording progress after an unrelated Goal note succeeds LWW (returns previous_cursor) instead of blocking with stale_goal.
     const freshProgress = (await request(progressPath)).body;
@@ -227,7 +228,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const recorded = results[0].body;
     assert.equal(recorded.progress_summary.actor_id, "web-user");
     assert.deepEqual(recorded.progress_summary.source, { ...report.body.reference, title: report.body.report.title,
-      origin: { plugin_id: CODING_PLUGIN_ID, item_id: report.body.reference.artifact_id } });
+      origin: { plugin_id: CODING_PLUGIN_ID, item_id: `/artifacts/versions/${report.body.reference.version_uuid}` } });
     const afterProgress = await readGoal("original");
     assert.equal(afterProgress.state.work_status, "open");
     assert.equal(afterProgress.goal.accepted_at, null);
@@ -242,16 +243,16 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal((await request(progressPath, "POST", { ...confirmed, summary: "不同内容不得静默覆盖" })).status, 400);
     assert.equal((await request(progressPath)).body.recorded.event_id, recorded.event_id);
     assert.equal((await request(progressPath)).body.current, null, "receipt is read without pretending a new progress confirmation is needed");
-    assert.equal(await goalActions.invoke(goalPluginActions.receipt, { goal_id: "next", idempotency_key: `coding-report-progress:${report.body.reference.artifact_id}@1` }), null, "a receipt cannot be relabeled as another Goal");
+    assert.equal(await goalActions.invoke(goalPluginActions.receipt, { goal_id: "next", idempotency_key: `coding-report-progress:${report.body.reference.version_uuid}` }), null, "a receipt cannot be relabeled as another Goal");
     const { actor_id: _forgedActor, ...forgedProgress } = confirmed;
     await assert.rejects(goalActions.invoke(goalPluginActions.progress, { ...forgedProgress, project_id: "other", goal_id: "foreign", idempotency_key: "forged-board", based_on_cursor: 0 } as any), { code: "actions.input_invalid" });
 
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
-    assert.equal(starts[2].text_materials?.[0]?.source_artifact_id, next.reference.artifact_id);
+    assert.equal(starts[2].text_materials?.[0]?.source_version_uuid, nextPick.body.selected.reference.version_uuid);
     assert.deepEqual(starts[0], first);
     await host.closeProject(ref);
     const reopened = await request(`${sessionPath}/goal`);
-    assert.equal(reopened.body.goal_id, "next"); assert.deepEqual(reopened.body.selected.reference, next.reference);
+    assert.equal(reopened.body.goal_id, "next"); assert.deepEqual(reopened.body.selected.reference, nextPick.body.selected.reference);
     assert.deepEqual((await request(`${sessionPath}/runs/run-1/report`)).body, report.body);
     assert.equal((await request(progressPath)).body.recorded.event_id, recorded.event_id, "original Goal receipt survives restart");
     await host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goals.lifecycle.setTrashed(projectId, { goal_id: "next", trashed: true, reason: "检验不可用目标" }, { actor_id: "web-user", idempotency_key: "trash-next" }); });
@@ -264,12 +265,12 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); } assert.deepEqual(starts.at(-1)?.text_materials, []);
     assert.deepEqual((await request(`${sessionPath}/runs/run-1/report`)).body, report.body);
     await host.withProject(ref, ({ processItems }) => processItems.commands.archiveVersion({
-      project_id: projectId, actor_id: "web-user", ...original.reference,
+      project_id: projectId, actor_id: "web-user", ...picked.body.selected.reference,
     }));
     const missingSource = await request(`${sessionPath}/runs/run-2/report`, "POST");
     assert.equal(missingSource.status, 200, "unavailable Goal input must not lose completed output: " + JSON.stringify(missingSource.body));
     assert.equal(missingSource.body.report.goal, undefined, "do not substitute the session's later Goal");
-    assert.deepEqual(missingSource.body.report.goal_source_error.references, [original.reference]);
+    assert.deepEqual(missingSource.body.report.goal_source_error.references, [picked.body.selected.reference]);
     assert.equal(missingSource.body.report.model_answer, "只读取了本轮目标");
     assert.match(missingSource.body.report.body_markdown, /目标来源.*不可读/);
     assert.equal((await request(`${sessionPath}/runs/run-2/report/progress`, "POST", confirmed)).status, 400, "missing original Goal never falls back to the current association");
@@ -277,12 +278,13 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     await host.closeProject(ref);
     assert.deepEqual((await request(`${sessionPath}/runs/run-2/report`)).body, missingSource.body);
     const latest = (await request("/goals/original")).body;
-    assert.equal((await pick(latest)).status, 200);
+    const latestPick = await pick(latest);
+    assert.equal(latestPick.status, 200);
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
     assert.equal(starts.at(-1)?.text_materials?.[0]?.text, latest.material.text);
     const revisedReport = (await request(`${sessionPath}/runs/run-5/report`, "POST")).body;
     assert.equal(revisedReport.report.goal.agreement_version, 4);
-    assert.deepEqual(revisedReport.report.goal.reference, latest.reference);
+    assert.deepEqual(revisedReport.report.goal.reference, latestPick.body.selected.reference);
     const countBeforeOutput = await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length);
     const revisedOutputPath = `${sessionPath}/runs/run-5/report/output`;
     assert.equal((await request(revisedOutputPath, "POST", { expected_reference: null })).status, 400, "stale output confirmation cannot overwrite another choice");

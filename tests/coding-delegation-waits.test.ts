@@ -21,10 +21,10 @@ test("a delegation's state follows its letter: started means committing, and a c
 });
 
 test("the delegation view names both ends as this project's sessions and counts every step as its revision", () => {
-  const request = letter({ state: "accepted", attachments: [{ kind: "artifact", id: "a1", version: 2 }] as never,
+  const request = letter({ state: "accepted", attachments: [{ kind: "artifact", id: "f0f38a9e-64a9-5762-a537-4d3aab249d77" }] as never,
     history: [{ event: "sent", state: "queued", at_ms: 1, by: "u" }, { event: "accepted", state: "accepted", at_ms: 2, by: "u" }] as never });
   const reply = letter({ message_id: "r1", kind: "reply", in_reply_to: "m1", body: JSON.stringify({ kind: "changeset", run_id: "run-1", title: "改动" }),
-    attachments: [{ kind: "artifact", id: "c1", version: 1 }] as never, history: [{ event: "accepted", state: "accepted", at_ms: 3, by: "u" }] as never });
+    attachments: [{ kind: "artifact", id: "996e57fd-4971-5cde-8feb-944dc0ca0a14" }] as never, history: [{ event: "accepted", state: "accepted", at_ms: 3, by: "u" }] as never });
   assert.equal(isDelegation(request), true);
   assert.equal(isDelegation(reply), false);
   const sides = { codingOf: (runtime: string) => runtime === "rt-a" ? "coding-a" : null, sideOf: (id: string | null) => id && { session_id: id } };
@@ -32,7 +32,7 @@ test("the delegation view names both ends as this project's sessions and counts 
   assert.equal(view.from_session, "coding-a");
   assert.equal(view.to_session, null);
   assert.deepEqual(view.from, { session_id: "coding-a" });
-  assert.deepEqual(view.materials, [{ artifact_id: "a1", version: 2 }]);
+  assert.deepEqual(view.materials, [{ version_uuid: "f0f38a9e-64a9-5762-a537-4d3aab249d77" }]);
   assert.equal(view.revision, 3);
   assert.equal(view.receipts[0]?.event, "submitted");
   assert.equal(view.deliveries[0]?.kind, "changeset");

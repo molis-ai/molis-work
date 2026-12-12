@@ -23,13 +23,13 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", HAN = /[一-鿿]/u;
 /** What the Host drew with before: the page's translator as Diff's renderer used it, the design system's escape and icons. */
 const pagePrimitives = (locale: ActionLocale) => ({ escape: (value: unknown) => escapeHtml(String(value)), text: diffPageText(locale, "coding"), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) });
 
-type ChangeBody = { change: CodingChangeSet; reference: { version: number } | null; html: string; patch: string; view_mode: string; net_groups: unknown[] };
+type ChangeBody = { change: CodingChangeSet; reference: { version_uuid: string } | null; version?: number; html: string; patch: string; view_mode: string; net_groups: unknown[] };
 type IntegrationBody = { files: Array<{ path: string[]; before_text?: string | null; after_text?: string | null; diff_html?: string }> };
 
 /** The reader's markup as the Host drew it after the route answered: one write, or the net change across the round. */
 function hostReader(body: ChangeBody, query: URLSearchParams, locale: ActionLocale) {
   const change = body.change, index = Number(query.get("change_index") ?? 0), chosen = change.files[index];
-  const view = compareRunChangeSet({ content: change, source_plugin_id: CODING, content_version: body.reference?.version ?? 1 }, undefined, index);
+  const view = compareRunChangeSet({ content: change, source_plugin_id: CODING, content_version: body.version ?? 1 }, undefined, index);
   return { html: renderDiff({ labels: DIFF_LABELS, view: { ...view, mode: query.get("layout") === "split" ? "split" : "unified" }, line_feedback: Boolean(body.reference), fold_context: 3, sides: false,
     primitives: pagePrimitives(locale) }),
     patch: chosen && view.phase === "ready" ? unifiedPatch(view.rows, { path: chosen.path, created: chosen.kind === "added", removed: chosen.kind === "deleted" }) : "" };

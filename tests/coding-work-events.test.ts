@@ -37,7 +37,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
       if (steps) await coding.setSteps(noEffect, id, steps);
     }
   } finally { store.close(); }
-  await home.host.withProject(project.reference, runtime => runtime.artifacts.commands.registerVersion({
+  const { artifact } = await home.host.withProject(project.reference, runtime => runtime.artifacts.commands.registerVersion({
     project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:s-done:r1", version: 1,
     artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: "交付报告", body_markdown: "结果", run_id: "r1", source: { session_id: "s-done" } } },
@@ -47,6 +47,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   assert.deepEqual(line.issues, []);
   const report = line.events.find(event => event.subject.kind === "artifact")!;
   assert.equal(report.event_kind, "artifact-delivered");
+  assert.deepEqual(report.subject, { kind: "artifact", id: artifact.version_uuid });
   assert.equal(report.title, "交付报告");
   assert.equal(report.open?.id, "s-done");
   const sessions = line.events.filter(event => event.subject.kind === "coding_session");

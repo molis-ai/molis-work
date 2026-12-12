@@ -103,7 +103,7 @@ test("an unsaved Pages draft larger than the old Assistant request buffer reache
   const api = `/projects/${project.project_id}/api/assistant`;
   const text = '文稿 " 🟢\\\n'.repeat(45_000) + "最后一行";
   const { work } = await home.web.post<{ work: { work_id: string } }>(api + "/send", {
-    text: "查看未保存文稿", scope: { kind: "project", project_id: project.project_id }, request_id: "read-pages-draft-001",
+    text: "查看未保存文稿", scope: project.project_id, request_id: "read-pages-draft-001",
     materials: [{ material_id: "draft", kind: "text", title: "未保存文稿", explicit: false, draft: true, text }],
   });
   const { material } = await home.web.get<{ material: { text: string; draft: boolean } }>(`${api}/works/${work.work_id}/materials/draft`);

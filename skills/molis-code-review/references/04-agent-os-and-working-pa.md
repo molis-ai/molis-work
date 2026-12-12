@@ -43,8 +43,9 @@
 
 ### 1.5 观测采集与四类正交资源账本
 
-- 对照 `horizontal/observation/src/coverage-plan.ts`、运行时 Manifest 观测登记与 `docs/horizontal/observation.md`：从真实埋点核查是否重复记账、漏记、泄露敏感正文，以及**采集写入失败是否做到了完全隔离、绝不干扰主业务**。
-- 核查指标与评测（`horizontal/evaluation`，生产启动解耦且 `evaluation_holds` 独立于生产 `observation.db`）能否严格区分**一次曝光、一次用户点选、一次工具尝试、一次真实业务生效、一次本人认可/后续返工**。
+- 从[观测采集需求](../../../specs/observation-collection/spec.md) §4、§6（OCL-01～18）选取适用条款。按[接入说明](../../../docs/horizontal/observation.md)从真实入口追到动作出口、`ObservationSink` 或 `observation.report`，对照[覆盖登记](../../../horizontal/observation/src/coverage-plan.ts)及相关插件 Manifest。现有证据仍无法排除漏记、重复或关联错误时，再在隔离 Home 经公开动作回读记录，与业务主人确认的结果核对。
+- 按受影响的用途判断证据是否够用。评测能否区分曝光、点选、工具尝试、业务生效、本人认可和后续返工？自进化能否把纠正与原版本、后续效果关联起来？主动式助理能否分清安静准备、实际通知和用户反馈？例如，用户点了「采纳」但保存失败，若仍计为采用，就会高估建议的效果。
+- 核查采集失败是否影响主业务、敏感正文是否泄露、读取是否受项目和用途授权约束。涉及评测时，按[评测说明](../../../docs/horizontal/evaluation.md)核对普通 Home 默认不装配评测服务，启用后经公开动作按评测用途读取工作记录。
 - 核查四类运营资源（算力/材料、时间窗口、上下文空间、人的注意力）与个人私账/项目公账隔离，确认注意力评分证据可追溯且用量缺报记未知不填 `0`。
 
 ## 2. Working PA（工作个人助理与连续协作）专项审查

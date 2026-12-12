@@ -9268,6 +9268,7 @@
     "workbench.discussion.from-source": "来自主讨论：{text}",
     "workbench.discussion.group-label": "项目讨论",
     "workbench.discussion.invite-copied": "邀请链接已复制",
+    "workbench.discussion.invite-copy-failed": "链接已生成，请手动复制",
     "workbench.discussion.invite-copy": "复制邀请链接",
     "workbench.discussion.invite-failed": "暂时无法生成邀请链接",
     "workbench.discussion.jump-source": "回到出处",

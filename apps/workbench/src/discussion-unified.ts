@@ -940,8 +940,19 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
           const token = hexRandom(32);
           await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/invite/rotate", { client_id: crypto.randomUUID(), token });
           const link = location.origin + "/projects/" + encodeURIComponent(projectId()) + "/?invite=" + token;
-          await navigator.clipboard?.writeText?.(link).catch(() => {});
-          if (inviteNote) { inviteNote.textContent = say("invite-copied"); inviteNote.hidden = false; }
+          try {
+            await navigator.clipboard.writeText(link);
+            if (inviteNote) inviteNote.textContent = say("invite-copied");
+          } catch {
+            if (inviteNote) {
+              const field = document.createElement("input");
+              field.readOnly = true;
+              field.value = link;
+              field.setAttribute("aria-label", say("invite-copy"));
+              inviteNote.replaceChildren(say("invite-copy-failed"), field);
+            }
+          }
+          if (inviteNote) inviteNote.hidden = false;
         } catch {
           if (inviteNote) { inviteNote.textContent = say("invite-failed"); inviteNote.hidden = false; }
         }

@@ -9123,6 +9123,7 @@
     "workbench.discussion.from-source": "メイン議論より：{text}",
     "workbench.discussion.group-label": "プロジェクトの議論",
     "workbench.discussion.invite-copied": "招待リンクをコピーしました",
+    "workbench.discussion.invite-copy-failed": "リンクを作成しました。手動でコピーしてください",
     "workbench.discussion.invite-copy": "招待リンクをコピー",
     "workbench.discussion.invite-failed": "現在招待リンクを作成できません",
     "workbench.discussion.jump-source": "元のメッセージへ",

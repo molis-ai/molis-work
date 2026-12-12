@@ -10044,6 +10044,7 @@
     "workbench.discussion.from-source": "From main discussion: {text}",
     "workbench.discussion.group-label": "Project discussion",
     "workbench.discussion.invite-copied": "Invite link copied",
+    "workbench.discussion.invite-copy-failed": "Link created. Copy it manually.",
     "workbench.discussion.invite-copy": "Copy invite link",
     "workbench.discussion.invite-failed": "Could not generate invite link right now",
     "workbench.discussion.jump-source": "Jump to source",

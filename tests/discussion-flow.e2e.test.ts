@@ -40,11 +40,14 @@ test("a discussion post is acknowledged even if refreshing the list fails", asyn
   await page.wait("document.querySelector('.work-item')");
   await page.evaluate(`
     document.body.dataset.projectId = "a";
-    document.body.innerHTML = '<form data-discussion-dock-form><textarea data-discussion-dock-input></textarea><button>Send</button><span data-discussion-dock-status></span></form>';
+    document.body.innerHTML = '<form data-discussion-dock-form><textarea data-discussion-dock-input></textarea><button>Send</button><span data-discussion-dock-status></span></form><button data-discussion-invite>Invite</button><p data-discussion-invite-note hidden></p>';
     globalThis.t = {text: key => key};
     globalThis.posts = [];
+    globalThis.invites = 0;
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("permission denied"); } } });
     globalThis.molisWorkSubscribeShellEvents = () => ({close() {}});
     globalThis.molisWorkRequest = async (path, {body}) => {
+      if (path.endsWith("/invite/rotate")) { invites++; return {}; }
       if (path.endsWith("/session")) return {member:{id:"me"}};
       if (path.endsWith("/room")) return {room:{id:"r"}};
       if (path.endsWith("/messages") && body) posts.push(body.body);
@@ -54,6 +57,11 @@ test("a discussion post is acknowledged even if refreshing the list fails", asyn
     ${DISCUSSION_UNIFIED_CLIENT_SCRIPT}
     molisWorkDiscussion.ensureReady()
   `);
+  await page.click("[data-discussion-invite]");
+  await page.wait("!document.querySelector('[data-discussion-invite-note]').hidden");
+  assert.equal(await page.evaluate("document.querySelector('[data-discussion-invite-note]').textContent"), "workbench.discussion.invite-copy-failed");
+  assert.ok(await page.evaluate("new URL(document.querySelector('[data-discussion-invite-note] input').value).searchParams.has('invite')"));
+  assert.equal(await page.evaluate("invites"), 1);
   await page.fill("textarea", "sent once");
   await page.click("button");
   await page.wait("document.querySelector('[data-discussion-dock-status]').textContent.includes('offline')");

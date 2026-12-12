@@ -189,7 +189,7 @@ test("LOGIC-05 a failed save keeps the answers until the questions are actually 
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
-  const replies = [ASK, DONE, DONE];
+  const replies = [ASK, DONE, { status: "done", questions: [{ title: "第二次调用的题目", type: "text" }] }];
   let failWrite = true;
   const stores = ownFormStores(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
@@ -204,7 +204,8 @@ test("LOGIC-05 a failed save keeps the answers until the questions are actually 
   await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }), /落库失败/);
   const done = await call({ interaction: { interaction_id: interaction.interaction_id, values } });
   assert.equal(done.status, "done");
-  assert.equal(forms.get(form.id).questions.length, 3);
+  assert.deepEqual(forms.get(form.id).questions.map(row => row.title), DONE.questions.map(row => row.title));
+  assert.equal(replies.length, 1, "retry the write without paying for another generation");
 });
 
 test("AC-26 「AI 生成题目」 is a well-formed metered model action that waits for the model off the project's queue", () => {
@@ -275,4 +276,13 @@ test("two submissions of the same follow-up generate and store one set of questi
   assert.equal(f.heard.length, 2);
   assert.equal(f.forms.get(f.form.id).questions.length, 3);
   assert.equal(f.notices.length, 1);
+});
+
+test("opening other forms leaves an unanswered question usable", async t => {
+  const f = await fixture(t, [...Array(33).fill(ASK), DONE]);
+  const { interaction } = await f.call({});
+  for (let i = 1; i < 33; i++) await f.call({ id: f.forms.create({ title: `反馈 ${i}` }).id });
+  const saved = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
+  assert.equal(saved.form.id, f.form.id);
+  assert.deepEqual(f.forms.get(f.form.id).questions.map(row => row.title), DONE.questions.map(row => row.title));
 });

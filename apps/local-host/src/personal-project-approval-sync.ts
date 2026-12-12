@@ -6,7 +6,7 @@ import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-modu
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
 import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-sync-journal";
-import { PUBLISHING_JOURNAL, publishingReplica } from "@molis-ai/molis-work-service-placement";
+import { PUBLISHING_JOURNAL, publishingReplica } from "./publishing-replica.js";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
 import { readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";

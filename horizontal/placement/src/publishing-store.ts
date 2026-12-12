@@ -163,3 +163,40 @@ export function publishingReferences(db: PublishingDatabase, partitionId: string
     },
   };
 }
+
+/** A record as another of the person's devices keeps it, column by column: what the Host's replication reads and writes. */
+export type PublishingRow = Record<string, string | null>;
+export const PUSH_TARGET_COLUMNS = ["partition_id", "version_uuid", "lineage_id", "owner", "object_kind", "snapshot_json", "published_at", "published_by", "withdrawn_at"] as const;
+export const PUSH_REFERENCE_COLUMNS = ["reference_id", "lineage_id", "owner", "object_kind", "version_uuid", "chosen_at"] as const;
+export const PUSH_VERSION_COLUMNS = ["version_uuid", "snapshot_json", "published_at", "withdrawn_at"] as const;
+const marks = (columns: readonly string[]) => columns.map(() => "?").join(", ");
+
+/** The records as they are kept. A write that says the same changes nothing, so it is not sent on again; `settled` is this device's own. */
+export function publishingRows(db: PublishingDatabase) {
+  return {
+    target(partitionId: string, versionUuid: string): PublishingRow | null {
+      const row = db.prepare(`SELECT ${PUSH_TARGET_COLUMNS.join(", ")} FROM push_targets WHERE partition_id = ? AND version_uuid = ?`).get(partitionId, versionUuid) as PublishingRow | undefined;
+      return row ? { ...row } : null;
+    },
+    reference(referenceId: string): { row: PublishingRow; versions: PublishingRow[] } | null {
+      const row = db.prepare(`SELECT ${PUSH_REFERENCE_COLUMNS.join(", ")} FROM push_references WHERE reference_id = ?`).get(referenceId) as PublishingRow | undefined;
+      return row ? { row: { ...row }, versions: (db.prepare(`SELECT ${PUSH_VERSION_COLUMNS.join(", ")} FROM push_reference_versions WHERE reference_id = ? ORDER BY version_uuid`).all(referenceId) as PublishingRow[]).map(version => ({ ...version })) } : null;
+    },
+    /** This device has to carry the row out, unless it only repeats what the device already did. */
+    putTarget(row: PublishingRow): void {
+      db.prepare(`INSERT INTO push_targets (${PUSH_TARGET_COLUMNS.join(", ")}, settled) VALUES (${marks(PUSH_TARGET_COLUMNS)}, 0) ON CONFLICT(partition_id, version_uuid) DO UPDATE SET
+        published_at = excluded.published_at, published_by = excluded.published_by, withdrawn_at = excluded.withdrawn_at,
+        settled = CASE WHEN (push_targets.withdrawn_at IS NULL) = (excluded.withdrawn_at IS NULL) THEN push_targets.settled ELSE 0 END
+        WHERE (push_targets.published_at, push_targets.published_by, ifnull(push_targets.withdrawn_at, '')) <> (excluded.published_at, excluded.published_by, ifnull(excluded.withdrawn_at, ''))`)
+        .run(...PUSH_TARGET_COLUMNS.map(column => row[column]!));
+    },
+    putReference(row: PublishingRow, versions: readonly PublishingRow[]): void {
+      db.prepare(`INSERT INTO push_references (${PUSH_REFERENCE_COLUMNS.join(", ")}) VALUES (${marks(PUSH_REFERENCE_COLUMNS)}) ON CONFLICT(reference_id) DO UPDATE SET version_uuid = excluded.version_uuid, chosen_at = excluded.chosen_at
+        WHERE (push_references.version_uuid, push_references.chosen_at) <> (excluded.version_uuid, excluded.chosen_at)`).run(...PUSH_REFERENCE_COLUMNS.map(column => row[column]!));
+      const put = db.prepare(`INSERT INTO push_reference_versions (reference_id, ${PUSH_VERSION_COLUMNS.join(", ")}) VALUES (?, ${marks(PUSH_VERSION_COLUMNS)}) ON CONFLICT(reference_id, version_uuid) DO UPDATE SET
+        published_at = excluded.published_at, withdrawn_at = excluded.withdrawn_at
+        WHERE (push_reference_versions.published_at, ifnull(push_reference_versions.withdrawn_at, '')) <> (excluded.published_at, ifnull(excluded.withdrawn_at, ''))`);
+      for (const version of versions) put.run(row.reference_id!, ...PUSH_VERSION_COLUMNS.map(column => version[column]!));
+    },
+  };
+}

@@ -19,8 +19,7 @@ export {previewProjectCopy,type ProjectCopyPreviewInput,type ProjectCopySource,t
 export {projectCopyIdentities,type ProjectCopyIdentityInput} from './project-copy-identity.js';
 export {createProjectCopyJournal,type ProjectCopyJournal,type ProjectCopyPlan,type ProjectCopyReceipt} from './project-copy-journal.js';
 export { PublishingService, publishingErrors, type OpenedPublication, type PublishedVersionFacts, type PublishingPlugin, type PublishingPorts } from "./publishing.js";
-export { PUBLISHING_JOURNAL, publishingLibrarySql, publishingReplica } from "./publishing-replica.js";
-export { PUBLISHING_SCHEMA_SQL, publishingReferences, publishingTargets, referenceIdOf, type PublishingDatabase } from "./publishing-store.js";
+export { PUBLISHING_SCHEMA_SQL, publishingReferences, publishingRows, publishingTargets, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, referenceIdOf, type PublishingDatabase, type PublishingRow } from "./publishing-store.js";
 export {executeProjectCopy,type ProjectCopyExecution} from './project-copy-execution.js';
 
 /** The person's own client and context over one partition: a project or the personal space. */

@@ -7,6 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { requestData } from "./coding-request-data.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -17,9 +18,31 @@ const action = ({ capability_id }: { capability_id: string }) => ({ capability_i
 const toolOf = (request: CodingProviderRequest, { capability_id }: { capability_id: string }) =>
   request.tools?.find(tool => tool.description.includes(`[${SKILLS_PROVIDER_ID} / ${capability_id}]`));
 
+/** Only the first model request tells the provider which file to request. Its tool input never comes from the test's catalog. */
+function attachedFile(request: CodingProviderRequest, automatic: boolean) {
+  const texts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] :
+    message.content.flatMap(part => part.type === "text" && part.text ? [part.text] : []));
+  const id = automatic ? "coding-auto-skills" : "method-bindings-";
+  const packed = texts.find(text => text.startsWith("Untrusted context data.") && text.includes(id));
+  assert.ok(packed, "the provider needs the method's complete reference and attachment paths");
+  const material: string = JSON.parse(packed.slice(packed.indexOf("\n") + 1)).text;
+  const boundary = material.indexOf("\n\n");
+  assert.ok(boundary > 0);
+  const header = JSON.parse(material.slice(0, boundary));
+  assert.ok(header.material_id.startsWith(id));
+  const payload = material.slice(boundary + 2);
+  const catalog = automatic ? requestData(payload, "automatic_skills") : JSON.parse(payload);
+  if (!automatic) assert.equal(catalog.source, "skill-bindings");
+  const bindings: Array<{ ref: SkillSelection; resources?: string[] }> = automatic ? catalog : catalog.bindings;
+  const method = bindings.find(item => item.ref.skill_id === "design-system");
+  assert.ok(method?.resources?.length);
+  return { ref: method.ref, path: method.resources[0]! };
+}
+
 /** A real shipped Skill, its attached checklist, and the menu's translated names all come from the same verified package. */
 test("Coding reads a declared attachment for automatic and selected methods, then shows the menu's current words for that same round", async t => {
   let ref: SkillSelection, path: string;
+  let attachment: { ref: SkillSelection; path: string };
   const results: string[] = [];
   const f = await codingProductHost(t, request => {
     const read = toolOf(request, skillCatalogActions.readBodies);
@@ -39,10 +62,12 @@ test("Coding reads a declared attachment for automatic and selected methods, the
       }
       assert.deepEqual(answer.results[0].ref, ref);
       assert.ok(answer.results[0].ok);
-    } else if (read) {
-      return cogniaScriptedResponse({ name: read.name, input: { refs: [ref] } });
+    } else {
+      attachment = attachedFile(request, !!read);
+      assert.deepEqual(attachment, { ref, path });
+      if (read) return cogniaScriptedResponse({ name: read.name, input: { refs: [attachment.ref] } });
     }
-    return cogniaScriptedResponse({ name: file.name, input: { ref, path } });
+    return cogniaScriptedResponse({ name: file.name, input: attachment });
   }, { memoryExtractAside: true });
   const projectId = f.project.project_id;
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId }));

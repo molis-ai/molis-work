@@ -33,7 +33,7 @@ function viewKeyFor(page: TodoPage, item: TodoRow | ItemPayload["item"]): string
  */
 export function installQuick(page: TodoPage): void {
   const { el, state } = page;
-  let pause = 0;
+  let pause = 0, edit = 0;
   let reading: AbortController | null = null;
   const quickState = (): QuickState | null => {
     const text = el.quickInput.value.trim();
@@ -94,6 +94,7 @@ export function installQuick(page: TodoPage): void {
   const submitQuick = async () => {
     const current = quickState();
     if (!current || state.busy) return;
+    const submitted = edit;
     const input: Record<string, unknown> = { title: current.title };
     for (const part of current.parts) {
       if (part.field === "due_date") { input.due_date = part.date; if (part.time) input.due_time = part.time; }
@@ -108,10 +109,12 @@ export function installQuick(page: TodoPage): void {
       try { await page.flush(); } catch { return; }
       const payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id });
       state.quickAttempt = null;
-      el.quickInput.value = "";
-      state.dropped = new Set();
-      state.quickRead = null;
-      page.renderQuick();
+      if (submitted === edit) {
+        el.quickInput.value = "";
+        state.dropped = new Set();
+        state.quickRead = null;
+        page.renderQuick();
+      }
       await page.load();
       const shown = state.items.some((entry) => entry.id === payload.item.id);
       const where = shown ? "" : uiText.text("todo.note.in-view", { view: viewNameFor(payload.item) });
@@ -123,6 +126,7 @@ export function installQuick(page: TodoPage): void {
   };
 
   el.quickInput.addEventListener("input", () => {
+    edit++;
     state.dropped = new Set();
     stopReading();
     page.renderQuick();

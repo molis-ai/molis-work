@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Ppt, PptPage } from "./types.js";
 
@@ -51,34 +52,18 @@ export async function backToList(page: PptPage): Promise<void> {
   await page.loadList();
 }
 
-/** Pins the deck as a fixed version. Publication may have reached Artifact storage before association failed. */
+/** A pin leaves the editor’s read version and any changes made while it ran untouched. */
 export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
   const { s } = page;
   const id = wanted || s.selected?.id;
   if (!id) return;
   if (s.selected && s.selected.id === id) await page.save();
-  const record = s.selected?.id === id ? s.selected : s.directory.records.find((item) => item.id === id);
-  if (!record) return;
-  let payload: { presentation: Ppt; artifact: { version: number } };
-  try {
-    payload = await page.request("POST", urlOf(page, id, "/promote"), {});
-  } catch (error) {
-    // Publication may have committed before the reply was lost: show what the deck holds now.
-    const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-    if (fresh && s.selected?.id === id) {
-      s.read = fresh.presentation;
-      page.remember(fresh.presentation, false);
-    }
-    await page.loadList().catch(() => {});
-    throw error;
-  }
-  page.placed({ verb: "versioned", title: payload.presentation.title || uiText.text("ppt.deck.untitled"), object: { kind: "presentation", id: payload.presentation.id }, artifact: payload.artifact,
-    note: uiText.text("ppt.fixed.done-note", { version: payload.artifact.version }) });
+  if (page.host.scope.signal.aborted) return;
+  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", urlOf(page, id, "/promote"), {});
+  if (page.host.scope.signal.aborted) return;
+  page.placed({ verb: "versioned", title: payload.presentation.title || uiText.text("ppt.deck.untitled"), object: { kind: "presentation", id }, artifact: payload.artifact,
+    note: uiText.text("ppt.fixed.done-note", { version: payload.ordinal }) });
   await page.loadList();
-  if (payload.presentation && s.selected && s.selected.id === payload.presentation.id) {
-    s.read = payload.presentation;
-    page.remember(payload.presentation, false);
-  }
 }
 
 /** Exports the deck: PowerPoint (the default), the print dialog for PDF, or the JSON data file. */

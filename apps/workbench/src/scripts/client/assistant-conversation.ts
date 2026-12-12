@@ -100,7 +100,7 @@ ${ASSISTANT_REVIEW_PART}
         for (const [index, field] of card.fields.entries()) {
           const choices = approved[field.key];
           const options = (field.options || []).filter(option => choices.includes(option.value));
-          rows[index].textContent = options.map(option => option.description && field.key === "adopt" ? option.label + " · " + option.description : option.label).join(globalThis.t.text("common.list.separator"))
+          rows[index].textContent = globalThis.format.list.text(options.map(option => option.description && field.key === "adopt" ? option.label + " · " + option.description : option.label))
             || globalThis.t.text("workbench.automation-adoption.review-none");
         }
         node.firstElementChild.hidden = true; confirmation.hidden = false;

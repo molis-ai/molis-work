@@ -340,7 +340,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   const hostOptions: HostPermissionAnswersOptions = {
     workspaceRoots: options?.workspaceRoots ?? (home ? catalogWorkspaceRoots(home) : undefined),
     mcpEnabled: options?.mcpEnabled ?? (home ? homeMcpEnabled(home) : undefined),
-    publishing: home ? (partitionId, assetUuid) => recordedPublishing(home, partitionId, assetUuid) : undefined,
+    publishing: home ? (partitionId, assetUuid) => recordedPublishing(home, partitionId, assetUuid)?.state : undefined,
   };
   const service = createPermissionService({
     database: memory ? memory.database : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),

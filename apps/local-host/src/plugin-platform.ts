@@ -278,7 +278,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const changed = () => pluginChanged(directoryHome);
   const integrations = new Set<() => void>();
   function registerIntegrations(definition: PluginDefinition, activation: PluginStartContext): void {
-    if (!directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
+    // A closing platform offers nothing, and the stop that follows ends this start like any other.
+    if (closed || !directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
     const registry = integrationRegistryFor(directoryHome);
     const origin = definitionOrigin(definition);
     const reader = installedLocalePacks(definition) ?? registeredBuiltinText(origin.manifest);

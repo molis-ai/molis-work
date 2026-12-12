@@ -397,7 +397,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       } catch (interrupted) {
         return await releaseRejectedActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor, interrupted);
       }
-      if (cancelled) throw pluginErrors.state_invalid("启动被停用打断，没有记为崩溃");
+      if (cancelled) return await releaseRejectedActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor, pluginErrors.state_invalid("启动被停用打断，没有记为崩溃"));
       const updated = {
         ...current,
         state: "crashed" as const,
@@ -520,7 +520,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       const cancelled = !isIdentityFailure(error) && this.contexts.get(installId)?.revoked() === true;
       this.revokeContext(installId);
       if (cancelled && releaseQuarantine) this.repository.save({ ...current, updated_at: this.now() });
-      if (cancelled) throw pluginErrors.state_invalid("恢复被停用打断，没有记为崩溃");
+      if (cancelled) return await releaseRejectedActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor, pluginErrors.state_invalid("恢复被停用打断，没有记为崩溃"));
       const quarantined = !isIdentityFailure(error) && (releaseQuarantine || recoveryCount >= maxAttempts);
       const updated = {
         ...current,

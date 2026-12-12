@@ -98,6 +98,11 @@ test('a refused update explains the cause and keeps the draft until access is re
   await c.run('send(pending()[0])');
   assert.equal(c.element('notice').textContent,c.words['too-large']);
   assert.equal(c.run('pending()[0].summary'),'Unsent');
+  // One item not shared with this person is not a revoked membership: the draft and the session stay.
+  c.fetch(()=>response({code:'im.continuity.item_denied',error:'Internal diagnostic'},403));
+  await c.run('send(pending()[0])');
+  assert.equal(c.element('notice').textContent,c.words['item-denied']);
+  assert.equal(c.run('pending()[0].summary'),'Unsent');
   c.fetch(()=>response({code:'im.identity.forbidden',error:'Internal diagnostic'},403));
   await c.run('send(pending()[0])');
   assert.equal(c.element('notice').textContent,c.words['revoked-update']);

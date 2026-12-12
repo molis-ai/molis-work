@@ -12,3 +12,5 @@
 A plugin can declare `realtime: { rooms: true }` and open a room through `connectRealtimeRoom` in the SDK. The plugin defines its operation payloads, conflict handling and draft persistence. The Host supplies the tenant and participant identity. Close the handle with the view. Persist unsent edits locally if the editor must recover them after access is withdrawn.
 
 Team actions use the same `services.model` port with the signed-in member's personal model. Forward the user's cancellation signal through the plugin request. Use the room's AI presence while work is active and clear it when cancellation starts, including when the provider takes longer to return.
+
+团队房间的待发操作、回执、本人输入来源及只读预览遵守[插件手册的实时房间合同](../../docs/platform/PLUGIN-DEVELOPMENT.md)。

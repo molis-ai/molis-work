@@ -138,3 +138,28 @@ test("TCO-RT-01: an expired access token reconnects at the applied cursor and re
   t.mock.timers.tick(10_000);
   assert.equal(host.links.length, 2);
 });
+
+test("an op cannot leave before disk confirmation, and a failed draft is never reported saved", async t => {
+  const channelHost = channel();
+  const held = Promise.withResolvers<never[]>();
+  const host = {...channelHost, drafts: {
+    teamRecovery: true as const, async read() { return null; }, async write() {}, async compareAndSwap(){return false;},
+    async room(_key: string, change?: unknown) { return change ? held.promise : []; },
+  }};
+  const seen: RealtimeEvent[] = [];
+  const room = connectRealtimeRoom(host, "shared", e => seen.push(e));
+  t.after(()=>room.close());
+  await setImmediate();
+  const link = host.links[0]!;
+  link.receive({type:"ready", readOnly:false, participant:actor});
+  await setImmediate();
+  room.submit("pending");
+  link.receive({type:"ready",readOnly:false,participant:actor});
+  await setImmediate();
+  assert.deepEqual(link.send,[]);
+  held.reject(new Error("disk full"));
+  await setImmediate();
+  assert.equal(link.closed,true);
+  assert.deepEqual(seen.at(-1),{type:"error",code:"REALTIME_DRAFT_FAILED"});
+  assert.deepEqual(link.send,[]);
+});

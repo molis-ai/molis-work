@@ -21,7 +21,7 @@
 
 ## 三条写入路
 
-1. **动作调用出口。** kernel 结算每一次动作调用时，把输入、结果、起止时间、处理器是否已开始、调用层级（`invocation_id`、`parent_invocation_id`）交给 `CallReports.observed`。宿主把它转给 `ObservationLayer.observed`，记成一行 `action.call`。什么情况留什么内容，见[设计 §7](../../specs/observation-collection/contract-design.md)。
+1. **动作调用出口。** kernel 结算每一次动作调用时，把输入、结果、起止时间、处理器是否已开始、调用层级（`invocation_id`、`parent_invocation_id`）交给 `CallReports.observed`。宿主把它转给 `ObservationLayer.observed`，记录 `action.call`，相同的成功查询可能合并（见下文「关联」）。什么情况留什么内容，见[设计 §7](../../specs/observation-collection/contract-design.md)。
 2. **平台服务的 sink。** 宿主装配时给每个服务一个只认它前缀的 `ObservationSink`。服务在一件事开始时（一轮 Agent 运行、一次唤醒、一次连接器拉取）`bind(origin)`，之后在回调里随时 `record(fact)`：即使那时动作的异步上下文已经结束，身份也不会丢。检索、读取与记忆写入是动作调用，随出口记，不另设 sink。
 3. **上报动作。** 外壳只经宿主签发入口凭据的界面阶段路由上报 `ui.*`；插件经 `services.actions.invoke` 调 `observation.report`（能不能调问统一权限服务，第 113 批 P），只能上报以自己 `plugin_id` 开头的事实。一次上报可带齐事实、来源与证据，内容在落盘前脱敏。L5-15（决定 87 `A4-1`）不设每日条数硬顶：宿主按上报者和 UTC 日在入队前核算 64 MiB 的 UTF-8 JSON 内容预算（覆盖 detail、subjects 与 evidence），超限整次拒收并记录缺失数，业务动作照常执行；观测库总量同时受 64 MiB 磁盘滚动上限约束，并默认启用 90 天滚动清理（滚出最旧非留存记录与无引用快照）。
 
@@ -32,7 +32,7 @@
 - **命名与归属。** 按[公开合同](../../packages/contracts/src/services/observation.ts)的 `ObservationFactInput` 给出 `fact` 和 `outcome`。事实名用 `<前缀>.<名字>`，服务取 `OBSERVATION_SERVICE_PREFIXES`，插件取 Manifest 的 `plugin_uuid`。调用者、项目、安装从可信上下文取得，不从业务参数带入。
 - **正文走证据**：`detail` 只放码、耗时、计数这类标量；正文放 `evidence`，给 `content`（采集层存快照）或主人自己的固定版本引用。拿不到的写 `missing` 并给原因（`not_obtained`、`truncated`、`redacted`、`forbidden`、`by_rule`），不要不写。
 - **条件。** `conditions` 记录实际生效的模型、提示词标识与版本依据、冻结工具名等。`plugin` 和 `skills` 只放各自的 ID。复查当时 Skill 的做法要找到生效正文的证据，不能拿今天的内容代替。
-- **关联。** `subjects` 指向对象及已知版本。`work.work_ref` 标识一项业务工作或交付，重试同一件工作沿用它，新交付另用新引用。能确认运行时才传 `work.run_id`。动作出口用 `call_id` 关联同次操作，用 `invocation_id` 分辨各次调用。缺少关联时留空，别按时间、标题或当前窗口配对。
+- **关联。** `subjects` 指向对象及已知版本。`work.work_ref` 标识一项业务工作或交付，重试同一件工作沿用它，新交付另用新引用。能确认运行时才传 `work.run_id`。`call_id` 关联同次操作，`invocation_id` 标识单次动作调用。一分钟内同一操作的相同成功查询可能[合并](../../horizontal/observation/src/writer.ts)，只保留首条调用编号、合计次数和末次时间。按后续编号查不到时，先看 `coalesced`。无法还原每次尝试的对应关系时标为未知，别按时间、标题或当前窗口配对。
 - **阶段与结果。** `stage` 描述做到哪一步，`outcome` 描述这一步的结果。例如一次执行失败可用 `executed` 与 `failed`，重试交付成功用 `completed` 与 `succeeded`。实际采用、采用后修改、撤销或返工可分别用 `adopted`、`modified_after_adoption`、`undone`、`reworked`，按实际发生的阶段取用。不要从返回文案推断结果。
 
 ### 插件登记自己的事实
@@ -56,6 +56,7 @@
 - **外壳的界面阶段**：工作台页面脚本 `apps/workbench/src/scripts/client/work-records.ts` 是唯一的发送处（项目页发到 `/projects/<id>/api/observation/ui`，记在该项目下）；别的界面代码拿到它的 `record`、`subject`、`interaction(list)` 来记，不另开请求。高频的停留与滚动按对象每分钟汇总。
 - **宿主侧的记录器**：服务不在 Host 对象上时，用 `liveObservation(home)` 找到这个 Home 正在运行的采集层；没有运行层（命令行卸载）时，`recordGrantChanges` 直接开这个 Home 的库写同形记录。授权变化写在保存之后、从不抛错。
 - **单次文字模型用量**：`HostCompleteText` 和 `hostTextGeneration` 共用 `onReceipt`。技能起草、修订、回放和插件的 `services.model` 经同一个宿主记录器写 `agent.usage`（`stage: "inference"`）。每份实际用量回执只记一次，正文交付的末次复查仍单独进行。记录用原调用的项目、入口和调用编号，带 Prologue 运行编号、请求模型、供应商报告的模型、用量来源与缓存口径。估算值标明来源，未知数字留空。技能回放与判定标为 `trial`。
+- **搜索候选。** 当前[工作台](../../apps/workbench/src/scripts/client/work-records.ts)在 `ui.candidates` 中记录列表总数，只保留前 16 个对象。选择后面的对象时，可能只有点选记录，不能据此判断它未列出。完整候选关联由 [91B-1](../../specs/post-anticorruption-roadmap/reference/batches/91b.md#search-observation) 跟进。列入结果、实际进入视口和点选分别判断。
 
 助理卡片的候选进入视口、本人最终确认时，工作台分别记 `ui.candidates` 的 `presented` 和 `chosen`。真正启用或按原回执撤销技能时，主人另记 `automation.adoption`。按同一项目及 `work_ref` 查询即可区分人看到了什么、选了什么、实际改了什么。
 
@@ -66,10 +67,10 @@
 按实际用途选一段工作和能揭露误判的分支。比如同一份交付先失败后重试成功，预期看到两次尝试，只能算一份完成。对不改变记录含义的调整，复用现有证据即可。
 
 1. **确认记录。** 在隔离 Home 从真实入口办事。用原项目、获准的 `use` 和已知的工作引用或调用编号调 `observation.records.query`。跨调用时分别按已有身份查，再核对关联。按需取 `observation.evidence.get/list` 回看当时版本，与业务主人实际确认的结果对照。
-2. **确认判断。** 涉及评测计数才核对[阶段与计量单位](../../horizontal/evaluation/src/unknown-and-funnel.ts)。执行与完成默认只认插件或 `assistant` 服务，按项目、安装、主人和 `work_ref` 去重。`stage: "completed"` 且 `outcome: "succeeded"` 才计完成。撤销围绕原回执单记，保留当时确实采用过的事实。其他服务的记录可查，也要单独确认消费者是否计入。
+2. **确认判断。** 涉及评测计数才核对[阶段与计量单位](../../horizontal/evaluation/src/unknown-and-funnel.ts)。执行与完成默认只认插件或 `assistant` 服务，按项目、安装、主人和 `work_ref` 去重。同一份交付只由能确认生效的一方报完成，调度方保留对它的引用。插件和助理重复报完成会多算。两个插件恰好使用同一 `work_ref` 时，也不能据此合并结果。`stage: "completed"` 且 `outcome: "succeeded"` 才计完成。撤销围绕原回执单记，保留当时确实采用过的事实。其他服务的记录可查，也要单独确认消费者是否计入。
 3. **排查缺证。** 先查 `observation.coverage.get` 的声明、实际活动、暂停与缺口，再查上报的 `rejected`、身份与用途、写入和读取条件。没展示、反馈窗口未结束、证据不可用均不能算负反馈。调整含义、粒度或保留策略时，同步受影响的查询、评测和验证，注明哪些历史不能再比较。
 
-按需参考[插件重试](../../tests/observation-workflow-steps.test.ts)、[平台运行](../../tests/observation-agent-runs.test.ts)、[阶段判定](../../tests/evaluation-service.test.ts)。仓内[覆盖登记测试](../../tests/observation-coverage-plan.test.ts)仅能识别写入点的字面量。外装插件示例中的动态事实名无法由这项源码检查识别，验证时以实际回读为准。
+按需参考[插件重试](../../tests/observation-workflow-steps.test.ts)、[平台运行](../../tests/observation-agent-runs.test.ts)、[阶段判定](../../tests/evaluation-service.test.ts)。仓内[覆盖登记测试](../../tests/observation-coverage-plan.test.ts)仅能识别写入点的字面量。外装插件示例使用动态事实名。内置插件沿用现有写法时可参考[工作流](../../plugins/native/workflows/src/observation.ts)。是否真正接通以实际回读为准。
 
 ## 读取、用途开关与清理
 
@@ -79,7 +80,7 @@
 
 <a id="observation-evidence"></a>
 
-**怎样读覆盖结果。** `complete` 表示所列入口接上这项事实。评估一次工作是否成功，还要把同轮 `run_id`、`tool_call_id`、有版本的能力和平台动作联系起来，从业务主人读取最终结果。重试、拒绝和只读调用各保留原结果，缺关联时留下缺证原因，不据此推定业务成功。归因样本由[第 63 批](../../specs/post-anticorruption-roadmap/reference/batches/63.md)维护，长期使用效果在[第 76 批](../../specs/post-anticorruption-roadmap/reference/batches/76.md)观察。现行三条写入入口照常使用。
+**怎样读覆盖结果。** `complete` 表示声明的入口已接上这项事实，仍需核对粒度与实际可读性。例如有候选记录不代表保存了每个候选。判断工作是否成功，先看业务方确认的版本和回执。能关联时再核对运行、工具尝试、提供方和实际动作。当前 `agent.tool` 和 `action.call` 不保证逐次对应。缺关联时保留已知结果，尝试归因记为未知。[63-1](../../specs/post-anticorruption-roadmap/reference/batches/63.md#observation-attribution)补齐关联与汇总，[第 76 批](../../specs/post-anticorruption-roadmap/reference/batches/76.md)验证长期效果。
 
 ## 出了问题看哪里
 

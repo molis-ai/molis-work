@@ -184,8 +184,8 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 
 以下是后续设计方向，沿用[三条现行写入路径](../../docs/horizontal/observation.md#三条写入路)。尚未实现的关联、声明与统计能力不能作为当前插件接口使用。
 
-1. **一次工作可以有多次尝试。** 平台在动作、模型、工作流和后台任务交接处传递可信上下文。保留工作、运行、调用、工具尝试各自的身份。跨进程回调或重启后只能从原任务、持久回执恢复已有联系。重试保留每次结果，同一份生效回执重复到达只计一次。无法唯一关联时分别保留两边的事实。
-2. **同一个事实由最了解它的一方提供。** 公共交互由工作台记录，调度与推理由执行服务记录，插件或平台业务服务确认最终对象、版本和回执。当公共发布、输入、通知等能力已能确认结果时，在公共能力处处理一次。保留原业务归属，不按插件名写分支，不为采集额外唤醒插件。
+1. **一次工作可以有多次尝试。** 平台在动作、模型、工作流和后台任务交接处传递可信上下文。保留工作、运行、调用、工具尝试各自的身份。跨进程回调或重启后只能从原任务、持久回执恢复已有联系。同一次工具尝试可能没有发出动作，也可能调用多个动作。逐次归因所需的编号与可复用的正文分开保留。重试保留每次结果，同一份生效回执重复到达只计一次。无法唯一关联时分别保留两边的事实。
+2. **同一个事实由最了解它的一方提供。** 公共交互由工作台记录，调度与推理由执行服务记录，插件或平台业务服务确认最终对象、版本和回执。当公共发布、输入、通知等能力已能确认结果时，在公共能力处处理一次。同一交付只由确认它生效的一方提供最终回执，其他参与方保留引用。保留原业务归属，不按插件名写分支，不为采集额外唤醒插件。
 3. **统一可复用的含义。** 平台合同维护跨场景阶段及其计量单位，SDK 与平台记录器复用同一约定。插件沿用可选 `observation.coverage` 和公开上报动作，专有步骤留在各自命名空间。对新的业务服务，先明确它能证明哪些结果，再考虑把可信的阶段与业务归属在平台登记一次，供评测和统计共用。不能让写入方仅靠自选阶段名获得资格。若多处重复组装同一种回执，才将组装和失败处理提到 SDK。
 4. **证据只保存一处。** 优先引用可回读的固定版本，缺历史时按 D1 留获准的只读快照。大文件和多媒体先核对可用的版本引用、授权、清理和容量，再决定是否需要新承载方式。按代表性工作量测写入开销、占用增长、实际可追溯天数和缺口。比较窗口不够时缩小结论，不能让统计或记忆服务私存原文绕开删除。
 5. **读取和判断分开演进。** 平台提供有权限的增量读取、批量证据和缺口查询，规划中的聚合沿用同样的项目、用途、来源和去重规则。消费方按记录身份处理重复与迟到，区分本次操作和旧内容的导入。评测留独立预期，改进实验保留尝试过的改动和反例，助理在行动前重新确认当前状态与授权。评价与推断不能回写成原始行为。
@@ -208,6 +208,7 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 
 ### 11.4 实施顺序与验证
 
-- **先补平台关联。** 按[既定依赖](../post-anticorruption-roadmap/reference/dependencies.md#recall-delivery-order)从 62-1A 到 [63-1](../post-anticorruption-roadmap/reference/batches/63.md#batch-63-item-1)。复用已合入的批量读取，重点补运行事件、工具与动作归因、反馈关联及公共聚合。用两次尝试、一次真实写入验证明细和汇总，刻意去掉关联后应显示缺证。
-- **再验证不同消费者。** [63-2](../post-anticorruption-roadmap/reference/batches/63.md#batch-63-item-2)与 [75-A](../post-anticorruption-roadmap/reference/batches/75.md#batch-75-item-1)复用同一证据，对照本地改进实验与经同意的用量统计。用一个按需声明的插件和一个平台能力检验接入成本。看能否只改事实所属模块、暂停采集后业务仍能办理、同一回执未重复计量。若接入需要逐个消费者新增插件分支，先查公共合同缺了什么。
-- **用跨周工作验证效果。** [116 记忆](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-4)、[117 主动助理](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-7)与智能呈现沿各自前置接入。[共用周报样本](../proactive-assistant/spec.md#recall-workflow)第一周纠正一次受众偏好，撤掉一项来源并重启。第二周更换材料和收件人，核对纠正是否只在适用范围生效、被撤回内容是否停止使用、建议是否有帮助。由 [76](../post-anticorruption-roadmap/reference/batches/76.md)验证持续效果，[89-C](../post-anticorruption-roadmap/reference/batches/89.md#batch-89-item-3)复用结果检验 Skill。工程回读、隔离评测与真实连续工作分别给结论。
+- **工作台搜索可独立修复。** [91B-1](../post-anticorruption-roadmap/reference/batches/91b.md#search-observation)负责长列表的候选与点选关联，可复用先行修复的证据。其他批次沿用原有前置。
+- **先补平台关联。** 依照[既定依赖](../post-anticorruption-roadmap/reference/dependencies.md#recall-delivery-order)，在 [62-1A](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 的工具执行和 [104-1a](../post-anticorruption-roadmap/reference/batches/104.md#batch-104-item-1a) 的用量依据就绪后，结合 [63-1 的剩余工作和前置](../post-anticorruption-roadmap/reference/batches/63.md#observation-attribution)推进。复用已合入的批量读取，重点补运行事件、工具与动作归因、反馈关联及公共聚合。用两次尝试、一次真实写入验证明细和汇总，刻意去掉关联后应显示缺证。
+- **再验证不同消费者。** [63-2](../post-anticorruption-roadmap/reference/batches/63.md#batch-63-item-2)与 [75-A](../post-anticorruption-roadmap/reference/batches/75.md#usage-consent)各自满足前置后可并行，按各自用途复用已获准的证据，对照本地改进实验与经同意的用量统计。用一个按需声明的插件和一个平台能力检验接入成本。看能否只改事实所属模块、暂停采集后业务仍能办理、同一回执未重复计量。若接入需要逐个消费者新增插件分支，先查公共合同缺了什么。
+- **用跨周工作验证效果。** [116 记忆](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-4)、[117 主动助理](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-7)与 [121 智能呈现](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3)沿各自前置接入。[共用周报样本](../proactive-assistant/spec.md#recall-workflow)第一周纠正一次受众偏好，撤掉一项来源并重启。第二周更换材料和收件人，核对纠正是否只在适用范围生效、被撤回内容是否停止使用、建议是否有帮助。由 [76](../post-anticorruption-roadmap/reference/batches/76.md)验证持续效果，[89-C](../post-anticorruption-roadmap/reference/batches/89.md#batch-89-item-3)复用结果检验 Skill。工程回读、隔离评测与真实连续工作分别给结论。

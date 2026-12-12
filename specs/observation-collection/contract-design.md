@@ -33,15 +33,15 @@
 | `actor` | `{ actor_id, actor_kind, audience, delegated_by }` | 调用上下文 |
 | `entry` | `workbench`、`cli`、`mcp`、`agent`、`workflow`、`plugin`、`schedule`、`background`、`desktop`、`assistant`、`host` | 调用上下文：本人的调用只经本机网页传输或管理命令进来，所以 `user` 受众是 `workbench`，`user_action.source = "management"` 是 `cli`；其余按受众；后台来源由装配给定；推不出是 `host` |
 | `project_id`、`install_id` | 在哪个项目、哪个安装 | 调用上下文 |
-| **`subjects`** | `{ kind, id, version? }[]`，至多 16 个 | 写入方；本批不核主人能否解析（design §2 写了要核，挪到 29 读取时核，见 §13 偏离） |
+| **`subjects`** | `{ kind, id, version? }[]`，见[现行上报合同](../../packages/contracts/src/services/observation.ts) | [工作台搜索](../../docs/horizontal/observation.md#integration)目前只列前 16 个对象，这是该入口的限制。读取时核对对象及版本 |
 | **`occurred_at`** | 真实发生时间；缺省为收到时间；晚于收到时间按收到时间记并标 `clock_adjusted` | 写入方 |
 | `received_at` | 收到时间 | 采集层 |
 | `work` | `call_id`（同一次操作共用）、`invocation_id`（每次动作调用一个）、`parent_invocation_id`（发起这次调用的那次）、`runtime_session_id`；**`run_id`、`work_ref`** 由写入方给，不知道就不填，记录即「未关联」 | 前四项来自调用上下文与 kernel 的调用范围 |
 | **`stage`**、**`outcome`** | 阶段；结果九种：`succeeded`、`failed`、`refused`、`cancelled`、`waiting`、`no_action`、`no_response`、`taken_over`、`unknown` | 写入方 |
 | `source_class` | §5 的八类 | §5 |
 | **`conditions`** | 插件、提示词、Skill、模型的版本引用；`platform_version` 采集层盖 | 写入方给引用 |
-| **`detail`** | 这种事实自己的标量：至多 32 个键，字符串至多 512 字；放错误码、耗时、计数，不放正文 | 写入方 |
-| **`evidence`** | `{ role, ref }[]`，至多 16 条，§6 | 写入方给内容或引用 |
+| **`detail`** | 结构化标量，例如错误码、耗时、计数。正文放证据 | 写入方，内容预算见 §4 |
+| **`evidence`** | `{ role, ref }[]`，见 §6 | 写入方，内容预算见 §4 |
 | `coalesced` | 合并的条数与最后时间（只用于 §7 声明过的读取） | 采集层 |
 
 正文都走 `evidence`：好按内容去重、加密、随保留期删、受用途开关管；记录本身保持小而可数（OCL-10）。
@@ -118,7 +118,7 @@
 | 成功的命令 | `outcome: succeeded`，`detail.duration_ms` | 输入与结果快照 |
 | 成功的读取，调用方是 agent、mcp、workflow、plugin | 同上 | 输入与结果快照（这是模型或流程实际拿到的材料，OCL-05） |
 | 成功的读取，调用方是本人的页面 | 同上 | 输入快照；结果按规则不存，只记摘要与长度（`missing: by_rule`），覆盖登记计入「按规则不记」并声明「页面读取只留结果摘要」 |
-| 成功的读取的合并 | 同一 call_id、同一 runtime_session_id、同一 actor、同一动作、同一输入与结果摘要，一分钟内重复的合成一条（`coalesced`） | 覆盖登记声明「成功读取按一分钟合并相同的读：答不了一分钟内每次读取的精确时刻」（OCL-10） |
+| 成功的读取的合并 | 同一 call_id、同一 runtime_session_id、同一 actor、同一动作、同一输入与结果摘要，一分钟内重复的合成一条（`coalesced`） | 覆盖登记声明「成功读取按一分钟合并相同的读：保留首条调用编号、次数与末次时间，无法逐次还原其余编号和时刻」（OCL-10） |
 | 预期中的拒绝（`refusalExpected`）、`observation.*` 自己的调用 | 不记 | — |
 
 嵌套的同步调用若在外层事务里、外层随后回滚，它自己的记录仍是 `succeeded`；`parent_invocation_id` 连着外层那次失败的调用，读的人据此判断，本批不另加标记（§13）。
@@ -237,7 +237,7 @@
 | --- | --- | --- | --- | --- |
 | `observation.records.query@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`work_ref?`、`call_id?`、`invocation_id?`、`runtime_session_id?`、`run_id?`、`subject?`、`fact?`、`owner_kind?`、`owner_id?`、`entry?`、`actor_id?`、`outcomes?`、`source_classes?`、`include_simulated?`、`kinds?`、`since?`、`until?`、`platform_version?`、`after_seq?`、`limit?`、`resolve_subjects?` | `records`（含 `kind`、`late`、`subject_status?`）、`next_seq`、`has_more`、`recording`（含 `state`、`paused_at?`、`complete_since`） |
 | `observation.evidence.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_id`、`role?`、`use?` | `record_id`、`items`（每项 `status: "available" \| "owner_ref" \| "missing"`，快照解封后给 `text`、`media_type`、`bytes`、`redacted`；主人引用给 `owner_resolvable`；缺失给七种 `reason` 之一） |
-| `observation.evidence.list@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_ids`（1～100 条）、`role?`、`use?` | `records`（按请求顺序、去重，每项同 `evidence.get` 的输出；每条记录照 `evidence.get` 核对用途、项目与模拟来源，任一条被拒整次拒绝；BL-evaluation-read-cost） |
+| `observation.evidence.list@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_ids`（1～100 条）、`role?`、`use?` | `records`（按请求顺序、去重，每项同 `evidence.get` 的输出；每条记录照 `evidence.get` 核对用途、项目与模拟来源，任一条被拒整次拒绝，见 [#2934](https://github.com/molis-ai/molis-work/pull/2934)） |
 | `observation.coverage.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`scope_filter?`、`platform_version?`、`since?`、`until?` | `recording`、`entries`（合并 `OBSERVATION_COVERAGE_PLAN` 与库内 `coverage`）、`gaps`、`versions`、`activity_summary`（区分「无活动」与「缺数据」） |
 | `observation.settings.get@1` | `query` / `read` | `user` | 无 | `recording`、`uses`、`retention`（含 `mode`、三项 `requirements`、`shortfall`、上次清理摘要）、`space_reminder_bytes`、`evaluation_holds` |
 | `observation.settings.set@1` | `command` / `write` | `user` | `paused?`、`uses?`（`assistant?`、`evaluation?`、`export?`）、`retention_mode?`、`space_reminder_bytes?` | 更新后的 `ObservationSettingsView` |

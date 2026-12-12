@@ -31,6 +31,7 @@
 - 先看人要完成的任务，再按[场景](../design/DESIGN.md#composition)选择部件。插件视图可以为业务设计专用布局。[插件视图指南](../../skills/molis-plugin-dev/ui.md)说明宿主合同与常见接法。
 - 插件创作台（`horizontal/plugin-studio`）：复用同一 Prologue Coding Agent 与工作区工具，直接产出与官方/手写插件 100% 同构的标准代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/*.json`、`prompts/*.md`、`skills/*/SKILL.md`），彻底废除旧封闭 JSON 组件树 DSL；开发质量标准收口为可自由调节的软性 Advanced Settings，并在物理隔离的 Isolated Test Sandbox（临时分区独立库 + 按 `local_access` 分档的 `ExtensionHost` + `srcdoc` iframe 预览）中试跑与验收，详见[创作台](../../horizontal/plugin-studio/README.md)与[设计指南](../design/DESIGN.md#surfaces)。
 - [动作合同](../../specs/action-architecture/spec.md)以统一动作服务为目录；每个动作必写 `effect`，五类之一：`read`、`local_write`、`exec`、`external_send`、`destructive`，不按名字推断。`createActionDefinition(id, shape, …)` 的第二个参数就是它（`"query"` 即只读查询）。带 `agent` 受众、不是 `external_send` / `destructive` 的动作自动对生成插件开放，`plugin: false` 可退出。
+- 动作收什么只写一份，就是它的 `input_schema`：平台按它检查每次调用，处理器和存储的 TypeScript 类型也从它读，不写 `input as X`，也不另写一份同形接口。写法与样例见[作者指南](../../skills/molis-plugin-dev/authoring.md#one-schema-per-action-input)。
 
 插件创作台生成包与手写/外部安装包走完全一致的运行时契约：
 - 安装确认单按统一权限服务展示所需能力，本人确认一次即长期有效（卸载与重装绝不清理已授权限）；动作提供方一律为裸 `plugin_uuid`，全部运行在按 `local_access` 分档的 `ExtensionHost`（至多 4 个进程，A9）的独立 worker 中（`execution: "sandbox"`）。
@@ -186,7 +187,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `BoundActionClient.invoke` 的第三个控制参数仅限 Host 内部传递取消、`beforeEffect` 和带来源的 `page_context`；不会进入业务 JSON。父调用和子调用的取消信号都保留。
 - 浏览器同源 Referrer 与助理页面快照当前标为 `client_reported`，不代表屏幕内容已经核实；缺页面时为空，不从用户正文推断。
 
-新增包、SDK 类型、公开 API 与动作快照、Home 库归属及 purge 清单须同步维护。资源按插件自己的客户端包加载；新增资源需要独立预算审阅，不能抬高既有资源上限。实现与验收见 [Issue V0](../../specs/archive/issue-home-v0/spec.md)。
+新增包、SDK 类型、Home 库归属及 purge 清单须同步维护；改公开 API 或动作声明时在 PR 写明对插件作者的影响。资源按插件自己的客户端包加载；新增资源需要独立预算审阅，不能抬高既有资源上限。实现与验收见 [Issue V0](../../specs/archive/issue-home-v0/spec.md)。
 
 ## 双实例插件（第 109-3 批已退役）
 

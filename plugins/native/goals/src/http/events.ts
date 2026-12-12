@@ -3,6 +3,7 @@ import type { PluginRouteBinding, PluginRouteResponse } from "@molis-ai/molis-wo
 import { goalsFailure, goalsRoute } from "./failure.js";
 import { randomUUID } from "node:crypto";
 import type { GoalsRouteContext, GoalsRoutePorts } from "./types.js";
+import type { EventWriteCommon } from "../action-schema.js";
 import { goalsActions } from "../actions.js";
 import { eventDecisionVersion } from "../decision-offers.js";
 import { goalErrors } from "../module/errors.js";
@@ -27,7 +28,6 @@ export function goalEventRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
   ];
 }
 
-type EventWriteCommon = { goal_id: string; idempotency_key: string };
 type EventWriter = (actions: BoundActionClient, common: EventWriteCommon, body: Record<string, unknown>) => Promise<unknown>;
 
 async function writeEvent(action: EventWriteAction, context: GoalsRouteContext): Promise<PluginRouteResponse> {

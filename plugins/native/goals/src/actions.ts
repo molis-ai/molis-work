@@ -1,12 +1,12 @@
 import { searchEntriesPage, pageCaller, subjectContextPage, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalsStatesAction, createGoalsStatesHandler } from "./state-batch-action.js";
-import { goalEntryActions, goalPluginActions, type GoalCreateActionInput, type GoalReadActionInput } from "./contract/goal-actions.js";
+import { goalEntryActions, goalPluginActions, type GoalReadActionInput } from "./contract/goal-actions.js";
 export type { GoalCreateActionInput } from "./contract/goal-actions.js";
 export type { GoalReadActionInput } from "./contract/goal-actions.js";
 import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ArtifactLinkSubjectsInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type GoalsQueryApi, type GoalEventAcknowledgementsApi, type GoalEventDirectoryQuery, type GoalEventMutationResult, type RecordGoalNoteInput, type GoalEventHistoryPage, type GoalEventHistoryQuery, type GoalEventListPage, type GoalEventListQuery, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
+import { type GoalsQueryApi, type GoalEventAcknowledgementsApi, type GoalEventMutationResult, type GoalEventHistoryPage, type GoalEventHistoryQuery, type GoalEventListPage, type GoalEventListQuery, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
 import { goalAction as action, goalActor, personAsked } from "./action-contract.js";
 import { goalsFragmentOffersAction, prepareGoalsFragmentOffers } from "./fragment-offers.js";
 import type { FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -41,8 +41,8 @@ import { goalsCollectionAction, createGoalsCollectionActionHandler } from "./col
 import type { GoalsDocumentReadPorts } from "./document-read-ports.js";
 import type { GoalsPresentationBatchReader } from "./module/presentation-read.js";
 
-export type GoalListActionInput = Omit<GoalEventDirectoryQuery, "project_id">;
-export type GoalNoteActionInput = Omit<RecordGoalNoteInput, "project_id" | "actor_id" | "actor_kind">;
+import { noteInput } from "./action-schema.js";
+export type { GoalListActionInput, GoalNoteActionInput } from "./action-schema.js";
 const limit = { type: "integer", minimum: 1, maximum: 100 } as const;
 
 export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: "goals", glyph: "target" }];
@@ -118,7 +118,7 @@ export const goalsActions = {
     object({ goal_id: identifier, item_id: identifier }), nullable(object({ item: goalHistoryItemSchema, html: text }))),
   create: goalEntryActions.create,
   note: affectsGoalSlices(action<GoalEventMutationResult>()("goals.note", "记录目标便笺", "将正文记到指定目标的历史；便笺不会推进状态或代替用户决定。重试须保留相同 idempotency_key", "local_write",
-    object({ goal_id: identifier, body: identifier, idempotency_key: identifier }),
+    noteInput,
     object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true } })), "search"),
 } as const;
 
@@ -218,11 +218,9 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     ...createGoalsTreeActionHandlers(tree, projectId),
     ...createGoalsConfigurationActionHandlers(configuration, projectId),
     createGoalDecisionActionHandler(events, projectId),
-    { ...goalsActions.progressReceipt, handle: (caller, input) => {
-      const query = input as GoalReadActionInput & { idempotency_key: string };
-      return events.readProgressReceipt(projectId, query.goal_id, goalActor(caller).actor_id, query.idempotency_key);
-    } },
-    { ...goalsActions.list, handle: (_caller, input) => events.listGoals({ ...(input as GoalListActionInput), project_id: projectId }) },
+    bindActionHandler(goalsActions.progressReceipt, (query, caller) =>
+      events.readProgressReceipt(projectId, query.goal_id, goalActor(caller).actor_id, query.idempotency_key)),
+    bindActionHandler(goalsActions.list, input => events.listGoals({ ...input, project_id: projectId })),
     { ...goalsActions.state, handle: (_caller, input) => events.readState(projectId, (input as GoalReadActionInput).goal_id) },
     createGoalsStatesHandler(events, projectId),
     { ...goalsActions.directoryItem, handle: (_caller, input) => events.readDirectoryItem(projectId, (input as GoalReadActionInput).goal_id) },
@@ -235,8 +233,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     { ...goalsActions.historyItem, handle: (_caller, input, acceptance?: GoalAcceptanceViews) => { const query = input as GoalReadActionInput & { item_id: string };
       return readGoalHistory({ projectId, goalId: query.goal_id, itemId: query.item_id, ports: events, snapshot: history.snapshot(), events: history.journalEvents(),
         acceptance: acceptance?.get(query.goal_id) ?? null }); } },
-    { ...goalsActions.create, handle: (caller, input) => {
-      const payload = input as GoalCreateActionInput;
+    bindActionHandler(goalsActions.create, (payload, caller) => {
       // The creation channel is a fact about who asked: only the person may name one (directly, or through the action of the plugin that owns
       // the channel they called); any other caller is a Runtime.
       const person = personAsked(caller, payload.source_kind);
@@ -246,9 +243,8 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       return events.createIntent({ ...payload, project_id: projectId,
         source_kind: person ? payload.source_kind ?? "web" : "runtime",
         ...goalActor(caller) });
-    } },
-    { ...goalsActions.note, handle: (caller, input) => events.recordNote({ ...(input as GoalNoteActionInput), project_id: projectId,
-      ...goalActor(caller) }) },
+    }),
+    bindActionHandler(goalsActions.note, (input, caller) => events.recordNote({ ...input, project_id: projectId, ...goalActor(caller) })),
   ];
   return handlers;
 }

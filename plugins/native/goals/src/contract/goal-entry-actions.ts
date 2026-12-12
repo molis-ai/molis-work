@@ -1,21 +1,19 @@
-import { FRAGMENT_OFFERS_INPUT_SCHEMA, WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type InferActionInput, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import type { BoardSnapshot, CreateGoalIntentInput, CreateGoalIntentResult, GoalEventDecisionResult, GoalEventDirectoryItem, GoalsCommandApi,
-  RecordGoalUserDecisionInput } from "./goals.js";
+import type { BoardSnapshot, CreateGoalIntentResult, GoalEventDecisionResult, GoalEventDirectoryItem, GoalsCommandApi } from "./goals.js";
 import type { GoalTreeProposalCheckResult, GoalTreeProposalDecisionResult,
   GoalTreeProposalListResult, GoalTreeProposalRecord } from "./governance-collaboration.js";
-import { goalIntentSourceKinds } from "./goal-events.js";
+import { createInput, decideInput, goalIdField, splitInput } from "../action-schema.js";
 import { affectsGoalSlices, goalAction } from "./goal-action-definition.js";
-import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
-import { text, identifier, count, boolean, object, enumeration, scope, change, effect, decision, goalDirectoryItemSchema } from "./goal-event-action-schemas.js";
+import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { text, identifier, count, boolean, object, enumeration, decision, goalDirectoryItemSchema } from "./goal-event-action-schemas.js";
 import { boardSnapshotSchema } from "./goal-snapshot-action-schemas.js";
 import * as tree from "./goal-tree-action-schemas.js";
 
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };
-export type GoalCreateActionInput = Omit<CreateGoalIntentInput, "project_id" | "actor_id" | "actor_kind">;
-export type GoalDecisionActionInput = Omit<RecordGoalUserDecisionInput, "project_id" | "authority" | "acceptance">;
+export type { GoalCreateActionInput, GoalDecisionActionInput, GoalSplitInput } from "../action-schema.js";
 
 /** A source taken as an input of a Goal as it was then: the receipt holds the digest of what was confirmed, not a live link. Only the person's
  * call records it `confirmed`; every other caller (assistant, agent, workflow, MCP client) records it `proposed`, and it stays so until the person
@@ -76,8 +74,6 @@ const submit = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean;
   "提交新目标及父子或依赖关系的待确认提案；提交不会创建正式目标。五项及以上变化须提供整份 narrative 和逐项 explanation。用户通过 Web 或管理入口审批后落地", "local_write", tree.treeSubmitInputSchema, tree.treeSubmitResultSchema);
 const treeSubmit: typeof submit = {
   ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
-export type GoalSplitInput = InferActionInput<typeof splitInput>;
-const splitInput = object({ fragment: FRAGMENT_OFFERS_INPUT_SCHEMA.properties.fragment, summary: identifier, idempotency_key: identifier });
 const split = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
   | { json_invalid: true; text: string }>()("goals.fragment.split", GOALS_TREE_INTAKE.verb,
   "用模型将选中的内容拆为步骤，提交提案供本人确认", "local_write",
@@ -88,12 +84,9 @@ const goalEventDecisionRef = { capability_id: "goals.decisions.record" } as cons
 
 const treeDecide = goalAction<GoalTreeProposalDecisionResult<never>>()(goalTreeDecisionRef.capability_id, "审批结构提案",
   "保存用户通过受保护入口作出的逐项或整组决定；整组确认全有或全无。实际用户和操作出处由 Host 提供", "local_write", tree.treeDecideInputSchema, tree.treeDecisionResultSchema);
-const goalIdField = { ...identifier, title: "目标" } as const;
 const decide = goalAction<GoalEventDecisionResult>()(goalEventDecisionRef.capability_id, "记录用户决定",
   "保存用户本人通过受保护入口作出的决定；模型只能请求或引用决定。作者及操作出处由 Host 注入，仍核对原请求和当前承诺", "local_write",
-  object({ goal_id: goalIdField, idempotency_key: identifier, request_id: identifier, selected_option_id: identifier,
-    conclusion: identifier, accepts_requirements: boolean, effects: array({ ...effect, properties: { ...effect.properties, action: identifier } }), authorized_change: change,
-    scope: { ...scope, required: [] } }, ["goal_id", "idempotency_key", "conclusion"]),
+  decideInput,
   object({ event_id: identifier, observed_event_cursor: count, replayed: boolean, recorded: { const: true }, decision }));
 
 /** Reader declarations carry text keys; the approval service binds their owners when it presents the request. */
@@ -164,10 +157,7 @@ export const goalEntryActions = {
   decide: affectsGoalSlices(protectedDecision(decide, eventReview), "home", "search", "mainline"),
   eventReview,
   create: affectsGoalSlices(withPromotionRole(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "保存目标原始意图、要求及关系；创建本身不会完成目标。重试须保留相同 idempotency_key", "local_write",
-    object({ title: identifier, outcome: text, why: text, business_logic: text, priority: { type: "number", minimum: 0, maximum: 100 },
-      goal_id: { ...text, title: "目标" }, parent_goal_id: text, dependency_goal_ids: { type: "array", items: text },
-      requirements: { type: "array", items: object({ requirement_id: text, statement: identifier, human_decision_required: boolean }, ["statement"]) },
-      source_kind: { enum: [...goalIntentSourceKinds] }, idempotency_key: identifier }, ["title", "idempotency_key"]),
+    createInput,
     object({ goal: object({ goal_id: text, project_id: text, title: text, outcome: text }), replayed: boolean, observed_event_cursor: count,
       recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "create"), "home", "search", "mainline"),
   directoryItem: withPromotionRole(goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "按目标 ID 读取目录摘要；不存在、已归档或已丢弃时返回 null", "query",

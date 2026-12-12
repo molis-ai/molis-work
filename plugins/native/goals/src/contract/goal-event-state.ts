@@ -1,3 +1,6 @@
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { acknowledgeInput, agreeInput, citeDecisionInput, closeInput, concernInput, EventWriteCommon, GoalDecisionActionInput,
+  GoalNoteActionInput, progressInput, requestDecisionInput, resumeInput } from "../action-schema.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 
@@ -302,130 +305,42 @@ export interface GoalEventTrustedDecisionRecord {
 }
 
 
-export interface RecordGoalProgressSummaryInput {
-  source?: GoalProgressArtifactSource;
-  /** When supplied, compare inside the same transaction after idempotency replay. */
-  expected_goal_cursor?: number;
+export interface GoalEventActor {
   project_id: string;
-  goal_id: string;
   actor_id: string;
   actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  based_on_cursor: number;
-  summary: string;
-  next_step?: string;
-  next_actor?: string;
 }
 
-export interface ApplyGoalConcernInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  action: GoalEventConcernAction;
-  concern_id?: string;
-  title?: string;
-  statement?: string;
-  scope?: Partial<GoalEventScope>;
-  blocks_closure?: boolean;
-  reason?: string;
-  supporting_event_ids?: string[];
-  cited_decision_id?: string;
-  /** Set by Goals' own handler (`GoalAcceptanceReading`), never by a caller: a cited decision's commitments are checked against it. */
+export type GoalEventWrite = GoalEventActor & EventWriteCommon;
+
+type GoalEventWithAcceptance = GoalEventActor & {
+  /** Set by Goals' own handler from its reading of the platform, never by a caller. */
   acceptance?: GoalAcceptanceReading;
-  /** Only when opening: the objects this concern is about. Citing one opens, accepts or resolves nothing (RISK-02, RISK-03). */
-  cited_subjects?: GoalCitedSubject[];
-}
+};
 
-export interface RequestGoalDecisionInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  question: string;
-  options: GoalEventDecisionOption[];
-  purpose: GoalEventDecisionPurpose;
-  proposed_change?: GoalEventAgreementChange;
-  scope?: Partial<GoalEventScope>;
-  /** Set by Goals' own handler, never by a caller: the requirements the request commits to, as the platform has them. */
-  acceptance?: GoalAcceptanceReading;
-}
+export type RecordGoalProgressSummaryInput = GoalEventActor & InferActionInput<typeof progressInput>;
+export type ApplyGoalConcernInput = GoalEventWithAcceptance & InferActionInput<typeof concernInput>;
+export type RequestGoalDecisionInput = GoalEventWithAcceptance & InferActionInput<typeof requestDecisionInput>;
+export type CiteGoalDecisionInput = GoalEventWithAcceptance & InferActionInput<typeof citeDecisionInput>;
 
-export interface CiteGoalDecisionInput {
+export type RecordGoalUserDecisionInput = GoalDecisionActionInput & {
   project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  decision_id: string;
-  scope?: Partial<GoalEventScope>;
-  /** Set by Goals' own handler, never by a caller: what the cited decision committed to is checked against it. */
-  acceptance?: GoalAcceptanceReading;
-}
-
-export interface RecordGoalUserDecisionInput {
-  project_id: string;
-  goal_id: string;
-  idempotency_key: string;
   authority: GoalEventTrustedAuthority;
-  request_id?: string;
-  selected_option_id?: string;
-  conclusion: string;
-  /** Whether the person said yes to what the request asked (its action, concerns or agreement change); the name is the record's. */
-  accepts_requirements?: boolean;
-  effects?: GoalEventDecisionEffect[];
-  authorized_change?: GoalEventAgreementChange;
-  scope?: Partial<GoalEventScope>;
   /** Set by Goals' own handler, never by a caller: the requirements the decision commits to, as the platform has them. */
   acceptance?: GoalAcceptanceReading;
-}
+};
 
-export interface SetGoalEventAgreementInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  /** Optional observation baseline (D6): local saves use last-write-wins and return `previous_agreement` for undo. */
-  expected_config_version?: number;
-  expected_agreement_version?: number;
-  outcome?: string;
-  cited_decision_id?: string;
-  /** Set by Goals' own handler, never by a caller: what a cited decision committed to is checked against it. */
-  acceptance?: GoalAcceptanceReading;
-}
+export type SetGoalEventAgreementInput = GoalEventWithAcceptance & InferActionInput<typeof agreeInput>;
 
-export interface SubmitGoalEventClosureInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  kind: GoalEventClosureKind;
-  result?: string;
-  reason?: string;
-  /** Optional observation baseline (D6): local closures apply against current versions and return `previous_work_status` for undo. */
-  expected_config_version?: number;
-  expected_agreement_version?: number;
-  /** Set by Goals' own handler, never by a caller: the requirements as the platform has them for this call (§10.3). */
-  acceptance?: GoalAcceptanceReading;
+export type SubmitGoalEventClosureInput = GoalEventWithAcceptance & InferActionInput<typeof closeInput> & {
   /**
    * Set by Goals' own handler, never by a caller: the person completes from a trusted entry. Their completion takes effect with what is
    * still unmet as hints, unless they refused this completion earlier or the project asks for a separate approval.
    */
   person_entry?: boolean;
-}
+};
 
-export interface ResumeGoalEventWorkInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  reason?: string;
-}
+export type ResumeGoalEventWorkInput = GoalEventActor & InferActionInput<typeof resumeInput>;
 
 export interface GoalEventMutationResult {
   event_id: string;
@@ -586,29 +501,10 @@ export type GoalEventSystemPayload =
       by: GoalEventAcknowledgementBy;
     };
 
-export interface RecordGoalNoteInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  body: string;
-}
+export type RecordGoalNoteInput = GoalEventActor & GoalNoteActionInput;
 
 /** What the call's trusted context gives (`by`); the caller's own input names the record, the way it will be treated, and the cursor it read to. */
-export interface AcknowledgeGoalEventInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  /** The `gevt-` record read: a note, a requirement (agreement or configuration) or the person's decision. */
-  event_id: string;
-  treatment: GoalEventAcknowledgementTreatment;
-  note: string;
-  read_cursor: number;
-  by: GoalEventAcknowledgementBy;
-}
+export type AcknowledgeGoalEventInput = GoalEventActor & InferActionInput<typeof acknowledgeInput> & { by: GoalEventAcknowledgementBy };
 
 export interface GoalEventAcknowledgementsApi {
   acknowledge(input: AcknowledgeGoalEventInput): GoalEventMutationResult;

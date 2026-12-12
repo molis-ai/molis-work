@@ -1,3 +1,4 @@
+import type { GoalEventWrite } from "../contract/goal-event-state.js";
 import type { GoalRecord } from "../contract/goals.js";
 import type { GoalsCommandContext } from "./command-support.js";
 import { goalErrors } from "./errors.js";
@@ -38,7 +39,7 @@ export function requireOwnedWritableGoal(deps: GoalEventStateWriteDeps, projectI
 /** One state write in one immediate transaction: replay by idempotency key, check the goal, write, remember the outcome. */
 export function mutateGoalEventState<T extends { event_id: string; observed_event_cursor: number; recorded: true }>(
   deps: GoalEventStateWriteDeps,
-  input: { project_id: string; goal_id: string; actor_id: string; actor_kind?: "user" | "runtime"; idempotency_key: string },
+  input: GoalEventWrite,
   operation: string,
   hash: string,
   write: (goal: GoalRecord, actorKind: "user" | "runtime" | null) => T,

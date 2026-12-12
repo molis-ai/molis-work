@@ -1,8 +1,9 @@
 import { WORK_PROGRESS_CONTINUITY_PROTOCOL, type ActionDefinition, type WorkProgressContinuityRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { goalInput, listInput, progressInput, receiptInput } from "../action-schema.js";
 import { affectsGoalSlices, goalAction } from "./goal-action-definition.js";
-import { goalEventWorkStatuses, type GoalEventDirectoryPage, type GoalContractView, type GoalEventStateView, type GoalEventProgressResult } from "./goals.js";
+import type { GoalEventDirectoryPage, GoalContractView, GoalEventStateView, GoalEventProgressResult } from "./goals.js";
 import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
-import { text, identifier, count, object, goalDirectoryItemSchema, artifactSource } from "./goal-event-action-schemas.js";
+import { count, object, goalDirectoryItemSchema } from "./goal-event-action-schemas.js";
 import { goalContractSchema } from "./goal-snapshot-action-schemas.js";
 import { goalStateSchema } from "./goal-event-action-schemas.js";
 import { goalProgressResultSchema } from "./goal-progress-action-schema.js";
@@ -16,17 +17,12 @@ export * from "./goal-progress-action-schema.js";
 export * from "./goal-entry-actions.js";
 export { goalAction } from "./goal-action-definition.js";
 
-export interface GoalReadActionInput { goal_id: string }
-const goalIdField = { ...identifier, title: "目标" } as const;
-const goalInput = object({ goal_id: goalIdField });
-const base = { goal_id: goalIdField, idempotency_key: identifier } as const;
-const required = ["goal_id", "idempotency_key"] as const;
-
+export type { GoalReadActionInput } from "../action-schema.js";
 
 /** Goals' complete shared contracts consumed by Coding and installed plugin clients. The action gateway checks who calls and what it holds; Goals keeps no list of plugins. */
 export const goalPluginActions = {
   list: goalAction<GoalEventDirectoryPage>()("goals.list", "目标目录", "读取当前项目未归档和未丢弃的目标；分页游标来自上次列表结果", "query",
-    object({ work_status: { enum: [...goalEventWorkStatuses] }, limit: { type: "integer", minimum: 1, maximum: 100 }, after_cursor: text }, []),
+    listInput,
     object({ goals: { type: "array", items: goalDirectoryItemSchema },
       // Installed plugins may read the directory and leave notes; nothing else in Goals is open to them.
       next_cursor: { type: ["string", "null"] }, observed_event_cursor: count }), true),
@@ -35,11 +31,10 @@ export const goalPluginActions = {
     "读取指定目标的原始约定、上级覆盖、关系、生效规则、项目长期说明和相关结构提案；包含归档及回收站目标。当前工作状态通过 goals.state.read 读取", "query", goalInput, goalContractSchema, true),
   state: goalAction<GoalEventStateView>()("goals.state.read", "读取目标状态", "读取当前约定、要求、报告摘要、决定及收尾状态；历史正文通过事件读取", "query", goalInput, goalStateSchema, true),
   progress: affectsGoalSlices(withContinuityRole(goalAction<GoalEventProgressResult>()("goals.progress.record", "记录目标进展", "记录基于当前目标事件游标的进展与下一步；事务内核对预期 Goal 版本。可附成果引用，引用不代表成果内容已验证", "local_write",
-    object({ ...base, based_on_cursor: count, summary: identifier, next_step: text, next_actor: text,
-      source: artifactSource, expected_goal_cursor: count }, [...required, "based_on_cursor", "summary"]),
+    progressInput,
     goalProgressResultSchema, true), "progress.record"), "home", "search", "mainline"),
   receipt: withContinuityRole(goalAction<GoalEventProgressResult | null>()("goals.progress.receipt", "读取进展保存回执", "按当前调用者和原幂等键读取此目标已保存的进展回执；未保存时返回 null，不新建记录", "query",
-    object({ goal_id: goalIdField, idempotency_key: identifier }), nullable(goalProgressResultSchema), true), "progress.receipt"),
+    receiptInput, nullable(goalProgressResultSchema), true), "progress.receipt"),
 } as const;
 
 function withContinuityRole<I, O>(definition: ActionDefinition<I, O>, role: WorkProgressContinuityRole): ActionDefinition<I, O> {

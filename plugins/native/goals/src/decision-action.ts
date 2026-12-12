@@ -1,6 +1,7 @@
 import { ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalEventTrustedAuthoritySources, type GoalAcceptanceReading, type GoalEventTrustedAuthority } from "./contract/goals.js";
-import { goalEntryActions, type GoalDecisionActionInput } from "./contract/goal-actions.js";
+import { bindPreparedGoalAction } from "./action-contract.js";
+import { goalEntryActions } from "./contract/goal-actions.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
 
 export const goalDecisionAction = goalEntryActions.decide;
@@ -19,13 +20,11 @@ function authority(caller: ActionCallContext): GoalEventTrustedAuthority {
 }
 
 export function createGoalDecisionActionHandler(events: GoalEventApplication, projectId: string): ActionHandlerBinding {
-  return { ...goalDecisionAction,
+  return { ...bindPreparedGoalAction(goalDecisionAction, (input, caller, acceptance?: GoalAcceptanceReading) =>
+    events.recordTrustedDecision({ ...input, project_id: projectId, authority: authority(caller), acceptance })),
     availability(caller) {
       try { authority(caller); return { available: true }; }
       catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message }; throw error; }
     },
-    // `acceptance` is Goals' own reading of the Goal's requirements (the third argument, supplied by the plugin's wrapper alone).
-    handle: (caller, input, acceptance?: GoalAcceptanceReading) => events.recordTrustedDecision({ ...input as GoalDecisionActionInput, project_id: projectId,
-      authority: authority(caller), acceptance }),
   };
 }

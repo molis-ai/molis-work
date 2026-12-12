@@ -16,7 +16,7 @@ import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { UNTRUSTED_MATERIALS_NOTICE, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, promptCallData, UNTRUSTED_MATERIALS_NOTICE, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -55,7 +55,7 @@ function issueSource(text: string) {
   assert.deepEqual(rest, []);
   return JSON.parse(json!);
 }
-const data = (call: Call) => issueSource(call.prompt.data);
+const data = (call: Call) => issueSource(promptCallData(call.prompt));
 
 async function issues(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
@@ -331,6 +331,15 @@ test("Issues sends the same naming rule across languages and saves a long report
   assert.deepEqual(issueSource(inputs.at(-1)!), { source: "issue-draft", material_id: "issue-draft" });
   assert.ok(pages.length > 1);
   assert.deepEqual(issueSource(pages.join("")), { source: "issue-draft", description, page: null, screenshots: { count: 0, attached: false } });
+  const register = homeAgentDefinitions(f.home).prompts;
+  const uses = register.uses(ISSUES_PLUGIN_ID + "/issues.name");
+  const notices = register.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+  assert.equal(uses.length, 4, "three edits and one capture each use one instruction, even with multiple material pages");
+  assert.equal(new Set(uses.map(use => use.call_id)).size, uses.length);
+  for (const use of uses) {
+    assert.ok(use.call_id);
+    assert.equal(notices.filter(item => item.call_id === use.call_id).length, 1);
+  }
   const list = await call("en", "list") as IssueListResult;
   assert.deepEqual(list.items.map(item => [item.id, item.title, item.description]), [[draft_id, last, description]]);
 });

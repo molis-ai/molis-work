@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { IssueImage } from "./images.js";
@@ -41,12 +41,13 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
   // Screenshots that cannot be handed over and no words to go by: the model is not asked, and the person is told why and what to do.
   if (state.vision === false && input.images?.length && !input.description.trim()) return { naming: { status: "needs_input", question: uiText.text("issues.naming.screenshots-unread") }, validate: () => {} };
   const images = state.vision !== false ? (input.images ?? []).map(bytes) : [];
-  const text = fencedMaterials({ source, description: input.description, page: input.page?.title ?? null,
-    screenshots: { count: input.images?.length ?? 0, attached: images.length > 0 } }, crypto.randomUUID());
+  const evidence = { source, description: input.description, page: input.page?.title ?? null,
+    screenshots: { count: input.images?.length ?? 0, attached: images.length > 0 } };
+  const text = promptCallData({ data: "", materials: evidence });
   const material = text.length > AGENT_TEXT_MATERIAL_CHARS
     ? { material_id: source, title: "Issue report", text, delivery: "on-demand" as const } : undefined;
-  const data = material ? fencedMaterials({ source, material_id: source }, crypto.randomUUID()) : text;
-  const result = await model.complete({ prompt_id: "issues.name", data }, {
+  const materials = material ? { source, material_id: material.material_id } : evidence;
+  const result = await model.complete({ prompt_id: "issues.name", data: "", materials }, {
     output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, ...(material ? { text_materials: [material] } : {}),
     ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS,
   });

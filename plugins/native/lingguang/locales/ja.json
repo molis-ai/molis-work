@@ -13,6 +13,7 @@
     "lingguang.spark.artifact.continue.title": "この版からひらめきを作成",
     "lingguang.spark.artifact.continue.description": "現在のスペースに、個別に編集できるコピーを保存します。",
     "lingguang.permission.artifact-write.reason": "選んだ内容を公開できる版として保存します",
+    "lingguang.intake.capture.verb": "ひらめきとして記録",
     "lingguang.error.sync-conversation-conflict": "同じひらめきについて別の端末で会話が作成されています。両方の記録を保持しました。",
     "lingguang.error.sync-reader-unavailable": "ひらめきの同期に必要な読み取りサービスを利用できません。",
     "lingguang.error.sync-record-invalid": "ひらめきの同期データが無効です。",

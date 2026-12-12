@@ -13,6 +13,7 @@
     "todo.item.artifact.continue.title": "Create a to-do from this version",
     "todo.item.artifact.continue.description": "Save an independent, editable copy here.",
     "todo.permission.artifact-write.reason": "Save a fixed version of the selected content for publishing",
+    "todo.intake.todo.verb": "Save as a to-do",
     "todo.error.sync-key-scope": "The to-do’s sync ID belongs to another location.",
     "todo.error.sync-record-invalid": "The to-do contains invalid sync data.",
     "todo.error.sync-revision-limit": "The to-do’s edit revision exceeds the supported range.",

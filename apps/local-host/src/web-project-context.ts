@@ -26,6 +26,7 @@ import type { ReadArtifactDisplay } from "./artifact-display-words.js";
 import { hasStoredPackage } from "./installed-release.js";
 import { projectFixtureEntries } from "./home-side.js";
 import { servicePermission } from "./permission-host.js";
+import { projectActionLocaleReaders } from "./web-capabilities.js";
 
 /** A request for one project that exists and has a database, before the project's runtime is opened. */
 export interface ProjectRequestContext extends WebRequestContext {
@@ -211,6 +212,7 @@ export function contextualPorts({ localHost, hostReference, serverOptions, compo
   return {
     ...(homeDirectory ? { homeDirectory } : {}), scope: hostReference.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
     undoLifetime: webSurfaceSession() ?? composition.contextualUndoLifetime.signal,
+    textReaders: () => projectActionLocaleReaders(localHost, hostReference),
     actions: () => {
       const client = localHost.actionClient(hostReference);
       return { discover: async select => select ? matchingActions(client, await context(), select) : client.discover(await context()),

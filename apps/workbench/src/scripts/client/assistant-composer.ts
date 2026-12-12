@@ -540,13 +540,18 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     window.removeEventListener("pagehide", rememberItemEditor);
     pillObserver.disconnect();
   }
+  const composerKey = () => discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftKey(discussionThreadId) : (curId || newDraftKey());
   const mountComposer = () => {
     if (discussionMode) island.dataset.receiver = "discussion"; else island.removeAttribute("data-receiver");
     drawHead(); paintAim(false);
     refreshComposerWords = assistantInputName; refreshComposerWords();
-    mountedEditor = mountedFor = discussionMode ? "discussion:" + (discussionThreadId || "main") : (curId || newDraftKey());
+    mountedEditor = mountedFor = composerKey();
     draftRestoredMount = null;
-    draftHere = discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftAdapter() : draftFor(curId);
+    if (discussionMode && globalThis.molisWorkDiscussion) {
+      // Re-entering this topic while Send is pending must rejoin the same composer revision.
+      if (!draftAdapters.has(mountedFor)) draftAdapters.set(mountedFor, globalThis.molisWorkDiscussion.draftAdapter(discussionThreadId));
+      draftHere = draftAdapters.get(mountedFor);
+    } else draftHere = draftFor(curId);
     painted = shown();
     composer = window.molisComposer(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return discussionMode ? [] : commands(); },
@@ -565,7 +570,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
   function syncComposer() {
     if (!window.molisComposer) return;
     const page = discussionMode ? null : pageInFront();
-    const desiredMount = discussionMode ? "discussion:" + (discussionThreadId || "main") : (curId || newDraftKey());
+    const desiredMount = composerKey();
     // The person opened another receiver: the composer moves now, even with a Send on its way (its outcome is the Host's and the
     // thread's). A new work's first Send moving it to that work waits until the composer has settled the Send.
     if ((page ? boundPage !== page : mountedFor !== desiredMount) && !(sending && handedOver && !page)) {

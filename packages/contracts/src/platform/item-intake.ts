@@ -26,6 +26,8 @@ interface DestinationDeclaration {
   readonly title: string;
   /** The button's words: 「记成待办」. */
   readonly verb: string;
+  /** The language key of `verb`, the button a person reads; `verb` stays the original. */
+  readonly verb_text?: TextRef;
   /** One sentence a judgment reads to tell this destination from the others: what it holds, what it does not. */
   readonly describe: string;
   /** The top-level field of this action's input that receives the selected text, when there is one. */
@@ -50,7 +52,7 @@ export interface PersonIntake extends DestinationDeclaration {
   readonly title_text?: TextRef;
   /** The kind of the Item it creates, as its owner names its objects. */
   readonly item_kind: string;
-  /** One to three sentences a person might say, the first one the placeholder of the page's “✦”; may be empty only with `accepts: []`. */
+  /** One to three sentences a person might say, for the model that drafts it (never shown on a page); may be empty only with `accepts: []`. */
   readonly examples: readonly string[];
   /** `proposes`: it only files a proposal that its owner confirms elsewhere (Goals); the person always sees a card first. */
   readonly effect?: "creates" | "proposes";

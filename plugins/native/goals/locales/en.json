@@ -13,6 +13,7 @@
     "goals.goal.artifact.continue.title": "Create a goal from this version",
     "goals.goal.artifact.continue.description": "Save an independent, editable copy here.",
     "goals.permission.artifact-write.reason": "Save a fixed version of the selected content for publishing",
+    "goals.intake.breakdown.verb": "Split into steps",
     "goals.actions.fragment-split.title": "Split into steps",
     "goals.actions.fragment-split.description": "Use the model to propose goal steps from the selection for your review",
     "goals.permission.model-invoke.reason": "Propose goal steps when you choose to split a selection",

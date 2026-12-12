@@ -13,6 +13,7 @@
     "lingguang.spark.artifact.continue.title": "Create a spark from this version",
     "lingguang.spark.artifact.continue.description": "Save an independent, editable copy here.",
     "lingguang.permission.artifact-write.reason": "Save a fixed version of the selected content for publishing",
+    "lingguang.intake.capture.verb": "Save as a spark",
     "lingguang.error.sync-conversation-conflict": "Another device started a separate conversation for this spark. Both conversations are safe.",
     "lingguang.error.sync-reader-unavailable": "The service that reads sparks for sync is unavailable.",
     "lingguang.error.sync-record-invalid": "The spark contains invalid sync data.",

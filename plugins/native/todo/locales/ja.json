@@ -13,6 +13,7 @@
     "todo.item.artifact.continue.title": "この版からタスクを作成",
     "todo.item.artifact.continue.description": "現在のスペースに、個別に編集できるコピーを保存します。",
     "todo.permission.artifact-write.reason": "選んだ内容を公開できる版として保存します",
+    "todo.intake.todo.verb": "ToDo に追加",
     "todo.error.sync-key-scope": "このタスクの同期識別子は別の場所に属しています。",
     "todo.error.sync-record-invalid": "タスクの同期データが無効です。",
     "todo.error.sync-revision-limit": "タスクの編集版番号が扱える範囲を超えています。",

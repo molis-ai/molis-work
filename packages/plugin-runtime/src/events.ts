@@ -147,7 +147,7 @@ export class PluginEventBus implements PluginEventBusApi {
 
     let validated: unknown;
     try {
-      validated = type.validate(input.payload);
+      validated = type.validate(input.payload, this.#projectId);
     } catch (error) {
       if (error instanceof PluginEventError) throw error;
       throw new PluginEventError("plugin.event_payload_invalid", "事件内容没有通过类型校验");

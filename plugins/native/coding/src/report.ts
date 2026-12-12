@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
@@ -97,7 +98,6 @@ export function createCodingExecutionReport(input: {
     throw codingLocalFailure("coding.server.report-not-ready", "这一轮尚未结束或仍需核对结果，暂不能保存报告");
   }
   const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
-  const joiner = codingText("coding.list.joiner");
   // The round's own request as Coding recorded it (without the digest or the files it carried), then what was said after it.
   const task = [roundRequest(run), ...run.turns.filter(turn => turn.kind === "user" && !turn.steer).slice(1).map(turn => turn.text)].join("\n\n");
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
@@ -129,7 +129,7 @@ export function createCodingExecutionReport(input: {
   const passedCmdCount = input.commands.filter(({ output }) => Boolean(output && !output.timed_out && !output.cancelled && output.exit_code === 0)).length;
   const openSteps = activeLeafSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state));
   const deliveredSummary = changedFiles.length
-    ? codingText("coding.report.doc.delivered", { count: changedFiles.length, files: changedFiles.slice(0, 12).join(joiner),
+    ? codingText("coding.report.doc.delivered", { count: changedFiles.length, files: listArg(changedFiles.slice(0, 12)),
       more: changedFiles.length > 12 ? codingText("coding.report.doc.delivered-more", { count: changedFiles.length }) : "" })
     : codingText("coding.report.doc.delivered-none");
   const verifiedSummary = input.commands.length === 0
@@ -141,7 +141,7 @@ export function createCodingExecutionReport(input: {
         unknownCmdCount > 0 ? codingText("coding.report.doc.verified-unknown") : "",
       ].filter(Boolean).join(" ");
   const remainingSummary = [
-    openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: openSteps.slice(0, 6).map(n => n.title ?? n.id).join(joiner) }) : "",
+    openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: listArg(openSteps.slice(0, 6).map(n => n.title ?? n.id)) }) : "",
     run.awaiting_input.length ? codingText("coding.report.doc.remaining-questions", { count: run.awaiting_input.length }) : "",
     unknownCmdCount > 0 ? codingText("coding.report.doc.remaining-commands", { count: unknownCmdCount }) : "",
     run.phase !== "completed" ? codingText("coding.report.doc.remaining-phase", { phase: phase(run.phase) }) : "",
@@ -157,6 +157,7 @@ export function createCodingExecutionReport(input: {
   const fixedTitle = (reference: ArtifactReference) => frozen.text_materials.find(item => item.source_version_uuid === reference.version_uuid)?.title
     || codingText("coding.turn.material");
   const none = codingText("coding.report.doc.none-chosen");
+  const listed = (items: readonly string[]) => items.length ? listArg(items) : none;
   const section = (heading: string, body: string) => `## ${heading}\n${body}`;
   return {
     title: `${input.title} · ${codingText("coding.report.label")}`, run_id: run.ref.run_id,
@@ -174,23 +175,23 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.where-heading"), whereSummary),
       section(codingText("coding.report.doc.task-heading"), task || codingText("coding.report.doc.task-missing")),
       ...(input.steps ? [codingReportStepsMarkdown(run, input.steps, literal)] : []),
-      ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: input.goal_source_error.references.map(fixedTitle).join(joiner) })}`)}`)] : []),
+      ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: listArg(input.goal_source_error.references.map(fixedTitle)) })}`)}`)] : []),
       ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: fixedTitle(input.goal.reference) })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),
       ...(supplemental ? [supplemental] : []),
       ...(run.awaiting_input.length ? [section(codingText("coding.report.doc.questions-heading"), run.awaiting_input.map(question => `${literal(question.prompt)}\n${question.unavailable_code ? codingText("common.agent.question." + question.unavailable_code) : question.unavailable_reason || codingText("coding.report.doc.question-closed")}`).join("\n\n"))] : []),
       section(codingText("coding.report.doc.answer-heading"), `${codingText("coding.report.doc.answer-note")}\n\n${modelAnswer || codingText("coding.report.doc.answer-missing")}`),
       section(codingText("coding.report.doc.commands-heading"), commandEvidence || codingText(run.command_outputs === undefined ? "coding.report.doc.commands-no-index" : "coding.report.doc.commands-none")),
       section(codingText("coding.report.doc.activity-heading"), activity ? literal(activity) : codingText("coding.report.doc.activity-none")),
-      section(codingText("coding.report.doc.character-heading"), frozen.character ? literal(`${frozen.character.title}\n${codingText("coding.report.doc.character-saved") + (frozen.character.saved_at)}\n${codingText("coding.report.doc.character-tools") + (frozen.host_tools?.join(joiner) || codingText("coding.report.doc.character-no-tools"))}\n\n${frozen.character.instructions}`) : codingText("coding.report.doc.character-none")),
+      section(codingText("coding.report.doc.character-heading"), frozen.character ? literal(`${frozen.character.title}\n${codingText("coding.report.doc.character-saved") + (frozen.character.saved_at)}\n${codingText("coding.report.doc.character-tools", { tools: frozen.host_tools?.length ? listArg(frozen.host_tools) : codingText("coding.report.doc.character-no-tools") })}\n\n${frozen.character.instructions}`) : codingText("coding.report.doc.character-none")),
       ...(frozen.subagent_workspaces?.length ? [section(codingText("coding.report.doc.subagent-heading"), `${literal(frozen.subagent_workspaces.map(item => item.directory.canonical_path).join("\n"))}\n${codingText("coding.report.doc.subagent-note")}`)] : []),
       section(codingText("coding.report.doc.config-heading"), literal([
         codingText("coding.report.doc.config-model") + (frozen.model_id),
         codingText("coding.report.doc.config-role") + (frozen.role_id),
-        codingText("coding.report.doc.config-prompts") + (frozen.prompts.map(p => `${p.layer}: ${p.prompt_id} v${p.version}`).join(joiner)),
-        codingText("coding.report.doc.config-skills") + (frozen.skills.map(s => s.name).join(joiner) || none),
-        codingText("coding.report.doc.config-mcp") + (frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`).join(joiner) || none),
-        codingText("coding.report.doc.config-mcp-sources") + ((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`).join(joiner) || none),
-        codingText("coding.report.doc.config-materials") + (frozen.text_materials.map(m => m.title || (m.source_version_uuid ? codingText("coding.turn.material") : m.material_id)).join(joiner) || none),
+        codingText("coding.report.doc.config-prompts", { items: listArg(frozen.prompts.map(p => `${p.layer}: ${p.prompt_id} v${p.version}`)) }),
+        codingText("coding.report.doc.config-skills", { items: listed(frozen.skills.map(s => s.name)) }),
+        codingText("coding.report.doc.config-mcp", { items: listed(frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`)) }),
+        codingText("coding.report.doc.config-mcp-sources", { items: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),
+        codingText("coding.report.doc.config-materials", { items: listed(frozen.text_materials.map(m => m.title || (m.source_version_uuid ? codingText("coding.turn.material") : m.material_id))) }),
       ].join("\n"))),
       section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
       section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),

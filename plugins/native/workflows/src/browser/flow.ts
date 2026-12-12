@@ -101,7 +101,7 @@ function paletteHtml(page: WorkflowsPage) {
   const joinable = ui.stations.filter((info) => info.supported), others = ui.stations.filter((info) => !info.supported);
   return joinable.map((info) => `<button type="button" class="wf-chip" draggable="true" data-wf-plugin="${esc(info.plugin)}" data-wf-action="append" title="${esc(uiText.text("workflows.palette.chip-hint"))}" style="--station-tint:${tint(info.plugin)}">${ico(info.icon)}<span>${esc(info.label)}</span></button>`).join("")
     + `<button type="button" class="wf-chip wf-chip--action" data-wf-action="add-step" title="${esc(uiText.text("workflows.palette.action-hint"))}">${ico("zap")}<span>${esc(uiText.text("workflows.palette.add-action"))}</span></button>`
-    + (others.length ? `<span class="wf-palette__others" title="${esc(others.map((info) => info.label).join(uiText.text("common.list.separator")))}">${esc(uiText.text("workflows.palette.others", { count: others.length }))}</span>` : "");
+    + (others.length ? `<span class="wf-palette__others" title="${globalThis.format.list(others.map((info) => info.label))}">${esc(uiText.text("workflows.palette.others", { count: others.length }))}</span>` : "");
 }
 
 export function drawFlow(page: WorkflowsPage) {

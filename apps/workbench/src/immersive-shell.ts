@@ -1,5 +1,5 @@
 import { UI_VIEW_GROUPS, type UiViewGroup } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText, icon as glyph, renderButton, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, icon as glyph, renderButton, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPluginEventRecovery } from "./plugin-event-recovery.js";
 import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries } from "./plugin-catalog.js";
 import { clientPluginDirectory, directorySurface, type PluginDirectory } from "./plugin-directory.js";
@@ -126,7 +126,6 @@ export function renderPluginRail(
   const everyone = [...enabled, ...addable];
   const entries = directoryPlugins(directory, everyone);
   const islands = islandPlugins(directory, everyone);
-  const join = (values: readonly string[]) => values.join(uiText.text("common.list.separator"));
   const summaries = pluginStageSummaries(directory);
   // A summary is the Plugin's own text, so it is English in that Plugin's own words and nobody else's.
   const hints: Record<string, string> = { ...Object.fromEntries(Object.entries(summaries).map(([id, { summary }]) => [id, summary])), ...Object.fromEntries(PLATFORM_NAVIGATION.map(({ id, hint }) => [id, uiText.text(hint)])) };
@@ -159,14 +158,14 @@ export function renderPluginRail(
   // button, so a change of state is the tile's class and nothing more; the stylesheet shows the one that fits.
   const toggleButton = (plugin: { id: string; label: string }, owned: boolean, along: readonly string[]) => {
     const sites = sitesOf.get(plugin.id) ?? [];
-    const alongNote = along.length ? uiText.text("workbench.immersive-shell.adding-also-adds-list", { list: join(along.map(id => names.get(id) ?? id)) }) : "";
+    const alongNote = along.length ? uiText.text("workbench.immersive-shell.adding-also-adds-list", { list: listArg(along.map(id => names.get(id) ?? id)) }) : "";
     // What adding it will not bring although it depends on it: an addable plugin cannot add them for it (RAC-1315).
     const needed = owned ? [] : addable.filter(id => id !== plugin.id && companionsOf(id).includes(plugin.id));
-    const dependNote = needed.length ? uiText.text("workbench.immersive-shell.plugins-that-depend-not-added-list", { list: join(needed.map(id => names.get(id) ?? id)) }) : "";
+    const dependNote = needed.length ? uiText.text("workbench.immersive-shell.plugins-that-depend-not-added-list", { list: listArg(needed.map(id => names.get(id) ?? id)) }) : "";
     const button = renderButton({ variant: owned ? "secondary" : "primary", size: "sm", icon: "plus", iconOnly: true, className: "plugin-toggle", disabled: !canManagePlugins,
       label: uiText.text(owned ? "workbench.immersive-shell.remove-name" : "workbench.immersive-shell.add-name", { name: plugin.label }),
       attrs: { "data-plugin-toggle": plugin.id, "data-state": owned ? "added" : "available",
-        title: !canManagePlugins ? uiText.text("common.error.team-policy-denied") : owned ? uiText.text("workbench.immersive-shell.turn-off-project-its-data-stays-comes-back") : `${uiText.text("workbench.immersive-shell.add-project")}${alongNote}${dependNote}${sites.length ? uiText.text("workbench.immersive-shell.uses-side-panel-browser-sites", { sites: join(sites) }) : ""}` } });
+        title: !canManagePlugins ? uiText.text("common.error.team-policy-denied") : owned ? uiText.text("workbench.immersive-shell.turn-off-project-its-data-stays-comes-back") : `${uiText.text("workbench.immersive-shell.add-project")}${alongNote}${dependNote}${sites.length ? uiText.text("workbench.immersive-shell.uses-side-panel-browser-sites", { sites: listArg(sites) }) : ""}` } });
     return button.replace(glyph("plus"), glyph("plus", "plugin-toggle-add") + glyph("trash", "plugin-toggle-remove"));
   };
   // The second line a removal asks in (navigation-presentation.ts).
@@ -340,10 +339,9 @@ export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitive
 
 export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directory: PluginDirectory = builtinPluginDirectory()): string {
   const { readText, icon, escapeHtml } = primitives;
-  const join = (values: readonly string[]) => values.join(uiText.text("common.list.separator"));
   // Sites a Plugin says it uses in the side panel browser are read before it is added (specs/archive/side-panel D16).
   const sites = (plugin: { sites: readonly string[] }) => plugin.sites.length
-    ? `<small class="plugin-market-sites" data-market-sites>${uiText("workbench.immersive-shell.uses-side-panel-browser-sites-2", { sites: join(plugin.sites) })}</small>` : "";
+    ? `<small class="plugin-market-sites" data-market-sites>${uiText("workbench.immersive-shell.uses-side-panel-browser-sites-2", { sites: listArg(plugin.sites) })}</small>` : "";
   // What adding one brings, and what removing one takes, in the same words the Projects service applies (W5-02 B1 marks, RAC-1310).
   const cards = pluginMarketCards(directory), cardIds = new Set(cards.map(card => card.id));
   const marks = new Map(directory.map(entry => [entry.plugin_id, entry]));

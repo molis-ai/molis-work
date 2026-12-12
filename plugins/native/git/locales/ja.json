@@ -170,7 +170,6 @@
     "git.index.preparing": "固定版の確認を準備しています。ステージング領域はまだ更新されていません…",
     "git.index.review": "下の操作確認をご覧ください。承認して実行が完了するとステージング領域が更新されます。",
     "git.list.back": "変更一覧に戻る",
-    "git.list.joiner": "、",
     "git.list.more-changes": "変更をさらに表示",
     "git.list.reading": "Git を読み込んでいます…",
     "git.list.reading-workspace": "Git ワークスペースを読み込んでいます…",

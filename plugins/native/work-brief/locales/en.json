@@ -5,7 +5,6 @@
   "messages": {
     "work-brief.artifacts.type-title": "Brief",
     "work-brief.attention.none": "Nothing needs you right now.",
-    "work-brief.basis.joiner": ", ",
     "work-brief.basis.line": "Sources read: {count} · as of {time}",
     "work-brief.basis.missing": "Missing: {names}",
     "work-brief.change.added": "{count} more",

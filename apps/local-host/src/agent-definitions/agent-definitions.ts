@@ -2,7 +2,7 @@ import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SkillSettingsStore } from "./skill-settings.js";
 import { SkillCaseStore } from "./skill-cases.js";
@@ -342,7 +342,6 @@ export class AgentDefinitions {
   /** What each owner registered and what of it is not in effect, for developers; plus calls known to bypass the register. */
   diagnostics(locale?: string): AgentDefinitionsDiagnostics {
     const resolvedLocale = locale ?? activeLocale() ?? undefined;
-    const separator = readWorkbenchText("common.list.separator", resolvedLocale);
     const displayWords = agentDisplayModel([...this.owners.values()], resolvedLocale, "prompt");
     const used = new Set((this.db.prepare("SELECT DISTINCT key FROM prompt_uses").all() as Array<{ key: string }>).map(row => row.key));
     const owners = [...this.owners.values()].map(owner => {
@@ -358,7 +357,7 @@ export class AgentDefinitions {
           level: "warning",
           text: readWorkbenchText("workbench.agent-definitions.stale-overrides", resolvedLocale, textArgs({
             count: stale.length,
-            titles: stale.map(view => view.title).join(separator),
+            titles: listArg(stale.map(view => view.title)),
           })),
         });
       }
@@ -368,7 +367,7 @@ export class AgentDefinitions {
           level: "info",
           text: readWorkbenchText("workbench.agent-definitions.unused-prompts", resolvedLocale, textArgs({
             count: idle.length,
-            titles: idle.map(view => view.title).join(separator),
+            titles: listArg(idle.map(view => view.title)),
           })),
         });
       }
@@ -467,7 +466,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
     const purpose = named?.purpose ?? side?.purpose;
     const overridePolicy = declared.get(text.prompt_id)?.override_policy ?? text.override_policy;
     const prompt: AgentPromptRegistration = { prompt_id: text.prompt_id, version: text.version, kind: "agent", layer, title,
-      purpose: purpose ?? (users.length ? `组成角色：${users.join("、")}` : "未被任何角色使用"),
+      purpose: purpose ?? (users.length ? readWorkbenchText(users.length === 1 ? "workbench.settings-prompts.composes-role" : "workbench.settings-prompts.composes-roles", undefined, textArgs({ roles: listArg(users) })) : "未被任何角色使用"),
       used_by: side ? [side.used_by] : users.map(literal => ({ literal })),
       ...(overridePolicy ? { override_policy: overridePolicy } : {}),
       body: text.body, ...(text.body_by_locale ? { body_by_locale: text.body_by_locale } : {}) };

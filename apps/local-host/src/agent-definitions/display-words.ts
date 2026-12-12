@@ -2,7 +2,7 @@ import type { PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/mo
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDefinitionRegistration, AgentDefinitionSource, AgentPromptRegistration, AgentPromptView, AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
 
 interface DisplaySource { reader: PluginTextReader; namespace: string; source: AgentDefinitionSource }
@@ -52,10 +52,9 @@ function words(source: DisplaySource, kind: "role" | "prompt", id: string, origi
 
 function roleComposition(locale = workbenchPlatformText.default) {
   const { owner } = workbenchPlatformText, reader = workbenchDisplayReader(locale);
-  const separator = reader.text({ owner, key: "common.list.separator" });
   return (roles: readonly string[]) => reader.text({ owner,
     key: roles.length === 1 ? "workbench.settings-prompts.composes-role" : "workbench.settings-prompts.composes-roles",
-    args: textArgs({ roles: roles.join(separator) }) });
+    args: textArgs({ roles: listArg(roles) }) });
 }
 
 function placeReader(reader: PluginTextReader, locale?: string) {

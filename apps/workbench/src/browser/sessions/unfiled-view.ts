@@ -1,4 +1,4 @@
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ExternalSessionRow, ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
 import { formatActivityTime } from "./api.js";
@@ -55,7 +55,7 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
     ? `<div class="sessions-unfiled-evidence"><span>${uiText("workbench.sessions.ai-suggestion-evidence")}</span><ul>${suggestion.evidence.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul></div>`
     : "";
   const alternatives = suggestion?.status === "ready" && suggestion.alternatives.length > 0
-    ? `<p class="sessions-unfiled-alternatives">${uiText("workbench.sessions.ai-suggestion-alternatives", { projects: suggestion.alternatives.map(project => project.display_name).join(uiText.text("common.list.separator")) })}</p>`
+    ? `<p class="sessions-unfiled-alternatives">${uiText("workbench.sessions.ai-suggestion-alternatives", { projects: listArg(suggestion.alternatives.map(project => project.display_name)) })}</p>`
     : "";
   const suggestLine = suggestion?.status === "ready" && suggestion.project
     ? `<p class="sessions-unfiled-suggest">${uiText("workbench.sessions.ai-suggested-project", { project: suggestion.project.display_name })} · ${escapeHtml(suggestion.reason)}</p>${evidence}${alternatives}`

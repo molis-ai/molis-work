@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { unmetReasonText } from "./event-title.js";
 import type { GoalEventStateView } from "./contract/goals.js";
 import { renderProgressSource, formatEventTime } from "./event-history-body.js";
@@ -84,7 +84,7 @@ export function renderGoalEventDocument(
           <header class="reader-header"><button type="button" class="mw-btn mw-btn--link" data-event-back>${uiText("goals.event-document-ui.back-selected-event")}</button><h2 data-reader-title></h2></header>
           <div class="reader-content" data-reader-content>
             ${doc ? forms.renderPlanning(doc, owned) : ""}
-            ${renderDescription(doc, item, context, readText, escapeHtml)}
+            ${renderDescription(doc, item, context, escapeHtml)}
             ${renderRequirements(doc, item, context, readText, escapeHtml, owned)}
           </div>
         </section>
@@ -200,17 +200,14 @@ function isEventStateOwner(item: GoalsDocumentItem, doc: GoalEventDocumentView |
 function originalDefinitionLine(
   label: string,
   values: readonly string[] | undefined,
-  _L: GoalsDocumentUiPrimitives["translate"],
-  escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
 ): string {
-  return `<p>${uiText(label)}${uiText.text("common.punctuation.label-separator")}${escapeHtml((values ?? []).join(uiText.text("common.list.separator")) || uiText.text("goals.event-document-ui.not-filled"))}</p>`;
+  return `<p>${uiText(label)}${uiText.text("common.punctuation.label-separator")}${format.list(values ?? []) || uiText("goals.event-document-ui.not-filled")}</p>`;
 }
 
 function renderDescription(
   doc: GoalEventDocumentView | null | undefined,
   item: GoalsDocumentItem,
   context: GoalsDocumentContext,
-  readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
 ): string {
   const d = doc?.description;
@@ -222,11 +219,11 @@ function renderDescription(
       ? `<ul>${doc.state.current_decisions.map((decision) => `<li>${escapeHtml(decision.conclusion)} · ${escapeHtml(decision.actor_id)}</li>`).join("")}</ul>`
       : `<p>${uiText("goals.event-document-ui.there-no-currently-effective-user-decision")}</p>`}
     <h3>${uiText("goals.event-document-ui.scope")}</h3>
-    ${originalDefinitionLine("goals.event-document-ui.scope-2", d?.in_scope ?? item.goal.in_scope, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.out-scope", d?.out_of_scope ?? item.goal.out_of_scope, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.constraints", d?.constraints ?? item.goal.constraints, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.required-inputs", d?.required_inputs ?? item.goal.required_inputs, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.promised-outputs", d?.promised_outputs ?? item.goal.promised_outputs, readText, escapeHtml)}
+    ${originalDefinitionLine("goals.event-document-ui.scope-2", d?.in_scope ?? item.goal.in_scope)}
+    ${originalDefinitionLine("goals.event-document-ui.out-scope", d?.out_of_scope ?? item.goal.out_of_scope)}
+    ${originalDefinitionLine("goals.event-document-ui.constraints", d?.constraints ?? item.goal.constraints)}
+    ${originalDefinitionLine("goals.event-document-ui.required-inputs", d?.required_inputs ?? item.goal.required_inputs)}
+    ${originalDefinitionLine("goals.event-document-ui.promised-outputs", d?.promised_outputs ?? item.goal.promised_outputs)}
     ${context.coverageHtml}
     ${context.relatedWorkHtml}
   </div>`;
@@ -253,7 +250,7 @@ function renderOriginalCriteria(
   if (!criteria.length) return "";
   return `<details class="original-goal-criteria"><summary>${uiText("goals.event-document-ui.original-goal-standard")}</summary>
     <p>${uiText("goals.event-document-ui.keeps-goals-saved-original-acceptance-criteria-current-results")}</p>
-    <ul>${criteria.map((criterion) => `<li><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.event-document-ui.pass-when")}${escapeHtml(criterion.pass_condition || "")}</small><p>${uiText("goals.event-document-ui.criterion-id")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.criterion_id)}</p><p>${uiText("goals.event-document-ui.decision-method")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.decision_method)}</p><p>${uiText("goals.event-document-ui.target")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(formatOriginalCriterionTarget(criterion.target, readText))}</p><p>${uiText("goals.event-document-ui.required-evidence")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.required_evidence.join(uiText.text("common.list.separator")) || uiText.text("goals.event-document-ui.not-specified"))}</p></li>`).join("")}</ul>
+    <ul>${criteria.map((criterion) => `<li><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.event-document-ui.pass-when")}${escapeHtml(criterion.pass_condition || "")}</small><p>${uiText("goals.event-document-ui.criterion-id")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.criterion_id)}</p><p>${uiText("goals.event-document-ui.decision-method")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.decision_method)}</p><p>${uiText("goals.event-document-ui.target")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(formatOriginalCriterionTarget(criterion.target, readText))}</p><p>${uiText("goals.event-document-ui.required-evidence")}${uiText.text("common.punctuation.label-separator")}${format.list(criterion.required_evidence) || uiText("goals.event-document-ui.not-specified")}</p></li>`).join("")}</ul>
   </details>`;
 }
 

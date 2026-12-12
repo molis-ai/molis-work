@@ -1,7 +1,7 @@
 import type { TodoMaterialInput } from "./action-schema.js";
 import type { TodoOrganizeReply } from "./model-replies.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
@@ -190,7 +190,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       const readings = when ? sources.map(material => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
       const dates = [...new Set(readings.map(entry => entry.date))];
       const reading = dates.length > 1
-        ? { ...readings.at(-1)!, ambiguous: todoNote("todo.organize.dates-differ", { phrase, dates: dates.join(tryUiText("common.list.separator") ?? "、") }) }
+        ? { ...readings.at(-1)!, ambiguous: todoNote("todo.organize.dates-differ", { phrase, dates: listArg(dates) }) }
         : readings[0] ?? null;
       if (reading?.ambiguous) {
         suggested = reading.date;

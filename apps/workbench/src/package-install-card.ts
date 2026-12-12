@@ -1,5 +1,5 @@
 import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
 
 /**
@@ -249,7 +249,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     const more = folded ? `<li data-address-more><button type="button" popovertarget="${id}" aria-haspopup="dialog" style="anchor-name: --${id}">${escape(t("workbench.package-install-card.count-more-addresses", { count: rest.length }))}</button>`
       + `${mark && rest.some(one => one.fresh) ? `<em>${isNew}</em>` : ""}`
       + `<div class="mw-popover install-addresses" id="${id}" popover="auto" role="dialog" aria-label="${escape(name)}" style="position-anchor: --${id}"><strong>${escape(name)}</strong><ul>${all.map(listed).join("")}</ul></div></li>` : "";
-    return `<ul class="install-tile__addresses" aria-label="${escape(all.map(one => one.text).join(", "))}">${shown.map(one => address(one, mark)).join("")}${more}</ul>`;
+    return `<ul class="install-tile__addresses" aria-label="${format.list(all.map(one => one.text))}">${shown.map(one => address(one, mark)).join("")}${more}</ul>`;
   };
   const tile = (entry: PackageInstallTile) => {
     const row = entry.row, w = words(t, sheet, row, Boolean(entry.addresses)), note = entry.account ?? w.note, tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
@@ -264,8 +264,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const changes = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" } as const;
   const prompts = (sheet.agent_prompts ?? []).map(prompt => strip("sparkles", (prompt.change ? `${t(changes[prompt.change])} · ` : "")
     + t("workbench.package-install-card.role-instruction", { title: prompt.title, excerpt: prompt.excerpt }))).join("");
-  const artifactReads = sheet.artifact_reads?.length ? strip("file-text", t("workbench.package-install-card.artifact-reads", {
-    types: sheet.artifact_reads.map(type => `${type.artifact_type_id} @${type.schema_version}`).join(", "),
+  const artifactReads = sheet.artifact_reads?.length ? strip("file-text", uiText.text("workbench.package-install-card.artifact-reads", {
+    types: listArg(sheet.artifact_reads.map(type => `${type.artifact_type_id} @${type.schema_version}`)),
   })) : "";
   const body = `<div class="${PART}grid" data-single>`
       + (asked.length || sheet.jobs.length || prompts || artifactReads ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4>`

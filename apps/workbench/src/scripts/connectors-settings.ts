@@ -83,8 +83,8 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         try {
           const read = await usagesOf(node.dataset.connectionUsages);
           const titles = (read.usages || []).map(usage => usage.title).filter(Boolean), issues = read.issues || [];
-          node.textContent = titles.length > 2 ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: titles.slice(0, 2).join(globalThis.t.text("common.list.separator")), count: titles.length })
-            : titles.length ? titles.join(globalThis.t.text("common.list.separator")) : issues.length ? globalThis.t.text("workbench.connectors-settings.couldn-t-check-everywhere") : globalThis.t.text("workbench.connectors-settings.nothing-uses-yet");
+          node.textContent = titles.length > 2 ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: globalThis.listArg(titles.slice(0, 2)), count: titles.length })
+            : titles.length ? globalThis.format.list.text(titles) : issues.length ? globalThis.t.text("workbench.connectors-settings.couldn-t-check-everywhere") : globalThis.t.text("workbench.connectors-settings.nothing-uses-yet");
           node.title = [...titles, ...issues].join('\\n');
         } catch { node.textContent = globalThis.t.text("workbench.connectors-settings.cannot-be-read-now"); delete node.dataset.loaded; }
       });

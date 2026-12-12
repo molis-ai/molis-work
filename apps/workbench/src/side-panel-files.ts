@@ -329,7 +329,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   };
   const paintCard=(card,editing)=>{
     const state=stateText({state:card.state,excluded:card.excluded,changed:!!card.suggestion})||(card.state==='listed'?globalThis.t.text("workbench.side-panel-files.title-only"):globalThis.t.text("workbench.side-panel-files.organized"));
-    const words=(card.keywords||[]).join(globalThis.t.text('common.list.separator'));
+    const words=globalThis.format.list.text(card.keywords||[]);
     cardBox.innerHTML=editing
       ?'<form class="side-files-card-form" data-side-card-form><label>'+esc(globalThis.t.text("workbench.side-panel-files.title"))+'<input class="mw-input" name="title" value="'+esc(card.title)+'" required></label><label>'+esc(globalThis.t.text("workbench.side-panel-files.brief"))+'<textarea class="mw-textarea" name="brief" rows="3">'+esc(card.brief)+'</textarea></label><label>'+esc(globalThis.t.text("workbench.side-panel-files.keyword"))+'<input class="mw-input" name="keywords" value="'+esc(words)+'"></label><div class="side-files-card-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">'+esc(globalThis.t.text("workbench.side-panel-files.save-card"))+'</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="cancel">'+esc(globalThis.t.text("common.control.cancel"))+'</button></div></form>'
       :'<p class="side-files-card-head"><span class="mw-badge mw-badge--neutral">'+esc(state)+'</span>'+(card.state==='failed'&&card.error?'<span class="side-files-card-error">'+esc(card.error)+'</span>':'')+'</p>'+(card.brief?'<p class="side-files-card-brief">'+esc(card.brief)+'</p>':'')+(words?'<p class="side-files-card-words">'+esc(words)+'</p>':'')
@@ -353,7 +353,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   cardBox.addEventListener('submit',async event=>{
     event.preventDefault();const form=event.target,card=cardBox.cardRecord;if(!card)return;
     const keywords=form.elements.keywords.value.split(/[,，、;；]/).map(word=>word.trim()).filter(Boolean);
-    const change={};if(form.elements.title.value.trim()!==card.title)change.title=form.elements.title.value.trim();if(form.elements.brief.value.trim()!==card.brief)change.brief=form.elements.brief.value.trim();if(keywords.join(globalThis.t.text('common.list.separator'))!==(card.keywords||[]).join(globalThis.t.text('common.list.separator')))change.keywords=keywords;
+    const change={};if(form.elements.title.value.trim()!==card.title)change.title=form.elements.title.value.trim();if(form.elements.brief.value.trim()!==card.brief)change.brief=form.elements.brief.value.trim();if(keywords.length!==(card.keywords||[]).length||keywords.some((word,i)=>word!==card.keywords[i]))change.keywords=keywords;
     if(!Object.keys(change).length){paintCard(card,false);return;}
     try{const next=await post('/api/knowledge/edit',{subject:card.subject,...change});if(cardBox.cardRecord===card)paintCard(next,false);}catch(error){if(cardBox.cardRecord===card&&form.isConnected)molisWorkRequest.show(form.querySelector('.side-files-card-actions'),error);}
   });

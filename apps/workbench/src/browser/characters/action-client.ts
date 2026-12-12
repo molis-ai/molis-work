@@ -37,10 +37,10 @@ function choicesOf(rows: ActionRow[], refs: ActionRef[]): Choice[] {
 function describeRefs(rows: ActionRow[], value: ActionRef[] | null | undefined): string {
   if (value == null) return globalThis.t.text("workbench.characters.actions-inherit-task");
   if (!value.length) return globalThis.t.text("workbench.characters.actions-none");
-  return value.map(ref => {
+  return globalThis.format.list.text(value.map(ref => {
     const row = rows.find(item => key(exact(item)) === key(ref));
     return (row?.action.title || ref.capability_id) + " · " + (row?.provider.title || ref.provider_id);
-  }).join(globalThis.t.text("common.list.separator"));
+  }));
 }
 
 /** The catalog keeps selected references visible while the person edits a Character. */

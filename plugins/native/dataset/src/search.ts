@@ -1,3 +1,4 @@
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { datasetDisplayTitle } from "./display-title.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionHandlerBinding, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -30,7 +31,7 @@ export function datasetCsv(dataset: DatasetRecord): string {
 function datasetSearchContent(dataset: DatasetRecord): string {
   const columns = [...dataset.columns].sort((a, b) => a.order - b.order);
   const rows = dataset.rows.map(row => columns.map(column => row.cells[column.id] ?? "").filter(Boolean).join(" | ")).filter(Boolean);
-  return [dataset.description, columns.length ? "列：" + columns.map(column => column.name).join("、") : "", ...rows].filter(Boolean).join("\n");
+  return [dataset.description, columns.length ? uiText.text("dataset.search.columns", { names: listArg(columns.map(column => column.name)) }) : "", ...rows].filter(Boolean).join("\n");
 }
 
 export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetStore) => T) => T): ActionHandlerBinding[] {

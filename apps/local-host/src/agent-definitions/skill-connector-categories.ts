@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
-import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeConnectorDirectory } from "../connectors/directory.js";
 import { listConnectorConnectionViews } from "../connectors/access.js";
 
@@ -50,7 +50,7 @@ export async function homeCategoryAccounts(home: string): Promise<CategoryAccoun
 /** Unavailable with the categories that have no account (ASC-38), or null when every declared category has one. */
 export function categoryAvailability(declared: readonly string[], accounts: CategoryAccounts): Extract<SkillAvailability, { available: false }> | null {
   const missing = declared.filter(category => !accounts.get(category)?.length);
-  return missing.length ? { available: false, reason: "connection_missing", detail: missing.join(", ") } : null;
+  return missing.length ? { available: false, reason: "connection_missing", detail: format.list.text(missing) } : null;
 }
 
 const name = (account: CategoryAccount) => account.account_label ? `${account.service_title} · ${account.account_label}` : account.service_title;

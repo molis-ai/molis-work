@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -178,7 +179,7 @@ async function mergeOutcome(context: GitReadContext, workspaceId: string, run: (
     const after = await readGitSummary(context, workspaceId).catch(() => null);
     if (after?.merging && after.conflicted.length) {
       // File names are data, listed as Git names them: the first eight, and "and more" past them.
-      return gitText(after.conflicted.length > 8 ? "git.host.conflicts-more" : "git.host.conflicts", { count: after.conflicted.length, files: after.conflicted.slice(0, 8).join(", ") });
+      return gitText(after.conflicted.length > 8 ? "git.host.conflicts-more" : "git.host.conflicts", { count: after.conflicted.length, files: listArg(after.conflicted.slice(0, 8)) });
     }
     throw uncertainGitResult(uncertainKey, { detail: errorText(error) }, error);
   }

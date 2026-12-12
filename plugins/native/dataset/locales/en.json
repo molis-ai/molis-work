@@ -97,6 +97,7 @@
     "dataset.list.failed-title": "Couldn’t load the list",
     "dataset.list.retry": "Retry",
     "dataset.list.size": "Columns: {columns} · Rows: {rows}",
+    "dataset.search.columns": "Columns: {names}",
     "dataset.more.aria": "More",
     "dataset.more.label": "More",
     "dataset.page.title": "Dataset",

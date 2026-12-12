@@ -1,4 +1,4 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundTask } from "../../rounds.js";
 import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
@@ -28,8 +28,8 @@ async function modelDraft(page: Page, id: string, run: RunView, fallback: string
   const { lifetime, refs } = page;
   try {
     const [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string?, string?];
-    const result = await api<{ message: string; truncated: boolean; rounds: readonly string[]; usage?: { input: number; output: number } }>(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id });
-    const rounds = result.rounds.join(uiText.text("coding.list.joiner")), tokens = result.usage ? format.number(result.usage.input + result.usage.output) : "";
+    const result = await api<{ message: string; truncated: boolean; rounds: readonly number[]; usage?: { input: number; output: number } }>(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id });
+    const rounds = listArg(result.rounds.map(String)), tokens = result.usage ? format.number(result.usage.input + result.usage.output) : "";
     return { draft: result.message, truncated: result.truncated, note: result.usage ? uiText.text("coding.commit.drafted-usage", { rounds, tokens }) : uiText.text("coding.commit.drafted", { rounds, tokens }), failed: false };
   } catch (error) {
     if (!lifetime.alive) return null;

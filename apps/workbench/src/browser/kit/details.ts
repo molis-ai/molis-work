@@ -3,7 +3,7 @@ import type { KitEntry, KitToolOrigin } from "@molis-ai/molis-work-contracts/pla
 import type { KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { renderNowBlock, renderPickRow, renderStateRows, renderUsage } from "@molis-ai/molis-work-design-system/capability-pack";
 import { dateArg, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, badge, button, esc, goTo, isReference, joined, KIND_GLYPH, KIND_WORD, readText, mark, note, section, serverParts, sourceTitle, statusLine, type Kit } from "./common.js";
+import { act, badge, button, esc, goTo, isReference, listArg, KIND_GLYPH, KIND_WORD, readText, mark, note, section, serverParts, sourceTitle, statusLine, type Kit } from "./common.js";
 import { entryMark, reasonWord } from "./states.js";
 
 // One entry of a pack, opened in the pack's place (README 「画面」): what it is and where it comes from, its state now and where it is
@@ -98,7 +98,7 @@ function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
     const clients = state.granted_to ?? [];
     rows.push({ name: readText("workbench.kit.server"), meaning: readText("workbench.kit.server-reachability"), mark: mark(readText("workbench.kit.runs-with-host"), "idle", "ready") });
     rows.push({ name: readText("workbench.kit.external-clients"), meaning: readText("workbench.kit.which-external-clients"), go: manage(entry, readText("workbench.capabilities.external-access")),
-      mark: clients.length ? mark(readText("workbench.kit.allowed-clients", { n: clients.length, list: joined(clients.map(client => client.title)) }), "idle", "ready") : mark(readText("workbench.kit.nobody-granted"), "quiet", "idle") });
+      mark: clients.length ? mark(readText("workbench.kit.allowed-clients", { n: clients.length, list: listArg(clients.map(client => client.title)) }), "idle", "ready") : mark(readText("workbench.kit.nobody-granted"), "quiet", "idle") });
   } else if (ref.part === "server") {
     const parts = serverParts(kit, pack, ref.server_id), open = parts.filter(part => part.kind === "mcp" && part.mcp.action_available).length;
     rows.push({ name: readText("workbench.kit.server"), meaning: readText("workbench.kit.server-reachability"), mark: entryMark(entry), go: manage(entry) });
@@ -122,7 +122,7 @@ export function promptSub(entry: KitEntry, reference = false): string {
 export function mcpSub(kit: Kit, pack: KitPack, entry: Of<"mcp">): string {
   if (entry.ref.part === "outbound") {
     const clients = entry.mcp.granted_to ?? [];
-    return clients.length ? readText("workbench.kit.allowed-clients", { n: clients.length, list: joined(clients.map(client => client.title)) }) : readText("workbench.kit.nobody-granted");
+    return clients.length ? readText("workbench.kit.allowed-clients", { n: clients.length, list: listArg(clients.map(client => client.title)) }) : readText("workbench.kit.nobody-granted");
   }
   if (entry.ref.part !== "server") return sourceTitle(entry);
   const parts = serverParts(kit, pack, entry.ref.server_id), open = parts.filter(part => part.kind === "mcp" && part.mcp.action_available).length;

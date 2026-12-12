@@ -1,5 +1,5 @@
 import type { UiProjectReviewPort, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "./decision-actions.js";
 import { elementOf, failureOf, messageOf } from "./dom.js";
@@ -709,8 +709,8 @@ function unmetReasonWords(reason: UnmetReason): string {
   const words = reason.words ?? "";
   switch (reason.code) {
     case "goals.event_closure.missing_agreement":
-      return globalThis.t.text("goals.unmet.missing-agreement", { parts: (reason.missing ?? []).map((part) => part === "outcome"
-        ? globalThis.t.text("goals.unmet.part.outcome") : globalThis.t.text("goals.unmet.part.requirement")).join(globalThis.t.text("common.list.separator")) });
+      return globalThis.t.text("goals.unmet.missing-agreement", { parts: listArg((reason.missing ?? []).map((part) => part === "outcome"
+        ? globalThis.t.text("goals.unmet.part.outcome") : globalThis.t.text("goals.unmet.part.requirement"))) });
     case "goals.event_closure.missing_result": return globalThis.t.text("goals.unmet.missing-result");
     case "goals.event_closure.requirement_rejected": return globalThis.t.text("goals.unmet.requirement-rejected", { statement: words });
     case "goals.event_closure.human_decision_required": return globalThis.t.text("goals.unmet.human-decision-required", { statement: words });

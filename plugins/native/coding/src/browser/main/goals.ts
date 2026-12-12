@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { codingGoalVersionLabel } from "../../goal-versions.js";
 import { el, errorMessage } from "../dom.js";
@@ -45,7 +45,7 @@ export function renderGoalPreview(page: Page) {
     region.append(el("strong", uiText.text("coding.goal.requirements")), list);
   }
   const missing = sections.filter(item => !item[1]).map(item => item[0]);
-  if (missing.length) region.append(el("p", uiText.text("coding.goal.missing-fields", { fields: missing.join(uiText.text("coding.list.joiner")) })));
+  if (missing.length) region.append(el("p", uiText.text("coding.goal.missing-fields", { fields: listArg(missing) })));
   const details = el("details");
   details.append(el("summary", uiText.text("coding.goal.fixed-context", { cursor: choice.snapshot.state.goal_event_cursor })), el("pre", choice.material.text));
   region.append(details);

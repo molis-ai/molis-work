@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantCardChoice, AssistantPreparedCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, AUTOMATION_OFFER_INTERVAL_MS, AUTOMATION_OFFER_LIMIT, automationAdoptionActions, type AutomationOfferResult, type AutomationReport,
   type AutomationSuggestion } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -27,7 +27,7 @@ type Subject = { actor: string; project: string; incarnation: string };
 /** Where a connection's hint was found, as the person reads it: the file and the declared hint (`package.json · @notionhq/client`). */
 function connectionWhy(row: AutomationSuggestion): string {
   const found = row.evidence.flatMap(entry => (entry.hints ?? []).map(hint => `${entry.path} · ${hint.hint}`));
-  return uiText.text("workbench.automation-adoption.connection-why", { where: found.slice(0, 2).join(uiText.text("common.list.separator")) || row.evidence[0]?.path || "" });
+  return uiText.text("workbench.automation-adoption.connection-why", { where: found.length ? listArg(found.slice(0, 2)) : row.evidence[0]?.path || "" });
 }
 
 function choiceOf(row: AutomationSuggestion): AssistantCardChoice {
@@ -35,7 +35,7 @@ function choiceOf(row: AutomationSuggestion): AssistantCardChoice {
     ? uiText.text("workbench.automation-adoption.skill-detail", { source: row.requirements.slice(0, 2).join(" · "), why: row.reason.slice(0, 160) })
     : connectionWhy(row);
   const review = row.next.kind === "skill" ? [description,
-    ...(row.requirements.length > 2 ? [uiText.text("workbench.automation-adoption.declared-tools", { tools: row.requirements.slice(2).join(uiText.text("common.list.separator")) })] : []),
+    ...(row.requirements.length > 2 ? [uiText.text("workbench.automation-adoption.declared-tools", { tools: listArg(row.requirements.slice(2)) })] : []),
     row.risk] : [description, row.effect, row.risk];
   return { value: row.id, label: row.title, description: review.join("　").slice(0, 300) };
 }

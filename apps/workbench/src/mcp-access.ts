@@ -1,4 +1,4 @@
-import { type MwTone, renderListToolbar, renderObjectRow, renderQuestionList, renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, type MwTone, renderListToolbar, renderObjectRow, renderQuestionList, renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 type Primitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml">;
 
@@ -44,7 +44,7 @@ export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "que
       action: `${row.can_enable ? action(true, "workbench.mcp-access.authorize-capability") : ""}${row.can_revoke ? action(false, "workbench.mcp-access.revoke-access") : ""}` || undefined,
       body: renderQuestionList({ rows: [
         { question: uiText.text("workbench.mcp-access.provider"), answer: `${e(row.provider_title)} · ${uiText(row.kind === "query" ? "workbench.mcp-access.query" : row.kind === "judgment" ? "workbench.mcp-access.evaluation" : "workbench.mcp-access.action")} <code>${e(row.provider_id)}</code>` },
-        { question: uiText.text("workbench.mcp-access.required-permissions"), answer: e(row.permissions.join(", ") || uiText.text("workbench.mcp-access.no-additional-permissions")) },
+        { question: uiText.text("workbench.mcp-access.required-permissions"), answer: format.list(row.permissions) || uiText("workbench.mcp-access.no-additional-permissions") },
         { question: uiText.text("workbench.mcp-access.capabilities"), answer: `<code>${e(row.capability_id)}</code>` },
       ] }),
     })}</article>`;

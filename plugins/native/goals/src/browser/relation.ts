@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { relationWordKey } from "../relation-words.js";
 import { enabledControls, failureOf, named, selectedOption } from "./dom.js";
@@ -44,7 +45,7 @@ export function relationClient(host: RelationHost) {
     if (dependencyPreview) {
       const names = dependencies.map((input) => globalThis.t.text("common.punctuation.quoted", { value: input.dataset.goalName || input.value }));
       dependencyPreview.textContent = names.length
-        ? globalThis.t.text("goals.relation-client.preview-new-goal-depends-names-new-goal-cannot", { names: names.join(globalThis.t.text("common.list.separator")) })
+        ? globalThis.t.text("goals.relation-client.preview-new-goal-depends-names-new-goal-cannot", { names: listArg(names) })
         : globalThis.t.text("goals.relation-client.preview-there-no-execution-prerequisite-goal-can-move");
     }
   };

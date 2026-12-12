@@ -592,7 +592,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         client.value = (answer.clients || []).some(item => item.id === last) ? last : "";
         grants = answer.entries || [];
         const failed = (answer.owners || []).filter(item => item.state === "failed");
-        if (failed.length) { banner.textContent = text(failed.length === answer.owners.length ? "failed" : "partial", { owners: failed.map(item => text(item.owner)).join(text("separator")) }); banner.hidden = false; }
+        if (failed.length) { banner.textContent = failed.length === answer.owners.length ? ui("workbench.authorization.failed") : ui("workbench.authorization.partial", { owners: globalThis.listArg(failed.map(item => text(item.owner))) }); banner.hidden = false; }
       } else {
         grants = [];
         problem(banner, authRes.reason);

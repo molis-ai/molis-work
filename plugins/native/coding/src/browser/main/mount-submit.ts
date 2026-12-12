@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { commandsClient } from "../commands.js";
 import { errorMessage } from "../dom.js";
 import { codingCommands } from "./commands.js";
@@ -35,7 +35,7 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
     const result = await api<{ priority: boolean; notified: string[]; paths: string[] }>(page, sessionPath(id) + "/priority", "POST", { on });
     renderPriority(page, id, result.priority);
     status(page, !on ? uiText.text("coding.priority.cleared") : result.notified.length
-      ? uiText.text("coding.priority.notified", { sessions: result.notified.map(title => uiText.text("coding.quote", { title })).join(uiText.text("coding.list.joiner")), paths: result.paths.join(uiText.text("coding.list.joiner")) }) : uiText.text("coding.priority.no-one"));
+      ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one"));
     await refreshState(page);
   } catch (error) {
     status(page, errorMessage(error), true);

@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoBatch, TodoCandidate, TodoMaterialFailure } from "../contract.js";
 import { make } from "./dom.js";
 import { actionFor, applyLabel, choiceFor } from "./review-choices.js";
@@ -21,12 +22,12 @@ function existingText(page: TodoPage, candidate: TodoCandidate): string {
   const existing = candidate.existing;
   if (!existing) return "";
   const names = fieldNames();
-  const changes = Object.entries(existing.changes).map(([field, value]) => `${names[field as FieldName]} ${fieldValue(page, field, value)}`).join(uiText.text("common.punctuation.clause-separator"));
+  const changes = Object.entries(existing.changes).map(([field, value]) => `${names[field as FieldName]} ${fieldValue(page, field, value)}`);
   if (existing.relation === "same") return uiText.text("todo.review.existing-same", { title: existing.title });
-  if (existing.relation === "update") return uiText.text("todo.review.existing-update", { title: existing.title, changes });
+  if (existing.relation === "update") return uiText.text("todo.review.existing-update", { title: existing.title, changes: listArg(changes) });
   if (existing.relation === "conflict") return uiText.text("todo.review.existing-conflict", { title: existing.title });
   if (existing.relation === "maybe_done") return uiText.text("todo.review.existing-maybe-done", { title: existing.title }) + (existing.reason ? uiText.text("common.punctuation.label-separator") + existing.reason : "");
-  return uiText.text("todo.review.existing-reopen", { title: existing.title }) + (changes ? uiText.text("common.punctuation.label-separator") + changes : "");
+  return changes.length ? uiText.text("todo.review.existing-reopen-changes", { title: existing.title, changes: listArg(changes) }) : uiText.text("todo.review.existing-reopen", { title: existing.title });
 }
 
 function editorField(candidate: TodoCandidate, label: string, field: string, type: string, value: string): HTMLElement {
@@ -111,7 +112,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
     quote.append(make("small", "", ` — ${material ? material.title : uiText.text("todo.source.material")}`));
     body.append(quote);
   }
-  if (candidate.uncertain.length) body.append(make("p", "todo-candidate-uncertain", uiText.text("todo.review.uncertain") + candidate.uncertain.join(uiText.text("common.punctuation.semicolon"))));
+  if (candidate.uncertain.length) body.append(make("p", "todo-candidate-uncertain", uiText.text("todo.review.uncertain", { items: listArg(candidate.uncertain) })));
   if (choice.editing && !candidate.decision) body.append(renderEditor(candidate, choice, due, planned));
   const actions = make("div", "todo-candidate-actions");
   if (candidate.decision) actions.append(make("span", `mw-status mw-status--${candidate.decision.action === "ignored" ? "quiet" : "done"}`, decidedAs[candidate.decision.action]));
@@ -150,8 +151,8 @@ export function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElemen
   for (const reply of batch.raw_replies ?? []) {
     const raw = make("details", "todo-batch-raw");
     raw.dataset.todoRawReply = "";
-    const titles = reply.materials.map((index) => batch.materials[index - 1]?.title ?? "").filter(Boolean).join(uiText.text("common.punctuation.clause-separator"));
-    raw.append(make("summary", "", uiText.text("todo.review.raw-reply", { materials: titles })), make("pre", "", reply.text));
+    const titles = reply.materials.map((index) => batch.materials[index - 1]?.title ?? "").filter(Boolean);
+    raw.append(make("summary", "", uiText.text("todo.review.raw-reply", { materials: listArg(titles) })), make("pre", "", reply.text));
     section.append(raw);
   }
   for (const candidate of batch.candidates) section.append(renderCandidate(page, batch, candidate));

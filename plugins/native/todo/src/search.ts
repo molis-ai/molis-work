@@ -1,3 +1,4 @@
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerPickInput, type ComposerPickItem, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
@@ -29,8 +30,8 @@ export const todoSearchActions = {
 
 const STATUS: Record<TodoItem["status"], string> = { open: "待处理", doing: "进行中", waiting: "等待他人", done: "已完成", cancelled: "已取消" };
 // The fields the person changed, named as the todo page names them; readers never see the stored field names.
-const FIELD: Record<TodoEditableField, string> = { title: "要做什么", notes: "说明", due_date: "截止日期", due_time: "截止时间", planned_date: "计划处理日期",
-  remind_at: "提醒时间", important: "重要", waiting: "在等谁" };
+const FIELD: Record<TodoEditableField, string> = { title: "todo.field.what", notes: "todo.field.notes", due_date: "todo.field.due-date", due_time: "todo.field.due-time", planned_date: "todo.field.planned-date-long",
+  remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting-who" };
 
 /** The facts a reader (search, the Assistant) needs, in plain words; the owner's revision says when it changed. */
 export function todoText(item: TodoItem): string {
@@ -44,7 +45,7 @@ export function todoText(item: TodoItem): string {
     item.notes ? `说明：\n${item.notes}` : "",
     ...item.sources.map(source => `来源：${source.title}${source.reason ? `（${source.reason}）` : ""}${source.excerpt ? `\n  依据：${source.excerpt}` : ""}`),
     ...item.links.map(link => `关联：${link.title}${link.relation ? `（${link.relation}）` : link.outcome === "draft" ? "（草稿）" : link.outcome === "done" ? "（已完成的动作）" : ""}`),
-    item.edited_fields.length ? `你手动改过：${item.edited_fields.map(field => FIELD[field] ?? field).join("、")}` : "",
+    item.edited_fields.length ? uiText.text("todo.search.edited-fields", { fields: listArg(item.edited_fields.map(field => uiText.text(FIELD[field]))) }) : "",
   ];
   return lines.filter(Boolean).join("\n");
 }

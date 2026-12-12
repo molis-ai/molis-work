@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingGoalVersionLabel } from "../../goal-versions.js";
 import { el, errorMessage } from "../dom.js";
 import { draftKey } from "./helpers.js";
@@ -36,7 +36,7 @@ function drawCurrentGoal(_page: Page, add: (tag: "h3" | "p", text: string) => vo
   const lists: [keyof ProgressGoal, string][] = [["in_scope", uiText.text("coding.goal.scope")], ["out_of_scope", uiText.text("coding.goal.not-doing")], ["constraints", uiText.text("coding.goal.constraints")], ["required_inputs", uiText.text("coding.goal.inputs")], ["promised_outputs", uiText.text("coding.goal.expected")]];
   for (const [key, label] of lists) {
     const items = goal[key];
-    if (Array.isArray(items) && items.length) add("p", uiText.text("coding.goal.field", { label, value: items.join(uiText.text("coding.list.semicolon")) }));
+    if (Array.isArray(items) && items.length) add("p", uiText.text("coding.goal.field", { label, value: listArg(items) }));
   }
   for (const item of goal.acceptance_criteria) {
     add("p", uiText.text("coding.goal.field", { label: uiText.text("coding.goal.acceptance"), value: uiText.text("coding.goal.criterion", { statement: item.statement, pass: item.pass_condition, method: item.decision_method }) }));

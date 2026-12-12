@@ -196,7 +196,7 @@ export function renderGapsTab(S: WorkRecordsState): string {
     if (k) set.add(k.name);
   }
   const okBody = okByOwner.size
-    ? `<ul class="mw-items">${[...okByOwner.entries()].map(([owner, kset]) => itemHtml(markHtml("check"), owner, [...kset].join(readText("common.list.separator")), "")).join("")}</ul>`
+    ? `<ul class="mw-items">${[...okByOwner.entries()].map(([owner, kset]) => itemHtml(markHtml("check"), owner, globalThis.format.list.text([...kset]), "")).join("")}</ul>`
     : `<p class="wr-sub">${esc(readText("workbench.settings-work-records.empty-group"))}</p>`;
 
   const naEntries = entries.filter((e) => e.state === "not_applicable" || e.state === "by_rule");

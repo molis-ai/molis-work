@@ -135,7 +135,6 @@
     "git.index.preparing": "正在准备固定版本审查，暂存区还没有更新…",
     "git.index.review": "请核对下方操作审查；批准并执行成功后，暂存区才会更新。",
     "git.list.back": "返回改动列表",
-    "git.list.joiner": "、",
     "git.list.more-changes": "查看更多改动",
     "git.list.reading": "正在读取 Git…",
     "git.list.reading-workspace": "正在读取 Git 工作区…",

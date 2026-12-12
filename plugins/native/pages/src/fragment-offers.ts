@@ -1,3 +1,4 @@
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readPagesText as localized } from "./ui-text-safe.js";
 
@@ -92,25 +93,10 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
     }));
 }
 
-function formatTargetNames(targets: FragmentOffersInput["fragment"]["targets"], untitled: string): string {
-  const parts = targets.map(target => {
-    const title = target.ref?.title ?? untitled;
-    return localized("pages.offer.item-name", `「${title}」`, { title });
-  });
-  return parts.every(part => part.startsWith("「"))
-    ? parts.join("")
-    : parts.join(localized("common.list.separator", "、"));
-}
-
 function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"]["targets"]): string {
   const untitled = localized("pages.doc.untitled", "无标题");
-  const names = formatTargetNames(targets, untitled);
-  const fallback = offerId === "synthesize"
-    ? `用 ${targets.length} 篇文档${names}合成一篇新文档，原文不变`
-    : `并排比较 ${targets.length} 篇文档${names}的相同点、不同点和冲突`;
-  return offerId === "synthesize"
-    ? localized("pages.offer.synthesize-summary", fallback, { count: targets.length, names })
-    : localized("pages.offer.compare-summary", fallback, { count: targets.length, names });
+  const names = listArg(targets.map(target => uiText.text("pages.offer.item-name", { title: target.ref?.title ?? untitled })));
+  return uiText.text(offerId === "synthesize" ? "pages.offer.synthesize-summary" : "pages.offer.compare-summary", { count: targets.length, names });
 }
 
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
@@ -122,7 +108,7 @@ function synthesizeInput(input: FragmentOffersInput): unknown {
   }));
   const titles = inputs.map(item => item.title).filter(Boolean);
   const title = titles.length
-    ? localized("pages.offer.synthesize-title", `综合：${titles.slice(0, 3).join(" · ")}`, { titles: titles.slice(0, 3).join(" · ") })
+    ? uiText.text("pages.offer.synthesize-title", { titles: listArg(titles.slice(0, 3)) })
     : localized("pages.offer.synthesize-untitled", "综合文稿");
   return { request_id: input.request_id, request_hash: input.request_id, inputs, title,
     instructions: localized("pages.offer.synthesize-instructions", "提炼这些材料的共同结论、分歧和可执行建议，写成一篇结构清楚的新文档；引用时注明出自哪份材料。") };

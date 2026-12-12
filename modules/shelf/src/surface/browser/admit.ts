@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBar } from "./bar.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bufferToBase64 } from "./dom.js";
@@ -67,7 +68,7 @@ export async function admitFiles(page: ShelfPage, files: readonly File[]): Promi
     if (lastId) applySnapshot(page, page.snapshot, lastId);
   }
   if (!refused.length) return;
-  const list = refused.map((entry) => uiText.text("shelf.admit.file-reason", { name: entry.file.name, reason: entry.reason })).join(uiText.text("common.list.separator"));
+  const list = listArg(refused.map((entry) => uiText.text("shelf.admit.file-reason", { name: entry.file.name, reason: entry.reason })));
   throw Object.assign(new Error(uiText.text("shelf.admit.done-added-count-could-not", { done: added, count: refused.length, list })), { retryFiles: refused.map((entry) => entry.file) });
 }
 

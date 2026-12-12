@@ -18,10 +18,10 @@ import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openWork, readWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
-const SURFACE = "schedule";
+const SURFACE = builtinPluginUuid("schedule");
 /** Every Schedule document, and Shelf's side view (DRT-25's side cell), keeps the host it was given, so the test can call `host.returns` in it. */
 const CATCH_HOST = `window.molisWorkbenchPluginFactories=new Proxy({}, {
-  set(target,key,value){target[key]=[${JSON.stringify(SURFACE)},"shelf"].includes(key)?host=>{window.pageHost=host;return value(host)}:value;return true}
+  set(target,key,value){target[key]=[${JSON.stringify(SURFACE)},${JSON.stringify(SHELF_PLUGIN_ID)}].includes(key)?host=>{window.pageHost=host;return value(host)}:value;return true}
 });`;
 const SHELF_TAB = `plugin:${SHELF_PLUGIN_ID}/side`;
 const CARRY = { draft_key: "composer:task-1", step: "send" };
@@ -347,7 +347,7 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   };
   const own = await browser.evaluate<string>(`document.querySelector('#side-panel iframe[data-pane-owner="side"]').dataset.paneOwner`);
   const asked = (paneId: string) => ({ type: "workbench-open-settings", paneId, href: "/settings/models", need: { kind: "setup", authorization_id: "a-1" },
-    from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: "4bf2ba62-9fbf-4992-afb8-a439d8224336", surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
+    from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: SURFACE, surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
   // Neither the outer document itself nor a forged iframe[data-pane-owner] outside #side-panel may open settings.
   // Flush both postMessages behind a FIFO sentinel message + animation frame before removing the forged frame.
   await browser.evaluate(`new Promise(resolve => {

@@ -558,7 +558,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: { version_uuid: text.version_uuid }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(continued.status, 201, await continued.clone().text());
   const result = await continued.json() as { open: { surface: string; id: string; title: string } };
-  assert.deepEqual([result.open.surface, result.open.title], ["pages", "接着写"]);
+  assert.deepEqual([result.open.surface, result.open.title], [PAGES_PLUGIN_ID, "接着写"]);
   // Read in the project's own Pages library (batch 107): this single-database server serves no project's plugin routes by name.
   const library = openSqliteConnection(partitionLibraryFile(directory, projectId, PAGES_PLUGIN_ID), { readonly: true });
   try {

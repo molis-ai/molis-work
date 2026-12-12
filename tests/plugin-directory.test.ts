@@ -189,7 +189,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
   const platform = createPluginPlatform({ db: store.db, project_id: DEMO_PROJECT_ID, actor_id: "tester", actions: pluginActions(store, DEMO_PROJECT_ID),
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const builtin = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "pages")!;
+  const builtin = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("pages"))!;
   const pluginId = builtin.manifest.plugin_uuid;
   const station = startingStation("publisher-notes", "Other note", { title: "Start other publisher", hint: "Keep this publisher's surface" });
   const definition: PluginDefinition = {
@@ -210,23 +210,13 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     assert.deepEqual(running, [], "a rejected publisher cannot supply any view or creation action");
     const directory = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
     const rail = railEntries([pluginId], directory).filter(entry => entry.id === pluginId);
-    assert.deepEqual(rail.map(entry => [entry.surface, entry.chosen]), [[builtin.project_plugin_id, true]]);
+    assert.deepEqual(rail.map(entry => [entry.surface, entry.chosen]), [[pluginId, true]]);
     assert.equal(creatableKinds([pluginId], directory).some(entry => entry.station === "publisher-notes"), false);
   } finally {
     await platform.closeCoordination();
     for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
     store.close(); rmSync(folder, { recursive: true, force: true });
   }
-});
-
-test("RAC-605-KEY-02 a second surface key cannot place another plugin under an existing UUID", () => {
-  const owner = installed("alpha", { group: "make" });
-  const second = { ...owner, id: "other-path", name: "Other publisher", chosen: true };
-  const directory = pluginDirectoryFor([owner, second]);
-  assert.deepEqual(directory.map(entry => entry.plugin_id), [owner.plugin_id]);
-  const placed = (enabled: string[]) => railEntries(enabled, directory).filter(item => item.id === owner.plugin_id);
-  assert.deepEqual(placed([owner.plugin_id]).map(item => item.surface), [owner.plugin_id]);
-  assert.deepEqual(placed([second.id]), []);
 });
 
 test("RAC-605-KEY-03 only a sanitized Runtime entry overrides its matching market key", () => {

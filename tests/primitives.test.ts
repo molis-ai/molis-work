@@ -161,7 +161,7 @@ test("directory rows show status marks on compact and meta densities", () => {
 
 test("directory add can sit above the list", () => {
   const html = renderDirectoryPanel({
-    pluginId: "feed",
+    pluginId: builtinPluginUuid("feed"),
     listLabel: "拉取任务",
     listRole: "none",
     body: `<button data-feed-task="all">全部</button>`,
@@ -170,7 +170,7 @@ test("directory add can sit above the list", () => {
   });
   assert.ok(html.indexOf("data-feed-add-toggle") < html.indexOf('data-feed-task="all"'));
   const defaultHtml = renderDirectoryPanel({
-    pluginId: "inbox",
+    pluginId: builtinPluginUuid("inbox"),
     listLabel: "收件",
     listRole: "none",
     body: `<button data-entry>entry</button>`,
@@ -381,7 +381,7 @@ test("plugin rail reuses the segmented thumb and stages share the one arrival", 
 
 
 test("embedded directory panels keep the component structure without joining host navigation", () => {
-  const html = renderDirectoryPanel({ pluginId: "coding", embedded: true, label: "会话", listLabel: "会话", body: "" });
+  const html = renderDirectoryPanel({ pluginId: builtinPluginUuid("coding"), embedded: true, label: "会话", listLabel: "会话", body: "" });
   assert.match(html, /data-slot="directory"/);
   assert.match(html, /mw-dir__label/);
   assert.doesNotMatch(html, /data-directory-panel=/);

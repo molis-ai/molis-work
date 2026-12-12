@@ -75,7 +75,7 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     assert.match(noticeText(merged[0]!, "en"), /There is 1 more item\./u);
 
     // What the Assistant produced itself is not news to it.
-    service.outcomes.recordResult(work, { capability_id: "fixture.item.create", operation: "command", provider: { kind: "plugin", provider_id: "feed", title: "Feed" },
+    service.outcomes.recordResult(work, { capability_id: "fixture.item.create", operation: "command", provider: { kind: "plugin", provider_id: builtinPluginUuid("feed"), title: "Feed" },
       action: { ...itemReader.action, kind: "operation", effect: "local_write" }, availability: { available: true } }, {}, { id: "e", revision: "1" }, false);
     feed.push(item("e", "助理自己写的 Q4 摘要", "2026-09-29T09:16:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:20:00.000Z");
@@ -84,11 +84,11 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     // Settling the merged notice settles all of that work's; a rule can keep new material quiet.
     assert.equal(service.notices.settleNotices({ notice_id: merged[0]!.notice_id }, "seen"), 2);
     assert.deepEqual(service.notices.notices(null), []);
-    service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "写文档时不要提醒" });
+    service.followUps.saveRule({ kind: "quiet", surfaces: [builtinPluginUuid("pages")], except: [], label: "写文档时不要提醒" });
     feed.push(item("f", "Q4 客户反馈", "2026-09-29T09:21:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:25:00.000Z");
     await service.notices.scanNewMaterial();
-    assert.equal(service.notices.notices("pages")[0]!.held?.label, "写文档时不要提醒");
+    assert.equal(service.notices.notices(builtinPluginUuid("pages"))[0]!.held?.label, "写文档时不要提醒");
 
     // A work idle for more than a week is not watched; the Host being away for long does not replay the backlog.
     clock = new Date("2026-10-07T09:30:00.000Z");

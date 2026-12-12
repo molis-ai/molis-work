@@ -136,14 +136,15 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries], "满意")), [], "reader-provided text needs the reader grant");
 
     // A plugin nobody told the Host about joins by declaring the protocol, through the real Plugin Runtime.
-    const entries = defineSearchEntriesAction("newcomer.search.entries", [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
+    const NEWCOMER_PLUGIN_ID = "edf5cad6-1693-4d6a-94d9-f99d769ed01c";
+    const entries = defineSearchEntriesAction("newcomer.search.entries", [{ kind: "newcomer-note", title: "新插件笔记", surface: NEWCOMER_PLUGIN_ID }], "新插件笔记", ["newcomer:read"]);
     const reader = defineSubjectContextAction("newcomer.subject.read", "newcomer-note", "新插件笔记", ["newcomer:read"]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", name: "新插件",
+    const plugin = definePlugin({ manifest: { plugin_uuid: NEWCOMER_PLUGIN_ID, name: "新插件",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { actions: [
         { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", summary: "",
-          updated_at: null, content: "context", open: { surface: "newcomer", id: "n1" } }]) },
+          updated_at: null, content: "context", open: { surface: NEWCOMER_PLUGIN_ID, id: "n1" } }]) },
         { ...reader, handle: () => subjectContext({ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", content: "插件自己的正文里有鲸鱼" }) },
       ] }; } });
     // The partition's own runtime instance (batch 109 / SLIM-05): what this Runtime saves is what the project's readers, the person's
@@ -156,7 +157,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     await runtime.start(installId);
     const newcomer = await search(refA, "鲸鱼");
     assert.deepEqual(newcomer.hits.map(item => item.title), ["新来的笔记"]);
-    assert.deepEqual(newcomer.hits[0]!.open, { surface: "newcomer", id: "n1" });
+    assert.deepEqual(newcomer.hits[0]!.open, { surface: NEWCOMER_PLUGIN_ID, id: "n1" });
     await runtime.stop(installId);
     assert.deepEqual(ids(await search(refA, "鲸鱼")), [], "a stopped plugin leaves nothing searchable");
 

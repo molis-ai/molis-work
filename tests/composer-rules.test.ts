@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -117,7 +118,7 @@ test("ARF-6 the Workbench sweeps past 500 live drafts, including framed drafts",
   const { readFileSync } = await import("node:fs");
   const bundle = readFileSync(new URL("../packages/design-system/dist/composer-sweep-client.js", import.meta.url), "utf8");
   const keys = Array.from({ length: 500 }, (_, i) => composerDraftKey({ project: "kept", install: "todo", entry: "main", conversation: String(i) }));
-  const gone = "molis-plugin-page:h:todo:gone:" + composerDraftKey({ project: "gone", install: "todo", entry: "main", conversation: "last" });
+  const gone = `molis-plugin-page:h:${builtinPluginUuid("todo")}:gone:` + composerDraftKey({ project: "gone", install: "todo", entry: "main", conversation: "last" });
   keys.push(gone);
   const calls: number[] = [], removed: string[] = [], page = {};
   const swept = Promise.withResolvers<void>();

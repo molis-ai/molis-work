@@ -9,7 +9,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { PagesGenerationRecord, PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createInboxActionHandlers, inboxActions, INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, type InboxActionEntry, type InboxPagesInput } from "@molis-ai/molis-work-plugin-inbox";
-import { createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_PLUGIN_ID, createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "@molis-ai/molis-work-plugin-inbox";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, preparePagesImport, PAGES_ACTIONS } from "@molis-ai/molis-work-plugin-pages";
 import { createFeedInboxHandlers, feedInboxActions } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -54,7 +54,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const prompts: string[] = [];
   const entry: InboxActionEntry = { entry_id: "entry", entry_key: attentionEntryKey({ owner_plugin_uuid: feedId, entry_id: "entry" }), owner_plugin_uuid: feedId, project_id: "board", subject_type: "feed_item", subject_id: "item",
     reason: "manual", status: "open", revision: 1, incarnation: "incarnation-1", detail: {}, created_at: "2026-09-26T00:00:00Z", updated_at: "2026-09-26T00:00:00Z", completed_at: null };
-  const material: PagesInputSnapshot = { entry_id: entry.entry_key, item_id: "item", revision: 3, title: "原观察", body: "仅为作者自述，效果尚未复现。",
+  const material: PagesInputSnapshot = { entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: entry.entry_key, item_id: "item", revision: 3, title: "原观察", body: "仅为作者自述，效果尚未复现。",
     url: "https://example.com/observation", source_label: "来源", captured_at: "initial", provenance: [{ scope: "summary" }] };
   let beforeRequest = async (guard?: () => Promise<void>) => { await guard?.(); };
   let beforeRead = async () => {};
@@ -256,7 +256,7 @@ test("113-6 a committed Pages failure refreshes its materials and the retry refr
 // Decision 91: the plugin text model has no size limit of its own, so Pages takes every material whole, sends it whole and keeps it whole
 // in the document. The one real limit is what one document can hold (MAX_BODY_CHARS, 1,500,000): materials past it are refused, with the
 // reason, before the request is taken or the model is asked.
-const material = (body: string) => ({ entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1", body, url: null,
+const material = (body: string) => ({ entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1", body, url: null,
   source_label: "来源", captured_at: "initial", provenance: [] });
 const generationInput = (g: number, inputs: ReturnType<typeof material>[]) => ({ request_id: `rac-${g}`, request_hash: `rac-${g}`,
   title: "材料整理", instructions: "按要求整理。", inputs });

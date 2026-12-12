@@ -76,12 +76,12 @@ test("host-08 / 2c-5: a registration keeps only its Manifest and factory; everyt
   const keys = contractKeys(tree());
   assert.deepEqual(keys.problems, []);
   assert.deepEqual([...keys.top!].sort(), ["create", "factory_export", "manifest", "package_name"]);
-  for (const key of ["project_plugin_id", "project_runtime", "workbench", "sync", "stylesheet", "clientFactory"]) {
-    const snippet = key === "project_plugin_id" ? '  project_plugin_id: "feed",' : `  ${key}: {},`;
+  for (const key of ["project_runtime", "workbench", "sync", "stylesheet", "clientFactory"]) {
+    const snippet = `  ${key}: {},`;
     assert.match(problems(feed("  manifest: feedManifest,", `${snippet}\n  manifest: feedManifest,`)), new RegExp(`has key "${key}", which PluginRegistration does not declare`), key);
   }
   assert.match(problems(feed('  package_name: "@molis-ai/molis-work-plugin-feed",', '  package_name: "@molis-ai/molis-work-plugin-inbox",')), /must give "package_name" as its own package name, "@molis-ai\/molis-work-plugin-feed"/);
-  assert.match(problems(feed("  order: 5,", '  order: 5, project_plugin_id: "extra",')), /has workbench key "project_plugin_id"/);
+  assert.match(problems(feed("  order: 5,", '  order: 5, manifest: feedManifest,')), /has workbench key "manifest"/);
 });
 
 test("W5-02-REG-02: --check fails on a catalog that is stale or edited by hand", () => {

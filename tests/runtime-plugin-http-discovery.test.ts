@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // RAC-23: both Host routes close on cancellation or instance invalidation, before late effects.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -369,15 +368,15 @@ test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and 
 
 test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running instance's; a stopped one shows the unavailable shell, never the catalog's", { timeout: 60_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);
-  const one = await project("Project stage has one Runtime owner", [builtinPluginUuid("form")]);
-  const formUnavailable = /data-work-surface="form"[^>]*\bdata-project-plugin-unavailable\b/u;
+  const one = await project("Project stage has one Runtime owner", [FORM_PLUGIN_ID]);
+  const formUnavailable = new RegExp(String.raw`data-work-surface="${FORM_PLUGIN_ID}"[^>]*\bdata-project-plugin-unavailable\b`, "u");
   const page = async (locale = "zh") => {
     const response = await request(`/projects/${one.project_id}`, { headers: { cookie: `molis_work_locale=${locale}` } });
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.equal([...html.matchAll(/data-work-surface="form"/gu)].length, 1, "Form has one stage");
-    const stage = pluginDocuments(html).find(document => /data-work-surface="form"/u.test(document))
-      ?? html.match(/<section\b[^>]*data-work-surface="form"[^>]*data-project-plugin-unavailable[^>]*>[\s\S]*?<\/section>/u)?.[0];
+    assert.equal([...html.matchAll(new RegExp(String.raw`data-work-surface="${FORM_PLUGIN_ID}"`, "gu"))].length, 1, "Form has one stage");
+    const stage = pluginDocuments(html).find(document => new RegExp(String.raw`data-work-surface="${FORM_PLUGIN_ID}"`, "u").test(document))
+      ?? html.match(new RegExp(String.raw`<section\b[^>]*data-work-surface="${FORM_PLUGIN_ID}"[^>]*data-project-plugin-unavailable[^>]*>[\s\S]*?<\/section>`, "u"))?.[0];
     assert.ok(stage, "the actual project Form stage is present");
     return stage;
   };
@@ -436,7 +435,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
 
 test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder says why and offers to start it again; one switched off, blocked, stopped or uninstalled gets no button", { timeout: 90_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);
-  const one = await project("Project placeholder restart", [builtinPluginUuid("form")]);
+  const one = await project("Project placeholder restart", [FORM_PLUGIN_ID]);
   await request(`/projects/${one.project_id}`); // opening the project page starts its plugin platform
   const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, FORM_PLUGIN_ID));
   assert.ok(platform);
@@ -619,8 +618,8 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   if (!browser) return;
   const { localHost, projectId, databasePath, origin, command, sessionId, navigate, reloadPage } = browser;
   assert.ok(localHost && projectId);
-  const frame = await pluginFrameBrowser(t, browser, "form");
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=form` }, sessionId));
+  const frame = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}` }, sessionId));
   // loadList writes this link after the real list response; aria-busy is only set by a later user command.
   const loaded = "document.querySelector('[data-form-new]') && document.querySelector('[data-form-ai-reason] a[href=\"/settings/models\"]')";
   await frame.waitFor(loaded);
@@ -644,9 +643,9 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   await platform.runtime.stop(platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!);
   await reloadPage();
   await browser.waitFor("(()=>{const alert=document.querySelector('[data-project-plugin-unavailable] [role=alert]');return alert?.checkVisibility() && alert.textContent.includes('插件没有在运行')})()");
-  assert.equal(await browser.evaluate("document.querySelectorAll('[data-form-new], iframe[data-plugin-frame=form], [data-work-surface=form][data-deferred-surface]').length"), 0,
+  assert.equal(await browser.evaluate(`document.querySelectorAll('[data-form-new], iframe[data-plugin-frame="${FORM_PLUGIN_ID}"], [data-work-surface="${FORM_PLUGIN_ID}"][data-deferred-surface]').length`), 0,
     "the Host's visible placeholder neither mounts nor executes the stopped Form client");
-  assert.equal(await browser.evaluate("document.querySelectorAll('[data-work-surface=form]').length"), 1);
+  assert.equal(await browser.evaluate(`document.querySelectorAll('[data-work-surface="${FORM_PLUGIN_ID}"]').length`), 1);
   assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "running");
   await reloadPage();
   await frame.waitFor(loaded);

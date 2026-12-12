@@ -16,6 +16,8 @@ import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
+const PAGES_PLUGIN_ID = builtinPluginUuid("pages");
+const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
 const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install",
   entry_key: "task:t1", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: builtinPluginUuid("todo"), id: "t1" }, ...over });
 
@@ -30,12 +32,12 @@ test("a rule holds notices by its kind: one with no words is named by kind, and 
   // Made from the settings form: no words at all, still a pause everywhere until its end.
   const [pause] = service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], until: "2026-09-29T10:00:00Z" });
   assert.equal(pause!.label, undefined);
-  assert.deepEqual([held("pages"), held("goals")], [{ kind: "pause", label: undefined }, { kind: "pause", label: undefined }]);
+  assert.deepEqual([held(PAGES_PLUGIN_ID), held(GOALS_PLUGIN_ID)], [{ kind: "pause", label: undefined }, { kind: "pause", label: undefined }]);
   service.followUps.removeRule(pause!.rule_id);
   // A quiet rule for one page whose words happen to read like a pause: it is a quiet rule, and holds nothing elsewhere.
-  service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "  rule:pause  " });
-  assert.deepEqual(held("pages"), { kind: "quiet", label: "rule:pause" });
-  assert.equal(service.notices.notices("goals")[0]!.held, undefined);
+  service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: [], label: "  rule:pause  " });
+  assert.deepEqual(held(PAGES_PLUGIN_ID), { kind: "quiet", label: "rule:pause" });
+  assert.equal(service.notices.notices(GOALS_PLUGIN_ID)[0]!.held, undefined);
 });
 
 // Batch 108: the Host no longer asks the plugins for reminders each minute. A reminder time in a partition's overview table (or an entry
@@ -46,19 +48,19 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   assert.equal(service.followUps.tellReminder(reminder({})), true);
-  let notices = service.notices.notices("pages");
+  let notices = service.notices.notices(PAGES_PLUGIN_ID);
   assert.deepEqual(notices.map(notice => [notice.kind, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "提醒（待办 · 17:03）：给王总回电话", { surface: builtinPluginUuid("todo"), id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
   // Told once, however often the same occurrence is handed over (a wake retried after a failure, say).
   assert.equal(service.followUps.tellReminder(reminder({})), false);
-  assert.equal(service.notices.notices("pages").length, 1);
+  assert.equal(service.notices.notices(PAGES_PLUGIN_ID).length, 1);
 
   // The person's quiet rule holds it on that page unless reminders are an exception.
-  service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "写文档时不要提醒" });
-  assert.deepEqual(service.notices.notices("pages")[0]!.held && { kind: service.notices.notices("pages")[0]!.held!.kind, label: service.notices.notices("pages")[0]!.held!.label },
+  service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: [], label: "写文档时不要提醒" });
+  assert.deepEqual(service.notices.notices(PAGES_PLUGIN_ID)[0]!.held && { kind: service.notices.notices(PAGES_PLUGIN_ID)[0]!.held!.kind, label: service.notices.notices(PAGES_PLUGIN_ID)[0]!.held!.label },
     { kind: "quiet", label: "写文档时不要提醒" });
-  assert.equal(service.notices.notices("goals")[0]!.held, undefined);
-  service.followUps.saveRule({ kind: "quiet", surfaces: ["goals"], except: ["reminder"], label: "看目标时不要提醒，我设的提醒除外" });
-  assert.equal(service.notices.notices("goals")[0]!.held, undefined);
+  assert.equal(service.notices.notices(GOALS_PLUGIN_ID)[0]!.held, undefined);
+  service.followUps.saveRule({ kind: "quiet", surfaces: [GOALS_PLUGIN_ID], except: ["reminder"], label: "看目标时不要提醒，我设的提醒除外" });
+  assert.equal(service.notices.notices(GOALS_PLUGIN_ID)[0]!.held, undefined);
 
   // Settling a reminder settles only it: it belongs to no work.
   assert.equal("work_id" in notices[0]!, false, "a reminder is about no conversation");
@@ -67,7 +69,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
 
   // The same item at a new time is a new reminder; one reached while the Host was off says it was missed and opens in the personal space.
   assert.equal(service.followUps.tellReminder(reminder({ partition_id: "personal", entry_key: "task:t2", due_at: "2026-09-29T09:30:00Z", late: true, title: "交报销单", open: { surface: builtinPluginUuid("todo"), id: "t2" } })), true);
-  notices = service.notices.notices("goals");
+  notices = service.notices.notices(GOALS_PLUGIN_ID);
   assert.deepEqual(notices.map(notice => [noticeText(notice), notice.open?.project_id]), [["错过的提醒（待办 · 17:30）：交报销单", "personal"]]);
 
   // B2R-05 / UPP-32. The same saved interruption still has the original subject when the reader changes language.
@@ -76,7 +78,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
       interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: builtinPluginUuid("images"), id: "poster" } });
     assert.equal(service.followUps.tellReminder(entry), true);
     assert.equal(service.followUps.tellReminder(entry), false);
-    const saved = service.notices.notices("goals").find(n => n.open?.id === "poster");
+    const saved = service.notices.notices(GOALS_PLUGIN_ID).find(n => n.open?.id === "poster");
     assert.ok(saved);
     assert.deepEqual(saved.reminder_source, { plugin_id: entry.plugin_id, install_id: entry.install_id });
     assert.equal(saved.open?.title, "🌃 海报");
@@ -95,7 +97,7 @@ test("a reminder title is kept whole in the notice text and the open target, how
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   const title = `${"给王总回电话😀".repeat(200)}结束`;
   assert.equal(service.followUps.tellReminder(reminder({ entry_key: "task:long", title, open: { surface: builtinPluginUuid("todo"), id: "long" } })), true);
-  const saved = service.notices.notices("goals").find(notice => notice.open?.id === "long");
+  const saved = service.notices.notices(GOALS_PLUGIN_ID).find(notice => notice.open?.id === "long");
   assert.ok(saved);
   assert.ok(noticeText(saved, "zh").endsWith(title));
   assert.deepEqual(saved.open, { surface: builtinPluginUuid("todo"), id: "long", title, project_id: "project-a" });

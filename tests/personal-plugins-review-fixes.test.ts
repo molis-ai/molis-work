@@ -189,7 +189,7 @@ test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {
   assert.equal(lingguangManifest.ui.views?.find((view) => view.view_id === "island")?.slot, "island");
   const enabled = ["goals", "lingguang", "pages"].map(builtinPluginUuid);
   assert.equal(railEntries([...enabled]).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
-  assert.deepEqual(islandEntries([...enabled]).map((entry) => entry.surface), ["lingguang"]);
+  assert.deepEqual(islandEntries([...enabled]).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
 });
 
 test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write", () => {

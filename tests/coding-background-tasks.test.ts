@@ -186,8 +186,8 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
     ["Beta", "b4", "running", false], ["Beta", "b1", "interrupted", false], ["Beta", "b2", "verify", true],
   ], "a finished session with nothing left for the person is not listed; a session cut off by a restart reads as interrupted, not as running; the unopened project is listed at once");
   assert.ok(!home.host.status().projects.some((project: { project_id: string }) => project.project_id === unopened.project_id), "listing it did not open it");
-  assert.ok(rows.every(row => row.origin.surface === "coding" && row.subject.kind === codingManifest.plugin_uuid && row.scope === "project" && row.executor.kind === "plugin"));
-  assert.ok(rows.every(row => row.serves.length === 1 && row.serves[0]!.id === row.subject.id && row.open?.kind === "item" && row.open.surface === "coding" && row.open.id === row.subject.id));
+  assert.ok(rows.every(row => row.origin.surface === codingManifest.plugin_uuid && row.subject.kind === codingManifest.plugin_uuid && row.scope === "project" && row.executor.kind === "plugin"));
+  assert.ok(rows.every(row => row.serves.length === 1 && row.serves[0]!.id === row.subject.id && row.open?.kind === "item" && row.open.surface === codingManifest.plugin_uuid && row.open.id === row.subject.id));
   assert.ok(rows.every(row => row.commands.length === 0 && row.decisions.length === 0), "a row carries no command and no decision: they are read in the project");
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length, "each row has its own id");
   assert.equal(rows[1]!.title, "a4 的任务");

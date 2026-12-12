@@ -69,14 +69,14 @@ test("W1-c 内置插件在导航条上的顺序由各自声明的 order 决定�
   // Batch 113 W1-c: identities became UUIDs, so the built-ins that shared an order (todo/workflows, git/inbox, jelly/schedule, form/issues)
   // now declare distinct ones. The rail is the one main showed when they were still ordered by their readable ids, in every language.
   const keys = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid);
-  assert.deepEqual(railEntries(keys).map(entry => entry.surface), ["work-brief", "goals", "workflows", "todo", "git", "inbox", "jelly", "schedule", "cognia",
-    "feed", "risk", "coding", "pages", "form", "issues", "dataset", "ppt", "images", "artifacts", "diff", "sessions"]);
+  assert.deepEqual(railEntries(keys).map(entry => entry.surface), [...["work-brief", "goals", "workflows", "todo", "git", "inbox", "jelly", "schedule", "cognia",
+    "feed", "risk", "coding", "pages", "form", "issues", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts", builtinPluginUuid("diff"), "sessions"]);
   const orders = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.ui.views ?? []).filter(view => view.slot === "navigator").map(view => view.order));
   assert.equal(new Set(orders).size, orders.length, "no two built-in navigator views share an order, so none is placed by its plugin's identity");
 });
 
 test("没被启用的插件不会出现在导航条上，平台成果入口始终可见", () => {
   const rail = railEntries([builtinPluginUuid("goals")]).map(entry => entry.surface);
-  assert.deepEqual(rail, ["goals", "artifacts", "sessions"]);
+  assert.deepEqual(rail, [builtinPluginUuid("goals"), "artifacts", "sessions"]);
   assert.deepEqual(railEntries([]).map(entry => entry.surface), ["artifacts", "sessions"]);
 });

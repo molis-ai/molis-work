@@ -4,7 +4,7 @@ import type * as EditorModule from "../editor-browser.js";
 
 export type { Translate, PagesBody, PagesFolder, PagesRecord };
 
-/** The editor's public surface: inlined into Pages' own client bundle (`/assets/molis-work-plugins/pages.js`), which puts it on `window`. */
+/** The editor's public surface: inlined into Pages' own client bundle (`/assets/molis-work-plugins/<plugin_uuid>.js`), which puts it on `window`. */
 export type PagesEditorApi = typeof EditorModule;
 export type PagesEditor = EditorModule.PagesEditorHandle;
 

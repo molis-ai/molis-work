@@ -668,11 +668,12 @@ test("SCAF-06 Connector next steps follow the active connection method and Feed 
   const render = (connections: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>, hasFeedSlot = true) =>
     renderConnectorsSettings({ connectors: [{ ...entry, source_available: true, uses: hasFeedSlot ? ["source_pull"] : [] }], connector_connections: connections }, p)
       .split('data-connector-next>')[1]?.split('</section>')[0] ?? "";
+  const feedLink = new RegExp(`data-connector-next-link="${FEED_PLUGIN_ID}"`);
   assert.doesNotMatch(render([]), /data-connector-next-link/);
   assert.match(render([row]), new RegExp(String.raw`settings\/${builtinPluginUuid("coding")}`));
-  assert.doesNotMatch(render([row]), /data-connector-next-link="feed"/);
-  assert.match(render([{ ...row, auth_method: "oauth" }]), /data-connector-next-link="feed"/);
-  assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], false), /data-connector-next-link="feed"/);
+  assert.doesNotMatch(render([row]), feedLink);
+  assert.match(render([{ ...row, auth_method: "oauth" }]), feedLink);
+  assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], false), feedLink);
   assert.doesNotMatch(render([{ ...row, state: "disconnected" }]), /data-connector-next-link/);
   assert.doesNotMatch(render([{ ...row, agent_available: false }]), new RegExp(String.raw`settings\/${builtinPluginUuid("coding")}`));
 });

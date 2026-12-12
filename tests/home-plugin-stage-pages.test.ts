@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -90,7 +91,7 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
       }
     }
     // A built-in Home plugin answers with its own page, which has its own page token and frames no package.
-    const builtin = await (await fetch(`${served.origin}/plugins/work-brief?frame=workbench`)).text();
+    const builtin = await (await fetch(`${served.origin}/plugins/${builtinPluginUuid("work-brief")}?frame=workbench`)).text();
     assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
   } finally { await served.close(); await host.close(); }
 });

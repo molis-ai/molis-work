@@ -1,3 +1,4 @@
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -33,6 +34,8 @@ import { createGoalsAttachActionHandlers, goalsActions } from "@molis-ai/molis-w
  * Goals' 「挂到…」 parts over its input handlers, as Goals builds them over its own; Goals' directory and creation are not reached here (the
  * whole of Goals runs in the Host in tests/placement-attach-goals.test.ts).
  */
+const NOTES_PLUGIN_ID = testPluginUuid("notes");
+const CLIPS_PLUGIN_ID = testPluginUuid("clips");
 const goalsAttachActions = [goalsActions.attachList, goalsActions.attachBind, goalsActions.attachRelease, goalsActions.attachCandidates, goalsActions.attachCreate];
 function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHandlers>) {
   return [...inputs, ...createGoalsAttachActionHandlers(inputs, () => [])];
@@ -83,11 +86,11 @@ function notesPlugin(actions: ActionService, notes: Map<string, Note>, projects:
     return note;
   };
   for (const project of projects) {
-    actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "笔记", kind: "plugin", project_id: project },
+    actions.registerProvider({ provider: { provider_id: NOTES_PLUGIN_ID, plugin_id: NOTES_PLUGIN_ID, title: "笔记", kind: "plugin", project_id: project },
       definitions: [reader, mover, copier, ...Object.values(station)],
       handlers: [
         { ...reader, handle: (caller, input) => { const note = get((input as { subject_id: string }).subject_id, caller.project_id);
-          return subjectContext({ subject: { kind: "note", id: note.id }, revision: String(note.version), title: note.title, content: note.body, open: { surface: "notes", id: note.id } }); } },
+          return subjectContext({ subject: { kind: "note", id: note.id }, revision: String(note.version), title: note.title, content: note.body, open: { surface: NOTES_PLUGIN_ID, id: note.id } }); } },
         bindObjectMoveHandler(mover, input => { const note = get(input.subject.id, input.from_project_id); note.project = input.to_project_id; note.version += 1;
           return { subject: input.subject, project_id: note.project, revision: String(note.version) }; }),
         bindObjectCopyHandler(copier, input => {
@@ -134,9 +137,9 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   const notes = new Map<string, Note>();
   notesPlugin(actions, notes, projects);
   let clips = new Map<string, string>([["clip-1", "竞品定价表"]]);
-  actions.registerProvider({ provider: { provider_id: "clips", plugin_id: "clips", title: "剪藏", kind: "plugin", project_id: "personal" }, definitions: [clipReader],
+  actions.registerProvider({ provider: { provider_id: CLIPS_PLUGIN_ID, plugin_id: CLIPS_PLUGIN_ID, title: "剪藏", kind: "plugin", project_id: "personal" }, definitions: [clipReader],
     handlers: [{ ...clipReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
-      if (!title) throw new ActionError("clips.not_found", "已删除"); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: "clips", id } }); } }] });
+      if (!title) throw new ActionError("clips.not_found", "已删除"); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: CLIPS_PLUGIN_ID, id } }); } }] });
   const db = new DatabaseSync(":memory:");
   createContextLedgerSchema(ledgerDatabase(db));
   const ledger = createContextLedger(ledgerDatabase(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
@@ -223,7 +226,7 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   assert.equal(personal.state, "ok");
   assert.deepEqual([personal.location?.title, personal.location?.access], ["个人空间", "private"]);
   assert.deepEqual(personal.can, { move: true, copy: true, use_in_project: true });
-  assert.deepEqual(personal.open, { project_id: "personal", surface: "notes", id: "n1" });
+  assert.deepEqual(personal.open, { project_id: "personal", surface: NOTES_PLUGIN_ID, id: "n1" });
   const clip = await f.service.describe(CLIP);
   assert.deepEqual([clip.location?.title, clip.location?.access], ["个人空间", "private"]);
   assert.equal(clip.can.move, false, "a kind without a mover stays where it is");
@@ -395,7 +398,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
     records.set(project, rows);
     const inputs = { list: () => rows, register: (record: typeof rows[number]) => { rows.push(record); },
       deactivate: (id: string) => { const row = rows.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
-    f.actions.registerProvider({ provider: { provider_id: "goals", plugin_id: builtinPluginUuid("goals"), title: "Goals", kind: "plugin", project_id: project },
+    f.actions.registerProvider({ provider: { provider_id: builtinPluginUuid("goals"), plugin_id: builtinPluginUuid("goals"), title: "Goals", kind: "plugin", project_id: project },
       definitions: [...Object.values(goalsInputActions), ...goalsAttachActions, goalReader],
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),
         { ...goalReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id;
@@ -421,7 +424,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
   assert.deepEqual(after.associations.filter(item => item.type === "attached").map(item => item.label), ["Goal「整理访谈」"]);
   // A Goal is not a Goal's material of itself.
   const goal = await f.service.describe({ kind: "goal", id: "q4-goal", project_id: "q4" });
-  assert.deepEqual([goal.state, goal.associations.filter(item => item.type === "attached").length, goal.open?.surface], ["ok", 0, "goals"]);
+  assert.deepEqual([goal.state, goal.associations.filter(item => item.type === "attached").length, goal.open?.surface], ["ok", 0, builtinPluginUuid("goals")]);
 });
 
 // Each plugin's library is its partition's own (U2): a move is the platform carrying the export into the target library under the same id,
@@ -491,15 +494,15 @@ test("the person finds what is in their personal space from any project; a proje
   const home = await mkdtemp(join(tmpdir(), "placement-search-"));
   const index = openTextSearchIndex({ homeDirectory: home });
   const actions = new ActionService();
-  const entries = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", ["notes:read"]);
+  const entries = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: NOTES_PLUGIN_ID }], "笔记", ["notes:read"]);
   const notes = new Map([["n-personal", { project: "personal", title: "上线前检查清单", body: "回滚预案与值班表" }], ["n-q4", { project: "q4", title: "发布说明", body: "新版亮点" }]]);
   for (const project of ["personal", "q4"]) {
-    actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "笔记", kind: "plugin", project_id: project }, definitions: [entries, reader],
+    actions.registerProvider({ provider: { provider_id: NOTES_PLUGIN_ID, plugin_id: NOTES_PLUGIN_ID, title: "笔记", kind: "plugin", project_id: project }, definitions: [entries, reader],
       handlers: [bindSearchEntriesHandler(entries, () => [...notes].filter(([, note]) => note.project === project).map(([id, note]) => ({ subject: { kind: "note", id }, revision: "1",
-        title: note.title, summary: "", updated_at: null, content: "context" as const, open: { surface: "notes", id } }))),
+        title: note.title, summary: "", updated_at: null, content: "context" as const, open: { surface: NOTES_PLUGIN_ID, id } }))),
         { ...reader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const note = notes.get(id);
           if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在");
-          return subjectContext({ subject: { kind: "note", id }, revision: "1", title: note.title, content: note.body, open: { surface: "notes", id } }); } }] });
+          return subjectContext({ subject: { kind: "note", id }, revision: "1", title: note.title, content: note.body, open: { surface: NOTES_PLUGIN_ID, id } }); } }] });
   }
   const search = new SearchService({ index, budgetMs: 5_000, personalSpace: "personal", indexer: async project_id => ({ client: actions, caller: owner(project_id) }) });
   t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
@@ -508,7 +511,7 @@ test("the person finds what is in their personal space from any project; a proje
   assert.deepEqual(found.hits.map(hit => [hit.title, hit.project_id]), [["上线前检查清单", "personal"]]);
   assert.deepEqual((await search.query(person, { query: "回滚预案", scope: "project" })).hits, [], "not part of this project");
   const opened = await search.open(person, { hit_id: found.hits[0]!.hit_id });
-  assert.deepEqual([opened.state, opened.state === "ok" ? opened.open : null], ["ok", { surface: "notes", id: "n-personal" }]);
+  assert.deepEqual([opened.state, opened.state === "ok" ? opened.open : null], ["ok", { surface: NOTES_PLUGIN_ID, id: "n-personal" }]);
   // An agent working in the project stays inside it: the personal space is only you.
   const agent = { client: actions, caller: { ...person.caller, actor_id: "agent:q4", audience: "agent" as const } };
   assert.deepEqual((await search.query(agent, { query: "回滚预案" })).hits, []);

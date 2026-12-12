@@ -55,6 +55,7 @@ export interface PagesRecord {
 
 /** Exact material adopted for one local draft; source truth remains with its owner. */
 export interface PagesInputSnapshot {
+  readonly entry_plugin_uuid: string;
   readonly entry_id: string;
   readonly item_id: string;
   readonly revision: number;

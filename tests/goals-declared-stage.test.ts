@@ -1,11 +1,10 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { createGoalsActionHandlers, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsActionHandlers, GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import type { MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
@@ -17,11 +16,11 @@ test("RAC-2682 the declared Goals refresh surface returns content without docume
   const view = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView & { goals: Array<{ goal: { goal_id: string } }> };
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   for (const [selection, goalId] of [["current", "V1"], ["archive", "GRAPH"], ["trash", "AUTO-CONNECT"]] as const) {
-    const html = renderer.declaredPageSurface("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "board-refresh", view,
+    const html = renderer.declaredPageSurface(GOALS_PLUGIN_ID, "board-refresh", view,
       { collection: view, selection, selected: null, presentation_states: view.goals.map(item => ({ goal_id: item.goal.goal_id, status: "open" })) }, { goal_id: goalId });
     assert.doesNotMatch(html, /<(?:!doctype\b|\/?(?:html|head|body)\b)/iu);
     assert.match(html, /^\n    <div data-refresh-tree-chrome/u);
-    assert.match(html, new RegExp(String.raw`<section data-document-pane><section data-work-surface="${builtinPluginUuid("goals")}">`, "u"));
+    assert.match(html, new RegExp(String.raw`<section data-document-pane><section data-goal-surface data-work-surface="${GOALS_PLUGIN_ID}">`, "u"));
     assert.match(html, new RegExp('data-goal-view="' + goalId + '"', "u"));
     assert.match(html, /<dialog[^>]+data-create-dialog/u);
     assert.match(html, /<script id="molis-work-data" type="application\/json">/u);
@@ -31,8 +30,8 @@ test("RAC-2682 the declared Goals refresh surface returns content without docume
 
 test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation states as values without another collection read", async t => {
   const served = await openTestHome(t);
-  const project = await served.createProject("Goals stage", [builtinPluginUuid("goals")]);
-  const response = await fetch(`${served.origin}/projects/${project.project_id}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
+  const project = await served.createProject("Goals stage", [GOALS_PLUGIN_ID]);
+  const response = await fetch(`${served.origin}/projects/${project.project_id}/api/plugins/${GOALS_PLUGIN_ID}/goals`, {
     method: "POST", headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-control-token": served.controlToken,
       "x-molis-work-idempotency-key": randomUUID() },
     body: JSON.stringify({ title: "Declared stage selection", idempotency_key: randomUUID(),
@@ -125,7 +124,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const untrusted = { goal_id: goal.goal_id, project_id: "another-project", actor_id: "another-person" };
   // Request input cannot replace the trusted scope or actor: both are dropped (W1-b), and the read is the caller's own.
   assert.deepEqual(await actions.invoke(goalsActions.stage, untrusted as never), await actions.invoke(goalsActions.stage, { goal_id: goal.goal_id }));
-  const other = await served.createProject("Other Goals stage", [builtinPluginUuid("goals")]);
+  const other = await served.createProject("Other Goals stage", [GOALS_PLUGIN_ID]);
   const otherActions = bindActionClient(served.host.actionClient(other.reference), () => ({ ...caller, project_id: other.project_id }));
   const outside = await otherActions.invoke(goalsActions.stage, { goal_id: goal.goal_id });
   assert.equal(outside.selected, null);
@@ -136,11 +135,11 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const pageResponse = await fetch(`${served.origin}/projects/${project.project_id}/goals/${goal.goal_id}`);
   assert.equal(pageResponse.status, 200);
   const html = await pageResponse.text();
-  const goalsHtml = pluginDocument(html, builtinPluginUuid("goals"));
+  const goalsHtml = pluginDocument(html, GOALS_PLUGIN_ID);
   assert.doesNotMatch(html, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, "SLIM-06: Goals stage stays inside its inert plugin document, never inline in shell DOM");
   assert.equal((goalsHtml.match(/data-goal-canvas-shell(?=[\s>])/g) ?? []).length, 1, "the actual Runtime stage is not drawn again from the catalog");
   assert.match(html, /<title>Declared stage selection · Molis Work<\/title>/);
-  assert.match(html, new RegExp(String.raw`data-desktop-surface="${builtinPluginUuid("goals")}"`));
+  assert.match(html, new RegExp(String.raw`data-desktop-surface="${GOALS_PLUGIN_ID}"`));
   assert.match(html, /data-board-view="current"/);
   const chip = (page: string, goalId: string) => page.match(new RegExp('data-goal-id="' + goalId + '"[^>]*>[\\s\\S]*?class="mw-presentation mw-presentation--chip"([\\s\\S]*?)</div>', "u"))?.[1] ?? "";
   assert.match(chip(goalsHtml, subjects[0]!.id), /等你决定|Needs your decision/u);

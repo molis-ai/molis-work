@@ -1,6 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { EditorView } from "prosemirror-view";
 import type { UiSideContext, UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PAGES_PLUGIN_ID } from "./contract.js";
 import { focusComment, commentBlock } from "./editor-comments.js";
 import { commentErrorMessage } from "./comment-browser-types.js";
 import { firstCharacters } from "./browser/dom.js";
@@ -29,7 +30,7 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
       if (state.selected?.id !== id) return;
       const excerpts: string[] = [];
       if (markId) state.editor.view.state.doc.descendants(node => { if (node.isText && node.marks.some(mark => mark.type.name === 'comment' && mark.attrs.id === markId)) excerpts.push(node.text ?? ""); });
-      const detail = { tab: 'plugin:pages/comments', target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: excerpts.join('') } };
+      const detail = { tab: `plugin:${PAGES_PLUGIN_ID}/comments`, target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: excerpts.join('') } };
       state.messages.send({ type: 'molis:side-open', ...detail });
     } catch (error) { showNote(commentErrorMessage(error), true); }
   };

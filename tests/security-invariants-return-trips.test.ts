@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Security invariants S-return-trip-source, S-return-trip-destination and S-return-trip-delivery (docs/system/security-invariants/,
 // specs/draft-and-return/spec.md §5): the checks and the one writer of the return trips, run on a small in-memory storage. The shell's
 // wiring (the frame host, the pane relay, the settings cover) is in tests/settings-return-trips.e2e.test.ts. Public entries only
@@ -34,17 +35,19 @@ function owner(options: { storage?: ReturnType<typeof memory>; window?: string; 
     advance(ms: number) { now += ms; for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } } };
 }
 
-const place = { pane: "pane-1", surface: "coding" };
+const WORKFLOWS_PLUGIN_ID = builtinPluginUuid("workflows");
+const CODING_PLUGIN_ID = builtinPluginUuid("coding");
+const place = { pane: "pane-1", surface: CODING_PLUGIN_ID };
 const pageFrom = (extra: Partial<{ scope: string; surface: string; place: typeof place | null }> = {}) =>
-  ({ kind: "page", mount: "mount-1", scope: SCOPE, plugin: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", surface: "coding", place, ...extra });
-const origin = (extra: Partial<{ scope: string; surface: string; place: typeof place | null }> = {}) => ({ scope: SCOPE, surface: "coding", place, ...extra });
+  ({ kind: "page", mount: "mount-1", scope: SCOPE, plugin: CODING_PLUGIN_ID, surface: CODING_PLUGIN_ID, place, ...extra });
+const origin = (extra: Partial<{ scope: string; surface: string; place: typeof place | null }> = {}) => ({ scope: SCOPE, surface: CODING_PLUGIN_ID, place, ...extra });
 const goTrip = (o: ReturnType<typeof owner>, id = "go-1", extra: Parameters<typeof pageFrom>[0] = {}) =>
   o.trips.open({ id, from: pageFrom(extra), need: { kind: "model" }, carry: { draft_key: "composer:1", step: "send:k1" }, claim: true, cover: "settings models" });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test("S-return-trip-source a page's return-go carries only the need and its carry", () => {
   // ① A name more (where it is, its installation, its project, an address) refuses the whole message.
-  for (const extra of [{ from: { kind: "page" } }, { project: "p" }, { scope: SCOPE }, { surface: "coding" }, { pane: "pane-1" }, { href: "/settings/models" }])
+  for (const extra of [{ from: { kind: "page" } }, { project: "p" }, { scope: SCOPE }, { surface: CODING_PLUGIN_ID }, { pane: "pane-1" }, { href: "/settings/models" }])
     assert.equal(returnGo({ type: "return-go", id: 1, need: { kind: "model" }, ...extra }), null, JSON.stringify(extra));
   assert.deepEqual(returnGo({ type: "return-go", id: 1, need: { kind: "model" } }), { id: 1, need: { kind: "model" }, carry: {} });
   assert.deepEqual(returnGo({ type: "return-go", id: 2, need: { kind: "model" }, carry: { draft_key: "d", step: "send:a.b-c_1", object: { kind: "flow", id: "f 1" } } })?.carry,
@@ -69,20 +72,20 @@ test("S-return-trip-source a page's return-go carries only the need and its carr
 
 test("S-return-trip-source ④ a pane's request is put on the pane its frame is, never the one it names", () => {
   const asked = { type: "workbench-open-settings", paneId: "pane-9", href: "/settings/models", return_id: "r-1", carry: { step: "send" },
-    from: { kind: "page", mount: "m", scope: SCOPE, plugin: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", surface: "coding", place: { pane: "pane-9", surface: "coding" } } };
-  const relayed = returnRelay(asked, "pane-1", "coding");
-  assert.deepEqual(relayed.from.place, { pane: "pane-1", surface: "coding" }, "the place is the frame's pane");
+    from: { kind: "page", mount: "m", scope: SCOPE, plugin: CODING_PLUGIN_ID, surface: CODING_PLUGIN_ID, place: { pane: "pane-9", surface: CODING_PLUGIN_ID } } };
+  const relayed = returnRelay(asked, "pane-1", CODING_PLUGIN_ID);
+  assert.deepEqual(relayed.from.place, { pane: "pane-1", surface: CODING_PLUGIN_ID }, "the place is the frame's pane");
   assert.deepEqual(Object.keys(relayed).sort(), ["carry", "from", "href", "return_id"], "nothing else the message holds is passed on");
   // A request that names no page's source is a trip from under the cover, still on the frame's pane.
-  assert.deepEqual(returnRelay({ href: "/settings/models", from: { kind: "assistant", work_id: "w" } }, "pane-1", "coding").from, { kind: "under-cover", place: { pane: "pane-1", surface: "coding" } });
+  assert.deepEqual(returnRelay({ href: "/settings/models", from: { kind: "assistant", work_id: "w" } }, "pane-1", CODING_PLUGIN_ID).from, { kind: "under-cover", place: { pane: "pane-1", surface: CODING_PLUGIN_ID } });
   // A frame that is no pane's puts no place at all.
-  assert.equal(returnRelay(asked, "", "coding").from.place, null);
+  assert.equal(returnRelay(asked, "", CODING_PLUGIN_ID).from.place, null);
   // The need is a model or a connection with its slot; `setup` is the platform's alone and never comes through a pane.
-  assert.deepEqual(returnRelay({ ...asked, need: { kind: "model" } }, "pane-1", "coding").need, { kind: "model" });
-  assert.deepEqual(returnRelay({ ...asked, need: { kind: "connection", service_id: "github", slot: { slot_id: "repo", record_key: "r-1" } } }, "pane-1", "coding").need,
+  assert.deepEqual(returnRelay({ ...asked, need: { kind: "model" } }, "pane-1", CODING_PLUGIN_ID).need, { kind: "model" });
+  assert.deepEqual(returnRelay({ ...asked, need: { kind: "connection", service_id: "github", slot: { slot_id: "repo", record_key: "r-1" } } }, "pane-1", CODING_PLUGIN_ID).need,
     { kind: "connection", service_id: "github", slot: { slot_id: "repo", record_key: "r-1" } });
   for (const need of [{ kind: "setup", authorization_id: "a-1" }, { kind: "connection", service_id: "../x" }, { kind: "model", href: "/x" }])
-    assert.equal(returnRelay({ ...asked, need }, "pane-1", "coding").need, undefined, JSON.stringify(need));
+    assert.equal(returnRelay({ ...asked, need }, "pane-1", CODING_PLUGIN_ID).need, undefined, JSON.stringify(need));
 });
 
 test("S-return-trip-source the place is the pane the page is in, computed from the trusted DOM", () => {
@@ -91,13 +94,13 @@ test("S-return-trip-source the place is the pane the page is in, computed from t
     ownerDocument: { get defaultView() { return { get frameElement() { if (frame === "throws") throw new Error("cross-origin"); return frame ? { getAttribute: (name: string) => frame[name] ?? null } : null; } }; } },
   });
   // Single pane: the page hangs in the outer document under its pane element.
-  assert.deepEqual(placeOf(root("pane-1", null), "coding"), { pane: "pane-1", surface: "coding" });
+  assert.deepEqual(placeOf(root("pane-1", null), CODING_PLUGIN_ID), { pane: "pane-1", surface: CODING_PLUGIN_ID });
   // Split: the page is in a pane frame's document, whose own [data-tab-pane] has a random id; the frame's pane wins.
-  assert.deepEqual(placeOf(root("random-7f3a", { "data-pane-owner": "pane-1" }), "coding"), { pane: "pane-1", surface: "coding" });
+  assert.deepEqual(placeOf(root("random-7f3a", { "data-pane-owner": "pane-1" }), CODING_PLUGIN_ID), { pane: "pane-1", surface: CODING_PLUGIN_ID });
   // The side panel's frame and a page held in the pool have no place.
-  assert.equal(placeOf(root("random-7f3a", {}), "coding"), null);
-  assert.equal(placeOf(root(null, null), "coding"), null);
-  assert.equal(placeOf(root("pane-1", "throws"), "coding"), null);
+  assert.equal(placeOf(root("random-7f3a", {}), CODING_PLUGIN_ID), null);
+  assert.equal(placeOf(root(null, null), CODING_PLUGIN_ID), null);
+  assert.equal(placeOf(root("pane-1", "throws"), CODING_PLUGIN_ID), null);
   assert.equal(placeOf(root("pane-1", null), "../x"), null);
 });
 
@@ -109,14 +112,14 @@ test("S-return-trip-destination the way back is the workbench's own object link,
       need: { kind: "none" }, met_at_open: true, cover: "settings models", opened_at: 1, expires_at: 2 }), null, surface);
   }
   // ⑦ An object id is encoded: the link has one openPlugin and one openItem whatever the id holds.
-  const link = returnLink("/projects/p", "workflows", "a?x=1#y&openPlugin=evil");
+  const link = returnLink("/projects/p", WORKFLOWS_PLUGIN_ID, "a?x=1#y&openPlugin=evil");
   assert.ok(link);
   const url = new URL(link, "http://127.0.0.1");
-  assert.deepEqual(url.searchParams.getAll("openPlugin"), ["workflows"]);
+  assert.deepEqual(url.searchParams.getAll("openPlugin"), [WORKFLOWS_PLUGIN_ID]);
   assert.deepEqual(url.searchParams.getAll("openItem"), ["a?x=1#y&openPlugin=evil"]);
   assert.equal(url.hash, "");
-  assert.equal(returnLink("/projects/p", "workflows", "i".repeat(257)), null);
-  assert.equal(returnLink("/projects/p", "workflows", "a\nb"), null);
+  assert.equal(returnLink("/projects/p", WORKFLOWS_PLUGIN_ID, "i".repeat(257)), null);
+  assert.equal(returnLink("/projects/p", WORKFLOWS_PLUGIN_ID, "a\nb"), null);
   // ⑧ A stored trip with an address, another version or a missing field is dropped whole.
   const good = { v: 1, id: "t", window: "w", project: "p", from: pageFrom(), claim: true, need: { kind: "model" }, met_at_open: false, cover: "settings models", opened_at: 1, expires_at: 2 };
   assert.ok(returnTrip(good));
@@ -143,8 +146,8 @@ test("S-return-trip-delivery a trip is handed to its own place once and only fro
   goTrip(o);
   // ⑪ Another installation, surface or place gets nothing, and the trip stays.
   assert.equal(o.trips.claim({ return_id: "go-1", origin: origin({ scope: OTHER_SCOPE }) }), null);
-  assert.equal(o.trips.claim({ return_id: "go-1", origin: origin({ surface: "cognia" }) }), null);
-  assert.equal(o.trips.claim({ return_id: "go-1", origin: origin({ place: { pane: "pane-2", surface: "coding" } }) }), null);
+  assert.equal(o.trips.claim({ return_id: "go-1", origin: origin({ surface: builtinPluginUuid("cognia") }) }), null);
+  assert.equal(o.trips.claim({ return_id: "go-1", origin: origin({ place: { pane: "pane-2", surface: CODING_PLUGIN_ID } }) }), null);
   // Open: the page waits (DRT-06's waiting branch).
   assert.deepEqual(o.trips.claim({ return_id: "go-1", origin: origin() }), { open: "go-1" });
   assert.deepEqual(o.trips.claim({ origin: origin() }), { open: "go-1" });
@@ -227,7 +230,7 @@ test("S-return-trip-delivery a window's trips are its own", async () => {
   assert.equal(second.trips.list().length, 0);
   assert.equal(second.trips.claim({ return_id: "go-1", origin: origin() }), null);
   assert.equal(await second.trips.check("go-1"), null);
-  second.trips.open({ from: pageFrom({ place: { pane: "pane-9", surface: "coding" } }), need: { kind: "model" }, claim: false, cover: "settings models" });
+  second.trips.open({ from: pageFrom({ place: { pane: "pane-9", surface: CODING_PLUGIN_ID } }), need: { kind: "model" }, claim: false, cover: "settings models" });
   assert.equal(first.trips.list().length, 1, "writing its own trips leaves the other window's");
 });
 
@@ -258,8 +261,8 @@ test("S-return-trip-delivery a page the person left gets nothing, a rebuilt one 
   assert.deepEqual(card.settled, [["card-1", "ready"], ["card-1", "ended"]]);
   // Single pane and split give the same place, so the same trip is found (the place is the pane, not the frame).
   const split = owner();
-  goTrip(split, "go-1", { place: { pane: "pane-1", surface: "coding" } });
-  assert.deepEqual(split.trips.claim({ origin: origin({ place: { pane: "pane-1", surface: "coding" } }) }), { open: "go-1" });
+  goTrip(split, "go-1", { place: { pane: "pane-1", surface: CODING_PLUGIN_ID } });
+  assert.deepEqual(split.trips.claim({ origin: origin({ place: { pane: "pane-1", surface: CODING_PLUGIN_ID } }) }), { open: "go-1" });
 });
 
 test("S-return-trip-delivery trips end on time and at start", async () => {
@@ -279,14 +282,14 @@ test("S-return-trip-delivery trips end on time and at start", async () => {
   goTrip(many, "a");
   goTrip(many, "b");
   assert.deepEqual(many.trips.list().map(trip => trip.id), ["b"]);
-  for (let index = 0; index < RETURN_TRIP_RULES.perProject; index++) goTrip(many, "p" + index, { place: { pane: "pane-" + index, surface: "coding" } });
+  for (let index = 0; index < RETURN_TRIP_RULES.perProject; index++) goTrip(many, "p" + index, { place: { pane: "pane-" + index, surface: CODING_PLUGIN_ID } });
   assert.equal(many.trips.list().length, RETURN_TRIP_RULES.perProject);
   assert.ok(!many.trips.list().some(trip => trip.id === "b"));
   // At start: an open trip whose settings are not open again is read once; met is kept for arrived(), unmet is removed; each settled
   // trip is announced again.
   const storage = memory(), before = owner({ storage, window: "w" });
   goTrip(before, "kept");
-  goTrip(before, "shown", { place: { pane: "pane-2", surface: "coding" } });
+  goTrip(before, "shown", { place: { pane: "pane-2", surface: CODING_PLUGIN_ID } });
   const trips = readReturnTrips(storage, "w", "project-1").map(trip => trip.id === "shown" ? { ...trip, cover: "project-settings general" } as ReturnTrip : trip);
   storage.setItem(KEYS.trips, JSON.stringify({ "project-1": trips }));
   const after = owner({ storage, window: "w", met: true });

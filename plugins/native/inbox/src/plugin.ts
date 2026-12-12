@@ -208,7 +208,7 @@ export function createInboxPlugin(): PluginDefinition {
         if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
         caller.signal?.throwIfAborted();
         // `entry_id` is the Pages snapshot's own field (its link back to the entry): Inbox puts its key there.
-        return { entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
+        return { entry_plugin_uuid: inboxManifest.plugin_uuid, entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
           source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
       },
       recheckSource: async (entryKey, caller) => {

@@ -42,7 +42,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
  * declarations alone and leaving when it stops.
  */
 
-const kinds = [{ kind: "memo", title: "备忘", surface: "memos" }];
+const kinds = [{ kind: "memo", title: "备忘", surface: testPluginUuid("memos") }];
 const canonical = (value: unknown) => JSON.stringify(value);
 
 test("file source declarations pass the manifest check only in the protocol's exact shape", () => {
@@ -90,16 +90,16 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-  const tabs = [{ key: "example/notes", title: "随手记", icon: "note", src: "/projects/p1/side/example/notes", contextOwner: manifest.plugin_uuid, contextSurface: "example" }] as const;
+  const tabs = [{ key: `${manifest.plugin_uuid}/notes`, title: "随手记", icon: "note", src: `/projects/p1/side/${manifest.plugin_uuid}/notes`, contextOwner: manifest.plugin_uuid, contextSurface: manifest.plugin_uuid }] as const;
   // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
     strip: renderSideStrip(primitives, tabs, { tasks: true }),
     html: renderSidePanel(primitives, tabs, { tasks: true }),
     withoutTasks: renderSideStrip(primitives, tabs),
   }));
-  assert.match(strip, /data-side-tab="plugin:example\/notes"/u);
-  assert.match(strip, /data-side-context-owner="38417993-d5e0-48b1-94d0-d25b01854d52" data-side-context-surface="example" hidden/u);
-  assert.match(html, /data-side-body="plugin:example\/notes" data-side-src="\/projects\/p1\/side\/example\/notes"/u);
+  assert.match(strip, new RegExp(`data-side-tab="plugin:${manifest.plugin_uuid}/notes"`, "u"));
+  assert.match(strip, new RegExp(`data-side-context-owner="${manifest.plugin_uuid}" data-side-context-surface="${manifest.plugin_uuid}" hidden`, "u"));
+  assert.match(html, new RegExp(`data-side-body="plugin:${manifest.plugin_uuid}/notes" data-side-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`, "u"));
   assert.match(strip, /data-side-tab="files"[\s\S]*data-side-tab="browser"[\s\S]*data-side-tab="computer"[\s\S]*data-side-tab="discussion"[\s\S]*data-side-tab="tasks"/u, "the panel's own tabs in side-shelf §3.2's order, the background tasks after them");
   assert.match(html, /data-side-body="files"[\s\S]*data-side-body="browser"[\s\S]*data-side-body="computer"[\s\S]*data-side-body="discussion"[\s\S]*data-side-body="tasks"/u);
   assert.doesNotMatch(html, /data-side-tab=/u, "the panel holds views only; its tabs are in the title bar");
@@ -165,9 +165,10 @@ test("real Host: the file tab lists and previews plugin files through the action
   await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
-  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", name: "新插件",
+  const NEWCOMER_PLUGIN_ID = "b59617e6-ba5e-4a4e-a07e-440406988be4";
+  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: NEWCOMER_PLUGIN_ID }], "新插件文件", ["newcomer:read"]);
+  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: NEWCOMER_PLUGIN_ID }], "新插件文件", ["newcomer:read"]);
+  const plugin = definePlugin({ manifest: { plugin_uuid: NEWCOMER_PLUGIN_ID, name: "新插件",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { actions: [
@@ -255,9 +256,10 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   const called = { good: 0, broken: 0, unset: 0 };
   // Three sources as test fixtures, run in the project's partition (batch 109-3).
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
-    const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
+    const plugin_uuid = testPluginUuid(`com.example.${name}-files`);
+    const sourceKinds = [{ kind: `${name}-file`, title: name, surface: plugin_uuid }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), name,
+    const plugin = definePlugin({ manifest: { plugin_uuid, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {

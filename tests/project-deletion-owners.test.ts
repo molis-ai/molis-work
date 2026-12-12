@@ -39,9 +39,8 @@ const count = (home: string, store: string, sql: string, ...values: string[]): n
   try { return Number((db.prepare(sql).get(...values) as { n: number }).n); } finally { db.close(); }
 };
 /** The same count in a project's own library of a plugin that keeps one in each partition (U2): none when the library is gone. */
-/** A built-in plugin's UUID, which names its library, from its project plugin id. */
-const countIn = (home: string, projectId: string, plugin: string, sql: string): number => {
-  const file = partitionLibraryFile(home, projectId, builtinPluginUuid(plugin));
+const countIn = (home: string, projectId: string, packageName: string, sql: string): number => {
+  const file = partitionLibraryFile(home, projectId, builtinPluginUuid(packageName));
   if (!existsSync(file)) return 0;
   const db = new DatabaseSync(file, { readOnly: true });
   try { return Number((db.prepare(sql).get() as { n: number }).n); } finally { db.close(); }

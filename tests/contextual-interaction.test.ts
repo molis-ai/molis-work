@@ -25,7 +25,7 @@ import {
   applyToPagesFrozen, freezePagesFocus, pagesFocusPlugin, readPagesFocus, releasePagesFrozen, resolvePagesFrozen,
 } from "../plugins/native/pages/dist/focus.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "../plugins/native/pages/dist/fragment-offers.js";
-import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 
 // ---- fixtures ----------------------------------------------------------------------------------------------------
 const provider = (provider_id: string, title: string) => ({ provider_id, title }) as ActionView["provider"];
@@ -55,7 +55,7 @@ function directory(goalsAvailable = true): ActionView[] {
   ];
 }
 const focus = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
-  context_id: "ctx-1", plugin_id: "pages", activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1", version: 3, title: "计划" },
+  context_id: "ctx-1", plugin_id: PAGES_PLUGIN_ID, activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1", version: 3, title: "计划" },
   targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }], ...over,
 });
 const keyOf = (candidates: readonly ContextualCandidate[], offer: string) => candidates.find(item => item.offer_id === offer)!.key;
@@ -1046,7 +1046,7 @@ test("F-host-subsystems-06 judgment cache isolates callers by directory and dist
   await service.judge({ pane_id: "p1", focus: { ...sharedFocus, surroundings: { heading_path: ["新章节"] } } }, callerA);
   assert.equal(evalCalls, 6, "changed surroundings with same context_id must miss cache");
 
-  await service.judge({ pane_id: "p1", focus: { ...sharedFocus, belongs_to: { plugin_id: "goals", kind: "goal", id: "g1", title: "Q4" } } }, callerA);
+  await service.judge({ pane_id: "p1", focus: { ...sharedFocus, belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "g1", title: "Q4" } } }, callerA);
   assert.equal(evalCalls, 7, "changed belongs_to with same context_id must miss cache");
 
   await service.judge({ pane_id: "p1", focus: sharedFocus, recent: ["总结"] }, callerA);

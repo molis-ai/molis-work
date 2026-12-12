@@ -500,7 +500,8 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
     const parentScope = makeScope(true);
     const childScope = makeScope(true);
     const root = { isConnected: true, ownerDocument: fakeDocument } as unknown as HTMLElement;
-    const pack = { id: "pages", plugin_id: "pages", bundle: "pages", assets: [] } satisfies FramePack;
+    const PAGES_PLUGIN_ID = builtinPluginUuid("pages");
+    const pack = { id: PAGES_PLUGIN_ID, plugin_id: PAGES_PLUGIN_ID, bundle: PAGES_PLUGIN_ID, assets: [] } satisfies FramePack;
 
     const receiveUp = pageOpenRecords(parentPort, parentScope, root, pack, () => true, Promise.resolve());
     const childRecords = childOpenRecords(childPort, childScope, async () => false, root);

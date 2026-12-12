@@ -73,7 +73,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   assert.equal((await pages.bound.invoke(pagesActions.get, { id: documents[1]!.id })).document.version, documents[1]!.version);
 
   const generate = { request_id: "draft-once", request_hash: "material", title: "Summary", instructions: "Summarize",
-    inputs: [{ entry_id: "source", item_id: "source", revision: 1, title: "A", body: "Source material", url: null,
+    inputs: [{ entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "source", item_id: "source", revision: 1, title: "A", body: "Source material", url: null,
       source_label: "Test", captured_at: "2026-01-01T00:00:00Z", provenance: [] }] };
   const generated = await pages.bound.invoke(pagesActions.generate, generate);
   const receipt = { topics: ["self"], subjects: [{ kind: "pages_generation", id: generate.request_id }] };

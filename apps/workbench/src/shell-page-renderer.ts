@@ -95,7 +95,7 @@ export interface WorkbenchShellPageView {
   team_composer_drafts?: true;
   /**
    * Directory panels rendered by Plugins the Host is actually running, keyed by
-   * project plugin id.
+   * plugin UUID.
    *
    * This is the seam between a Plugin composed at build time and one started by
    * Plugin Runtime: a Plugin that is running supplies its own panel here, and

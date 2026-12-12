@@ -97,7 +97,7 @@ test("WLN-39 another plugin's long task: an image still generating is a row in t
   assert.deepEqual(asked, ["p1"], "the caller's project");
   const row = read.tasks[0]!;
   assert.deepEqual(row.commands.map(command => [command.role, command.action, command.input]), [["stop", { capability_id: imagesActions.cancel.capability_id, provider_id: "9be7b865-e8f0-45b5-9a69-56d79237ad94" }, { id: "j1" }]]);
-  assert.deepEqual([row.open?.kind, row.open?.surface, row.executor.kind], ["surface", "images", "plugin"]);
+  assert.deepEqual([row.open?.kind, row.open?.surface, row.executor.kind], ["surface", builtinPluginUuid("images"), "plugin"]);
 
   assert.deepEqual(await runBackgroundTaskCommand(CALLER, client, { source: row.source, subject: row.subject, command: row.commands[0]! }), { role: "stop", output: { job: job("j1", "cancelled") } });
   assert.deepEqual(calls.at(-1), [imagesActions.cancel.capability_id, { id: "j1" }, false]);

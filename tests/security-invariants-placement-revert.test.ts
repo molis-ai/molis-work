@@ -1,3 +1,4 @@
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -16,6 +17,7 @@ import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, type Placemen
 // BSH-04: these cases are the "committed move, then revoke/close" matrix; the object's fixed version stays with its owner (the
 // artifact tests cover the fixed version), and a refused move-back writes no location edge.
 
+const NOTES_PLUGIN_ID = testPluginUuid("notes");
 const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
 const mover = defineObjectMoveAction("notes.placement.move", ["note"], "笔记", ["notes:write"]);
 const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] });
@@ -56,11 +58,11 @@ function world({ lieTo, opening, authority, moving }: WorldOptions = {}) {
   const counts = { moves: 0, opened: 0 };
   const actions = new ActionService();
   for (const project of projects) {
-    actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "笔记", kind: "plugin", project_id: project }, definitions: [reader, mover],
+    actions.registerProvider({ provider: { provider_id: NOTES_PLUGIN_ID, plugin_id: NOTES_PLUGIN_ID, title: "笔记", kind: "plugin", project_id: project }, definitions: [reader, mover],
       handlers: [
         { ...reader, handle: caller => {
           if (note.project !== caller.project_id) throw new ActionError("notes.not_found", "笔记不存在");
-          return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: "检查清单", content: "", open: { surface: "notes", id: "n1" } });
+          return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: "检查清单", content: "", open: { surface: NOTES_PLUGIN_ID, id: "n1" } });
         } },
         bindObjectMoveHandler(mover, async (input, caller) => {
           if (moving) { await moving(input.to_project_id); await caller.beforeEffect(); }
@@ -181,12 +183,12 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
   const actions = new ActionService();
   const record = (at: string) => { const note = notes.get(at)!; return { body: note.body, version: note.version }; };
   for (const project of projects) {
-    actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "笔记", kind: "plugin", project_id: project }, definitions: [reader, exporter, putter, remover],
+    actions.registerProvider({ provider: { provider_id: NOTES_PLUGIN_ID, plugin_id: NOTES_PLUGIN_ID, title: "笔记", kind: "plugin", project_id: project }, definitions: [reader, exporter, putter, remover],
       handlers: [
         { ...reader, handle: caller => {
           const note = notes.get(caller.project_id!);
           if (!note) throw new ActionError("notes.not_found", "笔记不存在", { kind: "not_found" });
-          return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: note.body, content: "", open: { surface: "notes", id: "n1" } });
+          return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: note.body, content: "", open: { surface: NOTES_PLUGIN_ID, id: "n1" } });
         } },
         { ...exporter, handle: caller => {
           exports.set(caller.project_id!, (exports.get(caller.project_id!) ?? 0) + 1);
@@ -263,13 +265,13 @@ test("S-35 a carried note whose fixed versions cannot follow yet stays where it 
   assert.equal(await service.settleCarries(), 1, "still busy: the record stays");
   busy = false;
   assert.equal(await service.settleCarries(), 0);
-  assert.deepEqual(carried, ["notes:personal>q4"]);
+  assert.deepEqual(carried, [`${NOTES_PLUGIN_ID}:personal>q4`]);
   assert.deepEqual([...w.notes.keys()], ["q4"]);
   busy = true;
   await service.move(moved.object, "interview");
   busy = false;
   await service.move({ ...old, project_id: "interview" }, "personal");
-  assert.deepEqual(carried.slice(1), ["notes:q4>interview", "notes:interview>personal"], "the pending one first, then this move's own");
+  assert.deepEqual(carried.slice(1), [`${NOTES_PLUGIN_ID}:q4>interview`, `${NOTES_PLUGIN_ID}:interview>personal`], "the pending one first, then this move's own");
   assert.equal(service.pendingCarries(), 0);
 });
 
@@ -289,7 +291,7 @@ test("S-35 versions still to follow are brought without the object's owner, and 
   const exported = [...w.exports.values()].reduce((sum, count) => sum + count, 0);
   busy = false;
   assert.equal(await service.settleCarries(), 0);
-  assert.deepEqual(carried, ["notes:personal>q4"]);
+  assert.deepEqual(carried, [`${NOTES_PLUGIN_ID}:personal>q4`]);
   assert.deepEqual([...w.notes.keys()], ["personal"]);
   assert.equal([...w.exports.values()].reduce((sum, count) => sum + count, 0), exported, "neither partition was asked for the note");
 });

@@ -160,17 +160,17 @@ test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale b
   const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   await personalIssues(b);
   const { entered, finish } = holdIssueOpening(t, b);
-  const child = await pluginFrameBrowser(t, b, "issues");
+  const child = await pluginFrameBrowser(t, b, builtinPluginUuid("issues"));
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + ISSUES_PAGE }, b.sessionId));
   await entered.promise;
   await child.waitFor("document.querySelector('meta[name=molis-work-frame-mount]') && typeof t === 'undefined'");
-  const opened = await b.evaluate<string>("document.querySelector('iframe[data-plugin-frame=issues]').parentElement.dataset.pluginPage");
+  const opened = await b.evaluate<string>(`document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("issues")}"]').parentElement.dataset.pluginPage`);
   assert.ok(opened);
   // The personal space's plugin supervisor withdraws the running instance (Issues is removed from the space) while the actual HTTP scope check
   // is waiting (batch 108: Issues is a partition plugin, no longer a Home one).
   await b.web.delete(`/api/settings/projects/${PERSONAL_SPACE_PROJECT_ID}/plugins`, { plugin_id: builtinPluginUuid("issues"), expected_revision: await projectPluginRevision(b.web, PERSONAL_SPACE_PROJECT_ID) });
   finish.resolve();
-  await b.waitFor("!document.querySelector('iframe[data-plugin-frame=issues]')", 15000);
+  await b.waitFor(`!document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("issues")}"]')`, 15000);
   const batch = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/ui/locales?locale=zh&page=${encodeURIComponent(opened)}`;
   assert.equal(await b.evaluate(`molisWorkRequest(${JSON.stringify(batch)}, {control:true}).then(()=>200,error=>error.status)`), 403, "the withdrawn frame's original grant cannot read its config");
 });
@@ -178,8 +178,8 @@ test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale b
 // C-10 frame isolation: Coding runs strictly in its own srcdoc frame without spliced Git HTML or Git's text pack.
 test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and never another plugin's HTML or words", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
-  const child = await pluginFrameBrowser(t, b, "coding");
-  const route = "/projects/" + b.projectId + "/?openPlugin=coding";
+  const child = await pluginFrameBrowser(t, b, builtinPluginUuid("coding"));
+  const route = "/projects/" + b.projectId + `/?openPlugin=${builtinPluginUuid("coding")}`;
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await child.waitFor("typeof t === 'function'", 25000);
   assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);

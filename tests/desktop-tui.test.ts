@@ -74,7 +74,7 @@ test("native Desktop identity comes from the window mark, never from the address
   assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /--desktop-window-safe-inline-start","88px"/);
   assert.doesNotMatch(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /searchParams\.set\("desktop"|location\.replace/);
   // W2'-3: Shelf's hotkey and menu name the plugin; the page decides where it opens (desktop-shelf-side.e2e).
-  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /molisWorkOpenShelf=\(\)=>globalThis\.molisWorkOpenPlugin\?\.\("shelf"\)/);
+  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, new RegExp(String.raw`molisWorkOpenShelf=\(\)=>globalThis\.molisWorkOpenPlugin\?\.\("${SHELF_PLUGIN_ID.replace(".", "\\.")}"\)`));
   assert.doesNotMatch(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /data-plugin-strip|desktopSurface/);
   assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /molisWorkShelfNotice/);
 });
@@ -869,7 +869,7 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     assert.match(page, /data-feed-entry-id="feed-item-test"/);
     assert.match(page, /用 Item 启动真实工作/);
     assert.doesNotMatch(page, /测试来源资料/);
-    const detailResponse = await webFetch(`${origin}${prefix}/api/stage/feed/objects/feed-item-test?surface=persisted-detail`);
+    const detailResponse = await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}/objects/feed-item-test?surface=persisted-detail`);
     assert.equal(detailResponse.status, 200);
     const detail = await detailResponse.text();
     assert.match(detail, /测试来源资料/);

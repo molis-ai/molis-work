@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { TAB_WORKSPACE_FACTORY_SCRIPT } from "../apps/workbench/src/scripts/client/tab-workspace.js";
 import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/linear-density.js";
 import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
@@ -9,8 +11,8 @@ import { tabIdsAfterMove, TAB_REORDER_MS } from "../apps/workbench/src/tab-reord
 test("moveTab preview order matches the drop that will commit", () => {
   const ops = createTabWorkspaceOps(undefined, undefined);
   const state = ops.create();
-  const first = ops.openItem(state, "pages", "P1", "Page one");
-  const goal = ops.openItem(state, "goals", "CORE", "Core");
+  const first = ops.openItem(state, PAGES_PLUGIN_ID, "P1", "Page one");
+  const goal = ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
   const paneId = state.focusedPaneId;
   const moved = tabIdsAfterMove(state, ops, paneId, goal.id, paneId, first.id, false);
   assert.deepEqual(moved.ids, [goal.id, first.id]);
@@ -21,8 +23,8 @@ test("moveTab preview order matches the drop that will commit", () => {
 test("copy preview inserts a new id and leaves the source in place", () => {
   const ops = createTabWorkspaceOps(undefined, undefined);
   const state = ops.create();
-  const first = ops.openItem(state, "pages", "P1", "Page one");
-  const goal = ops.openItem(state, "goals", "CORE", "Core");
+  const first = ops.openItem(state, PAGES_PLUGIN_ID, "P1", "Page one");
+  const goal = ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
   const paneId = state.focusedPaneId;
   const copied = tabIdsAfterMove(state, ops, paneId, first.id, paneId, goal.id, true);
   assert.equal(copied.ids.length, 3);

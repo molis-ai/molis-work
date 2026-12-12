@@ -68,7 +68,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     await call(a, "pages.update", { id: parsed.documents[0].id, title: "Source manually edited", read_version: parsed.documents[0].version });
     assert.equal((await call(a, "pages.documents.import", parsedInput)).documents[0].title, "Source manually edited");
     const generationInput = { request_id: "external-generation", request_hash: "confirmed-snapshot", title: "Generated", instructions: "Keep source boundary",
-      inputs: [{ entry_id: "external-material", item_id: "external-item", revision: 1, title: "Source", body: "Only a summary was read", url: null,
+      inputs: [{ entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "external-material", item_id: "external-item", revision: 1, title: "Source", body: "Only a summary was read", url: null,
         source_label: "External fixture", captured_at: "2026-09-25T00:00:00Z", provenance: [] }] };
     assert.equal((await reader.callTool({ name: tool("pages.generate"), arguments: generationInput })).isError, true);
     const generated = await call(a, "pages.generate", generationInput);

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -93,7 +94,7 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
       return refs ? { results: refs.map(body) } : { skills: Array.from({ length: 10 }, (_, n) => entry(ref(n))) };
     },
   };
-  const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
+  const plugin: ActionCallContext = { actor_id: `plugin:${builtinPluginUuid("coding")}`, project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
   const person: ActionCallContext = { actor_id: "person", project_id: "project", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const delegated = Array.from({ length: 5 }, (_, n) => ref(n)), chosen = Array.from({ length: 5 }, (_, n) => ref(n + 5));
   const catalog = roundSkillCatalog({ client, plugin, delegated: { person, refs: delegated }, named: delegated, workspaceConsumer: "coding" });
@@ -101,9 +102,9 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
   const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
   const run = await host.start("probe", startRequest([...delegated, ...chosen]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog });
   const count = (action: string, actor: string) => seen.filter(call => call.action === action && call.actor === actor);
-  assert.equal(count("skills.catalog.list", "plugin:coding").length, 1);
+  assert.equal(count("skills.catalog.list", `plugin:${builtinPluginUuid("coding")}`).length, 1);
   assert.equal(count("skills.catalog.list", "person").length, 1);
-  assert.deepEqual(count("skills.body.read", "plugin:coding").map(call => call.refs), [5], "the page's choices are read as the plugin");
+  assert.deepEqual(count("skills.body.read", `plugin:${builtinPluginUuid("coding")}`).map(call => call.refs), [5], "the page's choices are read as the plugin");
   assert.deepEqual(count("skills.body.read", "person").map(call => call.refs), [5], "the delegated ones as the person who named them");
   assert.equal(seen.length, 4);
   assert.ok(seen.every(call => call.named === 5), "every read carries the round's named list");

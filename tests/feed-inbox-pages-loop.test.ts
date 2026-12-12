@@ -55,7 +55,7 @@ test("research adapter verifies publication hashes and retains reading boundarie
 });
 
 function request(): PagesGenerationRecord {
-  return { request_id: "request-123", project_id: "project-a", request_hash: "hash-a", status: "running", document_id: null, title: "观察文稿", instructions: "保留原始边界", error: null, updated_at: new Date().toISOString(), inputs: [{ entry_id: "entry-1", item_id: "item-1", revision: 2, title: "研究材料", body: "SUMMARY_EXPORT。原帖未核验。", url: "https://example.com/source", source_label: "研究库", captured_at: new Date().toISOString(), provenance: [{ usage: "BOUNDED" }] }] };
+  return { request_id: "request-123", project_id: "project-a", request_hash: "hash-a", status: "running", document_id: null, title: "观察文稿", instructions: "保留原始边界", error: null, updated_at: new Date().toISOString(), inputs: [{ entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "entry-1", item_id: "item-1", revision: 2, title: "研究材料", body: "SUMMARY_EXPORT。原帖未核验。", url: "https://example.com/source", source_label: "研究库", captured_at: new Date().toISOString(), provenance: [{ usage: "BOUNDED" }] }] };
 }
 
 test("a failed run cannot complete or fail a retry started in the same millisecond", t => {
@@ -166,6 +166,17 @@ test("PG-070: an Inbox return link is the platform's object link, and page start
     // The keys the shell opens an object from (`?openPlugin=&openItem=`), the same link a framed page's click is allowed to follow.
     assert.deepEqual([...links[0]!.keys()], ["openPlugin", "openItem"]);
     assert.equal(links[0]!.get("openPlugin"), builtinPluginUuid("inbox")); assert.equal(links[0]!.get("openItem"), "entry-1");
+  } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("a stored material returns to the provider named in its snapshot", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-loop-link-")); const store = openPagesStore(home, "project-a");
+  try {
+    const record = request();
+    const input = { ...record.inputs[0]!, entry_plugin_uuid: builtinPluginUuid("pages"), entry_id: "note-1" };
+    const result = await generate(store, { ...record, inputs: [input] }, async () => "材料支持这个结论。[材料 1]");
+    assert.equal(store.generation(record.request_id)?.inputs[0]?.entry_plugin_uuid, input.entry_plugin_uuid);
+    assert.ok(JSON.stringify(result.document.body).includes(`/projects/project-a/?openPlugin=${input.entry_plugin_uuid}&openItem=note-1`));
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

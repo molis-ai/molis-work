@@ -14,15 +14,15 @@ type Folders = { directories: Array<{ workspace_id: string; canonical_path: stri
 
 test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write only through the trusted workspace service", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "coding");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("coding"));
   const prefix = `/projects/${browser.projectId}`;
   const first = join(browser.homeDirectory, "first-workspace"), second = join(browser.homeDirectory, "cancelled-workspace");
   await mkdir(first); await mkdir(second);
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {
-    set(target,key,value){target[key]=key==='coding'?host=>{window.workspaceHost=host;return value(host)}:value;return true}
+    set(target,key,value){target[key]=key==='${builtinPluginUuid("coding")}'?host=>{window.workspaceHost=host;return value(host)}:value;return true}
   });`);
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/?openPlugin=coding" }, browser.sessionId));
-  await browser.surfaceReady("coding"); await child.click("[data-coding-new]");
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("coding")}` }, browser.sessionId));
+  await browser.surfaceReady(builtinPluginUuid("coding")); await child.click("[data-coding-new]");
   // The session on show takes the workbench bar's one input and finishes its first read.
   await browser.waitFor(CODING_OPEN, 20_000);
   const state = () => browser.evaluate<Folders>(
@@ -88,7 +88,7 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
   assert.deepEqual(moved.directories.find(item => item.workspace_id === workspace.workspace_id)?.access, "read_write", "the person confirmed: it is read-write now");
   assert.deepEqual(moved.directories.find(item => item.default)?.workspace_id, defaultFolder.workspace_id, "the default directory stays where it was");
   await open(); await request(second);
-  await browser.evaluate("document.querySelector('[data-work-surface=coding]').hidden=true");
+  await browser.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]').hidden=true`);
   await browser.waitFor("!document.querySelector('[data-page-dialog=confirm]')");
   assert.deepEqual(await state(), moved, "hiding cancels the pending confirmation");
 });
@@ -119,7 +119,7 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   await other.wait("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   // Window A: Coding, whose page asks for a folder to be read-write.
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {
-    set(target,key,value){target[key]=key==='coding'?host=>{window.workspaceHost=host;return value(host)}:value;return true}
+    set(target,key,value){target[key]=key==='${builtinPluginUuid("coding")}'?host=>{window.workspaceHost=host;return value(host)}:value;return true}
   });`);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("coding")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("coding")); await child.click("[data-coding-new]");

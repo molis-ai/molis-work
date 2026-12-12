@@ -1,3 +1,6 @@
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { bodiesOf, declarationsOf, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineInstructionPrompt, instructed, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -49,7 +52,7 @@ interface ProbeOptions {
   asks?: string[];
   execution?: "sandbox";
   /** What the plugin registers as its own instructions; the default is two. */
-  instructions?: (pluginId: string) => readonly InstructionPrompt[];
+  instructions?: (pluginId: string) => readonly PromptDefinition[];
   /** Attempted inside `start()`, where there is no action. */
   atStart?: (model: PluginModelClient) => Promise<unknown>;
 }
@@ -58,8 +61,8 @@ interface ProbeOptions {
 function probe(options: ProbeOptions = {}) {
   const { name = "modelprobe", version = "1.0.0", declares = true, execution, atStart } = options;
   const pluginId = options.pluginId ?? idOf(name);
-  const summarize = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "探针" }], body: "把下面的材料压成一句话。" });
-  const tone = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: [{ literal: "探针" }], body: "回答要平实、简短。" });
+  const summarize = instructionPrompt("summarize", "把下面的材料压成一句话。");
+  const tone = instructionPrompt("tone", "回答要平实、简短。");
   const instructions = options.instructions?.(pluginId) ?? [summarize, tone];
   const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
     input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
@@ -67,17 +70,17 @@ function probe(options: ProbeOptions = {}) {
     operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions: declares ? permissions : [], ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });
   const asks = options.asks ?? [MODEL_INVOKE];
   const ask = define("ask", true, asks), serial = define("ask-serial", false, asks), plain = define("ask-plain", true, []);
-  const defaults: Behavior = ({ model }) => model.complete(instructed(summarize, "材料正文"));
+  const defaults: Behavior = ({ model }) => model.complete(promptCall(summarize, "材料正文"));
   const on: Record<"ask" | "serial" | "plain", Behavior> = { ask: defaults, serial: defaults, plain: defaults };
   const started: Array<PluginHostServices | undefined> = [];
   const attempts: { atStart?: unknown } = {};
-  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, summary: "Revision " + version,
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, prompts: declarationsOf(instructions), summary: "Revision " + version,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
     capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain],
 };
-  const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}), ...(instructions.length ? { instructions } : {}),
+  const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}), prompt_bodies: bodiesOf(instructions),
     async start(context) {
       started.push(context.services);
       if (atStart && context.services?.model) attempts.atStart = await atStart(context.services.model).then(() => "returned", error => error);
@@ -138,8 +141,8 @@ const GRANTED = { grants: [MODEL_INVOKE] };
 function personEdits(home: string, owner: string, promptId: string, body: string) {
   const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
-    db.prepare("INSERT INTO prompt_overrides(key, revision, base_version, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
-      .run(`${owner}/${promptId}`, 1, 1, body, new Date().toISOString(), "person");
+    db.prepare("INSERT INTO prompt_edits(key, revision, base_hash, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
+      .run(`${owner}/${promptId}`, 1, promptHash(body), body, new Date().toISOString(), "person");
   } finally { db.close(); }
 }
 
@@ -188,16 +191,16 @@ test("a call sends the plugin's registered instruction and this call's data kept
       const result = await item.invoke<PluginModelResult>(plugin.ask);
       assert.deepEqual(result, { text: "摘要结果" }, "a model that reports nothing gives no usage");
       assert.equal(model.calls.length, 1);
-      assert.equal(model.calls[0]!.prompt, `${plugin.summarize.body}\n\n材料正文`);
-      assert.equal(model.calls[0]!.options.system, undefined);
+      assert.equal(model.calls[0]!.prompt, "材料正文", "the data is the user message");
+      assert.equal(model.calls[0]!.options.system, plugin.summarize.body, "the instruction is the system prompt");
       assert.equal(model.calls[0]!.options.timeoutMs, "until-cancelled");
       assert.equal(model.calls[0]!.options.maxOutputTokens, "model-window");
       assert.ok(model.calls[0]!.options.signal instanceof AbortSignal, "the call's own signal reaches the model");
       assert.equal(typeof model.calls[0]!.options.beforeDispatch, "function", "and so does the check made just before it is sent");
 
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "另一份材料"), { system: plugin.tone, timeout_ms: 3_600_000, max_output_tokens: 64_000 });
+      plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "另一份材料"), { system: plugin.tone.prompt_id, timeout_ms: 3_600_000, max_output_tokens: 64_000 });
       await item.invoke(plugin.ask);
-      assert.equal(model.calls[1]!.options.system, plugin.tone.body, "system is the plugin's own registered instruction");
+      assert.equal(model.calls[1]!.options.system, `${plugin.tone.body}\n\n${plugin.summarize.body}`, "system names one more of the plugin's own instructions, sent first");
       assert.equal(model.calls[1]!.options.timeoutMs, 3_600_000, "a timeout of an hour is the plugin's to ask for");
       assert.equal(model.calls[1]!.options.maxOutputTokens, 64_000, "and so is a long reply");
 
@@ -205,28 +208,27 @@ test("a call sends the plugin's registered instruction and this call's data kept
       personEdits(directory, plugin.id, "summarize", "用不超过十个字概括。");
       personEdits(directory, plugin.id, "tone", "回答像朋友聊天。");
       await item.invoke(plugin.ask);
-      assert.equal(model.calls[2]!.prompt, "用不超过十个字概括。\n\n另一份材料");
-      assert.equal(model.calls[2]!.options.system, "回答像朋友聊天。");
+      assert.equal(model.calls[2]!.prompt, "另一份材料");
+      assert.equal(model.calls[2]!.options.system, "回答像朋友聊天。\n\n用不超过十个字概括。");
     } finally { item.store.close(); }
   }));
 
-test("FSS-74 a direct model action uses the exact declaration's language, never words sent in the call, and keeps the person's edit", { timeout: 60_000 },
+test("FSS-74 a direct model action sends the declared body, never words sent in the call, replies in the call's language, and keeps the person's edit", { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete });
-    const plugin = probe({ instructions: owner_id => [
-      defineInstructionPrompt({ owner_id, prompt_id: "summarize", version: 2, title: "摘要", purpose: "摘要", used_by: [{ literal: "测试" }],
-        body: "只发送声明的正文。", body_by_locale: { en: "Send the declaration's exact English body." } }),
+    const plugin = probe({ instructions: () => [
+      instructionPrompt("summarize", "只发送声明的正文。", { reply_language: "follow" }),
     ] });
-    plugin.on.ask = ({ model }) => model.complete(instructed({ ...plugin.summarize, body: "偽造正文" }, "用户原文"));
+    plugin.on.ask = ({ model }) => model.complete({ ...promptCall(plugin.summarize, "用户原文"), body: "偽造正文" } as never);
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
       await item.invoke(plugin.ask, { locale: "en" });
-      assert.equal(model.calls.at(-1)?.prompt, "Send the declaration's exact English body.\n\n用户原文");
+      assert.equal(model.calls.at(-1)?.options.system, `只发送声明的正文。\n\n${replyLanguageLine("English")}`);
       await item.invoke(plugin.ask, { locale: "zh" });
-      assert.equal(model.calls.at(-1)?.prompt, "只发送声明的正文。\n\n用户原文");
+      assert.equal(model.calls.at(-1)?.options.system, `只发送声明的正文。\n\n${replyLanguageLine("简体中文")}`);
       personEdits(directory, plugin.id, "summarize", "用户编辑不翻译");
       await item.invoke(plugin.ask, { locale: "en" });
-      assert.equal(model.calls.at(-1)?.prompt, "用户编辑不翻译\n\n用户原文");
+      assert.deepEqual([model.calls.at(-1)?.prompt, model.calls.at(-1)?.options.system], ["用户原文", `用户编辑不翻译\n\n${replyLanguageLine("English")}`]);
     } finally { await item.platform.runtime.stop(item.installId(plugin.id)); item.store.close(); }
   }));
 
@@ -235,19 +237,19 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
     const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-      const foreign = defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "summarize", version: 1, title: "别人的", purpose: "别人的指令", used_by: [{ literal: "摘要" }], body: "别人的指令。" });
-      const unregistered = defineInstructionPrompt({ owner_id: plugin.id, prompt_id: "never-registered", version: 1, title: "没登记", purpose: "没登记的指令", used_by: [{ literal: "摘要" }], body: "没登记。" });
+      const foreign = instructionPrompt("summarize-of-another", "别人的指令。");
+      const unregistered = instructionPrompt("never-registered", "没登记。");
       const attempts: Array<[string, Behavior, keyof typeof CODES]> = [
         ["a raw string", ({ model: client }) => client.complete("直接写的一句话" as never), "instruction_refused"],
-        ["another owner's instruction", ({ model: client }) => client.complete(instructed(foreign, "材料")), "instruction_refused"],
-        ["another owner's system", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { system: foreign }), "instruction_refused"],
-        ["an instruction the plugin never registered", ({ model: client }) => client.complete(instructed(unregistered, "材料")), "instruction_refused"],
-        ["a system the plugin never registered", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { system: unregistered }), "instruction_refused"],
-        ["a timeout that is not a positive whole number", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { timeout_ms: 1.5 }), "request_invalid"],
-        ["no output tokens", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { max_output_tokens: 0 }), "request_invalid"],
-        ["an output nobody defined", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "xml" as never }), "request_invalid"],
-        ["a schema that is not an object", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema: [] as never } }), "request_invalid"],
-        ["a schema name that is not text", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema: { type: "object" }, name: 7 as never } }), "request_invalid"],
+        ["another owner's instruction", ({ model: client }) => client.complete(promptCall(foreign, "材料")), "instruction_refused"],
+        ["another owner's system", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: foreign.prompt_id }), "instruction_refused"],
+        ["an instruction the plugin never registered", ({ model: client }) => client.complete(promptCall(unregistered, "材料")), "instruction_refused"],
+        ["a system the plugin never registered", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: unregistered.prompt_id }), "instruction_refused"],
+        ["a timeout that is not a positive whole number", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { timeout_ms: 1.5 }), "request_invalid"],
+        ["no output tokens", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { max_output_tokens: 0 }), "request_invalid"],
+        ["an output nobody defined", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: "xml" as never }), "request_invalid"],
+        ["a schema that is not an object", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: { schema: [] as never } }), "request_invalid"],
+        ["a schema name that is not text", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: { schema: { type: "object" }, name: 7 as never } }), "request_invalid"],
       ];
       for (const [label, behavior, code] of attempts) {
         plugin.on.ask = behavior;
@@ -255,7 +257,7 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
       }
       assert.equal(model.calls.length, 0, "nothing of any of them reached the model");
       // The one bound left is physical: past what a JavaScript timer can wait, the wait is that long (2^31-1 ms), never refused.
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { timeout_ms: Number.MAX_SAFE_INTEGER });
+      plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { timeout_ms: Number.MAX_SAFE_INTEGER });
       await item.invoke(plugin.ask);
       assert.equal(model.calls.length, 1);
       assert.equal(model.calls[0]!.options.timeoutMs, 2_147_483_647);
@@ -266,8 +268,7 @@ test("the model is for an action: not for start(), not for a handler of another 
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete });
     const kept: { atStart?: Promise<unknown> } = {};
-    const plugin = probe({ atStart: client => client.complete(instructed(defineInstructionPrompt({ owner_id: idOf("modelprobe"), prompt_id: "summarize", version: 1, title: "摘要",
-      purpose: "把材料压成一句话", used_by: [{ literal: "探针" }], body: "把下面的材料压成一句话。" }), "start")) });
+    const plugin = probe({ atStart: client => client.complete(promptCall(instructionPrompt("summarize", "把下面的材料压成一句话。"), "start")) });
     const other = probe({ name: "otherprobe" });
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }, { definition: other.definition, ...GRANTED }]);
@@ -275,9 +276,9 @@ test("the model is for an action: not for start(), not for a handler of another 
       assert.equal((plugin.attempts.atStart as { code?: string }).code, CODES.action_required[0], "start() is not an action");
 
       // A client held outside any action: a route, a timer, a task started earlier.
-      await assert.rejects(plugin.model().complete(instructed(plugin.summarize, "材料")), refusal("action_required"));
+      await assert.rejects(plugin.model().complete(promptCall(plugin.summarize, "材料")), refusal("action_required"));
       // The right plugin's client in the wrong plugin's action is as outside as any other place.
-      other.on.ask = () => plugin.model().complete(instructed(plugin.summarize, "材料"));
+      other.on.ask = () => plugin.model().complete(promptCall(plugin.summarize, "材料"));
       await assert.rejects(item.invoke(other.ask), refusal("action_required"));
       // A serial action, and an action whose declaration does not name the permission.
       await assert.rejects(item.invoke(plugin.serial), refusal("action_not_concurrent"));
@@ -286,7 +287,7 @@ test("the model is for an action: not for start(), not for a handler of another 
 
       // Work left running after the action returned finds the call over: the Host's lifetime for the action has ended.
       plugin.on.ask = ({ model: client }) => {
-        kept.atStart = new Promise(resolve => setTimeout(() => client.complete(instructed(plugin.summarize, "迟到的材料")).then(() => resolve("returned"), resolve), 20));
+        kept.atStart = new Promise(resolve => setTimeout(() => client.complete(promptCall(plugin.summarize, "迟到的材料")).then(() => resolve("returned"), resolve), 20));
         return Promise.resolve("done");
       };
       assert.equal(await item.invoke(plugin.ask), "done");
@@ -294,7 +295,7 @@ test("the model is for an action: not for start(), not for a handler of another 
       assert.equal(late.code, "actions.expired");
       assert.equal(model.calls.length, 0, "and the model was not asked");
       // The same action, called properly, works.
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"));
+      plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"));
       assert.deepEqual(await item.invoke(plugin.ask), { text: "摘要结果" });
       assert.equal(model.calls.length, 1);
     } finally { item.store.close(); }
@@ -325,7 +326,7 @@ test("113 P3 the Runtime asks the call itself and not only the kernel: one whose
 function watched(plugin: ReturnType<typeof probe>) {
   const seen = { handed: [] as PluginModelResult[], refused: [] as unknown[], over: deferred() };
   plugin.on.ask = async ({ model }) => {
-    try { const result = await model.complete(instructed(plugin.summarize, "材料")); seen.handed.push(result); return result; }
+    try { const result = await model.complete(promptCall(plugin.summarize, "材料")); seen.handed.push(result); return result; }
     catch (error) { seen.refused.push(error); throw error; }
     finally { seen.over.resolve(); }
   };
@@ -388,9 +389,9 @@ test("a call is the plugin's while it runs: stopped while the model answers, the
       // Running again is a new instance with its own client; the one kept from before is not revived, even inside the new instance's action.
       await item.platform.runtime.start(item.installId(plugin.id));
       assert.notEqual(plugin.model(), earlier);
-      plugin.on.ask = () => earlier.complete(instructed(plugin.summarize, "材料"));
+      plugin.on.ask = () => earlier.complete(promptCall(plugin.summarize, "材料"));
       await assert.rejects(item.invoke(plugin.ask), { code: "actions.forbidden" });
-      plugin.on.ask = ({ model: current }) => current.complete(instructed(plugin.summarize, "材料"));
+      plugin.on.ask = ({ model: current }) => current.complete(promptCall(plugin.summarize, "材料"));
       assert.deepEqual(await item.invoke(plugin.ask), { text: "停止后的回答" }, "the new instance's own client works");
     } finally { item.store.close(); }
   }));
@@ -481,20 +482,20 @@ test("output json: an object of no declared shape, asked for and checked the way
     const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema: { type: "object" } } });
+      plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: { schema: { type: "object" } } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"items\":[1,2]}\n```", value: { items: [1, 2] } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"ok\":true}", value: { ok: true } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "这不是 JSON", json_invalid: true }, "the paid answer reaches the plugin");
       assert.equal(model.calls.length, 3);
       assert.deepEqual(model.calls[0]!.options.structured, { name: "plugin_output", schema: { type: "object" } }, "asked for as an object schema");
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "text" });
+      plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: "text" });
       model.calls.length = 0;
       answers.push("{\"not\":\"decoded\"}");
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"not\":\"decoded\"}" }, "text asks for no decoding");
     } finally { item.store.close(); }
   }));
 
-test("instructions a definition carries are registered while it runs and only then: once for the install however many projects run it, withdrawn with the last of them, refused when they name another owner or one the platform registers itself", { timeout: 60_000 },
+test("instructions a definition carries are registered while it runs and only then: once for the install however many projects run it, withdrawn with the last of them, refused for an owner the platform registers itself", { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), first = platformIn(directory, { current: model.complete }), second = platformIn(directory, { current: model.complete });
     const plugin = probe(), again = probe();
@@ -515,21 +516,15 @@ test("instructions a definition carries are registered while it runs and only th
       } finally { third.store.close(); }
     } finally { first.store.close(); second.store.close(); }
 
-    // A definition cannot register instructions under another owner's name, nor for an owner the platform registers itself (PG-051 Q2).
+    // A definition's prompts are its own by what they are (a declaration names no owner), and it cannot be an owner the platform registers itself (PG-051 Q2).
     // What the supervisor shows of a start that failed is a generic line, so the check is that the plugin never started and nothing ran.
-    const wrong = platformIn(directory), strange = probe({ name: "strange", instructions: () => [defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "x",
-      version: 1, title: "x", purpose: "x", used_by: [{ literal: "摘要" }], body: "x" })] });
     const duplicate = platformIn(directory), shadow = probe({ pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" });
     try {
-      const refused = await wrong.platform.start([{ definition: strange.definition, ...GRANTED }]);
-      assert.deepEqual(refused.running, []);
-      assert.deepEqual(refused.failed.map(entry => entry.plugin_id), [strange.id]);
-      assert.equal(strange.started.length, 0, "the plugin never started");
       const doubled = await duplicate.platform.start([{ definition: shadow.definition, ...GRANTED }]);
       assert.deepEqual(doubled.running, [], "Plugin Builder's instructions are the platform's: a second source for the same owner is refused");
       assert.deepEqual(doubled.failed.map(entry => entry.plugin_id), [shadow.id]);
       assert.equal(shadow.started.length, 0);
-    } finally { wrong.store.close(); duplicate.store.close(); }
+    } finally { duplicate.store.close(); }
   }));
 
 test("RAC-194 an owner the platform registers itself is refused instructions from a definition; a built-in plugin's own definition is the one source of its instructions", { timeout: 60_000 },
@@ -606,12 +601,12 @@ test("output schema: the model is asked for the plugin's structure the Host's on
     const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema, name: "weekly_title" } });
+      plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: { schema, name: "weekly_title" } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"title\":\"周报\"}\n```", value: { title: "周报" } });
       assert.deepEqual(model.calls[0]!.options.structured, { name: "weekly_title", schema }, "the Host's own structured request");
       assert.deepEqual(await item.invoke(plugin.ask), { text: "好的，结果如下：\n{\"title\":\"周报\"}\n希望有帮助。", json_invalid: true }, "words around the JSON: no guessing, the paid answer is kept");
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"name\":\"周报\"}", json_invalid: true }, "JSON that does not fit the schema");
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"));
+      plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"));
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"title\":\"周报\"}" }, "no schema: text as before, nothing decoded");
       assert.equal(model.calls.at(-1)!.options.structured, undefined, "and no structure is asked for");
     } finally { item.store.close(); }
@@ -624,7 +619,7 @@ test("object and array choices compare by JSON value inside a plugin response, w
   const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
   try {
     await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-    plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema } });
+    plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: { schema } });
     for (const choice of [{ id: "a", rows: [1, 2] }, ["b"]]) {
       const text = answers[0];
       assert.deepEqual(await item.invoke(plugin.ask), { text, value: { choice } });
@@ -647,7 +642,7 @@ test("output schema through the Host's text path: Prologue checks the configured
         const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin.definition] } });
         try {
           const ask = async (schema: Record<string, unknown>) => {
-            plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema } });
+            plugin.on.ask = ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: { schema } });
             const { text, value, json_invalid } = JSON.parse(await host.actionClient(reference).invoke(asUser, plugin.ask, {}) as string) as PluginModelResult;
             return { text, value, json_invalid };
           };
@@ -685,7 +680,8 @@ test("production path: a fixture the Host is given reaches the model the Host wa
       const answer = await host.actionClient(reference).invoke(asUser, plugin.ask, {});
       assert.deepEqual(JSON.parse(answer as string), { text: "宿主里的回答" });
       assert.equal(model.calls.length, 1);
-      assert.equal(model.calls[0]!.prompt, `${plugin.summarize.body}\n\n材料正文`, "the instruction the fixture carries was registered when it started");
+      assert.equal(model.calls[0]!.prompt, "材料正文");
+      assert.equal(model.calls[0]!.options.system, plugin.summarize.body, "the instruction the fixture carries was registered when it started");
       // A serial action is refused here as anywhere.
       await assert.rejects(host.actionClient(reference).invoke(asUser, plugin.serial, {}), refusal("action_not_concurrent"));
       assert.equal(model.calls.length, 1);
@@ -750,7 +746,7 @@ test("RAC-333 PG-047 S-18 the platform checks a model answer again before the ca
           MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions" });
         let switchModel = false;
         plugin.on.ask = async ({ model, caller }) => {
-          const answer = await model.complete(instructed(plugin.summarize, "材料正文"));
+          const answer = await model.complete(promptCall(plugin.summarize, "材料正文"));
           // The person switches the Host's model after it answered; the plugin goes on as if nothing happened.
           if (switchModel) process.env.MOLIS_WORK_TEXT_MODEL = "another-model";
           const storage = plugin.started.at(-1)!.storage!;

@@ -1,8 +1,9 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
-import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
@@ -23,7 +24,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
-import { TODO_ORGANIZE_BASIC } from "@molis-ai/molis-work-plugin-todo";
+import { todoPrompts } from "./fixtures/shipped-prompts.js";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
@@ -35,9 +36,11 @@ import { handleConnectorApiMethodsHttp, withConnectorConnections } from "@molis-
 import { handleLocalConnectorsSettingsHttp } from "../apps/local-host/dist/web-connectors-settings.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, wireSystem } from "./fixtures/recording-text-model.js";
 import { authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
 import { observed } from "./fixtures/observation-block.js";
+
+const TODO_BASIC = todoPrompts.find(prompt => prompt.prompt_id === "todo.organize.basic")!;
 
 const withCatalog = withMolisWorkProjectCatalog;
 const hosts = new Map<string, MolisWorkLocalHost>();
@@ -130,9 +133,9 @@ test('large materials keep their ending and resume completed model batches after
   const original='# Long material\n\n'+('Ordinary work context.\n'.repeat(9000))+'FINAL FACT: launch is postponed to October 10.\n';
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md',original)]}]});
   const prompts:string[]=[],notePrompts:string[]=[];let readCalls=0,failed=false;
-  const ports={...pagesPorts(dir),readSource:async(h:string,s:Parameters<typeof readContextSource>[1])=>{readCalls++;return readContextSource(h,s);},model:async()=>({runtimeLabel:'batch fixture',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);
+  const ports={...pagesPorts(dir),readSource:async(h:string,s:Parameters<typeof readContextSource>[1])=>{readCalls++;return readContextSource(h,s);},model:async()=>({runtimeLabel:'batch fixture',completeText:async(input:PromptCall)=>{const prompt=input.data;
     assert.ok(prompt.length<82_000,'each model call has a bounded serialized prompt');prompts.push(prompt);
-    const note=typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes';if(note)notePrompts.push(prompt);
+    const note=input.prompt_id==='onboarding.notes';if(note)notePrompts.push(prompt);
     if(prompts.length===2&&!failed){failed=true;throw Error('Temporary batch failure');}
     return note?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Launch is postponed to October 10", ["S1"]);
   }})};
@@ -148,8 +151,8 @@ test('large materials keep their ending and resume completed model batches after
   selectContextSources(dir,long,{sources:[{kind:'files',selected:true,files:[await staged(dir,long,'long.md','# Long material\n\n'+'Ordinary work context.\n'.repeat(12000))]}]});
   const batchOf=(prompt:string)=>prompt.split('\n').at(-2)!;
   const asked:string[]=[];let swell=true;
-  const notePorts={...pagesPorts(dir),model:async()=>({runtimeLabel:'note fixture',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);
-    if(typeof input==='string'||input.instruction.prompt_id!=='onboarding.notes')return onboardingProposal("Work", "Work facts retained", ["S1"]);
+  const notePorts={...pagesPorts(dir),model:async()=>({runtimeLabel:'note fixture',completeText:async(input:PromptCall)=>{const prompt=input.data;
+    if(input.prompt_id!=='onboarding.notes')return onboardingProposal("Work", "Work facts retained", ["S1"]);
     asked.push(batchOf(prompt));
     // The first batch's note is long (over the old 8,000) and still far shorter than its batch; the others, while swelling, are not.
     return onboardingText(asked.length===1?'# Evidence\n'+'Kept fact. '.repeat(1000)+'[S1]':swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]');
@@ -177,12 +180,12 @@ test('OUTT-03 ONB-LIM-10 the summary counts all its calls from the start, times 
   const original='# Long material\n\n'+('Ordinary work context.\n'.repeat(9000))+'FINAL FACT.\n';
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md',original)]}]});
   const seen:{done:number;all:number;calls:number}[]=[];let calls=0;
-  const ports={...pagesPorts(dir),model:async()=>({runtimeLabel:'timing fixture',completeText:async(input:ModelPromptInput)=>{
+  const ports={...pagesPorts(dir),model:async()=>({runtimeLabel:'timing fixture',completeText:async(input:PromptCall)=>{
     const s=withContextJourneys(dir,store=>store.get(id)).synthesis!;seen.push({...s.batches,calls:s.timing.calls});
     if(++calls===3)throw Error('Temporary batch failure');
     await new Promise(resolve=>setTimeout(resolve,15));
     if (calls === 1) return { ...onboardingText("Partial note [S1]"), kept: "truncated" as const };
-    return typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes'?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Final fact", ["S1"]);
+    return input.prompt_id==='onboarding.notes'?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Final fact", ["S1"]);
   }})};
   startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'failed');
   assert.deepEqual(seen,[{done:0,all:4,calls:0},{done:1,all:4,calls:1},{done:2,all:4,calls:2}],'three batches, then one call for the proposal');
@@ -213,10 +216,10 @@ test("OUTT-03 a cut proposal keeps its raw answer and warning, including when it
 // instructions. The served Host's real path (register, configured model, HTTP) now runs them as onboarding's own.
 test('the person\'s versions of both onboarding instructions are what the model reads, with no other owner\'s role, recorded as onboarding\'s use', { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'molis-context-')), id = randomUUID();
-  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireText(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
+  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireSystem(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
   const definitions = homeAgentDefinitions(dir);
-  definitions.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', 'person');
-  definitions.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', 'person');
+  definitions.prompts.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', allowedEditor('person'));
+  definitions.prompts.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', allowedEditor('person'));
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true })); // after the served Host has closed
   const post = async (path: string, body: unknown) => {
@@ -237,19 +240,19 @@ test('the person\'s versions of both onboarding instructions are what the model 
     journey = await (await fetch(`${served.origin}/api/onboarding/context/${id}`)).json() as typeof journey;
   }
   assert.equal(journey.phase, 'review', journey.error ?? journey.phase);
-  const notes = model.requests.filter(request => wireText(request).startsWith('PERSON_NOTES_EDIT'));
-  const proposals = model.requests.filter(request => wireText(request).startsWith('PERSON_PROPOSAL_EDIT'));
+  const notes = model.requests.filter(request => wireSystem(request).startsWith('PERSON_NOTES_EDIT'));
+  const proposals = model.requests.filter(request => wireSystem(request).startsWith('PERSON_PROPOSAL_EDIT'));
   assert.ok(notes.length >= 2, 'the long material went through batch notes'); assert.equal(proposals.length, 1);
   // Beside them, Todo's organizer drafts todos from the same material under its own instruction (its own owner).
-  const todo = model.requests.filter(request => wireText(request).includes(TODO_ORGANIZE_BASIC.body.slice(0, 80)));
+  const todo = model.requests.filter(request => wireSystem(request).includes(TODO_BASIC.body.slice(0, 80)));
   assert.equal(notes.length + proposals.length + todo.length, model.requests.length, 'every onboarding call opens with the person\'s version of its instruction');
   for (const request of model.requests.filter(request => !todo.includes(request))) {
-    assert.equal(request.system, undefined, 'onboarding sends no system role of its own or another owner\'s');
-    assert.doesNotMatch(wireText(request), /这是完整材料中的一批|这份项目建议是/, 'the shipped default does not run beside the person\'s version');
+    assert.match(wireSystem(request), /^PERSON_(?:NOTES|PROPOSAL)_EDIT [^\n]+\n\nReply language: [^\n]+$/, 'the person\'s version and the reply language are all the system prompt says: no role of another owner\'s');
+    assert.doesNotMatch(wireSystem(request), /This is one batch of a larger set of materials|This proposal is the brief the person reads first/, 'the shipped default does not run beside the person\'s version');
   }
   for (const key of ['system:onboarding/onboarding.notes', 'system:onboarding/onboarding.proposal']) {
-    assert.equal(definitions.prompt(key).last_used?.caller, 'system:onboarding', `${key} is recorded as onboarding's use`);
-    assert.ok(definitions.prompt(key).last_used?.user_revision, `${key} ran with the person's revision`);
+    assert.equal(definitions.prompts.view(key).last_used?.caller, 'system:onboarding', `${key} is recorded as onboarding's use`);
+    assert.ok(definitions.prompts.view(key).last_used?.user_revision, `${key} ran with the person's revision`);
   }
 });
 
@@ -260,7 +263,7 @@ test('local scope → grounded summary → one real project and editable source 
   const id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'directory',selected:true,files:[await staged(dir,id,'brief.md','# Brief\nLaunch October 8')]},{kind:'mail',service_id:'gmail',selected:true,days:7}]});
   let calls=0;const consented:Array<[string,readonly string[]]>=[];
-  const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);},model:async()=>({runtimeLabel:'test model',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return onboardingProposal("秋季发布", "## 当前进展\n计划于 10 月 8 日发布。\n## 下一步\n建议核对发布物料。", ["S1"]);}})};
+  const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);},model:async()=>({runtimeLabel:'test model',completeText:async(input:PromptCall)=>{const prompt=input.data;calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return onboardingProposal("秋季发布", "## 当前进展\n计划于 10 月 8 日发布。\n## 下一步\n建议核对发布物料。", ["S1"]);}})};
   startContextJourney(dir,id,ports);startContextJourney(dir,id,ports);
   const ready=await waitContextJourney(dir,id);assert.equal(ready.phase,'review');assert.equal(calls,1);assert.equal(ready.summary?.references.length,1);updateContextDraft(dir,id,{title:'已修改的草稿',body:ready.summary!.body});assert.equal(readContextJourney(dir,id).summary!.title,'已修改的草稿');assert.match(ready.sources[1]!.error!,/连接 Google/);
   // 113 P3 review: a round that stops before the documents plugin takes anything records no agreement; the person's retry does.
@@ -511,7 +514,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
   const pendingTodo = Promise.withResolvers<void>();
   let todoSent = false, summaries = 0;
   const model = await recordingTextModel(t, dir, async request => {
-    if (wireText(request).includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) {
+    if (wireSystem(request).includes(TODO_BASIC.body.slice(0, 80))) {
       todoSent = true;
       await pendingTodo.promise;
       return JSON.stringify({ reference_only: [], candidates: [] });
@@ -559,12 +562,12 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   const marker = "QEA132_NOTES";
   let notes = 0;
   const model = await recordingTextModel(t, dir, request => {
-    const prompt = wireText(request);
-    if (prompt.includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) return JSON.stringify({ reference_only: [], candidates: [] });
+    const prompt = wireSystem(request);
+    if (prompt.includes(TODO_BASIC.body.slice(0, 80))) return JSON.stringify({ reference_only: [], candidates: [] });
     if (prompt.includes(marker)) return ++notes === 1 ? "# 失效笔记\n原结果 [S1]" : "# 新笔记\n跟进项目进度 [S1]";
     return JSON.stringify({ title: "当前模型摘要", body: "保留的项目进度", cited: ["S1"] });
   });
-  homeAgentDefinitions(dir).save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, "person");
+  homeAgentDefinitions(dir).prompts.save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, allowedEditor("person"));
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true }));
   const route = "/api/onboarding/context", journey = `${route}/${id}`;

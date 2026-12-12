@@ -141,7 +141,7 @@ List every production AI entry: chat, one-shot text, structured output, images, 
 
 Check model and credentials, context, tools, identity, permission, side-effect checks, budget, usage, events, timeouts, cancellation, persistence, recovery and artifact publication. Look for direct provider calls, old executors and fallbacks that bypass constraints, and for side effects after the run ended, a permission was revoked or configuration changed. Repeated calls and consecutive failures are not aborted automatically; the facts go to the model and the user is told.
 
-Reply language is set in exactly one place by the platform (`reply-language/<lang>.md`, `AgentStartAuthority.reply_language`). Flag prompts, Skills, methods or plugins that hard-code a reply language or branch on language. Bounded one-shot calls state `reply_language` explicitly (`"follow"` for text a person reads, `"none"` for structured extraction), and untrusted user-side material is isolated with `fencedMaterials`.
+Reply language is set in exactly one place by the platform (`replyLanguageLine` in `horizontal/prompts`, `AgentStartAuthority.reply_language`). Flag prompts, Skills, methods or plugins that hard-code a reply language or branch on language. Every prompt declares `reply_language` (`"follow"` for text a person reads, `"none"` for structured extraction), and untrusted user-side material is isolated with `fencedMaterials`.
 
 Prompts ([PROLOGUE-AI.md §13.6](../platform/PROLOGUE-AI.md), [prompt governance](../../specs/prompt-governance/spec.md)):
 

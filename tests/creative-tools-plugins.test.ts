@@ -86,11 +86,9 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   for (const id of ["form", "dataset", "ppt"]) {
     assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid(id)), true, `${id} 由项目添加`);
   }
-  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("form"), builtinPluginUuid("dataset"), builtinPluginUuid("ppt"), "files"]).map((entry) => entry.surface);
-  assert.deepEqual(
-    rail.filter((id) => ["form", "dataset", "ppt"].includes(id)),
-    ["form", "dataset", "ppt"],
-  );
+  const creative = ["form", "dataset", "ppt"].map(builtinPluginUuid);
+  const rail = railEntries([builtinPluginUuid("goals"), ...creative, "files"]).map((entry) => entry.surface);
+  assert.deepEqual(rail.filter((id) => creative.includes(id)), creative);
   const market = pluginMarketCards(builtinMarketDirectory());
   for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === builtinPluginUuid(id)), `${id} 可从市场添加到本分区`);
   assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "建问卷，收答卷，看逐题汇总。");

@@ -1,3 +1,4 @@
+import { instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -13,7 +14,7 @@ import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { PluginDefinition, PluginManifest, PluginModelClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
@@ -86,8 +87,8 @@ test("W5-01-CODING-24 Coding reads the model list and each model's availability 
   assert.equal(state.status, 200, JSON.stringify(state.body));
   assert.deepEqual(state.body.models.map(pick), client.choices().map(pick));
   // complete() is the one thing model:read does not give: it is refused before anything is sent, outside an action of Coding's own.
-  const summarize = defineInstructionPrompt({ owner_id: CODING_PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "测试" }], body: "把下面的材料压成一句话。" });
-  await assert.rejects(client.complete(instructed(summarize, "材料")), { code: "plugin.model_action_required" });
+  const summarize = instructionPrompt("summarize", "把下面的材料压成一句话。");
+  await assert.rejects(client.complete(promptCall(summarize, "材料")), { code: "plugin.model_action_required" });
 });
 
 test("W5-01-CODING-25 V-13 one model list only: what Coding lists is the list every other plugin with model:read is given, and a disabled model is in neither", { timeout: 60_000 }, async t => {

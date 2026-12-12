@@ -257,7 +257,7 @@ async function openInstallHarness(t: TestContext) {
   assert.ok(projectId && browser.localHost);
   const web = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   await web.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(web, projectId) });
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});`);
+  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("feed"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("Boolean(window.pageHost)", WAIT_MS);

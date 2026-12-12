@@ -41,7 +41,7 @@
      - 只有两种情况该拦：别人送来的数据给它自己开了权限；本人没有给出去的内容被别的空间或别人读到。
      - 不该拦：本人已经点了发布、分享或移动，就算同意，不再弹窗；同一空间里的读取和普通写入照常默认放行；本人多台设备同步、恢复自己的备份，照常带上已有的设置和授权；某一部分带不过去时说明缺了什么，其余照常完成。
 7. **四大用户自有资产修改权（取代版本锁）**：
-   - `Skill`、`Character`、`judgment-rule`、`memory` 的新建/编辑/撤销/批量改动/导入覆盖，是否全部对**每一个目标资产 ID** 核验 `asset:edit:<kind>:<id>`？
+   - `Skill`、`Character`、`judgment-rule`、`memory`、`prompt` 的新建/编辑/撤销/批量改动/导入覆盖，是否全部对**每一个目标资产 ID** 核验 `asset:edit:<kind>:<id>`？
    - 核查两张静态特例表未被私扩：`ASSET_MANAGE_PERMISSIONS` 仅限 `judgment-rule -> functions:manage`（且插件仅可新建/修改/停用，**删除仅限本人界面**）；`ASSISTANT_ON_REQUEST` 仅限本人直接开口的当前空间对 `assistant` 放行 `memory` `destructive`（`memory.erase`），插件/工作流/MCP/子任务一律硬拒。
 8. **外部 AI 会话读取范围**：
    - `horizontal/sessions` 的来源读取范围（`sessions:scope:*`）与逐项目 AI 读取开关（`sessions:read`）是否 100% 持久化于 UPS，且关闭瞬间触发 `onRevoked` 掐断在途流式读取与 `@session` 引用。

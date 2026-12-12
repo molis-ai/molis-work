@@ -104,7 +104,7 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
   const agent = (allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", principal: { kind: "assistant" }, project_id: projectId,
     permissions: AGENT_PERMISSIONS, ...(allowed ? { allowed_actions: allowed.map(item => ({ ...item })) } : {}) });
   /** Without an action list the Agent sees every action its audience and permissions reach. */
-  const feedContent = async (): Promise<ActionView[]> => (await client.discover(agent())).filter(view => view.action.workflow_content?.id === builtinPluginUuid("feed"));
+  const feedContent = async (): Promise<ActionView[]> => (await client.discover(agent())).filter(view => view.action.workflow_content?.id === "feed");
   return { ...served, project, projectId, reached, call, client, log, chain, run, instance, agent, feedContent, reoffer };
 }
 

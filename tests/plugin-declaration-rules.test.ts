@@ -387,31 +387,38 @@ for (const { rule, manifest, expected } of MANIFEST_RULES) {
 // ---- (b) the Agent block ---------------------------------------------------------------------------------------------
 
 const reader = { role_id: "reader", name: "Reader" };
-const readerPrompt = { prompt_id: "reader", version: 1 };
+const promptOf = (prompt_id: string, over: Part = {}): Part => ({ prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { literal: prompt_id }, ...over });
+const readerPrompt = promptOf("reader");
 const BUSINESS_ROLE_ERROR = "业务角色 reader 只能只读或经审查操作，工具限于无目录业务工具；派发须显式声明子角色";
 const TASK_DELEGATE = { role_id: "child", name: "Child" };
 
-/** An Agent block that satisfies every rule, with `over` laid over it. */
+/** An Agent block that satisfies every rule, with `over` laid over it; its `prompts` are the Manifest's own (`agentParts`). */
 function agentOf(over: Part = {}): Part { return { roles: [reader], prompts: [readerPrompt], ...over }; }
+/** The same as a Manifest holds it: the block, and beside it the prompts its roles name. */
+function agentParts({ prompts, ...agent }: Part): Part { return { agent, ...(prompts ? { prompts } : {}) }; }
 /** One Agent role, and the prompt it needs when it names none. */
 function roleOf(over: Part): Part { return agentOf({ roles: [{ ...reader, ...over }] }); }
 const withChild = (child: Part, over: Part = {}): Part => agentOf({
-  prompts: [readerPrompt, { prompt_id: "child", version: 1 }],
+  prompts: [readerPrompt, promptOf("child")],
   subagents: { parent_role_ids: ["reader"], roles: [{ ...TASK_DELEGATE, ...child }] }, ...over,
 });
 
 const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expected: string }> = [
   { rule: "a conforming Agent block", agent: agentOf(), expected: "" },
-  { rule: "no roles", agent: { roles: [], prompts: [] }, expected: "Agent 至少需要一个角色" },
+  { rule: "no roles", agent: { roles: [] }, expected: "Agent 至少需要一个角色" },
   { rule: "a directory port that is not a declared input", agent: agentOf({ directory_input_port: "elsewhere" }), expected: "Agent 的 directory_input_port elsewhere 不是已声明输入端口" },
   { rule: "a directory port that is a declared input", agent: agentOf({ directory_input_port: "source" }), ports: portsOf(), expected: "" },
   { rule: "a text source on an undeclared input with schema_version 0", agent: agentOf({ text_sources: [{ input_port: "nowhere", output_port: "text", artifact_type_id: "example.text", schema_version: 0 }] }), expected: "Agent 文本来源引用了未声明输入端口 nowhere；Agent 文本来源 nowhere 的 schema_version 无效" },
   { rule: "a role naming a prompt that is not declared", agent: roleOf({ prompts: ["nowhere"] }), expected: "角色 reader 引用了未声明的 Prompt nowhere" },
-  { rule: "a prompt with a bad id", agent: agentOf({ prompts: [readerPrompt, { prompt_id: "Bad", version: 1 }] }), expected: "Agent Prompt 声明不合法" },
-  { rule: "a prompt with version 0", agent: agentOf({ prompts: [readerPrompt, { prompt_id: "other", version: 0 }] }), expected: "Agent Prompt 声明不合法" },
-  { rule: "a prompt twice", agent: agentOf({ prompts: [readerPrompt, readerPrompt] }), expected: "Agent Prompt 重复：reader" },
-  { rule: "a prompt in an unknown layer", agent: agentOf({ prompts: [{ ...readerPrompt, layer: "system" }] }), expected: "Agent Prompt reader 的层级不合法：system" },
-  { rule: "a prompt in the task layer", agent: agentOf({ prompts: [{ ...readerPrompt, layer: "task" }] }), expected: "Agent Prompt reader 不能声明为 task 层：任务是用户这一次写的" },
+  { rule: "a prompt with a bad id", agent: agentOf({ prompts: [readerPrompt, promptOf("Bad")] }), expected: "Prompt Bad: prompt_id must be lower-case letters, digits, dots and dashes" },
+  { rule: "a prompt without a class", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { class: undefined })] }), expected: "Prompt other: class must be editable or internal" },
+  { rule: "a prompt said to be the person's own", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { class: "user-owned" })] }), expected: "Prompt other: a plugin cannot declare a user-owned prompt" },
+  { rule: "an instruction without a purpose", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { kind: "instruction" })] }), expected: "Prompt other: purpose must be a text key or a literal" },
+  { rule: "an instruction for a role that is not declared", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { kind: "instruction", purpose: { literal: "x" }, role_id: "nobody" })] }), expected: "Prompt other: role nobody is not declared" },
+  { rule: "a role naming an instruction", agent: agentOf({ roles: [{ ...reader, prompts: ["other"] }], prompts: [promptOf("other", { kind: "instruction", purpose: { literal: "x" } })] }), expected: "角色 reader 引用了未声明的 Prompt other" },
+  { rule: "a prompt twice", agent: agentOf({ prompts: [readerPrompt, readerPrompt] }), expected: "Prompt reader: declared twice" },
+  { rule: "a prompt in an unknown layer", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { layer: "system" })] }), expected: "Prompt other: layer system cannot be declared" },
+  { rule: "a prompt in the task layer", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { layer: "task" })] }), expected: "Prompt other: layer task cannot be declared" },
   { rule: "a role with a bad id", agent: agentOf({ roles: [reader, { role_id: "Bad", name: "Bad" }] }), expected: "Agent 角色声明不合法" },
   { rule: "a role twice", agent: agentOf({ roles: [reader, reader] }), expected: "Agent 角色重复：reader" },
   { rule: "a role with an unknown workspace", agent: roleOf({ workspace: "elsewhere" }), expected: "Agent 角色 reader 的工作区声明无效" },
@@ -424,8 +431,8 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "operate outside a business role", agent: roleOf({ execution: "operate" }), expected: "Agent 角色 reader 的 operate 执行方式只用于业务角色" },
   { rule: "a no-workspace role that writes", agent: roleOf({ workspace: "none", execution: "text-edit" }), expected: "无工作区角色 reader 必须为不使用工具或子任务的只读推理" },
   { rule: "a no-workspace role with tools", agent: roleOf({ workspace: "none", host_tools: ["read-file"] }), expected: "无工作区角色 reader 必须为不使用工具或子任务的只读推理" },
-  { rule: "a role with no prompt of its own and none named", agent: { roles: [reader], prompts: [] }, expected: "Agent 角色 reader 既没有声明 prompts，也没有同名 Prompt" },
-  { rule: "a role that names its prompts", agent: { roles: [{ ...reader, prompts: ["shared"] }], prompts: [{ prompt_id: "shared", version: 1 }] }, expected: "" },
+  { rule: "a role with no prompt of its own and none named", agent: { roles: [reader] }, expected: "Agent 角色 reader 既没有声明 prompts，也没有同名 Prompt" },
+  { rule: "a role that names its prompts", agent: { roles: [{ ...reader, prompts: ["shared"] }], prompts: [promptOf("shared")] }, expected: "" },
   { rule: "a parent of own workspaces that is not read-only", agent: roleOf({ subagent_workspaces: "required", execution: "text-edit" }), expected: "Agent 角色 reader 要求独立子目录时必须是只读父角色" },
   { rule: "characters with another selection", agent: agentOf({ characters: { selection: "any", scope: "owner", role_ids: ["reader"] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },
   { rule: "characters naming no role", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: [] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },
@@ -439,7 +446,7 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a skill without tools", agent: agentOf({ skills: [agentSkill({ tools: [] })] }), expected: "Agent 方法 summarize 必须声明可用工具" },
   { rule: "a sub-Agent parent that is not a declared role", agent: withChild({}, { subagents: { parent_role_ids: ["nowhere"], roles: [] } }), expected: "子 Agent 父角色 nowhere 未声明" },
   { rule: "a sub-Agent role with a bad id", agent: withChild({ role_id: "Bad" }), expected: "子 Agent 角色声明不合法" },
-  { rule: "a sub-Agent role twice", agent: agentOf({ prompts: [readerPrompt, { prompt_id: "child", version: 1 }], subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE, TASK_DELEGATE] } }), expected: "子 Agent 角色重复：child" },
+  { rule: "a sub-Agent role twice", agent: agentOf({ prompts: [readerPrompt, promptOf("child")], subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE, TASK_DELEGATE] } }), expected: "子 Agent 角色重复：child" },
   { rule: "a sub-Agent role without a prompt of its id", agent: agentOf({ subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE] } }), expected: "子 Agent 角色 child 没有对应 Prompt 声明" },
   { rule: "a sub-Agent role naming a parent the block did not register", agent: withChild({ parent_role_ids: ["other"] }), expected: "子 Agent 角色 child 引用了未登记的父角色 other" },
   { rule: "a sub-Agent that writes under a parent without own directories", agent: withChild({ execution: "workspace-write" }), expected: "可写子 Agent child 只能属于要求独立子目录的父角色" },
@@ -449,32 +456,38 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
 
 for (const { rule, agent, ports, expected } of AGENT_RULES) {
   test(`Agent declarations: ${rule}`, () => {
-    assert.equal(manifestProblems(declarationManifest({ agent, ...(ports ? { ports } : {}), ...(ports ? { permissions: ARTIFACT_PERMISSIONS, artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW] } : {}) })), expected);
+    assert.equal(manifestProblems(declarationManifest({ ...agentParts(agent), ...(ports ? { ports } : {}), ...(ports ? { permissions: ARTIFACT_PERMISSIONS, artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW] } : {}) })), expected);
   });
 }
 
 // ---- (c) several violations at once, across the whole Manifest ---------------------------------------------------------
 
+test("Agent declarations: without an Agent block, an instruction for a role is refused and a plain one is not", () => {
+  const instruction = (extra: Part) => declarationManifest({ prompts: [promptOf("other", { kind: "instruction", purpose: { literal: "x" }, ...extra })] });
+  assert.equal(manifestProblems(instruction({ role_id: "ghost" })), "Prompt other: role ghost is not declared");
+  assert.equal(manifestProblems(instruction({})), "");
+});
+
 test("Agent declarations: a block that breaks every segment reports them in the order of the checks", () => {
   const agent = {
+    prompts: [readerPrompt, promptOf("Bad"), promptOf("chat", { layer: "task" }), readerPrompt, promptOf("old", { layer: "system" })],
     directory_input_port: "elsewhere",
     text_sources: [{ input_port: "nowhere", output_port: "text", artifact_type_id: "example.text", schema_version: 0 }],
-    prompts: [{ prompt_id: "Bad", version: 1 }, { prompt_id: "reader", version: 1, layer: "task" }, { prompt_id: "reader", version: 1, layer: "system" }],
     roles: [{ ...reader, prompts: ["nowhere"], workspace: "none", execution: "text-edit" }, { role_id: "Bad2", name: "Bad" }, reader],
     characters: { selection: "any", scope: "owner", role_ids: ["reader"] },
     compaction: { prompt_id: "nowhere", above_tokens: 0 },
     skills: [agentSkill({ skill_id: "tooling", tools: [] })],
     subagents: { parent_role_ids: ["nowhere"], roles: [{ ...TASK_DELEGATE, parent_role_ids: ["other"] }] },
   };
-  assert.equal(manifestProblems(declarationManifest({ agent })), [
+  assert.equal(manifestProblems(declarationManifest(agentParts(agent))), [
     "Agent 的 directory_input_port elsewhere 不是已声明输入端口",
     "Agent 文本来源引用了未声明输入端口 nowhere",
     "Agent 文本来源 nowhere 的 schema_version 无效",
     "角色 reader 引用了未声明的 Prompt nowhere",
-    "Agent Prompt 声明不合法",
-    "Agent Prompt reader 不能声明为 task 层：任务是用户这一次写的",
-    "Agent Prompt 重复：reader",
-    "Agent Prompt reader 的层级不合法：system",
+    "Prompt Bad: prompt_id must be lower-case letters, digits, dots and dashes",
+    "Prompt chat: layer task cannot be declared",
+    "Prompt reader: declared twice",
+    "Prompt old: layer system cannot be declared",
     "无工作区角色 reader 必须为不使用工具或子任务的只读推理",
     "Agent 角色声明不合法",
     "Agent 角色重复：reader",
@@ -494,7 +507,7 @@ test("Manifest declarations: a Manifest that breaks every section reports them i
     action_scenes: [scene({ permissions: ["a:one"], configuration_permissions: ["c:two"] })],
     ports: { inputs: [{ port: "Bad Name", ...INPUT_TYPE }], outputs: [] },
     events: { publishes: [{ event_type_id: "host.stopped", type_version: 1 }] },
-    agent: { roles: [], prompts: [] },
+    agent: { roles: [] },
     methods: {},
     ui: uiOf({ contributions: [] }),
     routes: [route({ method: "TRACE" })],
@@ -524,7 +537,7 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["events", manifest => { manifest.events = {}; }],
   ["routes", manifest => { manifest.routes = []; }],
   ["requires", manifest => { manifest.requires = []; }],
-  ["agent", manifest => { manifest.agent = agentOf(); }],
+  ["agent", manifest => { Object.assign(manifest, agentParts(agentOf())); }],
   ["actions", manifest => { manifest.actions = []; }],
   ["action_scenes", manifest => { manifest.action_scenes = []; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],

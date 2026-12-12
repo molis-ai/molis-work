@@ -39,8 +39,8 @@ test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and 
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const file = join(directory, "manifest.json");
   const role = { role_id: "reviewer", name: "Reviewer" };
-  const agent = { roles: [role], prompts: [{ prompt_id: role.role_id, version: 1 }] };
-  const authored = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], agent };
+  const agent = { roles: [role] };
+  const authored = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], prompts: [{ prompt_id: "reviewer", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Reviewer" } }], agent };
   writeFileSync(join(directory, "index.mjs"), "export default {};");
   mkdirSync(join(directory, "prompts"), { recursive: true });
   writeFileSync(join(directory, "prompts/reviewer.md"), "Review each item carefully.\n");

@@ -5,7 +5,8 @@ import {
   KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA,
   type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource,
 } from "../platform/kit-report.js";
-import type { PromptOverridesFile, SkillSelection } from "./agent-definitions.js";
+import type { SkillSelection } from "./agent-definitions.js";
+import type { PromptOverridesFile } from "./prompts.js";
 import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
 
 /** The system provider of `kit.catalog.list`, registered once for the Home: every project sees the same query. */

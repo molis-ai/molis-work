@@ -15,9 +15,8 @@ import { forwardConflictPages, stableScopeConflictPages, assertPortableConfig, p
 import { createProjectContentReplicaFactory, validateProjectContentReplication } from '@molis-ai/molis-work-module-sync-replication';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncReplicaAdapter, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { AGENT_DEFINITIONS_HOME_TABLES } from './agent-definitions/agent-definitions.js';
-import { homeAgentDefinitions } from './agent-definitions/builtin-registrations.js';
-import { promptOverrideConfigReplica } from './agent-definitions/prompt-overrides-replica.js';
+import { PROMPT_HOME_TABLES, promptEditsReplica } from '@molis-ai/molis-work-service-prompts';
+import { homePrompts } from './agent-definitions/instructions.js';
 import { PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
 import { ATTENTION_SYNC_JOURNAL } from './project-database-schema.js';
 import { projectPlatformSyncRegistration } from './personal-project-approval-sync.js';
@@ -66,7 +65,7 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
       check();
       if (owner === 'appearance') return appearanceSyncRevision(home);
       const grants = owner === 'person-settings' ? context.personSettingsRevision?.()
-        : owner === 'prompt-overrides' ? homeAgentDefinitions(home).promptPermissionRevision : '';
+        : owner === 'prompt-overrides' ? homePrompts(home).generation : '';
       return grants == null ? null : JSON.stringify([grants, databaseStamp(homeSqlitePath(home, 'home'))]);
     };
     return versionedSyncRegistration({ selection, title, content: createSyncJsonContent({ spaceId, authorize: authority }),
@@ -85,8 +84,8 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
   return [
     homeConfig('appearance', (authorize, run) => run(appearanceForHome(home).replica(spaceId, actor, authorize))),
     homeConfig('prompt-overrides', (authorize, run) => own('prompt-overrides',
-      () => openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES),
-      db => run(promptOverrideConfigReplica(db, actor, spaceId, authorize, homeAgentDefinitions(home))))),
+      () => openHomeBlockDatabase(home, PROMPT_HOME_TABLES),
+      db => run(promptEditsReplica(db, actor, spaceId, authorize, homePrompts(home))))),
     homeConfig('blueprints', (authorize, run) => own('blueprints',
       () => openHomeBlockDatabase(home, BLUEPRINTS_HOME_TABLES),
       db => run(blueprintConfigReplica(db, actor, spaceId, authorize)))),

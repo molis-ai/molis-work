@@ -7,7 +7,7 @@ import { CHARACTER_TASK_SELECTION_SCHEMA, type CharacterRoleRef } from "@molis-a
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { suggestRound } from "./fixtures/agent-suggest-round.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
 
 // S-character-role-scope: role content comes from the caller’s own original and the member’s project.
 

@@ -1,3 +1,4 @@
+import { agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -28,7 +29,7 @@ test("a round the runtime refuses while packing its context leaves the session u
   let adapter = await make();
   const directory = { canonical_path: root, realpath_verified: true };
   const role = { role_id: "reader", execution: "read-only" as const, host_tools: ["read-file"],
-    prompts: [{ prompt_id: "base", version: 1, layer: "base" as const, body: "Keep this instruction. ".repeat(200) }] };
+    prompts: [agentPrompt("base", "Keep this instruction. ".repeat(200), { layer: "base" as const })] };
   const start = (history?: "digest") => adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Say done.", role, ...(history ? { history } : {}) } as never);
   const settle = async (ref: { session_id: string; run_id: string }) => {
     for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 10))) {

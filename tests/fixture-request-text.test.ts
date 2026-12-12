@@ -100,8 +100,8 @@ test("RAC-2175 the model stand-in fixture keeps a model name whose four-byte cha
 test("RAC-2176 the model stand-in fixture still answers an ending-review request aside when a character of its instruction arrives cut between two chunks", { timeout: 60_000 }, async t => {
   const stand = await startModelStandIn("key-2176", "foreground reply");
   t.after(() => stand.close());
-  const body = JSON.stringify({ model: "fixture", stream: false, messages: [{ role: "system", content: "在这一轮结束时对用户说的话" }, { role: "user", content: "好" }] });
-  const reply = await postCut(`${stand.baseUrl}/chat/completions`, body, ["在这一轮"], { authorization: "Bearer key-2176" });
+  const body = JSON.stringify({ model: "fixture", stream: false, messages: [{ role: "system", content: "What the assistant said to the user at the end of this round：猫" }, { role: "user", content: "好" }] });
+  const reply = await postCut(`${stand.baseUrl}/chat/completions`, body, ["猫"], { authorization: "Bearer key-2176" });
   assert.equal(reply.status, 200, reply.text);
   assert.equal((JSON.parse(reply.text) as { choices: { message: { content: string } }[] }).choices[0]!.message.content, reviewAnswer([]));
   assert.deepEqual(stand.requests, []);

@@ -732,7 +732,7 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
   const reference = { capability_id: draft.capability_id, provider_id: draft.provider.provider_id };
   await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(plugin.id), capability: capability.service("model:invoke"), enabled: false });
-  // Refused at the action layer: the Host's handler, which would answer `agent_definitions.not_found` before any model, never runs.
+  // Refused at the action layer: the Host's handler, which would answer `prompts.not_found` before any model, never runs.
   await assert.rejects(client.invoke(callAs(issued, []), reference, { purpose: "p", prompt: "summary", material: "m" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
 });
@@ -1013,5 +1013,5 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
   // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the purpose this test
   // made up (no Agent definition serves it), before any model is called.
   await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { purpose: "p", prompt: "summary", material: "m" }),
-    (error: { code?: string }) => { assert.equal(error.code, "agent_definitions.not_found", String(error.code)); return true; });
+    (error: { code?: string }) => { assert.equal(error.code, "prompts.not_found", String(error.code)); return true; });
 });

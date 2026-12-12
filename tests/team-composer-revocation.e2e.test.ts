@@ -90,7 +90,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     const commentsTab = `plugin:${PAGES_PLUGIN_ID}/comments`;
     const commentsOwner = `iframe[data-side-frame][src*="/side/${PAGES_PLUGIN_ID}/comments"]`;
     const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID);
-    const comments = await pluginFrameBrowser(t, frames, commentsOwner);
+    const comments = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID, commentsOwner);
     const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PLUGIN_ID, openItem: document.id })}`;
     const openComments = async () => {
       await page.command("Page.navigate", { url: pagesUrl });

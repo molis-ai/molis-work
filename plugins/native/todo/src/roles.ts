@@ -1,8 +1,7 @@
 import readNativeMarkdown from "./native-markdown.js";
-import { BUSINESS_HOST_TOOLS, type AgentManifest, type AgentPromptText, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 const methodBody = (id: string) => readNativeMarkdown("methods", id, ["en"]);
-const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
 
 
 export const TODO_ORGANIZER_ROLE = "organizer";
@@ -16,16 +15,7 @@ export const todoAgentManifest: AgentManifest = {
     { role_id: TODO_ORGANIZER_ROLE, name: "待办整理师", execution: "operate", workspace: "business",
       prompts: ["todo-organizer"], host_tools: [...BUSINESS_HOST_TOOLS] },
   ],
-  prompts: [{ prompt_id: "todo-organizer", version: 2 }],
 };
-
-export const todoPrompts: readonly AgentPromptText[] = [
-  {
-    prompt_id: "todo-organizer",
-    version: 2,
-    ...promptBody("todo-organizer"),
-  },
-];
 
 /**
  * Methods Todo offers to other Agents (the Assistant, 待办整理师 as a Character) for business work. Each is declared in

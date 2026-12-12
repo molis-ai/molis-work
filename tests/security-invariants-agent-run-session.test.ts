@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf, bodiesOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // SECURITY-INVARIANTS S-17, S-37, S-project-instructions-trust (the start-request half): the session an Agent round's tool calls carry is the one the Host checked against the Runtime's own record
 // when it started the round, for every plugin; it is never read from the start request or from a tool's input, and it grants nothing.
@@ -46,12 +47,12 @@ type Proposals = { proposals: Array<{ proposal_id: string }> };
  */
 function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685",
+  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]), plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685",
     name: "Round sessions", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
-    agent_prompts: [{ prompt_id: "builder", version: 1, body: "Work in the project's workspace.", layer: "role" }],
+    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }] } },
+    prompt_bodies: bodiesOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]),
     async start(context) { contexts.push(context); return {}; } };
   return { definition, contexts };
 }
@@ -73,7 +74,7 @@ async function world(t: TestContext) {
       finally { await rm(home, { recursive: true, force: true }); }
     }
   });
-  const composition = localHost.ensureAgentService(home, () => composeAgentHost({ localHost, homeDirectory: home,
+  const composition = localHost.ensureAgentService(home, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: home,
     workspaceFor: () => ({ workspace_id: "w", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     directoriesFor: projectId => withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(projectId)) }));
   served = await serveTestHost(null, { home, host: localHost });
@@ -116,7 +117,7 @@ async function world(t: TestContext) {
       trusted.push(role.instructions_trusted);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       const frozen = { role_id: role.role_id, execution: role.execution,
-        model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })), host_tools: [...role.host_tools],
+        model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })), host_tools: [...role.host_tools],
         skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true as const }, action_tools: given.action_tools,
         ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}) };
       held.push({ ref, frozen, offers: [] });
@@ -222,7 +223,7 @@ test("S-ui-locale-memory a plugin's start of a round cannot name a reply languag
   await w.start("s", w.tools);
   const clean = w.frozen();
   for (const field of ["reply_locale", "reply_language", "locale"]) {
-    await w.start("s", w.tools, { [field]: field === "reply_language" ? { prompt_id: "reply-language", version: 1, body: "Reply in French" } : "en" });
+    await w.start("s", w.tools, { [field]: field === "reply_language" ? agentPrompt("reply-language", "Reply in French") : "en" });
     assert.deepEqual([w.frozen().reply_locale, w.frozen().prompts], [clean.reply_locale, clean.prompts], field);
   }
   assertWrittenNowhere(w.home, "Reply in French", "the reply language a start body named");

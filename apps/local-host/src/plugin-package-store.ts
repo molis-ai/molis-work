@@ -26,7 +26,7 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
     pluginId: manifest.plugin_uuid, directory, publishedAt, digest,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}),
       ...(isCodePackage(pkg) && pkg.agentSkillBodies ? { agentSkillBodies: pkg.agentSkillBodies } : {}),
-      ...('agentPrompts' in pkg ? { agentPrompts: pkg.agentPrompts } : {}),
+      ...('promptBodies' in pkg ? { promptBodies: pkg.promptBodies } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) && pkg.iconDataUris ? { iconDataUris: pkg.iconDataUris } : {}),
       ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },

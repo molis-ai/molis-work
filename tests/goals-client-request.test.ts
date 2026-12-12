@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -109,7 +110,7 @@ test("PG094-09: a Goal document read keeps its one refusal copy, and an unreacha
   assert.deepEqual(missing.results, [false]);
   assert.deepEqual(missing.errors, ["无法读取这条目标正文"]);
   assert.deepEqual(missing.busy, [true, false]);
-  assert.deepEqual(gone.splice(0), [{ type: "molis-work:record-gone", detail: { plugin: "goals", itemId: "GONE" } }], "07-1 S3: the missing Goal's tab is told it is gone");
+  assert.deepEqual(gone.splice(0), [{ type: "molis-work:record-gone", detail: { plugin: builtinPluginUuid("goals"), itemId: "GONE" } }], "07-1 S3: the missing Goal's tab is told it is gone");
   const [read] = missing.sent;
   assert.equal(read!.url, ORIGIN + "/api/goals/GONE/document?view=current");
   assert.equal(read!.method, "GET");

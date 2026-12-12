@@ -234,7 +234,7 @@ test("matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission,
   });
   const ruleCap = cap.assetEdit("judgment-rule", "r1");
   const memoryCap = cap.assetEdit("memory", "m1");
-  const skillCap = cap.assetEdit("skill", "s1");
+  const skillCap = cap.assetEdit("skill", "s1"), promptCap = cap.assetEdit("prompt", "system:knowledge/knowledge.organize");
 
   // Human owns every editable asset kind via action_as_grant.
   assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_A, capability: skillCap, effect: "local_write" }),
@@ -250,6 +250,13 @@ test("matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission,
     { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
   assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "assistant" }, caller: ASSISTANT_A, capability: skillCap, effect: "local_write" }),
     { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+
+  // So has a prompt, whose id has a colon and a slash of its own.
+  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_A, capability: promptCap, effect: "local_write" }).verdict, "allow");
+  for (const [subject, caller] of [[{ kind: "plugin", pluginUuid: PLUGIN_A }, PLUGIN_CALLER_A], [{ kind: "assistant" }, ASSISTANT_A]] as const) {
+    assert.deepEqual(service.check({ scope: PROJECT_A, subject, caller, capability: promptCap, effect: "local_write" }),
+      { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  }
 
   // ASSISTANT_ON_REQUEST allows assistant destructive memory erase in same space; non-destructive and plugin remain denied.
   assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "assistant" }, caller: ASSISTANT_A, capability: memoryCap, effect: "destructive" }),

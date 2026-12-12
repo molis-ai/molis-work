@@ -13,7 +13,7 @@ import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
 import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
 import { pagesSkills } from "./skills.js";
-import { PAGES_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 import { PagesChanges } from "./refresh.js";
 
 /**
@@ -23,7 +23,7 @@ import { PagesChanges } from "./refresh.js";
 export function createPagesPlugin(): PluginDefinition {
   return { manifest: pagesManifest,
     syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
-    instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
+    prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");

@@ -494,7 +494,7 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptVersion: () => 1,
+        promptFingerprint: () => "1",
         suggest: async input => {
           capturedSuggestTitle = input.groups[0]?.titles[0] ?? "";
           capturedSuggestOpening = input.groups[0]?.opening[0] ?? "";
@@ -682,7 +682,7 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptVersion: () => 1,
+        promptFingerprint: () => "1",
         suggest: async () => ({
           items: [{ group: 0, project: 0, alternatives: [], reason: "Matches Roadmap", evidence: [{ kind: "title", text: "Build roadmap" }] }],
         }),
@@ -1440,7 +1440,7 @@ test("S-sessions-untrusted-text 3: attribution suggest redacts secrets in the wh
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptVersion: () => 1,
+        promptFingerprint: () => "1",
         suggest: async input => {
           capturedOpening = input.groups[0]?.opening[0] ?? "";
           capturedProject = input.projects[0]?.name ?? "";

@@ -267,12 +267,12 @@ test("a sub-task whose session opened under the Assistant's own role carries its
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
-  const delegatedLayer = /你在做另一项工作委托出来的一部分/;
+  const delegatedLayer = /You are doing one part delegated by another piece of work/;
   try {
     const parent = await service.send({ text: "主工作", request_id: "req-delegated-role-1" }, { project_ref: project });
     await until(async () => (await service.read(parent.work.work_id)).work.state === "completed", "parent completion");
     assert.doesNotMatch(requests[0]!.system, delegatedLayer, "the person's own work runs as the Assistant");
-    assert.match(requests[0]!.system, /## 分工[\s\S]*## 长期内容/, "with its own layer on delegating and memory");
+    assert.match(requests[0]!.system, /## Dividing work[\s\S]*## Long-term content/, "with its own layer on delegating and memory");
     // A sub-task as works were handed out before the delegated role existed: its session was opened under the Assistant's role.
     const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope.project_id, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
       delegated_by: { taskboard_id: store.get("web-user", parent.work.work_id).taskboard_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
@@ -288,7 +288,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     // The sub-task's own round (the delegating work then goes on by itself once it is handed back, as the Assistant).
     const own = requests.filter(request => request.messages.includes("接着把这一部分做完") && !request.messages.includes("子任务都已交回"));
     assert.ok(own.length > 0 && own.every(request => delegatedLayer.test(request.system)), "the sub-task's round carries the delegated layer");
-    assert.ok(own.every(request => !/## 分工|## 记忆/.test(request.system)), "and not the delegating work's layer: it neither delegates nor keeps memories");
+    assert.ok(own.every(request => !/## Dividing work|## Long-term content/.test(request.system)), "and not the delegating work's layer: it neither delegates nor keeps memories");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -384,7 +384,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     assert.ok(told && roundParts(told).data.includes("起草结论"), "the round is told the part is back");
     // ADH-12: that it is back is the data; finishing it here is the work layer's, and not handing it out again is the task-board prompt's, each said once.
     assert.doesNotMatch(roundParts(told).data, /不要再委托出去/);
-    assert.match(roundParts(told).role, /用户收回的子任务由这项工作接着做完（可以读取它们已产出的对象），不再对它们追加要求。/);
+    assert.match(roundParts(told).role, /Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions\./);
     assert.match(roundParts(told).role, /Do not hand out again work that is already done, or that the person took back\./);
     const last = parentBodies.at(-1)!;
     assert.match(last, /用户已把这个子任务收回到这项工作/, "the follow-up was refused");

@@ -15,7 +15,7 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
-import type { PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { dispatchParts, modelDispatch, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
@@ -281,7 +281,7 @@ function validatePrompt(prompt: string): void {
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
   changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
-  const { signal, beforeDispatch } = request;
+  const { signal } = request, { check: beforeDispatch, sent } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
@@ -313,8 +313,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       await checkAuthority();
       credential();
       dispatched = true;
+      const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
       const infer = ({ prompt, text_materials }: TextInput) => inference.completeTextResult({
-        beforeDispatch: () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted)),
+        beforeDispatch: sent ? modelDispatch(recheck, sent) : recheck,
         ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
         ...(request.readText ? { readText: request.readText } : {}),
         protocol, endpoint: modelRequestShape(config, "").url,

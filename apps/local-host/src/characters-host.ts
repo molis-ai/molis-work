@@ -1,4 +1,5 @@
-import { bindCharactersActions, CHARACTERS_ACTIONS, createCharactersActionHandlers, openCharacters, type CharactersActionPorts, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
+import { charactersStore } from "./characters-store.js";
+import { bindCharactersActions, CHARACTERS_ACTIONS, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
 import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
 import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -75,7 +76,7 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
           : (options.workspaceFor ? await options.workspaceFor(projectId) : null)?.workspace_id === workspaceId,
         prepare: async workspaceId => { await options.prepareDirectory?.(projectId, workspaceId, "write"); } }),
     },
-    open: () => openCharacters(home, actorId),
+    open: () => charactersStore.open(home, actorId),
   };
 }
 
@@ -85,7 +86,7 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
  */
 export function resolveRoleCharacter(homeDirectory: string | undefined, actorId: string, projectId: string,
   choice: PersonalCharacterRef | ProjectCharacterMemberRef): AgentFrozenCharacter {
-  const handle = openCharacters(resolveConfiguredHome(homeDirectory), actorId);
+  const handle = charactersStore.open(resolveConfiguredHome(homeDirectory), actorId);
   try {
     const resolved = handle.service.roles.effective(projectId, choice);
     if (resolved.kind !== "role") throw characterErrors.invalid("没有选角色");
@@ -95,6 +96,6 @@ export function resolveRoleCharacter(homeDirectory: string | undefined, actorId:
 
 /** Read current role content for a round's authority check. Removal ends access. */
 export function readCurrentRole(homeDirectory: string | undefined, actorId: string, projectId: string, ref: CharacterRoleRef): AgentFrozenCharacter {
-  const handle = openCharacters(resolveConfiguredHome(homeDirectory), actorId);
+  const handle = charactersStore.open(resolveConfiguredHome(homeDirectory), actorId);
   try { return handle.service.roles.snapshot(projectId, ref); } finally { handle.close(); }
 }

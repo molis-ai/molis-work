@@ -1,59 +1,33 @@
-import readNativeMarkdown from "../native-markdown.js";
-import { defineInstructionPrompt, type InstructionPrompt, type PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDeclaration, PromptPlaceText, PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ShelfRecipeId } from "../contract.js";
 import { SHELF_RECIPES } from "../index.js";
-import { SHELF_PLUGIN_ID } from "./manifest.js";
 
-const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
-
-
-const recipePromptVersions: Readonly<Record<string, number>> = {
-  "shelf.summarize.short": 2,
-  "shelf.summarize.medium": 2,
-  "shelf.summarize.long": 2,
-  "shelf.summarize.outline": 2,
-  "shelf.extract-structure.points": 2,
-  "shelf.extract-structure.todos": 2,
-  "shelf.extract-structure.quotes": 2,
-  "shelf.extract-structure.json": 3,
-  "shelf.translate.zh": 2,
-  "shelf.translate.en": 2,
-  "shelf.translate.ja": 2,
-  "shelf.translate.ko": 2,
-  "shelf.redact.contact": 2,
-  "shelf.redact.ids": 2,
-  "shelf.redact.all": 2,
-  "shelf.to-markdown.structure": 2,
-  "shelf.to-markdown.body": 2,
-  "shelf.to-markdown.toc": 2,
-  "shelf.combine.page": 2,
-  "shelf.combine.full": 2,
-};
-const recipePlace = (recipeKey: string, fallback: string): readonly PromptPlaceText[] => [{
+const usedBy = (recipeKey: string): readonly PromptPlaceText[] => [{
   key: "shelf.agent-prompt.used-by-recipe",
   args: [{ name: "recipe", kind: "ref", ref: { key: recipeKey } }],
-  fallback,
 }];
 
-export const SHELF_INSTRUCTIONS: readonly InstructionPrompt[] = [
+/**
+ * A recipe that writes something new for the person does it in their language. One that carries the material over (a redaction, a change of
+ * format, quotations, data) keeps the material's, and a translation names its own.
+ */
+const KEEPS_LANGUAGE: ReadonlySet<string> = new Set(["shelf.extract-structure.quotes", "shelf.extract-structure.json"]);
+const KEEPING_RECIPES: ReadonlySet<ShelfRecipeId> = new Set(["translate", "redact", "to_markdown"]);
+
+function declare(prompt_id: string, reply_language: PromptReplyLanguage, recipeKey: string): PromptDeclaration {
+  const words = `shelf.agent-prompt.${prompt_id.replaceAll(".", "-")}`;
+  return { prompt_id, kind: "instruction", class: "editable", reply_language, title: { key: `${words}.title` }, purpose: { key: `${words}.purpose` }, used_by: usedBy(recipeKey) };
+}
+
+/** What each recipe that asks a model tells it, as Shelf's Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
+export const shelfPrompts: readonly PromptDeclaration[] = [
   ...SHELF_RECIPES.filter(recipe => recipe.requires_agent).flatMap(recipe => recipe.choices.map(choice => {
-    const slug = recipe.recipe.replaceAll("_", "-");
-    const promptId = `shelf.${slug}.${choice.id}`;
-    return defineInstructionPrompt({
-      owner_id: SHELF_PLUGIN_ID, prompt_id: promptId, version: recipePromptVersions[promptId]!,
-      title: `${recipe.label} · ${choice.title}`, purpose: recipe.blurb,
-      used_by: recipePlace(`shelf.recipe.${slug}.title`, recipe.label),
-      ...promptBody(promptId),
-    });
+    const id = shelfPromptId(recipe.recipe as Exclude<ShelfRecipeId, "extract_text">, choice.id);
+    return declare(id, KEEPING_RECIPES.has(recipe.recipe) || KEEPS_LANGUAGE.has(id) ? "none" : "follow", `shelf.recipe.${recipe.recipe.replaceAll("_", "-")}.title`);
   })),
-  defineInstructionPrompt({ owner_id: SHELF_PLUGIN_ID, prompt_id: "shelf.shortcut", version: 2,
-    title: "置物架快捷动作", purpose: "按用户选择的快捷动作处理材料",
-    used_by: recipePlace("shelf.recipe.shortcut.title", "快捷动作"),
-    ...promptBody("shelf.shortcut") }),
+  declare("shelf.shortcut", "follow", "shelf.recipe.shortcut.title"),
 ];
-export function shelfInstruction(recipe: Exclude<ShelfRecipeId, "extract_text">, optionId: string | null): InstructionPrompt {
-  const id = recipe === "shortcut" ? "shelf.shortcut" : `shelf.${recipe.replaceAll("_", "-")}.${optionId}`;
-  const prompt = SHELF_INSTRUCTIONS.find(item => item.prompt_id === id);
-  if (!prompt) throw new Error("Shelf 指令不存在");
-  return prompt;
+
+export function shelfPromptId(recipe: Exclude<ShelfRecipeId, "extract_text">, optionId: string | null): string {
+  return recipe === "shortcut" ? "shelf.shortcut" : `shelf.${recipe.replaceAll("_", "-")}.${optionId}`;
 }

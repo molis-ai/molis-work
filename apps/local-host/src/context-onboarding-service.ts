@@ -5,7 +5,7 @@ import {
   type OnboardingDraftBatch, type OnboardingDraftInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { Readable } from "node:stream";
-import { fencedMaterials, instructed, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ONBOARDING_NOTES, ONBOARDING_PROPOSAL } from "./agent-definitions/system-prompts.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -480,10 +480,10 @@ async function summarizeContext(
   let before = 0, shrink = NOTE_SHRINK, notesTruncated = false;
   const count = () => { checkpoint.batches = { done: before + checkpoint.completed, all: before + checkpoint.completed + summaryCallsLeft(checkpoint.total, checkpoint.completed, shrink) }; };
   // Registered instructions (editable in “Prompt 与 Character”), then this batch's materials, fenced under the fixed notice (S-13).
-  const wrap = (instruction: InstructionPrompt, data: unknown) => instructed(instruction, fencedMaterials(data, "MATERIALS_" + randomUUID()));
+  const wrap = ({ prompt_id }: OwnedPrompt, data: unknown): PromptCall => ({ prompt_id, data: fencedMaterials(data, "MATERIALS_" + randomUUID()) });
   // Only the round's own cancellation travels as the signal. The text model's clock (`onboardingTextModel`) ends only the wait for an
   // answer; an answer that came back is kept however late (decision 70).
-  const complete = async (instruction: InstructionPrompt, data: unknown, structured?: PrologueStructuredRequest) => {
+  const complete = async (instruction: OwnedPrompt, data: unknown, structured?: PrologueStructuredRequest) => {
     await sessionGuard?.check();
     return ai.completeText!(wrap(instruction, data), { signal, ...(structured ? { structured } : {}), ...(sessionGuard ? { beforeDispatch: sessionGuard.check } : {}) });
   };

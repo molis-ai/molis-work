@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isPagesAiCommand, pagesAiCommandLabel, type PagesAiRequest, type PagesAiResult } from "./ai.js";
 import { pagesErrors } from "./error.js";
-import { PAGES_WRITING_ASSISTANT } from "./prompts.js";
 
 /**
  * The writing assistant's request, kept apart from the pure helpers in `ai.ts`: the editor's browser bundle imports those, and this file
@@ -11,7 +10,7 @@ import { PAGES_WRITING_ASSISTANT } from "./prompts.js";
  */
 export async function runPagesAi(
   request: PagesAiRequest,
-  completeText?: (prompt: InstructedPrompt) => Promise<string>,
+  completeText?: (prompt: PromptCall) => Promise<string>,
 ): Promise<PagesAiResult> {
   if (!isPagesAiCommand(request.command)) {
     throw pagesErrors.invalid("不认识这个写作命令");
@@ -20,7 +19,7 @@ export async function runPagesAi(
   if (!text) throw pagesErrors.invalid("没有可处理的文字");
   const label = pagesAiCommandLabel(request.command, request.style);
   if (completeText) {
-    const output = (await completeText(instructed(PAGES_WRITING_ASSISTANT, `命令：${label}\n\n${fencedMaterials({ text }, randomBytes(8).toString("hex"))}`))).trim();
+    const output = (await completeText({ prompt_id: "pages.writing-assistant", data: `命令：${label}\n\n${fencedMaterials({ text }, randomBytes(8).toString("hex"))}` })).trim();
     if (!output) throw pagesErrors.invalid("模型没有返回文字");
     // “更短” promises a shorter text. One that is not shorter is still the person's paid result: it comes back marked, and they decide.
     const notShorter = request.command === "rewrite" && request.style === "concise" && output.length >= text.length;

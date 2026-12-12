@@ -19,7 +19,7 @@ import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
-import { ISSUES_CLIENT_FACTORY_SCRIPT, ISSUES_INSTRUCTIONS, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
+import { ISSUES_CLIENT_FACTORY_SCRIPT, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
 import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
@@ -326,14 +326,14 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   });
 
   // Issues manifest + prompt + help complete locale pack check (RAC-138)
-  const places = promptPlaceKeys(ISSUES_INSTRUCTIONS);
+  const places = promptPlaceKeys(issuesManifest.prompts!);
   assertPageWords("issues", places);
   const issuesUsed = new Set(places.filter(key => key.startsWith("issues.")));
   if (issuesManifest.summary_text && "key" in issuesManifest.summary_text) issuesUsed.add(issuesManifest.summary_text.key);
   for (const skill of issuesManifest.methods ?? []) for (const field of ["name", "description", "when_to_use", "when_not_to_use"] as const) {
     if (skill[field]) issuesUsed.add(`issues.skill.${skill.skill_id}.${field.replaceAll("_", "-")}`);
   }
-  for (const prompt of ISSUES_INSTRUCTIONS) {
+  for (const prompt of issuesManifest.prompts!) {
     const id = prompt.prompt_id.replaceAll(".", "-");
     issuesUsed.add(`issues.agent-prompt.${id}.title`);
     issuesUsed.add(`issues.agent-prompt.${id}.purpose`);

@@ -1,8 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { randomUUID } from "node:crypto";
-import { LINGGUANG_CONVERSATION } from "./prompts.js";
 import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInput, id, listInput, sourceInput, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
 import type { LingguangSpark, LingguangSparkSummary } from "./contract.js";
@@ -98,7 +97,7 @@ export interface LingguangActionPorts extends LingguangStores {
   /** Reading files and public pages, where this machine can. */
   readFile?(input: MaterialUpload, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
   readSource?(input: MaterialSource, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
-  completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; onText?: (delta: string) => void }): Promise<string>;
+  completeText?(prompt: PromptCall, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; onText?: (delta: string) => void }): Promise<string>;
   modelAvailability(): ActionAvailability;
 }
 
@@ -160,10 +159,10 @@ function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
   return { text: read.text, ...(read.title ? { title: read.title } : {}), ...(read.file_name ? { file_name: read.file_name } : {}),
     ...(read.source_url ? { source_url: read.source_url } : {}), ...(read.status !== undefined ? { status: read.status } : {}), ...(coverage.status && coverage.status !== "sufficient" ? { partial: true } : {}), ...(coverage.issues.length ? { issues: coverage.issues } : {}) };
 }
-function conversationPrompt(state: LingguangConversationState, body: string): InstructedPrompt {
+function conversationPrompt(state: LingguangConversationState, body: string): PromptCall {
   // The person may rewrite the instruction, so the untrusted-materials notice belongs to the fixed fence below, not to the instruction (S-13).
   // Every spark goes whole: the text model has no size limit of its own; the chosen model and its provider answer for what they accept.
   const material = { sparks: state.sparks.map(({ title, body }) => ({ title, body })),
     history: state.messages.filter(message => message.role !== "stub").map(({ role, body }) => ({ role, body })), message: body };
-  return instructed(LINGGUANG_CONVERSATION, fencedMaterials(material, "MATERIALS_" + randomUUID()));
+  return { prompt_id: "lingguang.conversation", data: fencedMaterials(material, "MATERIALS_" + randomUUID()) };
 }

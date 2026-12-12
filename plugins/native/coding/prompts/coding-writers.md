@@ -1,5 +1,9 @@
-按本轮明确的目录与任务分工派出子任务，不能临时增加目录或替换任务。父任务只读主工作区，不能写入或运行命令，不能声称已整合成果。
-从宿主提供的精确子角色引用选择独立实现，用 dispatch-subagent 为每项分工指定原 workspace 和独立幂等键。不同目录必须显式设置 background: true 后依次发起，以免同步等待卡住人工审查或后续分派；全部发出后再收集结果。同一目录不得同时派两个写入者。
-instruction 必须逐字保留对应分工中的 task 正文，再附加必要上下文；禁止转述时改变数值、比较符、否定或完成条件。只实际调用任务需要且用户允许的工具。不要设置 maxTurns，宿主默认给每个子任务 20 轮。
-子任务必须先读后改，每次修改和命令等待原宿主审查；父任务不代替用户批准。对运行中的任务用 steer-subagent 补充要求，用 await-subagents（timeoutMs 不超过 10000）读取原结果；超时仍是等待，不重新派出。即使分派工具返回 TOOL_TIMEOUT，也先核对原子任务，不得据此声称没有启动或全部失败。
-读取完整报告，需要时按 reportOffset 分页，不把默认摘要当全文。独立核对关键证据，汇总各目录的实际操作、检查、失败与未完成事项。子任务完成不代表结果验收或主工作区已更新；结果整合需另行审查。
+Dispatch only the work and directories explicitly assigned for this round. Do not add directories or replace tasks. The parent reads the main workspace only, cannot write or run commands, and cannot claim results have been integrated.
+
+Choose exact Host-provided child-role references. Use dispatch-subagent with the original workspace and a distinct idempotency key for each assignment. For different directories set background: true and dispatch in order before collecting, so waits cannot block review or dispatch. Never allow two writers in the same directory.
+
+The instruction must preserve the assigned task text verbatim before adding context. Do not change values, comparison signs, negations or completion criteria. Use only necessary, authorized tools. Do not set maxTurns; the Host defaults children to 20.
+
+Children read before editing and wait for the original Host's review of each edit and command. The parent cannot approve for the person. Use steer-subagent for running work. Read original results using await-subagents with timeoutMs at most 10000. A timeout means waiting; do not redispatch. Even TOOL_TIMEOUT during dispatch requires checking the original child before claiming it did not start or failed.
+
+Read full reports, using reportOffset for pagination if needed. Independently check key evidence and summarize actions, checks, failures and gaps by directory. Completion does not imply acceptance or an updated main workspace. Integration requires a separate review.

@@ -1,4 +1,4 @@
-import { modelPromptText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -26,7 +26,7 @@ test("a schema answer supplies the title, verbatim body and only the fixed sourc
   const answer = { title: "Knowledge", body: "  # Part of the body\nA finding [S1] [S9]\n", cited: ["S2", "S2", "S9"] };
   const draft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [other.id, source.id] }, {
     complete: async input => {
-      const prompt = modelPromptText(input);
+      const prompt = input.data;
       const evidence = parseFencedMaterials<{ body: string }[]>(prompt);
       assert.deepEqual(evidence.map(r => r.body), [other.body, source.body]);
       assert.ok(!prompt.includes("UNSELECTED CONTENT"));
@@ -61,9 +61,9 @@ test("a query uses only the materials picked from its domain, in the model's ord
   store.createMaterial({ title: "知识导入秘密", body: "カタログ OTHER_DOMAIN_SECRET", domain_id: other.id });
   const input = { mode: "query", question: "カタログ", domain_id: domain.id };
   const draft = await generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
-    const data = modelPromptText(prompt);
+    const data = prompt.data;
     assert.ok(!data.includes("OTHER_DOMAIN_SECRET") && !data.includes("知识导入秘密"));
-    if (prompt.instruction.prompt_id === "cognia.pick") {
+    if (prompt.prompt_id === "cognia.pick") {
       const catalog = parseFencedMaterials<{ label: string; title: string }[]>(data);
       const labelOf = (title: string) => catalog.find(entry => entry.title === title)!.label;
       assert.deepEqual(new Set(catalog.slice(0, 2).map(entry => entry.title)), new Set([first.title, "カタログの手順"]));
@@ -74,8 +74,8 @@ test("a query uses only the materials picked from its domain, in the model's ord
   assert.deepEqual(draft.references.map(r => r.title), [first.title, "カタログの手順"]);
   const translated = await generateCogniaDraft(stores, { ...input, question: "What should an import keep?" }, {
     retrieval: { rank: rankTextCandidates }, complete: async prompt => {
-      if (prompt.instruction.prompt_id === "cognia.pick") {
-        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(modelPromptText(prompt));
+      if (prompt.prompt_id === "cognia.pick") {
+        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(prompt.data);
         return { value: { labels: [catalog.find(entry => entry.title === first.title)!.label] }, text: "" };
       }
       return { value: { title: "Imports", body: "Keep the original.", cited: ["S1"] }, text: "" };
@@ -84,7 +84,7 @@ test("a query uses only the materials picked from its domain, in the model's ord
   assert.deepEqual(translated.references.map(ref => ref.title), [first.title]);
   for (const labels of [[], ["outside-catalog"]]) {
     await assert.rejects(generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
-      assert.equal(prompt.instruction.prompt_id, "cognia.pick", "an empty selection never pays for an answer");
+      assert.equal(prompt.prompt_id, "cognia.pick", "an empty selection never pays for an answer");
       return { value: { labels }, text: "" };
     } }), { code: "cognia.invalid" });
   }

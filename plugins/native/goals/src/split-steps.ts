@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineInstructionPrompt, fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { arraySchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -12,17 +12,8 @@ import type { GoalTreeApplicationApi } from "./goal-tree-contract.js";
 import type { GoalsJournal } from "./module/repository.js";
 import { requestHash } from "./module/command-support.js";
 import type { GoalsProjectWindow } from "./plugin-acceptance.js";
-import { GOALS_PLUGIN_ID } from "./identity.js";
-import readNativeMarkdown from "./native-markdown.js";
 
-// R8 catalog data: the registered instruction belongs to this action and starts at revision 1.
 const action = goalEntryActions.fragmentSplit;
-export const splitInstruction = defineInstructionPrompt({
-  owner_id: GOALS_PLUGIN_ID, prompt_id: action.capability_id, version: 1, title: action.action.title,
-  purpose: "从选中的内容拟定可跟踪的步骤，供本人确认",
-  used_by: [{ key: "goals.actions.fragment-split.title", fallback: action.action.title }],
-  ...readNativeMarkdown("prompts", action.capability_id, []),
-});
 
 // R8 product preset (A4 #27): a split proposes at least one step, each with a nonblank title.
 const stepSchema = { ...objectSchema({ title: { type: "string", pattern: "\\S" } }), additionalProperties: false };
@@ -78,7 +69,7 @@ export function splitStepsHandler(model: PluginModelClient | undefined, window: 
     const generate = async () => {
       if (!model) throw new ActionError("actions.connection_required", t.text("goals.split.model-required"));
       const passages = input.fragment.targets.map(target => target.text);
-      const reply = await model.complete(instructed(splitInstruction, fencedMaterials(passages, randomUUID())), { output, signal: caller.signal });
+      const reply = await model.complete({ prompt_id: "goals.fragment.split", data: fencedMaterials(passages, randomUUID()) }, { output, signal: caller.signal });
       return window.write(caller, () => {
         reply.validateResult();
         const result = reply.json_invalid ? { json_invalid: true as const, text: reply.text }

@@ -193,6 +193,9 @@ importers:
       '@molis-ai/molis-work-service-placement':
         specifier: workspace:*
         version: link:horizontal/placement
+      '@molis-ai/molis-work-service-prompts':
+        specifier: workspace:*
+        version: link:horizontal/prompts
       '@molis-ai/molis-work-service-runtime-host':
         specifier: workspace:*
         version: link:horizontal/runtime-host
@@ -462,6 +465,9 @@ importers:
       '@molis-ai/molis-work-service-placement':
         specifier: workspace:*
         version: link:../../horizontal/placement
+      '@molis-ai/molis-work-service-prompts':
+        specifier: workspace:*
+        version: link:../../horizontal/prompts
       '@molis-ai/molis-work-service-runtime-host':
         specifier: workspace:*
         version: link:../../horizontal/runtime-host
@@ -648,6 +654,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-prompts':
+        specifier: workspace:*
+        version: link:../prompts
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -792,6 +801,21 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+
+  horizontal/prompts:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   horizontal/runtime-host:
     dependencies:

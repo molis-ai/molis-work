@@ -7,13 +7,13 @@ import { createLingguangActionHandlers, lingguangActions, type LingguangActionPo
 import { createLingguangContentHandlers } from "./content-actions.js";
 import { LingguangStore, type LingguangStores } from "./store.js";
 import { lingguangUiContribution } from "./ui.js";
-import { LINGGUANG_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 
 /** One instance per partition, each with that partition's own library and the Runtime's model, material and action services. */
 export function createLingguangPlugin(): PluginDefinition {
   return { manifest: lingguangManifest,
     syncProjection: () => ({ aggregates: lingguangAggregates }),
-    instructions: LINGGUANG_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a page fetch the person has not allowed (or turned off) is refused on its own and the rest of Lingguang runs.
     const database = context.services?.database, actions = context.services?.actions;

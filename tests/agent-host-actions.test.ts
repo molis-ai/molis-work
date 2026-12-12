@@ -1,3 +1,5 @@
+import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -12,7 +14,7 @@ import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work
 import { createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { CALLERS_WRITE, callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -58,7 +60,7 @@ async function lettersSetup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-actions-"));
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const seen: Array<[string, unknown[]]> = [];
   const owner: { current?: Record<string, string>; of: Record<string, Record<string, string>> } = { of: {} };
   const runtime = lettersRuntime(seen, session_id => owner.of[session_id] ?? owner.current);
@@ -192,7 +194,7 @@ async function projectWorkSetup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-project-work-"));
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   // Every session is `owner.current`'s, but for those `owner.of` names another owner for.
   const seen: Array<[string, unknown[]]> = [], owner: { current?: Record<string, string>; of: Record<string, Record<string, string>> } = { of: {} };
   const ownerOf = (session_id: string) => owner.of[session_id] ?? owner.current;
@@ -317,7 +319,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
 
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const queue = composition.agentHost.reviews;
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "17d4c274-699c-4667-8aac-41941d49a6af", appVersion: "1.0.0" },
@@ -382,9 +384,8 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const authority = {
     manifest: {
       roles: [{ role_id: "worker", name: "Worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
-      prompts: [{ prompt_id: "worker", version: 1 }],
     },
-    prompts: [{ prompt_id: "worker", version: 1, body: "Work on the requested file.", layer: "role" as const }],
+    prompts: [agentPrompt("worker", "Work on the requested file.", { layer: "role" as const })],
     authorizedDirectories: [workspaceDir],
   };
 
@@ -485,8 +486,8 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
   const localHost = home ? new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }) : new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: PROJECT });
   // A Host with a Home owns its Agent service; the fixture's Runtime is registered on it either way.
-  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ localHost, homeDirectory: directory, workspaceFor: () => null }))
-    : composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null }))
+    : composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const seen: Array<[string, unknown[]]> = [], owner: { current?: Record<string, string> } = {}, observers = new Set<(view: never) => void>();
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   const answer = <T>(name: string, value: (args: unknown[]) => T) => async (...args: unknown[]) => { seen.push([name, args]); return value(args); };
@@ -771,7 +772,7 @@ test("RAC-181 a wait under way when the person revokes a permission is refused o
 const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
-const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }], mcp: true };
+const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true };
 const server = (id: string) => ({ id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {
@@ -782,8 +783,8 @@ async function librarySetup(t: TestContext, home = false) {
   // The Host reads the project's workspaces for every call's authority: a test holds `gate` to stop a call between its start and its write.
   const gate: { current?: Promise<void> } = {};
   const workspaceFor = async () => { await gate.current; return null; };
-  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ localHost, homeDirectory: directory, workspaceFor }))
-    : composeAgentHost({ localHost, workspaceFor });
+  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor }))
+    : composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor });
   // What the Runtime was asked, with the owner it was asked for; whose each session is.
   const seen: Array<[string, unknown]> = [], controlled: string[] = [], sessions = new Map<string, Record<string, string>>();
   const listing: { current?: Promise<void> } = {}, tooling: { current?: Promise<void> } = {}, toolVersion = { current: 1 }, observers = new Set<unknown>();
@@ -826,11 +827,11 @@ async function librarySetup(t: TestContext, home = false) {
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = callerPlugin("library", {}), other = callerPlugin("library-other", {}), bystander = callerPlugin("library-bystander");
   // A plugin carrying Coding's own agent declaration, `mcp: true` included: what the product's Coding asks the library with.
-  const coder = callerPlugin("library-coding", {}, { block: codingAgentManifest, agent_prompts: codingPrompts });
+  const coder = callerPlugin("library-coding", {}, { block: codingAgentManifest, prompts: codingPrompts });
   consumer.definition.manifest.agent = READER;
-  consumer.definition.agent_prompts = [{ prompt_id: "reader", version: 1, body: "Answer from the supplied context only.", layer: "role" }];
+  const reader = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
+  for (const { definition } of [consumer, other]) { Object.assign(definition.manifest, { prompts: declarationsOf(reader) }); definition.prompt_bodies = bodiesOf(reader); }
   other.definition.manifest.agent = { ...READER, roles: [{ ...READER.roles[0]!, role_id: "drafter" }] };
-  other.definition.agent_prompts = consumer.definition.agent_prompts;
   const started = [];
   for (const plugin of [consumer, other, bystander, coder]) started.push(await startPlugin(localHost, reference, store, plugin, { actorId: "web-user" }));
   const ownerOf = (plugin: typeof consumer) => ({ project_id: PROJECT, plugin_id: plugin.id, install_id: plugin.context(PROJECT).install_id, actor_id: "web-user" });

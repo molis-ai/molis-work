@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { execFileSync } from "node:child_process";
@@ -156,7 +157,7 @@ async function openAgentHost(t: TestContext) {
   const workspaceFor = () => f.output, workspacesFor = async () => f.folders, directoriesFor = () => structuredClone(f.directories);
   const host = new MolisWorkLocalHost({ completeText: null, workspacesFor, workspaceFor, directoriesFor });
   const reference = molisWorkHostProjectReference({ databasePath: join(f.root, "project.sqlite"), projectId: "project" });
-  const composition = composeAgentHost({ localHost: host, workspaceFor, workspacesFor, directoriesFor });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: host, workspaceFor, workspacesFor, directoriesFor });
   t.after(async () => { await composition.dispose(); await host.close(); });
   // The plugin is installed beside the project's own library, so the Host reads it among the project's installations (`projectPluginInstalls`)
   // and finds the worktrees made under its installation (batch 109-2: a Host worktree is an installation's derived directory of the default directory).

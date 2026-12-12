@@ -51,7 +51,7 @@ const MANIFEST_FIELDS = {
   integrations: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
   memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
   owner_files: true, permissions: true, person_settings: true, plugin_uuid: true, ports: true, presentation: true,
-  process_items: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
+  process_items: true, prompts: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
   runtime: true, settings_entries: true, source_presentations: true, state_machines: true, summary: true,
   summary_text: true, supersedes: true, sync: true, ui: true, vcs: true,
 } satisfies Record<keyof PluginManifest, true>;
@@ -236,6 +236,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectEventDeclarations(parsed.plugin_uuid, parsed.events, declaredPermissions));
   problems.push(...inspectAgentDeclaration(
     parsed.agent,
+    parsed.prompts,
     (parsed.ports?.inputs ?? []).map((input) => input.port),
     parsed.methods,
   ));

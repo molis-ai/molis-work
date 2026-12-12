@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, emptyCapabilityMatrix, subagentExecution, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -13,10 +14,9 @@ function fixture() {
     instructions: "Verify results. Mark unknowns explicitly.", host_tools: ["read-file"], project_id: null, owner_actor_id: "user", saved_at: "2026-09-22T00:00:00Z" };
   const authority: AgentStartAuthority = { authorizedDirectories: ["/tmp/ws"],
     manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
-      prompts: [{ prompt_id: "base", version: 1, layer: "base" }, { prompt_id: "reader", version: 1, layer: "role" }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
-    prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "base" }, { prompt_id: "reader", version: 1, layer: "role", body: "reader" }],
-    project_prompts: [{ prompt_id: "project", version: 1, body: "project" }], resolveCharacter: () => character, readCharacter: () => character };
+    prompts: [agentPrompt("base", "base", { layer: "base" }), agentPrompt("reader", "reader", { layer: "role" })],
+    project_prompts: [resolvedPrompt("project", "project")], resolveCharacter: () => character, readCharacter: () => character };
   const request: AgentStartRequest = { session: { runtime_id: "probe", session_id: "s" }, project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user",
     task: "Read the repository.", role_id: "reader", directory: { canonical_path: "/tmp/ws", realpath_verified: true }, character: { kind: "personal", character_id: "profile" } };
   const captured: AgentStartRequest[] = []; let cancelled = 0, widen = false, previous: AgentFrozenCharacter | null = null;
@@ -28,7 +28,7 @@ function fixture() {
       return { ref: { run_id: "r", session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution, model_id: "fixture",
         ...(role.reply_locale === undefined ? {} : { reply_locale: role.reply_locale }),
         ...(input.action_tools === undefined ? {} : { action_tools: structuredClone(input.action_tools) }),
-        ...(role.character ? { character: structuredClone(role.character) } : {}), ...(role.character_skill_ids === undefined ? {} : {character_skill_ids: [...role.character_skill_ids]}), prompts: role.prompts.map((p: typeof role.prompts[number]) => ({ prompt_id: p.prompt_id, version: p.version, layer: promptLayerOf(p) })),
+        ...(role.character ? { character: structuredClone(role.character) } : {}), ...(role.character_skill_ids === undefined ? {} : {character_skill_ids: [...role.character_skill_ids]}), prompts: role.prompts.map((p: typeof role.prompts[number]) => ({ prompt_id: p.prompt_id, hash: p.hash, layer: promptLayerOf(p) })),
         host_tools: widen ? ["read-file", "run-command"] : [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null,
         ...(input.workspace === "none" ? { workspace: "none" as const } : { directory: input.directory }) } };
     }, async control() { cancelled++; },
@@ -38,7 +38,7 @@ function fixture() {
 
 test("Host freezes the authoritative Character instructions separately from declared prompts, narrows tools and ignores the supplied role body", async () => {
   const f = fixture();
-  f.request.role = { role_id: "forged", execution: "workspace-write", prompts: [{ prompt_id: "forged", version: 99, body: "forged" }], host_tools: ["run-command"] };
+  f.request.role = { role_id: "forged", execution: "workspace-write", prompts: [resolvedPrompt("forged", "forged")], host_tools: ["run-command"] };
   const result = await f.host.start("probe", f.request, f.authority);
   const role = f.captured[0]!.role!;
   assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", "project"]);
@@ -88,11 +88,11 @@ test("Character none-tools and inherit-tools stay distinct; adapter expansion is
 });
 
 test("Character declaration cannot name undeclared roles or imply latest-version selection", () => {
-  const f = fixture(); assert.equal(manifestProblems(declarationManifest({ agent: f.authority.manifest })), "");
+  const f = fixture(); assert.equal(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), "");
   f.authority.manifest.characters!.role_ids = ["missing"];
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest })), /Character/);
+  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /Character/);
   f.authority.manifest.characters = { selection: "latest" as never, scope: "owner", role_ids: ["reader"] };
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest })), /Character/);
+  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /Character/);
 });
 
 test("a selected method cannot restore a tool removed by the Character", async () => {
@@ -194,12 +194,11 @@ test("Host rejects wrong source, missing grant, non-Agent audience, duplicate se
 
 test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role off later does not stop the round, removing it does, and history never changes", async () => {
   const f = fixture(); f.request.action_tools = [actionRef]; let dispatchGuard: (() => void | Promise<void>) | undefined;
-  f.authority.reply_language = { locale: "en", prompt: { prompt_id: "reply-language", version: 1, body: "Use English." } };
-  f.authority.prompts = f.authority.prompts?.map(prompt => prompt.prompt_id === "reader" ? { ...prompt, body_by_locale: { en: "Read only." } } : prompt);
+  f.authority.reply_language = { locale: "en", name: "English" };
   f.authority.actions = async (_runtime, validate) => { dispatchGuard = validate; return { discover: async () => [actionView], invoke: async () => ({}) }; };
   const result = await f.host.start("probe", f.request, f.authority), history = structuredClone(result.frozen);
   const prompts = f.captured[0]!.role!.prompts;
-  assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "Read only.");
+  assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "reader");
   assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project"]);
   assert.deepEqual(prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.prompt_id), ["reply-language"]);
   assert.ok(dispatchGuard); await dispatchGuard();

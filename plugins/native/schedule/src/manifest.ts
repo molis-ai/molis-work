@@ -1,3 +1,4 @@
+import { schedulePrompts } from "./prompts.js";
 
 import { scheduleTracking } from "./replication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -19,6 +20,7 @@ import { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
 const SCHEDULE_PAGE_INPUTS = ["cursor", "page_size"];
 
 export const scheduleManifest: PluginManifest = {
+  prompts: schedulePrompts,
   plugin_uuid: SCHEDULE_PLUGIN_ID,
   name: "Schedule",
   summary: "定时跑对话任务，也替插件准时提醒。", summary_text: { key: "schedule.directory.summary" },

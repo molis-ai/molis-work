@@ -84,7 +84,7 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     reason_code TEXT,
     evidence TEXT NOT NULL,
     input_digest TEXT NOT NULL,
-    prompt_version INTEGER NOT NULL,
+    prompt_fingerprint TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS session_meta (

@@ -1,5 +1,5 @@
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
 import { hostTextGeneration, type HostTextCommitResult, type HostTextRequestOptions } from "./host-complete-text.js";
@@ -11,7 +11,7 @@ export type OnboardingModelAnswer = HostTextCommitResult;
 export interface TextModelPort {
   runtimeLabel?: string;
   unavailableReason?: string;
-  completeText?: (prompt: InstructedPrompt, options?: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "structured">) => Promise<OnboardingModelAnswer>;
+  completeText?: (prompt: PromptCall, options?: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "structured">) => Promise<OnboardingModelAnswer>;
 }
 
 /** Uses onboarding's registered instructions and keeps the selected model's result check with the reply. */
@@ -23,7 +23,10 @@ export async function onboardingTextModel(homeDirectory: string, injected?: (hom
     if (!selected) return { unavailableReason: ONBOARDING_TEXT_MODEL_MISSING };
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
-      ...(complete ? { completeText: (prompt, request) => complete(resolveModelPrompt(homeDirectory, prompt, ONBOARDING_OWNER), request) } : {}),
+      ...(complete ? { completeText: (prompt, request) => {
+        const sent = preparePrompt(homeDirectory, { owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
+        return complete(sent.user, promptRequest(sent, request));
+      } } : {}),
     };
   } finally { catalog?.storage.close(); }
 }

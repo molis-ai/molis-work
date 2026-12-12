@@ -49,6 +49,13 @@ test("Project discussion retries a lost acknowledgement once per message and ref
     }, imRequest);
     globalThis.failRead = true;
   `);
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-discussion-invite]').length"), 0);
+  const invitation = await page.evaluate(`(async () => {
+    const response = await fetch(roomPath + '/invite/rotate', { method:'POST', headers:{'content-type':'application/json'},
+      body:JSON.stringify({client_id:crypto.randomUUID(), token:crypto.randomUUID().replaceAll('-', '').repeat(2)}) });
+    return [response.status, (await response.json()).code];
+  })()`);
+  assert.deepEqual(invitation, [403, "im.project_invite"]);
   const input = "[data-discussion-dock-input]";
   await page.fill(input, "confirmed");
   await page.click("[data-discussion-dock-send]");

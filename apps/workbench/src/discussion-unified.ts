@@ -84,10 +84,8 @@ export function renderDiscussionSidePane(): string {
     <div class="mw-disc-side-group">
       <div class="mw-disc-side-head">
         <strong>${uiText("workbench.discussion.members-heading")}</strong>
-        ${renderButton({ variant: "ghost", size: "sm", icon: "link", label: uiText.text("workbench.discussion.invite-copy"), attrs: { "data-discussion-invite": "" } })}
       </div>
       <ul class="mw-disc-members" data-discussion-members></ul>
-      <p class="mw-disc-invite-note" data-discussion-invite-note role="status" hidden></p>
     </div>
   </section>`;
 }
@@ -227,8 +225,6 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-new-topic-acts{display:flex;justify-content:flex-end;gap:6px}
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
-.mw-disc-invite-note{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
-.mw-disc-invite-note[hidden]{display:none}
 .mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .mw-disc-object-dialog-head>input{flex:1 1 auto;min-width:0}
@@ -256,12 +252,6 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     if (au !== bu) return bu - au;
     return String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
   });
-  const hexRandom = (bytes) => {
-    const arr = new Uint8Array(bytes);
-    crypto.getRandomValues(arr);
-    return [...arr].map((n) => n.toString(16).padStart(2, "0")).join("");
-  };
-
   let state = {
     projectId: "",
     booted: false,
@@ -1026,23 +1016,6 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     for (const prefix of ["", "dock-"]) {
       const selector = "[data-discussion-" + prefix + "search";
       bindSearch(document.querySelector(selector + "]"), document.querySelector(selector + "-results]"));
-    }
-    const inviteBtn = document.querySelector("[data-discussion-invite]");
-    const inviteNote = document.querySelector("[data-discussion-invite-note]");
-    if (inviteBtn && !inviteBtn.dataset.bound) {
-      inviteBtn.dataset.bound = "1";
-      inviteBtn.addEventListener("click", async () => {
-        if (!await ensureReady() || !state.room) return;
-        try {
-          const token = hexRandom(32);
-          await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/invite/rotate", { client_id: crypto.randomUUID(), token });
-          const link = location.origin + "/projects/" + encodeURIComponent(projectId()) + "/?invite=" + token;
-          await navigator.clipboard?.writeText?.(link).catch(() => {});
-          if (inviteNote) { inviteNote.textContent = say("invite-copied"); inviteNote.hidden = false; }
-        } catch {
-          if (inviteNote) { inviteNote.textContent = say("invite-failed"); inviteNote.hidden = false; }
-        }
-      });
     }
     const dockToggle = document.querySelector("[data-discussion-dock-topics-toggle]");
     const dockDrawer = document.querySelector("[data-discussion-dock-drawer]");

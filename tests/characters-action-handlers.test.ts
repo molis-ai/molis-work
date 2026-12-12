@@ -30,7 +30,7 @@ test("RAC-63 every Characters action has exactly one handler in the Module, and 
   // `dispose` closes the store the handlers opened for one call; it is the binding's lifecycle, not an action.
   assert.deepEqual(Object.keys(person.handlers).filter(name => name !== "dispose").sort(), Object.keys(charactersActions).sort());
   // CHR-1: no plugin package holds the definitions any more; the binding the Host registers covers every action, none twice.
-  const bound = bindCharactersActions("actor-a", () => person.handlers).map(binding => binding.capability_id).sort();
+  const bound = bindCharactersActions("actor-a", () => person.handlers, () => "Characters").map(binding => binding.capability_id).sort();
   assert.deepEqual(bound, CHARACTERS_ACTIONS.map(definition => definition.capability_id).sort());
 });
 

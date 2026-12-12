@@ -1,5 +1,5 @@
 import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { characterErrors, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
   type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -89,10 +89,11 @@ function importHandlers(drafts: CharactersService, projectId: string, imports: (
       }, existing?.character_id);
     },
     sourceFile: (input: Record<string, unknown>) => characterFilePreview(drafts.get(String(input.id))?.import_snapshot, input),
-    kitReport: async (): Promise<KitReport> => {
+    kitReport: async (label: string): Promise<KitReport> => {
+      const manage = { href: "/settings/characters", label };
       const catalog = drafts.roles.catalog(projectId, drafts.list());
-      const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports)));
-      return { entries: [...originals, ...catalog.members.map(memberKitEntry)] };
+      const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports, manage)));
+      return { entries: [...originals, ...catalog.members.map(entry => memberKitEntry(entry, manage))] };
     },
   };
 }
@@ -108,26 +109,26 @@ type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
  * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one. It reports no description
  * line (user 2026-12-12): a sentence put together here could only be shown in the language it was written in.
  */
-async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts): Promise<KitReportedEntry> {
+async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts, manage: KitManageLink): Promise<KitReportedEntry> {
   const tools = entry.host_tools ?? [], title = entry.title, role = entry.ref;
   const last = (await imports().runs(role.character_id))[0];
   return { kind: "role", entry_id: role.character_id, name: title, description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "home", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
+    usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, manage,
     export: "reference", ref: role, role: { subagent: false, host_tools: tools },
     source: { kind: "character", role, title }, pack: "system:characters" };
 }
 
 /** A member of this project as a kit role: this project's scope, and whether each section follows the original or is the project's own. */
-function memberKitEntry(entry: CatalogOf["members"][number]): KitReportedEntry {
+function memberKitEntry(entry: CatalogOf["members"][number], manage: KitManageLink): KitReportedEntry {
   const tools = entry.host_tools ?? [], title = entry.title, current = entry.role.current;
   const role = { kind: "project" as const, member_id: current.member_id };
   return { kind: "role", entry_id: `member:${current.member_id}`, name: title,
     description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "project", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
+    usage: { kind: "none" }, manage,
     export: "reference", ref: role, role: { subagent: false, host_tools: tools },
     source: { kind: "character", role, title }, pack: "system:characters" };
 }

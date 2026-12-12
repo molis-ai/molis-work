@@ -1,4 +1,5 @@
 import { charactersStore } from "./characters-store.js";
+import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 import { bindCharactersActions, CHARACTERS_ACTIONS, createCharactersActionHandlers, type CharactersActionPorts, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
 import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
 import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -44,7 +45,8 @@ export function charactersProvider(project: CharactersProject, actionPorts: Char
     handlers: bindCharactersActions(actionPorts.actorId, (caller, guard, effect) => createCharactersActionHandlers({ ...actionPorts,
       mayEdit: id => permissions?.check({ scope: caller.project_id ? { kind: "partition", partitionId: caller.project_id } : { kind: "home" },
         subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("character", id), effect }).verdict === "allow" },
-      { projectId: project.project_id, ...(agent ? { agent } : {}) }, guard.beforeWrite, guard.current)),
+      { projectId: project.project_id, ...(agent ? { agent } : {}) }, guard.beforeWrite, guard.current),
+    locale => workbenchDisplayReader(locale).text({ owner: workbenchPlatformText.owner, key: "workbench.kit.report-characters" })),
   };
 }
 

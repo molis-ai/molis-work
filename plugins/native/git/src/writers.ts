@@ -4,6 +4,7 @@ import { gitPlatformRefusal, gitRefusal, gitWriterErrors, writerSourceRefusal } 
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
 import { gitText } from "./review-text.js";
 import { GIT_OPERATION_META_KEY, proposalFingerprint, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
+import type { IntegrationPrepareInput, WriterPrepareInput, WriterRemoveInput } from "./action-schema.js";
 import type { PreparedWriterDirectory, WriterIntegrationResult, WriterIntegrationSource } from "./types.js";
 import { createGitWorktreePort, writerId } from "./worktrees.js";
 
@@ -43,8 +44,7 @@ export async function listWriters(platform: GitPlatform, workspaceId: string): P
 }
 
 /** A writer's worktree: a review of kind `git-worktree`; the derived directory is allocated and the worktree made only in its execution. */
-export async function prepareWriter(platform: GitPlatform, input: { workspace_id: string; operation_id: string }, beforeWrite: () => Promise<void>) {
-  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw gitPlatformRefusal("actions.input_invalid", "git.error.worktree-operation-invalid");
+export async function prepareWriter(platform: GitPlatform, input: WriterPrepareInput, beforeWrite: () => Promise<void>) {
   const { row, client } = await platform.writableFolder(input.workspace_id);
   const port = createGitWorktreePort(client, input.workspace_id), id = writerId(input.operation_id);
   const preview = await port.preview(id);
@@ -69,7 +69,7 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
 }
 
 /** Removing an owned worktree is a separate review. The person sees its path, branch and whether uncommitted files will be lost. */
-export async function prepareWriterRemoval(platform: GitPlatform, input: { workspace_id: string; worktree_id: string; operation_id: string }, beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
+export async function prepareWriterRemoval(platform: GitPlatform, input: WriterRemoveInput, beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
   const { client } = await platform.writableFolder(input.workspace_id);
   const port = createGitWorktreePort(client, input.workspace_id);
   const tree = (await port.list()).find(row => row.worktree_id === input.worktree_id);
@@ -107,7 +107,7 @@ export async function readIntegration(platform: GitPlatform, source: WriterInteg
 }
 
 /** Bringing the chosen files back: a review of kind `git-integration`, written only in its execution, through `writeReviewedFiles`. */
-export async function prepareIntegration(platform: GitPlatform, input: WriterIntegrationSource & { operation_id: string; files: readonly { path: readonly string[]; revision: string; resolution?: string }[] },
+export async function prepareIntegration(platform: GitPlatform, input: IntegrationPrepareInput,
   beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
   const output = await outputFolder(platform);
   const { client } = await platform.writableFolder(output.workspace_id);

@@ -1,18 +1,17 @@
-import { IMAGE_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { connectionInput, format, generateInput, id, text } from "./action-schema.js";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler as bind, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
+import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type ImageConnection, type ImageJob } from "./contract.js";
 import type { ImagesService } from "./service.js";
 import { createImagesSearchHandlers, imagesSearchActions } from "./search.js";
 import { IMAGES_FILES_WRITE } from "./owner-files.js";
 import { imagesBackgroundTasks, imagesBackgroundTasksOf } from "./background.js";
 import { IMAGE_JOB_TOPICS } from "./refresh.js";
-const text = {type:"string"}, id = {...text,minLength:1,pattern:"\\S"};
-const format={enum:[...IMAGE_MODEL_API_FORMATS]},mime={enum:["image/png","image/jpeg","image/webp"]};
+const mime={enum:["image/png","image/jpeg","image/webp"]};
 const connectionFields={id,name:text,api_format:format,base_url:text,model:text,has_key:{type:"boolean"},created_at:text,updated_at:text};
 const connection=object({...connectionFields,auth_connection_id:id,available:{type:"boolean"},unavailable_reason:text},Object.keys(connectionFields));
 const image=object({id,mime_type:mime,byte_length:{type:"integer",minimum:0},filename:text});
@@ -24,26 +23,25 @@ const changed=object({job});
 const pageRequest = object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []);
 const historyPage = object({ items: array(job), next_cursor: { type: ["string", "null"] } });
 type ActionOptions = Partial<Pick<ActionDefinition["action"], "execution" | "subject_kinds" | "invalidates">>;
-function define<I,O>(name:string, title:string,description:string,operation:ActionShape,scope:"project",input:ActionSchema,output:ActionSchema,permissions:readonly string[],options:ActionOptions={}):ActionDefinition<I,O>{
-  return createActionDefinition<I, O>(`images.${name}`, operation, {title,description,...(name === "jobs.start" ? {scheduling:"concurrent" as const,background_job:{
+const define = <O>() => <const S extends ActionSchema>(name:string, title:string,description:string,operation:ActionShape,scope:"project",input:S,output:ActionSchema,permissions:readonly string[],options:ActionOptions={}) =>
+  createActionDefinition<InferActionInput<S>, O>(`images.${name}`, operation, {title,description,...(name === "jobs.start" ? {scheduling:"concurrent" as const,background_job:{
     status:{capability_id:"images.jobs.get"},id:"job.id",input:"id",state:"job.status",done:["succeeded","cancelled"],failed:["failed","interrupted"]}}:{}),scope,audiences:["user","workflow","agent","mcp"],subject_kinds:["image"],input_schema:input,output_schema:output,permissions,...options});
-}
 /** Tags one of the four actions with its image-generation role (Role 6), so platform parts find this plugin by what it does, not by name. */
 const role = <I, O>(definition: ActionDefinition<I, O>, name: ImageGenerationRole): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...IMAGE_GENERATION_PROTOCOL[name] } });
 const saveCopyInput = { type: "object", properties: { id: { type: "string", minLength: 1, pattern: "\\S" }, image_id: { type: "string", minLength: 1, pattern: "\\S" }, filename: { type: "string" } }, required: ["id", "image_id"] } as const;
 const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput>, { item: Record<string, unknown>; surface?: string; subject_kind?: string }>("images.images.save_copy", "local_write", { title: "保存图片副本", description: "按文件收纳角色发现目标插件并将生成的图片副本保存进去", scope: "project", audiences: ["user"], scheduling: "concurrent", subject_kinds: ["image"], input_schema: saveCopyInput, output_schema: { type: "object", properties: { item: { type: "object" }, surface: { type: "string" }, subject_kind: { type: "string" } }, required: ["item"] }, permissions: ["images:read"] });
 export const imagesActions={
   connectionUsages:defineConnectorUsagesAction("images.connection.usages", "生图配置使用的连接",["images:connections:read"],"project"),
-  connections:role(define<PageRequest,{connections:readonly ImageConnection[];next_cursor:string|null}>("connections.list", "生图服务列表","读取本人的生图服务及连接状态，可按游标分页","query","project",pageRequest,object({connections:array(connection),next_cursor:{type:["string","null"]}}),["images:connections:read"]),"services.list"),
+  connections:role(define<{connections:readonly ImageConnection[];next_cursor:string|null}>()("connections.list", "生图服务列表","读取本人的生图服务及连接状态，可按游标分页","query","project",pageRequest,object({connections:array(connection),next_cursor:{type:["string","null"]}}),["images:connections:read"]),"services.list"),
   // Only the person creates a new paid image service endpoint or changes a saved service's address (user decision 108 / A2 U-03).
-  saveConnection:define<ImageConnectionInput,{connection:ImageConnection}>("connections.save", "保存生图服务","保存协议、地址与模型；账号由本人在平台连接卡里连接","local_write","project",object({id,create_id:{type:"string",format:"uuid"},name:id,api_format:format,base_url:id,model:id},["name","api_format","base_url","model"]),object({connection}),["images:connections:write"],{invalidates:[]}),
-  deleteConnection:define<{id:string},{deleted:true}>("connections.delete", "删除生图服务","删除生图配置及其绑定，保留生成历史和图片","destructive","project",object({id}),object({deleted:{const:true}}),["images:connections:write"],{invalidates:[]}),
-  list:define<PageRequest,Page<ImageJob>>("jobs.list", "生成记录","按游标读取当前项目的生成状态、提示和图片记录","query","project",pageRequest,historyPage,["images:read"]),
-  get:role(define<{id:string},{job:ImageJob}>("jobs.get", "读取生图任务","按任务 ID 读取当前状态，不重新调用厂商","query","project",object({id}),changed,["images:read"]),"generations.get"),
-  start:role(define<ImageGenerateInput,{job:ImageJob}>("jobs.start", "生成图片","启动持久任务并返回 running；request_id 去重同次提交，后续查询任务。HTTP 断开不自动取消","local_write","project",object({request_id:{...id,maxLength:128},connection_id:id,prompt:id,size:text,aspect_ratio:text},["request_id","connection_id","prompt"]),changed,["images:generate","model:invoke",IMAGES_FILES_WRITE],{execution:{cost:"metered"},subject_kinds:["image_job"],invalidates:[]}),"generate"),
-  cancel:define<{id:string},{job:ImageJob}>("jobs.cancel", "停止本机等待","停止当前项目任务等待；厂商可能仍在生成或计费，不会自动重新生成","local_write","project",object({id}),changed,["images:generate"],{subject_kinds:["image_job"],invalidates:[]}),
-  delete:define<{id:string},{deleted:true}>("jobs.delete", "删除生成记录","删除终态任务及本机图片文件；运行中需先取消","destructive","project",object({id}),object({deleted:{const:true}}),["images:delete","images:read",IMAGES_FILES_WRITE],{subject_kinds:["image_job"],invalidates:IMAGE_JOB_TOPICS}),
-  image:role(define<{id:string;image_id:string},{base64:string;mime_type:string;filename:string}>("images.read", "读取生成图片","返回任务中实际图片字节的 Base64、MIME 和文件名；不是厂商 URL","query","project",object({id,image_id:id}),object({base64:text,mime_type:mime,filename:text}),["images:read"]),"image.read"),
+  saveConnection:define<{connection:ImageConnection}>()("connections.save", "保存生图服务","保存协议、地址与模型；账号由本人在平台连接卡里连接","local_write","project",connectionInput,object({connection}),["images:connections:write"],{invalidates:[]}),
+  deleteConnection:define<{deleted:true}>()("connections.delete", "删除生图服务","删除生图配置及其绑定，保留生成历史和图片","destructive","project",object({id}),object({deleted:{const:true}}),["images:connections:write"],{invalidates:[]}),
+  list:define<Page<ImageJob>>()("jobs.list", "生成记录","按游标读取当前项目的生成状态、提示和图片记录","query","project",pageRequest,historyPage,["images:read"]),
+  get:role(define<{job:ImageJob}>()("jobs.get", "读取生图任务","按任务 ID 读取当前状态，不重新调用厂商","query","project",object({id}),changed,["images:read"]),"generations.get"),
+  start:role(define<{job:ImageJob}>()("jobs.start", "生成图片","启动持久任务并返回 running；request_id 去重同次提交，后续查询任务。HTTP 断开不自动取消","local_write","project",generateInput,changed,["images:generate","model:invoke",IMAGES_FILES_WRITE],{execution:{cost:"metered"},subject_kinds:["image_job"],invalidates:[]}),"generate"),
+  cancel:define<{job:ImageJob}>()("jobs.cancel", "停止本机等待","停止当前项目任务等待；厂商可能仍在生成或计费，不会自动重新生成","local_write","project",object({id}),changed,["images:generate"],{subject_kinds:["image_job"],invalidates:[]}),
+  delete:define<{deleted:true}>()("jobs.delete", "删除生成记录","删除终态任务及本机图片文件；运行中需先取消","destructive","project",object({id}),object({deleted:{const:true}}),["images:delete","images:read",IMAGES_FILES_WRITE],{subject_kinds:["image_job"],invalidates:IMAGE_JOB_TOPICS}),
+  image:role(define<{base64:string;mime_type:string;filename:string}>()("images.read", "读取生成图片","返回任务中实际图片字节的 Base64、MIME 和文件名；不是厂商 URL","query","project",object({id,image_id:id}),object({base64:text,mime_type:mime,filename:text}),["images:read"]),"image.read"),
   saveCopy:saveCopyDef,
   backgroundTasks:imagesBackgroundTasks,
   searchEntries:imagesSearchActions.entries,
@@ -56,30 +54,30 @@ export interface ImagesActionPorts { service(): ImagesService; directory?: Plugi
 export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandlerBinding[]{
   const project=(caller:ActionCallContext)=>{if(!caller.project_id)throw new ActionError("actions.project_required","请选择项目");return caller.project_id;};
   return [
-    bind(imagesActions.connectionUsages,input=>({usages:ports.service().listConnections().filter(connection=>connection.auth_connection_id===input.connection_id).map(connection=>({
+    bindActionHandler(imagesActions.connectionUsages,input=>({usages:ports.service().listConnections().filter(connection=>connection.auth_connection_id===input.connection_id).map(connection=>({
       usage_id:connection.id,title:connection.name,detail:connection.unavailable_reason??`生图模型：${connection.model}`,enabled:connection.available??connection.has_key,
       actions:[{action:{capability_id:imagesActions.start.capability_id,provider_id:IMAGES_PLUGIN_ID},input:{connection_id:connection.id}}],
     }))})),
-    bind(imagesActions.connections,input=>{
+    bindActionHandler(imagesActions.connections,input=>{
       // The shared services.list role asks for all choices with {}. An explicit cursor (including null) or page size asks for a page.
       if (input.cursor === undefined && input.page_size === undefined) return {connections:ports.service().listConnections(),next_cursor:null};
       const {items,next_cursor}=ports.service().connectionPage(input);
       return {connections:items,next_cursor};
     }),
-    bind(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller,{changesAddress:isDirectHuman(caller)})})),
-    bind(imagesActions.deleteConnection,async (input,caller)=>{await ports.service().deleteConnection(input.id,caller);return {deleted:true as const};}),
-    bind(imagesActions.list,(input,caller)=>ports.service().historyPage(project(caller),input)),
-    bind(imagesActions.backgroundTasks,(_,caller)=>imagesBackgroundTasksOf(ports.service().listJobs(project(caller)))),
-    bind(imagesActions.get,(input,caller)=>({job:ports.service().getJob(project(caller),input.id)})),
-    {...bind(imagesActions.start,async (input,caller)=>({job:await ports.service().start(project(caller),input,caller)})), availability:(caller:ActionCallContext):ActionAvailability=> {
+    bindActionHandler(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller,{changesAddress:isDirectHuman(caller)})})),
+    bindActionHandler(imagesActions.deleteConnection,async (input,caller)=>{await ports.service().deleteConnection(input.id,caller);return {deleted:true as const};}),
+    bindActionHandler(imagesActions.list,(input,caller)=>ports.service().historyPage(project(caller),input)),
+    bindActionHandler(imagesActions.backgroundTasks,(_,caller)=>imagesBackgroundTasksOf(ports.service().listJobs(project(caller)))),
+    bindActionHandler(imagesActions.get,(input,caller)=>({job:ports.service().getJob(project(caller),input.id)})),
+    bindActionHandler(imagesActions.start,async (input,caller)=>({job:await ports.service().start(project(caller),input,caller)}), {availability:(caller:ActionCallContext):ActionAvailability=> {
       if(caller.audience === "user")return {available:true};
       return ports.service().canStartOrReplay(caller.project_id) ? {available:true} :
         {available:false,code:"actions.connection_required",reason:"还没有可用的生图服务：请先在图片页添加。"};
-    }},
-    bind(imagesActions.cancel,async (input,caller)=>({job:await ports.service().cancel(project(caller),input.id,caller)})),
-    bind(imagesActions.delete,async (input,caller)=>{await ports.service().deleteJob(project(caller),input.id,caller);return {deleted:true as const};}),
-    bind(imagesActions.image,(input,caller)=>{const image=ports.service().readImage(project(caller),input.id,input.image_id);return {base64:image.bytes.toString("base64"),mime_type:image.mime,filename:image.filename};}),
-    bind(imagesActions.saveCopy, async (input, caller) => {
+    }}),
+    bindActionHandler(imagesActions.cancel,async (input,caller)=>({job:await ports.service().cancel(project(caller),input.id,caller)})),
+    bindActionHandler(imagesActions.delete,async (input,caller)=>{await ports.service().deleteJob(project(caller),input.id,caller);return {deleted:true as const};}),
+    bindActionHandler(imagesActions.image,(input,caller)=>{const image=ports.service().readImage(project(caller),input.id,input.image_id);return {base64:image.bytes.toString("base64"),mime_type:image.mime,filename:image.filename};}),
+    bindActionHandler(imagesActions.saveCopy, async (input, caller) => {
       const image = ports.service().readImage(project(caller), input.id, input.image_id);
       if (!ports.directory) throw new ActionError("actions.unavailable", "当前没有可用的文件收纳插件");
       const target = (await ports.directory.discover()).find(view => view.availability.available && isFileCopyIntakeAction(view.action));

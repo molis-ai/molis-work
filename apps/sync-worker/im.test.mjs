@@ -39,12 +39,14 @@ test('project discussions authenticate each operation and atomically replay send
     const first=await ok('messages','alice',input);
     assert.deepEqual(await ok('messages','alice',input),first);
   }
-  const thread={clientId:'topic',title:'Discussion',body:'opening',sourceMessageId:(await ok('messages','bob')).messages[0].id};
+  const thread={clientId:'topic',title:'讨论'.repeat(101),body:'opening\n'+'讨论します🧩'.repeat(2700),sourceMessageId:(await ok('messages','bob')).messages[0].id};
   const [one,two]=await Promise.all([ok('threads','alice',thread),ok('threads','alice',thread)]);
   assert.deepEqual(one,two);
+  assert.equal(one.message.body,thread.body);
   const bad=await f.call(base+'threads','alice',{clientId:'invalid',title:'no orphan',body:'forbidden quote',quoteId:'missing'});
   assert.equal(bad.status,400,await bad.clone().text());
   const boot=await ok('bootstrap','bob');
+  assert.equal(boot.threads[0].title,thread.title);
   assert.equal(boot.threads.length,1); assert.equal(boot.messages.length,5);
   let cursor=0;
   const all=[];

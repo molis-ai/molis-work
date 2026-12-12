@@ -22,7 +22,7 @@ const LIMIT = 58_000, PER_FILE = 4_000;
  * The plan, the person's requests, conclusions, and applied diffs. The person's requests go whole (decision 91): past the
  * size the oldest rounds give way first, then the diffs of the round left, never a cut through what the person asked.
  */
-export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: CodingRunView; change: CodingChangeSet }> }): string {
+export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: CodingRunView; change: CodingChangeSet }> }): { material: string; rounds: number[] } {
   const clip = (text: string, max: number) => text.length > max ? text.slice(0, max) + "\n… (rest omitted)" : text;
   const round = ({ number, run, change }: { number: number; run: CodingRunView; change: CodingChangeSet }, diffs = true) => {
     const answer = run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text.trim() ?? "";
@@ -31,10 +31,11 @@ export function commitDraftMaterial(input: { planTitle?: string; rounds: Readonl
     return [`### Round ${number}`, `Request: ${roundTask(run).trim()}`, `Conclusion: ${clip(answer, 500)}`, "Changes:", ...files].join("\n");
   };
   const head = input.planTitle ? [`Plan: ${input.planTitle}`] : [];
-  let rounds = [...input.rounds];
-  const joined = (diffs: boolean) => [...head, ...rounds.map(entry => round(entry, diffs))].join("\n\n");
-  while (rounds.length > 1 && joined(true).length > LIMIT) rounds = rounds.slice(1);
-  return joined(true).length > LIMIT ? joined(false) : joined(true);
+  const included = input.rounds.map(entry => ({ number: entry.number, text: round(entry) }));
+  const joined = () => [...head, ...included.map(entry => entry.text)].join("\n\n");
+  while (included.length > 1 && joined().length > LIMIT) included.shift();
+  if (included.length && joined().length > LIMIT) included[0]!.text = round(input.rounds.at(-1)!, false);
+  return { material: joined(), rounds: included.map(entry => entry.number) };
 }
 
 export const COMMIT_DRAFT_OUTPUT = {

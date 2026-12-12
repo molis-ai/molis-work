@@ -181,7 +181,7 @@ flowchart TB
 | --- | --- | --- |
 | 列表格式化 | 开发包 `/ui` 新增列表参数 `listArg` 与 `format.list` / `format.list.text`，语言取自平台；工作台 [`i18n.ts`](../../apps/workbench/src/i18n.ts) 的同名函数移入后删除；`common.list.separator` 与各插件的 `joiner` 词条删除 | 新增公开函数 |
 | 报错的话 | 104-2 补完存量后，`defineErrorCodes` 抛错函数与 `ActionError` 的词条参数改为必填，没有专门的话就显式写 `common.error.<kind>`；代码里的说明约定写英文 | 收紧参数类型，1.0 前按零迁移一次改完全部调用方 |
-| 去处声明 | `intake`/`attach` 加 `verb_text`、`examples_text`，与 `title_text` 同一写法；给模型判断用的 `describe` 按 §3.3 改英文单份 | 新增可选字段 |
+| 去处声明 | `intake`/`attach` 加 `verb_text`（情境浮条的按钮字），与 `title_text` 同一写法；只给模型读的 `describe` 与 `examples` 不加翻译位，按 §3.3 改英文单份 | 新增可选字段 |
 | 插件名 | 不加新能力：清单 `name_text`/`summary_text`、宿主 `pluginNameWords`、跨进程 `plugin_text` 三样已有；官方插件补齐三语 | 无 |
 | 翻译检查 | [`scripts/gates/translations.mjs`](../../scripts/gates/translations.mjs) 的核心拆成工具层公共检查器 | 工具层新包，不进运行时 |
 

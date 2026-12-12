@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { checkedOwnerFilesBase, createLibraryPool, derivedIndex, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, forgetHomeProject, ownerFilesBase, removeOwnerFiles, openHomeDatabase, openPartitionLibrary, pluginLibraryFile, readDatabaseSpace, registerHomeTables,
+import { idempotentSqliteSchema, checkedOwnerFilesBase, createLibraryPool, derivedIndex, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, forgetHomeProject, ownerFilesBase, removeOwnerFiles, openHomeDatabase, openPartitionLibrary, pluginLibraryFile, readDatabaseSpace, registerHomeTables,
   releaseHeldHomeSqlite, homeTransaction, runLibraryTransaction, withHomeDatabase, withHomeTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
@@ -861,4 +861,24 @@ test("113 item 20 S2 a read derives only the stale owners: one now, more over tu
   assert.ok(!derived.includes("g"), "a dropped owner is not derived from the backlog");
   assert.ok(derived.includes("f"));
   index.close();
+});
+
+test("SQL examples stay literal in a plugin library and do not reserve Home table names", t => {
+  const { home, partitionRoot } = scratch(t);
+  const example = "It's CREATE TABLE sample (id) -- CREATE VIEW copy";
+  const columns = "(body TEXT DEFAULT 'It''s CREATE TABLE sample (id) -- CREATE VIEW copy')";
+  const initialize = (db: DatabaseSync) => db.exec(idempotentSqliteSchema("CREATE TABLE lessons " + columns));
+  const first = openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize });
+  try { first.writer.exec("INSERT INTO lessons DEFAULT VALUES"); } finally { first.close(); }
+  const second = openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize });
+  try { assert.equal(second.reader.prepare("SELECT body FROM lessons").get()!.body, example); } finally { second.close(); }
+
+  const tables = { block: "home" as const, owner: "tests/sql-examples", schema:
+    "CREATE /* note */ TABLE IF NOT EXISTS sql_examples " + columns + "; CREATE TABLE IF NOT EXISTS sample (id);" };
+  registerHomeTables(tables);
+  t.after(() => releaseHeldHomeSqlite(home));
+  withHomeDatabase(home, tables, db => {
+    db.writer.exec("INSERT INTO sql_examples DEFAULT VALUES");
+    assert.equal(db.reader.prepare("SELECT body FROM sql_examples").get()!.body, example);
+  });
 });

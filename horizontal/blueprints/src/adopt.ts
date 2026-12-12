@@ -6,7 +6,7 @@ import { blueprintsErrors, type BlueprintAdoptionApplyInput, type BlueprintAdopt
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AdoptionStore, DiscoveredSetting, SettingPlan, StepRecord } from "./store.js";
-import { readOwnerValues, sameBinding, type SettingsAccess } from "./preview.js";
+import { previousValue, readOwnerValues, sameBinding, type SettingsAccess } from "./preview.js";
 
 type Operation = UndoResult["operation"];
 type RecordView = ReturnType<AdoptionStore["load"]>;
@@ -48,6 +48,8 @@ function verifiedStep(part_id: string, plan: SettingPlan, current?: EffectiveSet
     return { part_id, state: "applied", outcome: "modified", receipt, ...(observed && { current: observed }) };
   }
   if (current?.state !== "ok" || current.value_unavailable) return { part_id, state: "skipped", reason: "owner_unavailable" };
+  const value = previousValue(current, plan.layer);
+  if (!value || canonicalJsonText(value) !== canonicalJsonText(plan.change)) return { part_id, state: "skipped", reason: "revision_changed" };
   const observed = current.layer_revisions?.[plan.layer];
   if (observed !== undefined) plan.applied_layer_revision = observed;
   return { part_id, state: "applied", outcome: "reused" };

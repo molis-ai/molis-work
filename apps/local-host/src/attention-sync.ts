@@ -4,11 +4,41 @@ import {
   ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION,
   type PluginAttentionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition, PluginSyncCollectionOwner } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+import { assertPortableConfig, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { checkAttentionEntry, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 
 const errors = defineErrorCodes("host", { attention_sync_invalid: "invalid", attention_sync_scope: "forbidden" });
 const COLUMNS = ATTENTION_ENTRY_COLUMNS;
+
+// The journal owns unknown fields. They never become business columns or pass to the plugin.
+type Extras = { incarnation: unknown; envelope: Record<string, unknown>; entry: Record<string, unknown> };
+
+export function withAttentionExtras(db: ReplicaDatabase, owner: PluginSyncCollectionOwner): PluginSyncCollectionOwner {
+  return {
+    ...owner,
+    read(key) {
+      const value = owner.read(key) as { entry: Record<string, unknown> } | null;
+      if (!value) return null;
+      const extras = readReplicaExtras(db, key) as Extras | undefined;
+      if (!extras || extras.incarnation !== value.entry.incarnation) return value;
+      return { ...extras.envelope, ...value, entry: { ...extras.entry, ...value.entry } };
+    },
+    apply(key, value) {
+      let extras: Extras | undefined;
+      if (value !== null) {
+        const { fields, rest: envelope } = splitFields(value, ["format", "spaceId", "entry"], invalid);
+        const { fields: row, rest: entry } = splitFields(fields.entry, COLUMNS, invalid);
+        if (Object.keys(envelope).length || Object.keys(entry).length) {
+          extras = { incarnation: row.incarnation, envelope, entry };
+          assertPortableConfig(extras);
+        }
+      }
+      owner.apply(key, value);
+      writeReplicaExtras(db, key, extras);
+    },
+  };
+}
 
 /** Platform-owned projection of the manifest's attention subjects, scoped to their verified partition library. */
 export function attentionCollection(projectId: string, declaration: PluginAttentionDeclaration): PluginSyncCollectionDefinition {
@@ -29,10 +59,10 @@ export function attentionCollection(projectId: string, declaration: PluginAttent
         belongsToProject: (key, target) => { decode(key); return target === projectId; },
         canUpload: key => { decode(key); return context.canUploadProject(projectId) !== false; },
         read(key) {
-          const entry = row(decode(key));
+          const id = decode(key), entry = row(id);
           if (!entry) return null;
           const value = { format: 1, spaceId: context.spaceId, entry };
-          wire(value, decode(key), context.spaceId, declaration);
+          wire(value, id, context.spaceId, declaration);
           return value;
         },
         apply(key, value) {

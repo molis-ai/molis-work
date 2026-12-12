@@ -3,6 +3,7 @@
   "owner": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
   "locale": "en",
   "messages": {
+    "todo.intake.todo.verb": "Save as a to-do",
     "todo.error.sync-key-scope": "The to-do’s sync ID belongs to another location.",
     "todo.error.sync-record-invalid": "The to-do contains invalid sync data.",
     "todo.error.sync-revision-limit": "The to-do’s edit revision exceeds the supported range.",

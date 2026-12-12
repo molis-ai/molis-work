@@ -1,3 +1,4 @@
+import { sqliteCreations } from "./sqlite-statement-shape.js";
 import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -47,12 +48,13 @@ export function sqliteVersionRefusal(path: string, found: number, expected: numb
 
 /** Rewrites plain `CREATE TABLE/INDEX/TRIGGER/VIEW` DDL into idempotent `IF NOT EXISTS` form. */
 export function idempotentSqliteSchema(schema: string): string {
-  return schema
-    .replace(/\bCREATE\s+VIRTUAL\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE VIRTUAL TABLE IF NOT EXISTS ")
-    .replace(/\bCREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE TABLE IF NOT EXISTS ")
-    .replace(/\bCREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE $1INDEX IF NOT EXISTS ")
-    .replace(/\bCREATE\s+TRIGGER\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE TRIGGER IF NOT EXISTS ")
-    .replace(/\bCREATE\s+VIEW\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE VIEW IF NOT EXISTS ");
+  let result = "", start = 0;
+  for (const { insertAt } of sqliteCreations(schema).objects) {
+    if (insertAt === undefined) continue;
+    result += schema.slice(start, insertAt) + "IF NOT EXISTS ";
+    start = insertAt;
+  }
+  return result + schema.slice(start);
 }
 
 const declaredObjectsCache = new Map<string, readonly string[]>();
@@ -60,13 +62,7 @@ const declaredObjectsCache = new Map<string, readonly string[]>();
 function declaredSqliteObjectNames(schema: string): readonly string[] {
   const cached = declaredObjectsCache.get(schema);
   if (cached) return cached;
-  const names = new Set<string>();
-  const pattern = /\bCREATE\s+(?:(?:VIRTUAL\s+)?TABLE|(?:UNIQUE\s+)?INDEX|TRIGGER|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))\s*\.\s*)?(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))/giu;
-  for (let match = pattern.exec(schema); match; match = pattern.exec(schema)) {
-    const name = match[5] ?? match[6] ?? match[7] ?? match[8];
-    if (name) names.add(name.toLowerCase());
-  }
-  const list = [...names];
+  const list = [...new Set(sqliteCreations(schema).objects.map(object => object.name))];
   if (declaredObjectsCache.size > 512) declaredObjectsCache.clear();
   declaredObjectsCache.set(schema, list);
   return list;

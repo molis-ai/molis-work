@@ -147,7 +147,7 @@ export class RuntimeContextBindingRepository {
       WHERE event.runtime_id = ?
         AND event.stable_work_context_id <> ?
         AND event.type IN ('context.bound', 'context.rebound')
-      ORDER BY event.created_at DESC, event.event_id DESC
+      ORDER BY event.created_at DESC, event.rowid DESC
     `).all(runtimeId, excludedStableWorkContextId) as Array<{ project_id?: unknown }>;
     return rows.map((row) => String(row.project_id));
   }

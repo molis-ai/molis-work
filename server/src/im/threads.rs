@@ -22,13 +22,13 @@ pub(super) async fn send(
     let key = string(v, "clientId", 500)?;
     let body = v["body"]
         .as_str()
-        .filter(|s| !s.trim().is_empty() && s.chars().count() <= 16000)
+        .filter(|s| !s.trim().is_empty())
         .ok_or(Failure(400, "INVALID_BODY"))?;
     let digest =
         crate::digest::checksum(json!([room, user.id, key]).to_string().as_bytes()).await?;
     let id = format!("m{digest}");
     let thread = if new_thread {
-        let title = string(v, "title", 200)?;
+        let title = title(v)?;
         let thread = format!("t{digest}");
         batch.push(db.prepare("INSERT INTO im_threads(id,room_id,title,source_message_id,created_by,created_at,updated_at) SELECT ?1,?2,?3,?4,?5,unixepoch(),unixepoch() WHERE (?4 IS NULL OR EXISTS(SELECT 1 FROM im_messages WHERE id=?4 AND room_id=?2)) AND NOT EXISTS(SELECT 1 FROM im_messages WHERE id=?6) ON CONFLICT(id) DO NOTHING")
             .bind(&[(&thread).into(),room.into(),title.into(),optional_id(v,"sourceMessageId")?,(&user.id).into(),(&id).into()])?);

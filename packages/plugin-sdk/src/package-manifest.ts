@@ -1,8 +1,25 @@
-import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDeclarationProblem, PluginManifest, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { refuseDeclarations } from "./declaration-problems.js";
 import { parsePluginManifest } from "./manifest.js";
-import { skillBodyPath } from "./skill-declarations.js";
+import { promptBodyPath } from "./agent-prompt-files.js";
+import { skillBodyPath, skillTranslationPath } from "./skill-declarations.js";
+import { pluginLocaleFilePaths } from "./ui/plugin-locales.js";
+import { manifestSvgIconPaths } from "./view-placement-declarations.js";
+
+/** Files a code package can ship. The CLI reads the declared assets, Studio selects them from a build, and the Host checks the payload. */
+export function codePackageFiles(manifest: PluginManifest) {
+  const prompts = (manifest.prompts ?? []).map(prompt => promptBodyPath(prompt.prompt_id));
+  const methods = [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])].flatMap(method => [
+    ...(method.body ? [method.body] : []),
+    ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)),
+    ...(method.resources ?? []).map(resource => resource.path),
+  ]);
+  const icons = manifestSvgIconPaths(manifest);
+  const paths = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client,
+    ...pluginLocaleFilePaths(manifest), ...prompts, ...methods, ...icons]);
+  return { prompts, methods, icons, paths };
+}
 
 /**
  * What a code package's methods must be besides Manifest `methods` (which `parsePluginManifest` checks as every plugin's, with

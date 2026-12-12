@@ -1,4 +1,4 @@
-import type { AgentRunView, AgentRuntimeCapabilityMatrix } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * Pure projections behind Coding's three regions.
@@ -36,6 +36,12 @@ export function sessionState(run: Pick<AgentRunView, "phase">): CodingSessionSta
   if (run.phase === "paused") return "paused";
   if (["failed", "stopped", "cancelled", "reconcile-required"].includes(run.phase)) return run.phase as CodingSessionState;
   return "running";
+}
+
+/** An unreadable runtime cannot establish that the last round completed. */
+export function stateFromStatus(status: AgentSessionStatus | { error: string } | undefined): CodingSessionState {
+  if (!status || "error" in status || status.recovery) return "reconcile-required";
+  return status.latest_phase ? sessionState({ phase: status.latest_phase }) : "idle";
 }
 
 export interface CodingSessionEntry {

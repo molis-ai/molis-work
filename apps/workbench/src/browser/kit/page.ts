@@ -4,7 +4,7 @@ import { renderAlert, renderEmpty, renderSkeleton, type AttrValue } from "@molis
 import { act, button, esc, kitOf, linkedKitEntry, readText, post, skillUi, type Kit } from "./common.js";
 import { setSkillScenes } from "./scenes.js";
 import { skillWriting, type WritingFocus } from "./writing.js";
-import { applyPicked, exportPack, handPackage, importPanel, readKitFile, type ExportPart } from "./files.js";
+import { applyPicked, exportPack, handPackage, importPanel, previewKit, readKitFile, type ExportPart } from "./files.js";
 import { mountKitPromptEditor, type PromptRecordResponse } from "./prompt-editor.js";
 import { packViews, type View } from "./view.js";
 import type { KitSettingsPage } from "./writing-context.js";
@@ -135,11 +135,18 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
       const file = await exportPack(project, kit!, pack, value as ExportPart);
       return say(readText("workbench.kit.exported", { x: file }));
     }
-    if (name === "import-apply" && view.importing) {
-      const applyButton = origin as HTMLButtonElement;
-      applyButton.disabled = true;
-      try { await applyPicked(project, view.importing); return draw("import"); }
-      finally { applyButton.disabled = false; }
+    if ((name === "import-apply" || name === "import-preview") && view.importing) {
+      const current = view.importing, button = origin as HTMLButtonElement;
+      button.disabled = true;
+      try {
+        if (name === "import-apply") await applyPicked(project, current);
+        else {
+          const preview = await previewKit(project, current.file, current.name);
+          if (view.importing !== current) return;
+          view.importing = preview;
+        }
+        return draw("import");
+      } finally { button.disabled = false; }
     }
     if (name === "import-package" && view.importing) {
       if (handPackage(view.importing)) { location.href = pluginsHref; return; }
@@ -171,7 +178,7 @@ function listenForImports(root: HTMLElement, project: string, view: View, active
   root.addEventListener("change", event => {
     const target = event.target as HTMLInputElement;
     if (target.dataset.kitPick !== undefined && view.importing) {
-      if (target.checked) view.importing.picked.add(target.dataset.kitPick); else view.importing.picked.delete(target.dataset.kitPick);
+      if (target.checked) view.importing.picked.set(target.dataset.kitPick, target.value); else view.importing.picked.delete(target.dataset.kitPick);
       return draw();
     }
     if (target.matches("[data-kit-file]") && target.files?.[0]) {

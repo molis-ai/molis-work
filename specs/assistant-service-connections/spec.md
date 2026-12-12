@@ -30,11 +30,13 @@
 
 | 已有基础 | 尚缺的闭环 | 代码依据 |
 | --- | --- | --- |
-| 服务连接的 MCP 工具及资源读取可登记到共同动作目录，包含 Agent 调用入口 | 发现结果依赖检查连接等路径；OAuth 完成返回能力，但回调路径没有同步登记它们 | [连接 MCP 目录](../../apps/local-host/src/connector-mcp-actions.ts)、[授权和检查路由](../../apps/local-host/src/web-connector-methods.ts) |
-| Coding 等入口的外部 MCP 也能登记到共同目录 | 其动作的 audiences 未含 agent，个人助理不能因此直接复用；连接仍与入口 owner 关联 | [外部 MCP 目录](../../apps/local-host/src/external-mcp-actions.ts) |
-| 有 HTTP、stdio 的 MCP 配置和运行能力 | 不能据此宣称个人助理已具备通用安装、连接和恢复流程 | [Prologue MCP 适配](../../horizontal/agent-host/src/adapters/prologue-mcp.ts) |
-| 已有 OAuth、token、CLI、MCP 连接方式及账号读取动作 | 连接管理主要是设置页流程；账号读取不代表所有业务 API 已登记 | [连接方式](../../apps/local-host/src/host-connector-methods.ts)、[账号动作](../../apps/local-host/src/connector-account-actions.ts) |
-| 个人助理按自己的身份使用当前作用域中的 Agent 动作，并有停用和操作确认机制 | 不能直接借用 Coding 或外部 Agent 的授权；需要让同一连接在正确授权下跨入口复用 | [助理授权](../../apps/local-host/src/assistant/assistant-authority.ts) |
+| 服务连接的 MCP 工具及资源读取可登记到共同动作目录，包含 Agent 调用入口 | 发现结果依赖检查连接等路径；OAuth 完成返回能力，但回调路径没有同步登记它们 | [连接 MCP 目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-mcp-actions.ts)、[授权和检查路由](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/web-connector-methods.ts) |
+| Coding 等入口的外部 MCP 也能登记到共同目录 | 其动作的 audiences 未含 agent，个人助理不能因此直接复用；连接仍与入口 owner 关联 | [外部 MCP 目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/external-mcp-actions.ts) |
+| 有 HTTP、stdio 的 MCP 配置和运行能力 | 不能据此宣称个人助理已具备通用安装、连接和恢复流程 | [Prologue MCP 适配](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/horizontal/agent-host/src/adapters/prologue-mcp.ts) |
+| 已有 OAuth、token、CLI、MCP 连接方式及账号读取动作 | 连接管理主要是设置页流程；账号读取不代表所有业务 API 已登记 | [连接方式](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/host-connector-methods.ts)、[账号动作](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-account-actions.ts) |
+| 个人助理按自己的身份使用当前作用域中的 Agent 动作，并有停用和操作确认机制 | 不能直接借用 Coding 或外部 Agent 的授权；需要让同一连接在正确授权下跨入口复用 | [助理授权](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/assistant/assistant-authority.ts) |
+
+现行实现可对照[连接目录](../../apps/local-host/src/connectors/directory.ts)、[CLI](../../apps/local-host/src/connectors/cli.ts)、[MCP 目录与调用](../../apps/local-host/src/connectors/outbound-mcp.ts)、[账号动作](../../apps/local-host/src/connectors/actions.ts)、[助理动作上下文](../../apps/local-host/src/assistant/assistant-round-actions.ts)和[连接授权](../../apps/local-host/src/assistant/assistant-connection-authority.ts)。
 
 ### 1.2 本次范围
 
@@ -48,7 +50,7 @@
 
 ### 1.3 本次支持范围
 
-下表是本次要交付的支持边界，不是已实现或已实测的声明。既有 Connector 的盘点基准固定为 §1.1 的主线：服务以[连接目录](../../apps/local-host/src/connector-directory.ts)和[官方 Integration 目录](../../plugins/official-integrations/catalog/src/catalog.ts)为准，连接方式以[宿主装配后的连接方式](../../apps/local-host/src/host-connector-methods.ts)及实际处理器为准。目录里的说明链接、`availability: live` 或 `login_ready` 单独都不能证明能调用业务能力；本节不成为另一份运行时服务名单。
+下表是本次要交付的支持边界，不是已实现或已实测的声明。既有 Connector 的盘点基准固定为 §1.1 的主线：服务以[连接目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-directory.ts)和[官方 Integration 目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/plugins/official-integrations/catalog/src/catalog.ts)为准，连接方式以[宿主装配后的连接方式](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/host-connector-methods.ts)及实际处理器为准。目录里的说明链接、`availability: live` 或 `login_ready` 单独都不能证明能调用业务能力；本节不成为另一份运行时服务名单。
 
 | 接入类别 | 本次必须支持 | 边界与不满足时的处理 |
 | --- | --- | --- |
@@ -56,7 +58,7 @@
 | 受管理的本地 stdio MCP | 已有本地可执行程序/脚本；有明确包名、版本和启动说明的 Node/npm 包、Python 包；检查本机已装的运行时与依赖（2026-12-03 作废「补装」与「Node/npm 包、Python 包」的代装，依据第 113 批 D5-04（`specs/slimming-and-unified-permissions/spec.md:962`：Host 不代装 CLI 与本机 MCP 程序，只探测本机有没有装；没装给官方安装指引，本人点「检查这台电脑」或「装好了，再检查」再查）），配置参数、工作目录和受控凭据注入 | 复用现有包管理器或官方用户级发行物，Python 使用隔离环境；不自行编写包管理器。源码工程的任意构建、容器/虚拟机部署和系统级提权安装不作为通用自动安装承诺，需说明具体条件和本人操作后可继续的位置 |
 | 已有本机 HTTP MCP | 接入用户已启动的回环地址服务，协议与认证按远程 MCP 的对应方式处理 | 不接管或终止用户拥有的进程；进程未启动时提供启动说明或已支持的受控启动入口，不显示已连接 |
 | 已有 Connector 的 OAuth、token 与免登录方式 | 当前产品已有接入处理器的方式均可由对话发起；覆盖专用 OAuth 与通用 API OAuth、已有服务所需的 token/应用凭据字段和免登录方式 | 不要求每个服务都实现所有认证方式；Client Secret、授权返回地址等敏感输入走专用表单。产品已实现但仅缺助理入口的流程必须补齐 |
-| 已有 Connector 的 CLI 方式 | [CLI 适配表](../../apps/local-host/src/connector-cli.ts)已有的账号检测、登录和用户可用业务操作；缺少 CLI 时只说明这台电脑缺什么并给正式安装入口，本人装好后点「装好了，再检查」接续，产品不代装（2026-12-03 起，依据第 113 批 D5-04） | 只复用产品能够核对的 CLI 登录；不会从其他应用私有目录搜 token。CLI 所依赖的地区、租户或运行环境不符时给出具体原因 |
+| 已有 Connector 的 CLI 方式 | [CLI 适配表](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-cli.ts)已有的账号检测、登录和用户可用业务操作；缺少 CLI 时只说明这台电脑缺什么并给正式安装入口，本人装好后点「装好了，再检查」接续，产品不代装（2026-12-03 起，依据第 113 批 D5-04） | 只复用产品能够核对的 CLI 登录；不会从其他应用私有目录搜 token。CLI 所依赖的地区、租户或运行环境不符时给出具体原因 |
 | 仅有外部说明的连接方式 | 能识别“服务商提供此方式，但 Molis Work 尚无可执行适配”；给可用的已实现方式或上述自定义 MCP 路径 | 不把一个官方链接算成对话接入已支持；没有完成状态检测与业务调用适配的，明确不可用，不能虚报完成 |
 | 模型、图像、判断服务与无需账号的来源型 Integration | 保留现有产品入口对应的接入和业务操作，助理经共同动作与既有业务 owner 使用；账号类复用统一连接 | 不因本需求新造模型调用通道，也不为 RSS 等无需账号的来源强造账号连接；来源配置仍归原 owner |
 

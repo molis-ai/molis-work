@@ -135,7 +135,7 @@ function close(r: Reader) {
 const lineLabel = (remark: Remark) => remark.side === "before" ? uiText.text("coding.change.line-before", { line: remark.line }) : uiText.text("coding.change.line-after", { line: remark.line });
 
 /** One remark: where it is, its text, and the button that drops it. */
-function remarkRow(r: Reader, remark: Remark, n: number) {
+function remarkRow(r: Reader, remark: Remark) {
   const { lifetime } = r.ports, file = r.value?.change.files[remark.change_index];
   const row = el("div", "", "coding-feedback-item"), head = el("div", "", "coding-feedback-where");
   const where = el("span", uiText.text("coding.change.where", { path: file?.path || uiText.text("coding.change.original-file"), write: remark.change_index + 1, line: lineLabel(remark) }));
@@ -154,7 +154,7 @@ function remarkRow(r: Reader, remark: Remark, n: number) {
   remove.title = uiText.text("coding.change.comment-remove");
   remove.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
   lifetime.listen(remove, "click", () => {
-    r.comments.splice(n, 1);
+    r.comments = r.comments.filter(item => item !== remark);
     remember(r);
     renderComments(r);
   });
@@ -166,7 +166,12 @@ function remarkRow(r: Reader, remark: Remark, n: number) {
 function renderComments(r: Reader) {
   const { q } = r.ports, list = q("[data-coding-feedback-list]");
   list.replaceChildren();
-  r.comments.forEach((remark, n) => list.append(remarkRow(r, remark, n)));
+  r.comments.forEach(remark => list.append(remarkRow(r, remark)));
+  updateCommentMarks(r);
+}
+
+function updateCommentMarks(r: Reader) {
+  const { q } = r.ports;
   q("[data-coding-feedback-count]").textContent = r.comments.length ? String(r.comments.length) : "";
   q<HTMLButtonElement>("[data-coding-feedback-return]").disabled = !r.comments.length || !r.value?.reference;
   // In the net view, after-side lines are the last write's result and before-side lines the first write's original.
@@ -412,14 +417,26 @@ function addRemark(r: Reader, target: HTMLElement) {
 async function returnRemarks(r: Reader, target: HTMLButtonElement) {
   const { ports } = r, id = ports.current(), run = r.runId, token = r.ticket;
   if (!r.value?.reference) return;
+  const sent = new Map(r.comments.map(remark => [remark, remark.comment]));
   target.disabled = true;
   try {
     const result = await ports.api<{ task: string }>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(run) + "/changeset/feedback", "POST", { comments: r.comments });
     if (id !== ports.current() || r.ticket !== token) return;
     await ports.appendDraft(result.task);
     if (id !== ports.current() || r.ticket !== token) return;
-    r.comments = [];
+    // Drop only the remarks we appended. Leave newer edits and their focused textareas in place.
+    const list = ports.q("[data-coding-feedback-list]");
+    for (let i = r.comments.length - 1; i >= 0; i--) {
+      const remark = r.comments[i]!;
+      if (sent.get(remark) !== remark.comment) continue;
+      r.comments.splice(i, 1);
+      list.children[i]?.remove();
+    }
     remember(r);
+    if (r.comments.length) {
+      updateCommentMarks(r);
+      return;
+    }
     close(r);
     ports.focusDraft();
   } catch (error) {

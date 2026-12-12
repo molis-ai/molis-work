@@ -150,6 +150,7 @@ test("passages must really be in the material; small spacing and punctuation dif
   assert.equal(passageFound("请周五前发新版方案", MAIL.text), true);
   assert.equal(passageFound("请 周五前 发新版方案。", MAIL.text), true);
   assert.equal(passageFound("请在月底前准备季度汇报材料", MAIL.text), false);
+  assert.equal(passageFound("下午核对报表上午提交合同", "上午提交合同，下午核对报表"), false);
 });
 
 test("organizing the spec example: BP todo unverified candidates listed and unselected, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
@@ -367,6 +368,21 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.equal((await down.me.invoke(organize.list, {})).items.length, 0);
 });
 
+test("one long material keeps the candidates from its successful part when the next call fails", async t => {
+  let calls = 0;
+  const f = fixture(t, () => {
+    if (++calls === 1) return exampleAnswer();
+    throw new ActionError("agent_host.refused", "quota", { kind: "rate_limited" });
+  });
+  const material = { ...MAIL, text: MAIL.text + "附".repeat(40_000) };
+  const { batch } = await f.me.invoke(organize.extract, { materials: [material] });
+  const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
+  assert.equal(calls, 2);
+  assert.deepEqual(saved.materials.map(m => [m.read, m.failure]), [["truncated", "quota"]]);
+  assert.equal(saved.candidates[0]!.title, "发送新版方案");
+  assert.deepEqual(saved.candidates[0]!.evidence, [{ material: 1, excerpt: "请周五前发新版方案" }]);
+});
+
 test("organizing keeps a prose-wrapped answer whole in the saved review batch", async t => {
   const raw = `  Before the list.\n${exampleAnswer()}\nAfter the list.  `;
   const f = fixture(t, () => raw);
@@ -439,6 +455,8 @@ test("two candidates about the same existing todo become one: the one that says 
 
 test("the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top", async () => {
   const { phraseWrittenAt } = await import("@molis-ai/molis-work-plugin-todo");
+  const received_at = "2026-10-05T10:00:00+08:00";
+  assert.equal(phraseWrittenAt({ text: "上次盘点于 2026-09-01 完成。明天提交汇总", received_at }, "明天"), received_at);
   const chat = "[2026-09-27 22:10] 阿杰: 收到\n[2026-09-28 09:40] 小王: 好的，我今天下班前把会议纪要发群里。";
   assert.equal(phraseWrittenAt({ text: chat, received_at: null }, "今天下班前"), "2026-09-28T09:40");
   assert.equal(phraseWrittenAt({ text: "Q4 规划会纪要（2026年9月27日）\n小王下周三前整理竞品对比。", received_at: null }, "下周三前"), "2026-09-27T12:00");
@@ -780,4 +798,28 @@ test("onboarding keeps six candidate relations through the registered action; ke
   const changed = await Promise.all(saved.candidates.map(c => f.me.invoke(todoActions.get, { id: c.decision!.item_id! })));
   assert.deepEqual(changed.slice(2).map(({ item }) => [item.due_date, item.status]), [[date, "open"], [null, "open"], [null, "done"], [null, "open"]]);
   assert.deepEqual(await f.me.invoke(keep, input), first, "keeping again skips what is already kept");
+});
+
+test("a sign change in a quoted amount leaves the candidate unverified and unselected", async t => {
+  const source = "应付差额  -500 元";
+  const excerpts = ["应付差额 +500 元", source];
+  const f = fixture(t, () => JSON.stringify({ candidates: excerpts.map((excerpt, index) => ({
+    kind: "request", title: ["核实差额", "登记金额"][index], evidence: [{ material: 1, excerpt }],
+  })), reference_only: [] }));
+  const { batch } = await f.agent.invoke(organize.extract, { materials: [{ title: "清单", text: source }] });
+  const [changed, exact] = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch.candidates;
+  assert.equal(changed?.unverified, true);
+  assert.equal(changed?.selected, false);
+  assert.equal(exact?.selected, true);
+  assert.equal(exact?.evidence[0]?.excerpt, source);
+});
+
+test("a long relative date reaches quick entry, while out-of-range dates are omitted", async t => {
+  const { todoDateActions } = await import("@molis-ai/molis-work-plugin-todo");
+  const f = fixture(t, () => JSON.stringify({ dates: [
+    { phrase: "121天后", when: { kind: "days", offset: 121 } },
+    { phrase: "极远的日期", by: true, when: { kind: "days", offset: Number.MAX_SAFE_INTEGER } },
+  ] }));
+  const result = await f.me.invoke(todoDateActions.read, { text: "121天后检查，极远的日期截止", now: "2026-10-05T09:00" });
+  assert.deepEqual(result.parts.map(part => [part.field, part.date]), [["planned_date", "2027-02-03"]]);
 });

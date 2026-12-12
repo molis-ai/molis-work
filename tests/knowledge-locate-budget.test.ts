@@ -150,3 +150,14 @@ test("BL-981: knowledge.grep names a piece its owner refused with the owner's re
   assert.deepEqual(found.unread.map(item => item.subject.id), ["n1"]);
   assertWholeReason(found.unread[0]!.reason, "the grep unread reason");
 });
+
+test("locate only accepts sections shown to the model, even if it guesses an omitted anchor", async () => {
+  const source = tree("one", 2, index => index ? "未展示".repeat(500) : "可见", () => null);
+  const found = await locateSections({ question: "q", subjects: [source.subject], max_data_chars: 600 }, async () => source,
+    async ({ pieces }) => {
+      assert.deepEqual(pieces[0]!.sections.map(row => row.anchor), ["h1"]);
+      return { sections: ["h1", "h2"].map(anchor => ({ piece: 1, anchor, reason: "相关" })) };
+    });
+  assert.equal(found.omitted, 1);
+  assert.deepEqual(found.sections.map(row => row.anchor), ["h1"]);
+});

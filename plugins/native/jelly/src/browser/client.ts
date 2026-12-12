@@ -211,6 +211,8 @@ export function mountJelly(host: JellyHost): void {
   const focusKey = (element: HTMLElement): string | null => {
     for (const name of ["data-jelly-search", "data-jelly-note-search", "data-jelly-note-body", "data-jelly-quick"])
       if (element.hasAttribute(name)) return `[${name}]`;
+    if (element.dataset.jellyTab) return `[data-jelly-tab="${CSS.escape(element.dataset.jellyTab)}"]`;
+    if (element.dataset.jellyMode) return `[data-jelly-mode="${CSS.escape(element.dataset.jellyMode)}"]`;
     if (element.dataset.jellyCategoryName) return `[data-jelly-category-name="${CSS.escape(element.dataset.jellyCategoryName)}"]`;
     if (element.matches("[data-jelly-category-new] input")) return "[data-jelly-category-new] input";
     if (element.closest("[data-jelly-form]") && element.getAttribute("name"))

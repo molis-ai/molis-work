@@ -8,6 +8,7 @@ import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } fr
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
 
@@ -49,6 +50,12 @@ export interface StepRecord {
   undo: UndoStep | null;
   revision: number;
 }
+function draftTitle(json: SQLOutputValue): Blueprint["title"] {
+  const title = json == null ? null : JSON.parse(String(json));
+  if (typeof title === "string") return { literal: title };
+  return textRefProblems(title).length ? { literal: "" } : title;
+}
+
 type Scope = Pick<ActionCallContext, "actor_id" | "project_id">;
 type SavedPreview = BlueprintAdoptionPreviewResult;
 type StoredAdoption = {
@@ -143,7 +150,7 @@ export class AdoptionStore {
     const size = pageSize(paging?.page_size, LIBRARY_PAGE_SIZE);
     return this.access(db => {
       const drafts = handle ? { items: [], next_cursor: null } : newestFirst(db, scope, "drafts", paging?.drafts_cursor, size,
-        `SELECT rowid, draft_id, revision, json_extract(blueprint_json,'$.title') AS title FROM blueprint_drafts WHERE actor_id=? AND project_id IS ?`,
+        `SELECT rowid, draft_id, revision, blueprint_json -> '$.title' AS title FROM blueprint_drafts WHERE actor_id=? AND project_id IS ?`,
         [scope.actor_id, scope.project_id]);
       const records = handle
         ? { items: db.prepare(`SELECT adoption_id, title_json, project_id, preview_id, apply_request, selection_json, preview_json
@@ -154,7 +161,7 @@ export class AdoptionStore {
       if (handle && !records.items.length) throw missing();
       return {
         drafts: drafts.items.map(row => ({ source: { kind: "draft", draft_id: String(row.draft_id), revision: Number(row.revision) },
-          title: row.title == null ? { literal: "" } : JSON.parse(String(row.title)) })),
+          title: draftTitle(row.title!) })),
         adoptions: records.items.filter(row => row.adoption_id).map(row => ({ adoption_id: String(row.adoption_id), title: JSON.parse(String(row.title_json)),
           target: row.project_id ? { kind: "project", project_id: String(row.project_id) } : { kind: "personal" },
           request: { preview_id: String(row.preview_id), part_ids: JSON.parse(String(row.selection_json)), request_id: String(row.apply_request) } })),

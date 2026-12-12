@@ -49,6 +49,9 @@ const plugins = [
   '4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions',
   'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/risks',
   '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/briefs',
+  // The fixed versions each producer of 成果 keeps itself (batch 111): the platform's collection, one per producer.
+  ...['04e96c4f-993a-405f-8b01-d65d1b47ef51', '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8', '2c190cf4-acdf-4090-b805-ddfbc6327da3', '320281a5-951e-4d88-8059-982a0578e75e',
+    '4195638c-0ef3-4d89-9f95-e97baad5e8c8', '94020ba8-1177-4976-a21a-f2ee58b702e2', 'a1be8c16-c50b-45ea-9235-3bc9a4df9e89'].map(owner => owner + '/@fixed_versions'),
 ];
 
 test('A1 / X-03 all personal Host collections support two cursors, CAS, branch recovery, trash and account isolation', async t => {

@@ -1,77 +1,84 @@
 import type { ActionSubject } from "./action-subjects.js";
+import type { AssetRef, AssetUuid } from "./asset-ref.js";
 import type { PartitionId } from "./partition-scope.js";
 
 /**
- * Push as publish + reference (batch 111-1, decision 72). The owner plugin fixes an object of the personal space as one published version
- * with its own asset UUID, in its own library and one commit; a target project only registers a reference to it and reads that version
- * through the platform. These are the shapes 111-1 implements; `push.kinds` and the export/put push actions retire with 111-2.
+ * Push as publish + reference (batch 111-1, decision 72; specs/unified-partition-plugins/publish-and-reference.md §3). The owner plugin fixes
+ * an object of the personal space as one version with its own UUID; a project only registers a reference to it and reads that version
+ * through the platform.
  */
+
+/** One version published from the personal space. `lineage_id` names the original without saying which it is (R9). */
 export interface PushPublication {
-  readonly asset_uuid: string;
-  /** The owner plugin. */
-  readonly plugin_uuid: string;
-  /** Opaque and derived from (personal space, plugin, original): a project never learns which original it came from (R9). */
   readonly lineage_id: string;
   readonly kind: string;
-  readonly title: string;
-  readonly revision: string;
+  /** The version: its owner, UUID, and what it looked like (title, ordinal, digest, the object's revision when it has one). */
+  readonly version: AssetRef;
   readonly published_at: string;
 }
 
-/** `newer_available`: the lineage has a later version, switched only when someone chooses it; `withdrawn`: only these facts remain. */
+/** `newer_available`: a later version was published here, taken only when someone chooses it; `withdrawn`: only what it looked like remains. */
 export type PushReferenceState = "current" | "newer_available" | "withdrawn";
 
+/** A version this project may choose for a reference. */
+export interface PushReferenceVersion {
+  readonly version: AssetRef;
+  readonly published_at: string;
+  readonly withdrawn_at: string | null;
+}
+
 /**
- * A project's one reference to a lineage. Its id follows from (lineage_id, partition), so registering again — a retry, or two devices
- * pushing offline — keeps a single reference (R16). Title, kind, revision and time are those of the version it points at.
+ * A project's one reference to a lineage. Its id follows from (lineage, project), so a retry, or two devices publishing apart, keeps one
+ * (R16), and whatever the project relates to it stays related when the version it points at changes.
  */
 export interface PushReference {
   readonly reference_id: string;
   readonly partition_id: PartitionId;
-  readonly plugin_uuid: string;
   readonly lineage_id: string;
-  readonly asset_uuid: string;
   readonly kind: string;
-  readonly title: string;
-  readonly revision: string;
+  /** The version it points at now. */
+  readonly version: AssetRef;
   readonly published_at: string;
   readonly state: PushReferenceState;
 }
 
-/** A local reference inside the pushed content: stripped, or pointed at what the target knows (R8). */
+/** Where one version of an object of the personal space went, for the person. `settled`: this device has carried out what is recorded. */
+export interface PushTarget {
+  readonly partition_id: PartitionId;
+  readonly reference_id: string;
+  readonly publication: PushPublication;
+  readonly state: "published" | "withdrawn";
+  readonly settled: boolean;
+}
+
+/** A field of the published content that only means something in the personal space (a folder, a Goal): left out when the version is fixed (R8). */
 export interface PushLocalRefDeclaration {
   readonly path: string;
-  readonly on_push: "strip" | "remap";
-}
-/** One kind a plugin can publish, in its Manifest. */
-export interface PushPublishableKind {
-  readonly kind: string;
-  readonly local_refs?: readonly PushLocalRefDeclaration[];
+  readonly on_push: "strip";
 }
 
-export const PUSH_PUBLISH_INPUT_TYPE = "molis.push.publish.input.v1";
-export const PUSH_PUBLISH_OUTPUT_TYPE = "molis.push.publish.output.v1";
-export const PUSH_SAVE_COPY_INPUT_TYPE = "molis.push.save-copy.input.v1";
-export const PUSH_SAVE_COPY_OUTPUT_TYPE = "molis.push.save-copy.output.v1";
-
-/** Publish the object's current content once and reference it in each target; each target settles on its own (R7). */
+/** Fixes the object's content as it is now and publishes it into each project; each project settles on its own (R7). */
 export interface PushPublishInput {
   readonly subject: ActionSubject;
   readonly to_partition_ids: readonly PartitionId[];
-  readonly request_id: string;
+  /** The person agreed to turn the owner plugin on in the projects that do not have it on. */
+  readonly enable_plugin?: boolean;
+}
+export interface PushPublishTargetResult {
+  readonly partition_id: PartitionId;
+  readonly reference_id: string | null;
+  readonly error_code: string | null;
 }
 export interface PushPublishResult {
   readonly publication: PushPublication;
-  readonly targets: readonly { readonly partition_id: PartitionId; readonly reference_id: string | null; readonly error_code: string | null }[];
+  readonly targets: readonly PushPublishTargetResult[];
 }
 
-/** Save a referenced version as the target plugin's own object here; the new object records `derived_from` the reference. */
-export interface PushSaveCopyInput {
-  readonly reference_id: string;
-  readonly asset_uuid: string;
-  readonly request_id: string;
+/** `unfinished`: what is still being tidied up there; `readable` when the project could not yet be kept from reading the version. */
+export interface PushWithdrawResult {
+  readonly withdrawn: readonly PartitionId[];
+  readonly unfinished: readonly { readonly partition_id: PartitionId; readonly readable: boolean }[];
 }
-export interface PushSaveCopyResult {
-  readonly subject: ActionSubject;
-  readonly derived_from: { readonly reference_id: string; readonly asset_uuid: string };
-}
+
+/** Where a saved copy came from: the reference and the exact version. */
+export interface PushDerivedFrom { readonly reference_id: string; readonly version_uuid: AssetUuid }

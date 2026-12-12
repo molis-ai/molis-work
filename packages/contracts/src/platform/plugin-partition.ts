@@ -48,23 +48,17 @@ export interface PluginPersonSettingsDeclaration {
 }
 export const PERSON_SETTING_KEY_PATTERN = /^[a-z][a-z0-9_.-]*$/u;
 
-/**
- * `push` in the Manifest (§7.1): the object kinds this plugin can copy from the personal space into a project, and its two actions.
- * `revision` is the JSON pointer of the object's increasing version; `local_refs` are fields that only mean something in the source
- * partition, stripped or pointed at the pushed copy; `children` are the sub-records the export carries. The push itself is batch 111.
- */
+/** Object kinds this plugin can publish from the personal space for projects to reference. */
 export interface PluginPushDeclaration {
   readonly kinds: readonly PluginPushKindDeclaration[];
 }
+/** The plugin's own capability IDs for fixing, previewing and continuing from a version. */
 export interface PluginPushKindDeclaration {
   readonly kind: string;
-  /** One of this plugin's actions, declared with `defineObjectExportAction` (input `molis.push.export.input.v1`, `PUSH_EXPORT_INPUT_TYPE`). */
-  readonly export_action: string;
-  /** One of this plugin's actions, declared with `defineObjectPutAction` (input `molis.push.put.input.v1`, `PUSH_PUT_INPUT_TYPE`). */
-  readonly put_action: string;
-  readonly revision: string;
+  readonly pin_action: string;
+  readonly preview_action: string;
+  readonly continue_action: string;
   readonly local_refs?: readonly PushLocalRefDeclaration[];
-  readonly children?: readonly string[];
 }
-/** A JSON pointer into the exported record: `/field` or `/field/sub`, no escapes. */
+/** A local reference path in the published content, without escapes. */
 export const PUSH_POINTER_PATTERN = /^(?:\/[a-z][a-z0-9_]*){1,4}$/u;

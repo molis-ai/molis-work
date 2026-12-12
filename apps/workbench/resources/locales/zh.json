@@ -1691,6 +1691,8 @@
     "workbench.assistant-notice.open": "打开",
     "workbench.assistant-notice.open-named": "打开「{title}」",
     "workbench.assistant-notice.plugin-review": "插件通知：{count} 条待核对",
+    "workbench.assistant-notice.publish-unfinished": "助理把「{title}」发布给「{project}」还没做完，会自动接着做",
+    "workbench.assistant-notice.published": "助理把「{title}」发布给了「{project}」",
     "workbench.assistant-notice.reminder": "提醒（{source} · {at}）：{title}",
     "workbench.assistant-notice.reminder-interrupted": "{source} 的任务已中断（{at}）：{title}",
     "workbench.assistant-notice.reminder-interrupted-missed": "错过的提醒（{source} · {at}）：任务已中断，{title}",

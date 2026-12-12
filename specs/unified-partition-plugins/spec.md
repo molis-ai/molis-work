@@ -8,7 +8,7 @@
 
 ## 白话说明
 
-> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：本规范里凡是「推送」的部分，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)的「发布 + 引用」为准**——个人空间固定一版带资产 UUID，项目只登记引用、按 UUID 只读取用，要改就另存一份。以下现行写法随之作废，由 `111-3` 改写成终态：§2 术语「推送」、C9、§5 推送账本行、§6 能力表的推送部分（export/put 动作、`push_lineage`／`push_operations`／`push_upstream`／`push_superseded`、调用次数）、§7 全节、安全不变量 `S-push-ledger-repair`（取消）与 `S-push-blob-handle`（改为按资产 UUID 读取）、验收 `UPP-08`／`09`／`11`／`12`／`24`／`26`／`33`／`36`、决策 U5／U6／V2、场景 S7～S9／S13／S15／S18／S25／S26／S30／S31、规则 R6～R12／R16 与 §15 的推送部分。`S-push-authority`、批量逐件独立、归档项目排除、执行态默认停着保留。
+> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：本规范里凡是「推送」的部分，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)的「发布 + 引用」为准**——个人空间固定一版带资产 UUID，项目只登记引用、按 UUID 只读取用，要改就另存一份。以下现行写法随之作废，由 `111-3` 改写成终态：§2 术语「推送」、C9、§5 推送账本行、§6 能力表的推送部分（export/put 动作、`push_lineage`／`push_operations`／`push_upstream`／`push_superseded`、调用次数）、§7.2～7.4、安全不变量 `S-push-ledger-repair`（取消）与 `S-push-blob-handle`（改为按资产 UUID 读取）、验收 `UPP-08`／`09`／`11`／`12`／`24`／`26`／`33`／`36`、决策 U5／U6／V2、场景 S7～S9／S13／S15／S18／S25／S26／S30／S31、规则 R6～R12／R16 与 §15 的推送部分。`S-push-authority`、批量逐件独立、归档项目排除、执行态默认停着保留。
 
 **这件事做什么。** 今天插件分两种：「个人插件」（每个项目都开着、只能隐藏，有的跑在 Home 一层、数据混在一个库里按 `project_id` 分）和「项目插件」（每个项目一份）。这件事把这种分法取消：插件包在 Home 装一次；每个**分区**——一个固定的「个人空间」加上你的各个项目——自己决定开哪些插件，各自一套库、一套文件。个人空间里的东西可以「推送」到项目里成为副本，以后再推就按版本更新那份副本；项目里改过的，覆盖前先问你。
 
@@ -214,35 +214,32 @@
 
 ## 7. 推送（Push）契约
 
-> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：推送改为「发布 + 引用」，本节 7.2～7.4 中的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废**，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)及其[设计稿](publish-and-reference.md)为准；本节由 `111-3` 改写成终态。7.1 的插件声明改为「可发布的对象种类 + 按资产 UUID 只读显示 + 另存成本插件对象」。
+> 按[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) 和[发布与引用设计稿](publish-and-reference.md)，项目引用个人空间里固定的一版。7.2～7.4 的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废，留待 `111-3` 改写。
 
+<a id="push-declaration"></a>
 ### 7.1 插件声明（可选；纯工具插件不声明）
 
-``ts
-// Manifest
+下面借用 Pages 已有的动作说明写法。示例仅展示 Manifest 里的 `push` 部分。
+
+```ts
 push: {
   kinds: [{
-    kind: "page",                        // 插件自己的对象种类
-    export_action: "pages.push.export",  // 动作类型 molis.push.export.v1
-    put_action: "pages.push.put",        // 动作类型 molis.push.put.v1
-    revision: "/revision",              // 必填：单调递增的版本号所在字段（见下）
-    local_refs: [{ path: "/folder_id", on_push: "strip" },     // 分区局部引用：置空或落根目录
-                 { path: "/goal_id", on_push: "strip" },
-                 { path: "/dataset_ref", on_push: "remap" }],  // 引用的对象也推到了同一项目时改指副本，否则置空
-    children: ["comments"],              // 随同的子记录（插件在 export 里给）
-  }]
+    kind: "pages_document",
+    pin_action: "pages.artifacts.pin",
+    preview_action: "pages.artifacts.preview",
+    continue_action: "pages.artifacts.continue",
+    local_refs: [
+      { path: "/folder_id", on_push: "strip" },
+      { path: "/goal_id", on_push: "strip" },
+    ],
+  }],
 }
-``
+```
 
-- **版本号。** 声明推送的种类必须给一个单调递增的版本号字段：Form、Dataset、PPT、灵光现有 `version` 列可直接用；Jelly 按单条笔记的修订号，不按整份工作区；Images 推的是图片与成品，不推生成任务（任务是执行态）；没有版本号的种类要先补。
-- **子记录。** 子记录在目标里的 id 由 `target_id` 与子记录源 id 确定性派生；覆盖时源里已删的子记录在目标里也删（被删的随被覆盖版本留存）。
-- `export`：输入 `{ source_id }`，输出快照 `{ kind, schema_version, source_id, source_rev, record, children[], files: [{ role, sha256, media_type, byte_length }] }`。附件只给摘要，字节经平台资料服务按 SHA-256 取。**沙箱大快照分片（补防 1 MiB IPC 上限）**：`packages/plugin-sandbox/src/runner.ts:27` 限制单帧 JSON IPC 为 1 MiB；当快照体超过 `256 KiB` 时，`export` 与 `put` 自动经平台受控 **Platform Blob Handle 分片传输**，不走单帧 JSON。
-- `put`：输入 `{ target_id, op_id, base_target_rev | null, snapshot, mode: "create" | "overwrite" }`，输出 `{ target_id, target_rev }`；按 `(target_id, op_id)` 幂等；宿主先按当前权限核对已提交的同一请求并回原回执，新操作才比较 `base_target_rev`，不等时拒（`push.target_changed`）。
-- **快照禁止携带执行态与授权**：运行中的会话、后台作业、终端进程、闹钟开关、账号与连接绑定、`credential_ref`、审批与认可票。SDK 按字段类型（密钥引用、连接引用）校验并拒，平台再查一遍。
-- **插件自己存的文件**（11-23 补）：不在平台资料库里的文件（如 Images 生成的图在插件自己的 `owner_files`）也要能推：`export` 的 `files` 每项注明 `store: "materials" | "owner_files"`；`owner_files` 的字节由平台从源分区该插件的文件区按 SHA-256 读出、写进目标分区同一插件的文件区，再由 `put` 引用；持有与回收同下一条。
-- **大快照句柄**（11-23 补）：Platform Blob Handle 是新平台能力，句柄只对一次推送操作（`op_id`）与一个安装有效、用完或超时（如 10 分钟）即失效、不能跨分区复用，登记安全不变量 `S-push-blob-handle` 并配拒绝测试。
-- **附件去重与 CAS GC 保护**：附件 SHA-256 不变，本机 CAS 与云端 R2 同账号空间去重（不重复占 100 MB 配额）。同时，每次推送写入副本及产生 `push_superseded` 被覆盖旧版时，平台必须在目标分区 `attachments` 表登记全部关联 `sha256` 持有行；仅当副本被删且用户在副本历史手动删除对应 `push_superseded` 旧版（`R19`）后才释放，确保本机 CAS GC 永不误删任何可恢复版本的附件。
-- 现成的基础：Pages 的 `relocate`/`duplicate` 已清 `folder_id`、`goal_id`、`artifact_id`（`plugins/native/pages/src/store.ts:205-222`），PPT、Form、Dataset、灵光同类；`placement.copy` 的 `request_id` 幂等（`packages/contracts/src/platform/placement.ts:21-60`）；`placement.attach` 的 `read.revision`（`index.ts:146-177`）。
+- 插件在 `artifacts.produces` 声明成果类型。每个对象种类只列一次，三个动作都填本插件声明的 `capability_id`。固定动作的 `subject_kinds` 要包含该种类。成果类型声明了固定动作时，照常声明比较动作。
+- 发布时固定一版，项目用预览动作只读打开，用「从这一版新建」动作另存。发布时产生版本，插件无需提供修改号。
+- 只有 `local_refs` 可以省略。`strip` 表示固定时由平台去掉这个字段；`remap`（改指）还没有实现，声明时拒绝。其他字段一律拒绝。
+- 发布内容不带执行态与授权。大于 256 KiB 的正文通过当次调用的 `BlobHandle` 读取，详见[设计稿 §5](publish-and-reference.md#5-插件要写什么)。
 
 ### 7.2 账本（归 `horizontal/placement`，U5）
 

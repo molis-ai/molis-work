@@ -107,8 +107,8 @@ function roleProblems(type: Part, role: Role, actions: ReadonlyMap<string, Part>
   return [];
 }
 
-/** This Manifest's own actions by `capability_id@version`; entries the shape rules already refuse are left out. */
-function declaredActions(actions: unknown): ReadonlyMap<string, Part> {
+/** This Manifest's own actions by capability ID, skipping malformed entries. */
+export function declaredActions(actions: unknown): ReadonlyMap<string, Part> {
   const declared = new Map<string, Part>();
   for (const definition of records(actions)) {
     const reference = referenceOf(definition);

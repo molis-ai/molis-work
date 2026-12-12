@@ -46,6 +46,8 @@ fn tray_words() {
         "workbench.native-folders.",
         "workbench.native-language.",
         "workbench.native-links.",
+        // Words only the other platforms' fallbacks show: compiled off macOS only, so on macOS every word is one the shell reads.
+        "workbench.native-other-platform.",
         "workbench.native-service.",
         "workbench.native-session.",
         "workbench.native-shelf.",
@@ -147,13 +149,18 @@ fn tray_words() {
         "const NATIVE_WORDS: &[&[&str]] = &[{}];\n",
         word_rows.join(", ")
     ));
-    code.push_str("/// The shell's words, one per `workbench.native-*` key; macOS-only and test-only words are unused elsewhere.\n#[allow(dead_code)]\npub(crate) mod words {\n    use super::Word;\n");
+    code.push_str("/// The shell's words, one per `workbench.native-*` key. On macOS every word must be read by the shell, so one nothing reads fails\n/// the build (decision 97); other platforms build without the macOS-only parts.\n#[cfg_attr(not(target_os = \"macos\"), allow(dead_code))]\npub(crate) mod words {\n    use super::Word;\n");
     for (index, key) in word_keys.iter().enumerate() {
         let name = key["workbench.native-".len()..]
             .replace(['.', '-'], "_")
             .to_uppercase();
+        let platform = if key.starts_with("workbench.native-other-platform.") {
+            "    #[cfg(not(target_os = \"macos\"))]\n"
+        } else {
+            ""
+        };
         code.push_str(&format!(
-            "    /// `{key}`\n    pub(crate) const {name}: Word = Word({index});\n"
+            "    /// `{key}`\n{platform}    pub(crate) const {name}: Word = Word({index});\n"
         ));
     }
     code.push_str("}\n");

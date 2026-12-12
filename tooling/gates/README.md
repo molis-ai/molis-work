@@ -127,6 +127,9 @@ catalog (`plugins/official-integrations/catalog`) and the shipped content packs.
   translation entry, two owners for one folder, a declaration without `text_prefix` or a declared file that is missing all
   fail. Across owners only the platform's public `common.*` may be read.
 - Dynamic keys are reported, not failed: a static scan is not proof of what runs.
+- The desktop shell's words (`workbench.native-*`) are checked by the Rust compiler, not here: `apps/desktop/src-tauri/build.rs` makes one
+  constant per word, and on macOS a word no shell code reads fails `cargo clippy -D warnings` (`node scripts/gates/native-checks.mjs rust`).
+  Words only other platforms' fallbacks show live under `workbench.native-other-platform.*` and are compiled off macOS only.
 
 See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查). Tests:
 `tests/translation-check.test.ts`.

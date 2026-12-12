@@ -874,7 +874,7 @@ async fn platform_choose_file(app: tauri::AppHandle) -> Result<Option<ShelfFound
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        Err(text(words::APP_CHOOSING_FILE_ISNT_SUPPORTED_ON).into())
+        Err(text(words::OTHER_PLATFORM_CHOOSING_FILE).into())
     }
 }
 
@@ -1059,7 +1059,7 @@ fn files_copy_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Resul
     #[cfg(not(target_os = "macos"))]
     {
         let _ = files;
-        Err(text(words::APP_COPYING_FILES_ISNT_SUPPORTED_ON).into())
+        Err(text(words::OTHER_PLATFORM_COPYING_FILES).into())
     }
 }
 
@@ -1081,7 +1081,7 @@ async fn files_drag_out(
             #[cfg(not(target_os = "macos"))]
             {
                 let _ = (&app, files, item_ids);
-                Err(text(words::APP_DRAGGING_FILES_OUT_ISNT_SUPPORTED).into())
+                Err(text(words::OTHER_PLATFORM_DRAGGING_FILES_OUT).into())
             }
         })
     })

@@ -1,3 +1,5 @@
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -621,4 +623,29 @@ test("RISK-07 C-08 risk.status.set declares destructive so non-human callers can
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
   assert.equal(await code(as(scheduleActions.subject, { subject_id: scheduled.review.task_id })), "schedule.task_not_found");
+});
+
+test("a published risk resolves only still-published peers in this project and copies its progress once", async t => {
+  const { personal, project, publish, me } = await publishingProject(t, createRiskPlugin().manifest);
+  const create = async (title: string) => (await personal.invoke(riskActions.create,
+    { title, statement: "Late parts", impact: "high", likelihood: "low" })).risk.risk_id;
+  const peer = await create("Supply");
+  const risk_id = await create("Launch");
+  await personal.invoke(riskActions.addLink, { risk_id, subject: { kind: "risk", id: peer } });
+  await personal.invoke(riskActions.addNote, { risk_id, text: "Check alternative" });
+  const { here, save, file } = await publish("risk", risk_id);
+  assert.ok(file.data.includes("Check alternative"));
+  const open = () => me.invoke(publishingActions.open, here);
+  assert.deepEqual((await open()).related, [null]);
+  assert.ok(!JSON.stringify(await open()).includes(peer));
+  const linked = await publish("risk", peer);
+  assert.equal((await open()).related?.[0]?.reference_id, linked.here.reference_id);
+  await me.invoke(publishingActions.withdraw, { version_uuid: linked.version_uuid });
+  assert.deepEqual((await open()).related, [null]);
+  const id = await save();
+  const copy = await project.invoke(riskActions.get, { risk_id: id });
+  assert.deepEqual(copy.links, []);
+  assert.deepEqual(copy.events.filter(e => e.kind === "note").map(e => e.detail.text), ["Check alternative"]);
+  await project.invoke(riskActions.update, { risk_id: id, title: "Own plan" });
+  assert.equal((await personal.invoke(riskActions.get, { risk_id })).risk.title, "Launch");
 });

@@ -1,4 +1,8 @@
 export const ACTION_TEXT = {
+  "risk.record.pin": ["risk.record.artifact.pin.title", "risk.record.artifact.pin.description"],
+  "risk.record.preview": ["risk.record.artifact.preview.title", "risk.record.artifact.preview.description"],
+  "risk.record.compare": ["risk.record.artifact.compare.title", "risk.record.artifact.compare.description"],
+  "risk.record.continue": ["risk.record.artifact.continue.title", "risk.record.artifact.continue.description"],
   "risk.list": ["risk.actions.list.title", "risk.actions.list.description"],
   "risk.get": ["risk.actions.get.title", "risk.actions.get.description"],
   "risk.create": ["risk.actions.create.title", "risk.actions.create.description"],

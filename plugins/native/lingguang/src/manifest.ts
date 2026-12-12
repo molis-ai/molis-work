@@ -25,11 +25,11 @@ export const lingguangManifest: PluginManifest = {
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
-    ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, "artifact:write", ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, reason: "读写交接内容" })),
+    ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, reason: "读写交接内容" })),
     { permission: "storage:private", reason: "本机灵光库" },
   ], PERMISSION_REASONS),
   capabilities: { provides: [] },
-  actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...sparkPublication.actions, ...Object.values(lingguangContentActions)], ACTION_TEXT),
+  actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)], ACTION_TEXT),
   databases: { partition: LINGGUANG_DATABASE },
   routes: [
     { route_id: "lingguang.list", method: "GET", path: "/sparks" },

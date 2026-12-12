@@ -1,3 +1,5 @@
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { sparkPublication } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -92,9 +94,10 @@ export function prepareLingguangFragmentOffers(input: FragmentOffersInput): Frag
     input: { title, body, request_id: cutHead(input.request_id, 160) }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
 }
 
-export const LINGGUANG_ACTIONS: readonly ActionDefinition[] = Object.values(lingguangActions);
+export const LINGGUANG_ACTIONS: readonly ActionDefinition[] = [...Object.values(lingguangActions), ...sparkPublication.actions];
 export const LINGGUANG_ACTION_PERMISSIONS = [...new Set(LINGGUANG_ACTIONS.flatMap(definition => definition.action.permissions))];
 export interface LingguangActionPorts extends LingguangStores {
+  fixedVersions?: PluginFixedVersionsClient;
   /** Reading files and public pages, where this machine can. */
   readFile?(input: MaterialUpload, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
   readSource?(input: MaterialSource, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
@@ -103,7 +106,20 @@ export interface LingguangActionPorts extends LingguangStores {
 }
 
 export function createLingguangActionHandlers(ports: LingguangActionPorts): ActionHandlerBinding[] {
+  // Only the spark is published. A conversation may discuss other, private sparks.
+  const publication = sparkPublication.bind(ports.fixedVersions!, {
+    snapshot: id => ports.read(store => {
+      const { title, body } = store.get(id);
+      return { title, body };
+    }),
+    preview: spark => ({ media_type: "text/plain", text: spark.body }),
+    save: ({ title, body }, caller, copyId) => ports.write(caller, store => {
+      const spark = store.create({ title, body, request_id: "publish:" + copyId });
+      return { surface: "lingguang", id: spark.id, title: spark.title };
+    }),
+  });
   return [
+    ...publication,
     bindActionHandler(lingguangActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(lingguangActions.placementPut, (input, caller) => {
       if (input.kind !== "lingguang_spark") throw lingguangErrors.invalid("这里只能放灵光");

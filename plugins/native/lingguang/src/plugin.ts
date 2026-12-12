@@ -1,4 +1,3 @@
-import { sparkPublication } from "./publication.js";
 import { lingguangAggregates } from "./replication.js";
 import { bindPluginActionRoute, decodeMaterialUpload, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,7 +28,7 @@ export function createLingguangPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new LingguangStore(transaction, partition))),
     };
     const model = context.services?.model, materials = context.services?.materials;
-    const ports: LingguangActionPorts = { ...stores,
+    const ports: LingguangActionPorts = { ...stores, fixedVersions: context.services.fixedVersions,
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置文字模型，再继续对话" },
       ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal, onText: options.onText })).text } : {}),
       ...(materials?.extract ? { readFile: async (input, caller) => {
@@ -39,20 +38,8 @@ export function createLingguangPlugin(): PluginDefinition {
       } } : {}),
       ...(materials?.readSource ? { readSource: (input, caller) => materials.readSource!(input.url, { signal: caller.signal }) } : {}),
     };
-    // Only the spark is published. A conversation may discuss other, private sparks.
-    const publication = sparkPublication.bind(context.services.fixedVersions!, {
-      snapshot: id => stores.read(store => {
-        const { title, body } = store.get(id);
-        return { title, body };
-      }),
-      preview: spark => ({ media_type: "text/plain", text: spark.body }),
-      save: ({ title, body }, caller, copyId) => stores.write(caller, store => {
-        const spark = store.create({ title, body, request_id: "publish:" + copyId });
-        return { surface: "lingguang", id: spark.id, title: spark.title };
-      }),
-    });
     return { views: [lingguangUiContribution],
-      actions: [...createLingguangActionHandlers(ports), ...publication, ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
+      actions: [...createLingguangActionHandlers(ports), ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
   } };
 }
 

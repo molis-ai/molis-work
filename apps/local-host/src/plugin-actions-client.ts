@@ -169,6 +169,7 @@ export function hostDependencyCheck(client: Pick<LocalHostProjectClient, "availa
 
 /** One action binding for project and Home activations; identity and authority come from the Host. */
 export function pluginHostActions(context: PluginStartContext, manifest: PluginManifest, options: {
+  projectReaders?: import("./action-words.js").ActionLocaleReaders;
   client: ActionClient; actor_id: string; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller;
   dependencyCheck?: PluginDependencyCheck;
 }): PluginActionClient {

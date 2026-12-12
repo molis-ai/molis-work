@@ -17,7 +17,7 @@ import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { modelRoundLocale } from "../reply-language.js";
 import { typeSafeSource } from "../typesafe-connection.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { resolveActionLibraryWords } from "../web-capabilities.js";
+import { resolveActionLibraryWords } from "../action-words.js";
 import { activeLocale } from "../web-locale.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";

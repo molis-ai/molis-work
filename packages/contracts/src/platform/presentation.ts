@@ -163,7 +163,7 @@ export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: [
 export function definePresentationOverviewAction(capabilityId: string, title: string, permissions: readonly string[],
   scope: "project" | "home" = "project"): ActionDefinition<PageRequest, PresentationOverviewPage> {
   return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope, effect: "read", audiences: ["user", "workflow"],
-    description: "这个插件现在怎么样：一句概况、前几个对象和开始的入口，还可以带一棵进展树和它存下的开头几句话；只读，不调用模型。", permissions: [...permissions], subject_kinds: [],
+    description: "Read the current summary, first items and entry points, including the progress tree and saved opening text when available. No changes or model calls.", permissions: [...permissions], subject_kinds: [],
     execution: { cost: "none" }, output_type: PRESENTATION_OVERVIEW_OUTPUT_TYPE,
     input_schema: inputSchemaFor<PageRequest>()(PRESENTATION_OVERVIEW_INPUT_SCHEMA), output_schema: PRESENTATION_OVERVIEW_OUTPUT_SCHEMA } };
 }

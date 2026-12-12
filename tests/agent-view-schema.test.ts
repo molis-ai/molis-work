@@ -25,7 +25,7 @@ const run = (): AgentRunView => ({
   ref: { run_id: "run-1", session_id: "session-1" }, phase: "awaiting-input", started_at: "2026-10-25T10:00:00.000Z", ended_at: null,
   frozen: { role_id: "coder", execution: "workspace-write", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
     prompts: [{ prompt_id: "base", version: 2, layer: "base" }], skills: [], mcp_tools: [], host_tools: ["suggest-action"],
-    text_materials: [{ material_id: "m1", source_artifact_id: "a1", source_version: 1 }], model_context: { window_tokens: 200_000, prompt_includes_cache: true } },
+    text_materials: [{ material_id: "m1", source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" }], model_context: { window_tokens: 200_000, prompt_includes_cache: true } },
   turns: [{ turn_id: "t1", kind: "user", text: "Fix it", at: null, sequence: 0, steer: { id: "i1", state: "read", key: "k1" } }],
   activity: [{ call_id: "c1", name: "read_file", target: "a.ts", state: "completed", summary: "Read a.ts", at: "2026-10-25T10:00:01.000Z", output: "…", output_truncated: false }],
   usage: { tokens: { input: 1200, output: 300, cached_input: 800 }, coverage: { input: "reported", output: "reported", cached_input: "reported", cache_creation: "unknown", cost_usd: "unknown" },
@@ -141,7 +141,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const own = await actions.invoke(agent.createSession, [runtimeId, { title: "Materials", directory }]);
   const input = { session: own, directory, role_id: "reader", task: "Read the attached material" };
   const plain = { material_id: "ordinary", title: "Ordinary", text: "An ordinary note" };
-  const fixed = { material_id: "fixed", title: "Fixed", text: "An immutable version", source_artifact_id: "actual-fixed", source_version: 7 };
+  const fixed = { material_id: "fixed", title: "Fixed", text: "An immutable version", source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" };
   assert.deepEqual([agent.startRun.capability_id, agent.readRun.capability_id, agent.readSession.capability_id, agent.waitRun.capability_id], ["agent.run.start", "agent.run.read", "agent.session.read", "agent.run.wait"]);
   for (const materials of [[plain], [fixed], [plain, fixed]]) {
     await actions.invoke(agent.startRun, [runtimeId, { ...input, text_materials: materials }]);
@@ -149,15 +149,14 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   }
   const entered = starts.length;
   const invalid: object[] = [
-    { source_artifact_id: "actual-fixed" }, { source_version: 7 },
-    ...[null, 4, "", "x".repeat(201)].map(source_artifact_id => ({ source_artifact_id, source_version: 7 })),
-    ...[null, "7", 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity].map(source_version => ({ source_artifact_id: "actual-fixed", source_version })),
+    ...[null, 4, "", "7", "not-a-uuid", "00000000-0000-0000-0000-000000000000", "x".repeat(201), 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity]
+      .map(source_version_uuid => ({ source_version_uuid })),
   ];
   for (const fields of invalid) {
     await assert.rejects(actions.invoke(agent.startRun, [runtimeId, { ...input, text_materials: [{ ...plain, ...fields }] }] as never), { code: "actions.input_invalid" });
     assert.equal(starts.length, entered, "the input boundary rejected the source before adapter.start");
   }
-  const expected = [{ material_id: plain.material_id, title: plain.title }, { material_id: fixed.material_id, title: fixed.title, source_artifact_id: fixed.source_artifact_id, source_version: 7 }];
+  const expected = [{ material_id: plain.material_id, title: plain.title }, { material_id: fixed.material_id, title: fixed.title, source_version_uuid: fixed.source_version_uuid }];
   const readAll = async () => [
     (await actions.invoke(agent.readRun, [own, view.ref])).frozen.text_materials,
     (await actions.invoke(agent.readSession, [own])).latest_run!.frozen.text_materials,

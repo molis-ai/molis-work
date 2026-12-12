@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 export { isValidStoryPoints };
@@ -12,9 +13,8 @@ export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionP
   const plan = request.execution_plan;
   const text = (value: unknown): value is string => typeof value === "string" && Boolean(value.trim());
   const invalid = () => new Error("执行计划与固定材料不一致，或步骤格式无效");
-  if (!plan || !text(plan.title) || !plan.source || !text(plan.source.artifact_id) || plan.source.artifact_id.length > 200
-    || !Number.isSafeInteger(plan.source.version) || plan.source.version < 1
-    || !request.text_materials?.some(material => material.source_artifact_id === plan.source.artifact_id && material.source_version === plan.source.version)
+  if (!plan || !text(plan.title) || !plan.source || !isUuid(plan.source.version_uuid)
+    || !request.text_materials?.some(material => material.source_version_uuid === plan.source.version_uuid)
     || !Array.isArray(plan.steps) || !plan.steps.length) throw invalid();
   const earlier = new Set<string>();
   for (const [index, step] of plan.steps.entries()) {

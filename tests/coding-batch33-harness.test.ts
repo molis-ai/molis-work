@@ -51,8 +51,8 @@ import { withPageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-const fixedRef = (reference: { artifact_id: string; version: number }, title = "notes") => ({
-  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { artifact_id: reference.artifact_id, version: reference.version } } },
+const fixedRef = (reference: ArtifactReference, title = "notes") => ({
+  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: reference } },
   title,
 });
 
@@ -256,15 +256,16 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
 
 test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress formatting, open env checklist, and live round materials continuation", () => {
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
+  const versionUuid = "e5e60b3f-dd9b-4d68-bce4-12a4be8de2f9";
   const pinnedMap = pinnedMaterialRevisions([
-    { material_id: "m1", title: "spec.md", text: "body", source_artifact_id: "art-1", source_version: 1, read_revision: "rev-initial" },
+    { material_id: "m1", title: "spec.md", text: "body", source_version_uuid: versionUuid, read_revision: "rev-initial" },
   ]);
-  const injected = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "art-1@1" } }, pinnedMap) as { expected_revision?: string };
+  const injected = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: versionUuid } }, pinnedMap) as { expected_revision?: string };
   assert.equal(injected.expected_revision, "rev-initial", "injects pinned expected_revision onto knowledge.read@1");
-  const sameOk = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "art-1@1" }, expected_revision: "rev-initial" }, pinnedMap) as { expected_revision?: string };
+  const sameOk = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: versionUuid }, expected_revision: "rev-initial" }, pinnedMap) as { expected_revision?: string };
   assert.equal(sameOk.expected_revision, "rev-initial");
   assert.throws(
-    () => withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "art-1@1" }, expected_revision: "rev-other" }, pinnedMap),
+    () => withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: versionUuid }, expected_revision: "rev-other" }, pinnedMap),
     (err: { code?: string }) => err.code === "agent.pinned_revision_mismatch",
   );
 
@@ -313,7 +314,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
       text_materials: [{
         material_id: "mat-pdf",
         title: "architecture.pdf",
-        source_artifact_id: "art-pdf",
+        source_version_uuid: versionUuid,
         read_revision: "r1",
         delivery: "clipped" as const,
       }],
@@ -328,7 +329,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     assert.match(afterHtml, /已接着读/);
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "molis-action-gateway-0123456789ab", target: versionUuid, state: "completed" }],
     });
     assert.equal(unrelatedToolHtml, beforeHtml, "mentioning an artifact without a completed material read leaves it unread");
   });
@@ -679,7 +680,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
 
   const session = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
   const sid = session.body.session.session_id;
-  const missingRef = { artifact_id: "missing-artifact-id-404", version: 1 };
+  const missingRef = { version_uuid: "bc11842e-9eeb-4b21-bc4e-05241db543d5" };
 
   // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks.
   const failedStart = await call<{ code?: string; details?: { failed_materials?: Array<{ title: string; failure_kind: string }> } }>(

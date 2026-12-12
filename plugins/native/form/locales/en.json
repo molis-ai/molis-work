@@ -11,6 +11,8 @@
     "form.agent-prompt.form-draft-questions.purpose": "Draft form questions from your request; ask a few choice questions first when the audience, number of questions, or purpose isn’t clear",
     "form.agent-prompt.form-draft-questions.title": "Draft questions",
     "form.agent-prompt.form-draft-questions.used-by-1": "Form question drafting",
+    "form.agent-prompt.form-receive-questions.purpose": "Draft a form’s questions and description from what a workflow hands over",
+    "form.agent-prompt.form-receive-questions.title": "Draft questions from a handoff",
     "form.ai.add-this": "Add this question",
     "form.ai.cannot-draw": "These follow-up questions cannot be shown here; make the request more specific and try again",
     "form.ai.draft": "Draft questions with AI",

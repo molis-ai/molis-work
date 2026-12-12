@@ -1,3 +1,4 @@
+import { declarationsOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { pluginStudioAgentPort } from "@molis-ai/molis-work-app-local-host";
 import {
-  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
+  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   pluginStudioActionProvider, StudioDrafts,
 } from "@molis-ai/molis-work-plugin-studio";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -21,7 +22,7 @@ import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
-  assert.equal(manifestProblems(declarationManifest({ agent: PLUGIN_STUDIO_AGENT })), "");
+  assert.equal(manifestProblems(declarationManifest({ agent: PLUGIN_STUDIO_AGENT, prompts: declarationsOf(PLUGIN_STUDIO_PROMPTS) })), "");
   const builder = PLUGIN_STUDIO_AGENT.roles.find(role => role.role_id === PLUGIN_STUDIO_ROLE_ID)!;
   assert.equal(builder.execution, "workspace-write");
   // Checks run in the sandbox through the Studio's actions, never as shell commands.

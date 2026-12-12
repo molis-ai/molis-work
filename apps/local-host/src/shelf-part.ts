@@ -187,7 +187,7 @@ export class ShelfPart {
       const withdrawDefinitions = registerPluginAgentDefinitions(home, definition, record.install_id);
       if (withdrawDefinitions) releases.push(withdrawDefinitions);
       const caller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: record.install_id, actor_id: actorId, project_id: null,
-        declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }), assertActive });
+        declaration: structuredClone({ manifest, prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }), assertActive });
       releases.push(issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => {
         try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
       }));

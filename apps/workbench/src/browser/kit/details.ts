@@ -41,8 +41,7 @@ export function whereBlock(entry: KitEntry, empty = "workbench.kit.unused"): str
 function versionBlock(entry: KitEntry): string {
   if (!entry.version || !entry.version.label) return "";
   const change = entry.version?.change;
-  const line = !change ? "" : change.kind === "default_updated"
-    ? readText("workbench.kit.default-updated-detail", { base: change.base_version, latest: change.default_version })
+  const line = change?.kind !== "discovered" ? ""
     : readText("workbench.kit.inventory-changes", { added: change.added, removed: change.removed, changed: change.changed });
   return section(readText("workbench.kit.version-and-upgrades"), `<p class="kit-line">${icon("history")}<span>${esc(entry.version.label)}</span></p>${line ? `<p class="kit-line">${esc(line)}</p>` : ""}`);
 }
@@ -55,7 +54,7 @@ function promptDetail(kit: Kit, entry: Of<"prompt">, pack: KitPack): string {
   const row = pack.roles.find(candidate => candidate.prompts.includes(entry.key)), role = row && kit.byKey.get(row.role);
   const owner = role ? `<p class="kit-line">${icon("user")}<span>${esc(isReference(pack, role) ? readText("workbench.kit.assigned-to-assistant", { r: role.name }) : readText("workbench.kit.belongs-to-role", { r: role.name }))}</span></p>` : "";
   const change = entry.version?.change;
-  const words = change?.kind === "default_updated" ? readText("workbench.kit.edited-with-new-default", { base: change.base_version, latest: change.default_version })
+  const words = change?.kind === "default_updated" ? readText("workbench.kit.edited-with-new-default")
     : readText(entry.prompt.edited ? "workbench.kit.uses-edit" : "workbench.kit.uses-default");
   const promptKey = `${entry.ref.owner_id}/${entry.ref.prompt_id}`;
   const now = renderNowBlock({ status: owner + (unavailable(entry) || statusLine(entryMark(entry), words)), note: readText("workbench.settings-prompts.permission-unchanged-note"),
@@ -115,7 +114,7 @@ function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
 export function promptSub(entry: KitEntry, reference = false): string {
   if (reference) return `${sourceTitle(entry)} · ${readText("workbench.kit.unassigned")}`;
   const change = entry.version?.change;
-  return change?.kind === "default_updated" ? readText("workbench.kit.default-updated-row", { base: change.base_version, latest: change.default_version }) : entry.version ? `${entry.version.label} · ${sourceTitle(entry)}` : sourceTitle(entry);
+  return change?.kind === "default_updated" ? readText("workbench.kit.default-updated-row") : entry.version?.label ? `${entry.version.label} · ${sourceTitle(entry)}` : sourceTitle(entry);
 }
 
 /** The line under an MCP row's name: whose it is and how many of its tools can be called. */

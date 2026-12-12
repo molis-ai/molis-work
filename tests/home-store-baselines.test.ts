@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { applySqliteBaseline, describeSqliteSchema, homeSqlitePath, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
 import { HOME_DATABASE_TABLES, HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";

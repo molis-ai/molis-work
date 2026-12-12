@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
@@ -27,15 +28,15 @@ type ModelRequest = { messages: { content: string | { text?: string }[] }[]; too
 async function fixture(t: TestContext, hold = false, interaction: "input" | "review" | undefined = undefined, reply?: (body: ModelRequest, turn: number) => Response) {
   const contexts = new Map<string, PluginStartContext>();
   let borrowed: PluginAgentClient | undefined;
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Awaited Agent",
+  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]), plugin_uuid: id, name: "Awaited Agent",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
     agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], ...(interaction === "review"
       ? { workspace: "required", execution: "text-edit", host_tools: ["write"] } : interaction === "input"
-      ? { workspace: "business", execution: "operate", host_tools: ["ask-user"] } : { workspace: "none", execution: "read-only", host_tools: [] }) }], prompts: [{ prompt_id: "reader", version: 1 }] },
+      ? { workspace: "business", execution: "operate", host_tools: ["ask-user"] } : { workspace: "none", execution: "read-only", host_tools: [] }) }] },
     databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
-    agent_prompts: [{ prompt_id: "reader", version: 1, layer: "role", body: "Return only a concise answer from the supplied task." }],
+    prompt_bodies: bodiesOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]),
     async start(value) {
       contexts.set(value.project_id!, value);
       return { actions: [run, serial, denied, query].map(action => ({ ...action, async handle(caller, given) {

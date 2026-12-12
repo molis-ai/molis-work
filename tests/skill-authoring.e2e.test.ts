@@ -32,7 +32,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   let judgeAnswer: string | undefined;
   const completeText = async (text: string, options?: HostTextRequestOptions) => {
     if (options?.structured?.name === "skill_trial_judge") return judgeAnswer ?? judge(text);
-    if (text.includes("没有任何工具")) {
+    if (options?.system?.includes("you have no tools")) {
       if (text.includes("纯一致样本")) return "周报：按负责人分组。";
       return text.includes("改过的做法") ? "周报：A 完成。（two-differs）" : "周报：按负责人分组。";
     }

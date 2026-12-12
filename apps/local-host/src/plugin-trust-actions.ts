@@ -18,7 +18,7 @@ import { SkillImportService, localSkillScan, type SkillImportPorts } from "./ski
 import { SkillAuthoringService, draftSkill } from "./skill-authoring.js";
 import { hostAssetEditPermission } from "./board-permission.js";
 import { homePermissionServiceNow } from "./home-side.js";
-import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+import { platformPrompt } from "./agent-definitions/instructions.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { hostTextForCommit, textModelAvailability, type HostCompleteText } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
@@ -76,7 +76,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
     draft: async (intent, caller) => {
       const scenes = await activeScopeSkillScenes(source, caller.project_id, caller.locale);
       return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },
-        prompt => resolveModelPrompt(home, prompt, "system.skills"), appliesTo => skillAudienceActive(appliesTo, scenes));
+        (prompt, data) => platformPrompt(home, prompt, data, "system.skills"), appliesTo => skillAudienceActive(appliesTo, scenes));
     },
     draftAvailability: () => textModelAvailability(model, "起草技能"),
   };

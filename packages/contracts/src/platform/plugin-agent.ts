@@ -1,5 +1,5 @@
 import type { JsonSchema } from "./json.js";
-import type { LocalizedAgentBody, PromptOverridePolicy } from "./model-prompts.js";
+import type { LocalizedAgentBody } from "./model-prompts.js";
 
 /**
  * How far a role may act. Omitting it means read-only. A role can never widen
@@ -40,7 +40,7 @@ export interface AgentRoleDeclaration {
   /**
    * Prompt ids this role is composed from, in order.
    *
-   * Omitted means every declared prompt, which is only right when all of them
+   * Each is an `agent` prompt of the Manifest's `prompts`. Omitted means every one of them, which is only right when all of them
    * are shared. Naming them is how a role keeps its own: a read-only role must
    * not be handed the prompt that tells a writer it may edit files.
    */
@@ -80,7 +80,7 @@ export interface AgentSubagentsDeclaration {
  *
  * `task` is never a **declared** prompt. The task is what the user typed this
  * time; a package shipping one would be putting words in their mouth, and
- * `inspectAgentManifest` refuses it.
+ * `promptDeclarationProblems` refuses it.
  */
 export type AgentPromptLayer = "base" | "role" | "project" | "task";
 
@@ -88,15 +88,6 @@ export type AgentPromptLayer = "base" | "role" | "project" | "task";
 export const AGENT_PROMPT_LAYERS: readonly AgentPromptLayer[] = [
   "base", "role", "project", "task",
 ];
-
-export interface AgentPromptDeclaration {
-  prompt_id: string;
-  version: number;
-  /** Omitted means `role`, which is what a Plugin's own prompt almost always is. */
-  layer?: AgentPromptLayer;
-  /** Absent means `"editable"`. `"protected"` refuses user edits, resets, imports and sync overrides. */
-  override_policy?: PromptOverridePolicy;
-}
 
 export interface AgentCompactionDeclaration {
   prompt_id: string;
@@ -239,15 +230,15 @@ export interface PluginMethodDefinition extends Omit<PluginMethodDeclaration, "b
   body: string;
 }
 
-export interface AgentPromptText extends LocalizedAgentBody {
+/** One prompt's text as a round is composed from: the body in force, which the Host's prompt register resolved. */
+export interface AgentPromptText {
   prompt_id: string;
-  version: number;
   body: string;
+  /** Hash of the shipped body (`PromptUse.hash`), whichever body runs. */
+  hash: string;
   /** Omitted means `role`. The Host orders a composed role by this. */
   layer?: AgentPromptLayer;
-  /** Absent means `"editable"`. `"protected"` refuses user edits, resets, imports and sync overrides. */
-  override_policy?: PromptOverridePolicy;
-  /** Set by the Host when this text is the person's edit of the default (its revision), not the shipped default. */
+  /** Set by the Host when `body` is the person's version (its revision), not the shipped default. */
   user_revision?: number;
 }
 
@@ -292,7 +283,6 @@ export interface AgentManifest {
   directory_input_port?: string;
   text_sources?: AgentTextSourceDeclaration[];
   roles: AgentRoleDeclaration[];
-  prompts: AgentPromptDeclaration[];
   compaction?: AgentCompactionDeclaration;
   ending_review?: AgentEndingReviewDeclaration;
   skills?: AgentSkillDeclaration[];

@@ -34,7 +34,7 @@ function fake(reply: (prompt: string) => unknown) {
   const generate: DraftModel = async (prompt, options) => { calls.push({ prompt, options }); return { structured: reply(prompt), configuredModel: "fake-model" }; };
   return { generate, calls };
 }
-const ports = (generate?: DraftModel): DraftPorts => ({ ...(generate ? { generate } : {}), instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-12" });
+const ports = (generate?: DraftModel): DraftPorts => ({ ...(generate ? { generate } : {}), instruction: () => ({ system: "DRAFT-INSTRUCTION" }), screen: screenModelMaterial, today: () => "2026-10-12" });
 interface PromptData { 声明: string; 今天: string; 材料: string; 去处: { 名称: string }; 来源: { 标题: string; 标题路径: string[] } }
 const PASSAGE = "下周五前把方案发给 Lee，顺便确认预算。";
 const material = (over: Record<string, unknown> = {}) => ({ text: PASSAGE, source: { kind: "pages_document", title: "计划", heading_path: ["风险"] }, ...over });

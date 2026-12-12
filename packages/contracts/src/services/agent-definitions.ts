@@ -1,8 +1,5 @@
-import type { LocalizedAgentBody, PromptOverridePolicy, PromptPlaceText } from "../platform/model-prompts.js";
-import { defineErrorCodes } from "../platform/actions.js";
-import type { AgentPromptLayer, AgentRoleExecution } from "../platform/plugin-agent.js";
-
-export type { PromptOverridePolicy, PromptPlaceArg, PromptPlaceText } from "../platform/model-prompts.js";
+import type { LocalizedAgentBody, PromptDefinition } from "../platform/model-prompts.js";
+import type { AgentRoleExecution } from "../platform/plugin-agent.js";
 
 /** Stable identity shared by every installation of the same Skill. */
 export interface SkillRef {
@@ -22,29 +19,6 @@ export type AgentDefinitionSource =
       /** An installed Plugin the person has stopped: its prompts stay visible and editable, but nothing calls them. */
       state?: "enabled" | "disabled" };
 
-/**
- * `agent` — one part of a role the Host composes and freezes when a run starts; `instruction` — what a direct model
- * call is told before its data (a Plugin's writing helper, a summary, a naming step).
- */
-export type AgentPromptKind = "agent" | "instruction";
-
-export interface AgentPromptRegistration extends LocalizedAgentBody {
-  prompt_id: string;
-  /** The shipped default's version. A newer default after the person's edit is shown as “default updated”. */
-  version: number;
-  kind: AgentPromptKind;
-  layer?: AgentPromptLayer;
-  /** Absent means `"editable"`. `"protected"` is read-only in settings and refuses overrides on every write path. */
-  override_policy?: PromptOverridePolicy;
-  title: string;
-  purpose: string;
-  /** Which roles or features use it, as key + args or literals resolved in the reader's language when shown. */
-  used_by: readonly PromptPlaceText[];
-  /** An instruction's role (`InstructionPrompt.role_id`): one its owner declares, checked when the owner registers. Absent: the personal assistant's. */
-  role_id?: string;
-  body: string;
-}
-
 export interface AgentRoleRegistration {
   role_id: string;
   name: string;
@@ -62,7 +36,8 @@ export interface AgentDefinitionRegistration {
   /** `system:<module>` or the Plugin id. */
   owner_id: string;
   source: AgentDefinitionSource;
-  prompts: AgentPromptRegistration[];
+  /** Handed on to the prompt register (`horizontal/prompts`), which alone keeps and resolves them. */
+  prompts: readonly PromptDefinition[];
   roles: AgentRoleRegistration[];
   /** Methods this owner offers to other Agents for business work, with their bodies (the Manifest's `methods`). */
   methods?: AgentSkillRegistration[];
@@ -96,30 +71,6 @@ export interface AgentSkillView {
   tools: string[];
 }
 
-export interface AgentPromptView {
-  /** `<owner_id>/<prompt_id>`. */
-  key: string;
-  owner_id: string;
-  source: AgentDefinitionSource;
-  prompt_id: string;
-  kind: AgentPromptKind;
-  layer?: AgentPromptLayer;
-  /** Absent means `"editable"`. `"protected"` is read-only in settings and refuses overrides on every write path. */
-  override_policy?: PromptOverridePolicy;
-  title: string;
-  purpose: string;
-  used_by: string[];
-  default_version: number;
-  default_body: string;
-  /** What runs now: the person's version when there is one, otherwise the default. */
-  effective: "default" | "user";
-  body: string;
-  user?: { revision: number; base_version: number; updated_at: string };
-  /** The shipped default moved on after the person's edit; their version still runs until they choose. */
-  default_updated: boolean;
-  last_used?: { at: string; version: number; user_revision: number | null; caller: string };
-}
-
 export interface AgentRoleView {
   key: string;
   owner_id: string;
@@ -135,15 +86,6 @@ export interface AgentRoleView {
   edited: boolean;
 }
 
-/** What a model call used: the registered prompt, and whether it was the person's version. */
-export interface AgentPromptUse {
-  key: string;
-  version: number;
-  user_revision: number | null;
-  caller: string;
-  at: string;
-}
-
 /** Developer diagnostics: what each owner registered, and what of it is not in effect, with why. */
 export interface AgentDefinitionsDiagnostics {
   owners: Array<{
@@ -157,24 +99,3 @@ export interface AgentDefinitionsDiagnostics {
     issues: Array<{ level: "warning" | "info"; text: string }>;
   }>;
 }
-
-/** The person's own edits of prompts, never a package and never installed. Also the `prompt_overrides` part of a kit pack file. */
-export interface PromptOverridesFile {
-  format: "molis.prompt-overrides";
-  format_version: 1;
-  exported_at: string;
-  /** Every edited prompt, however many, each `body` whole. `title` is a reminder only. */
-  overrides: Array<{ owner_id: string; prompt_id: string; title: string; base_version: number; body: string }>;
-}
-
-/** The register's refusals its callers outside the Host see (specs/capability-pack/contract-design.md §4.2, §4.9, §4.11). */
-export const agentDefinitionErrors = defineErrorCodes("agent_definitions", {
-  /** A prompt overrides preview is unknown, already used, or another person's or another project's. */
-  overrides_preview_unknown: "not_found",
-  /** A confirmation names a preview row that is not `applicable`: the file's base is not the current default, or the prompt is gone. */
-  overrides_row_not_applicable: "conflict",
-  /** An instruction prompt's `role_id` is not a role its owner declares: the owner's registration is refused (`details`: owner, prompt, role). */
-  instruction_role_unknown: "invalid",
-  /** A prompt declared `override_policy: "protected"` cannot be saved, reset, imported, or overwritten through sync. */
-  prompt_override_protected: "forbidden",
-});

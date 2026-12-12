@@ -12,7 +12,7 @@ import { endingReviewAnswer } from "./fixtures/ending-review.js";
 // Spec ai-input-receipts §20: what the person added while a round ran, and is still in force, reaches the next round
 // that starts from a digest — checked on the request the installed SDK actually sends to the provider.
 const SUPPLEMENTS = ["登录要兼容旧的 session cookie", "错误提示用中文", "不要改公开接口的名字", "超时改成 30 秒", "日志里不要写令牌", "改完补一条回归测试"];
-const SUMMARY_PROMPT = "接续摘要」：下一轮的模型";
+const SUMMARY_PROMPT = "Write a continuation summary for a coding session";
 const textOf = (request: CodingProviderRequest) => JSON.stringify(request);
 // D-61 / D18: a round that ends having called nothing carries no structured write-claim signal, so no ending review is sent;
 // a review request would still be told apart here so that one appearing shows up as an extra call.

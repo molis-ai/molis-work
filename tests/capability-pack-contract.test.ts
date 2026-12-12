@@ -12,8 +12,11 @@ import {
 import {
   defineKitReportAction, KIT_KINDS, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, KIT_TOOL_ORIGINS, type KitEntry, type KitReportedEntry,
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { defineInstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { agentDefinitionErrors, type SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
+import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { instructionPrompt } from "./fixtures/agent-prompts.js";
 import { KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions, kitErrors, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
@@ -55,7 +58,7 @@ const entries: KitReportedEntry[] = [
     usage: { kind: "recent", count: 3, last_at: "2026-11-09T00:00:00.000Z", kept: { rows_per_key: 200 } } },
   { ...common, entry_id: "prompt", kind: "prompt", ref: { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize" },
     prompt: { use: "instruction", edited: true, roles: [{ kind: "plugin", owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", role_id: "writer" }, { kind: "assistant" }] },
-    version: { label: "第 2 版", change: { kind: "default_updated", base_version: 1, default_version: 2 } } },
+    version: { label: "第 2 版", change: { kind: "default_updated" } } },
   { ...roleCommon, entry_id: "writer", kind: "role", ref: { kind: "plugin", owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", role_id: "writer" },
     role: { subagent: false, execution: "read-only", host_tools: ["ask-user"] }, manage: { href: "/settings/roles", label: "角色" } },
   { ...roleCommon, entry_id: "mine", kind: "role", ref: { kind: "personal", character_id: "c1" }, role: { subagent: false, host_tools: [] } },
@@ -224,24 +227,23 @@ test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact reference
 });
 
 test("CPK-13: an instruction prompt may name the role it works for; only the id's form is checked where it is defined", () => {
-  const base = { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize", version: 1, title: "总结", purpose: "总结笔记", used_by: [{ literal: "笔记" }], body: "请总结。" };
-  assert.equal(defineInstructionPrompt(base).role_id, undefined);
-  assert.equal(defineInstructionPrompt({ ...base, role_id: "writer" }).role_id, "writer");
-  const withPlaceText = defineInstructionPrompt({
+  const base = { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", ...instructionPrompt("summarize", "请总结。"), used_by: [{ literal: "笔记" }] };
+  assert.equal(definePlatformPrompt(base).role_id, undefined);
+  assert.equal(definePlatformPrompt({ ...base, role_id: "writer" }).role_id, "writer");
+  const withPlaceText = definePlatformPrompt({
     ...base,
     used_by: [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }],
   });
   assert.deepEqual(withPlaceText.used_by, [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }]);
   assert.ok(Object.isFrozen(withPlaceText.used_by));
-  assert.ok(Object.isFrozen(withPlaceText.used_by[0]));
-  for (const role_id of ["", "Writer", "writer role", "-writer", "writer.v2"]) assert.throws(() => defineInstructionPrompt({ ...base, role_id }), /声明不完整/u, JSON.stringify(role_id));
+  for (const role_id of ["", "Writer", "writer role", "-writer", "writer.v2"]) assert.throws(() => definePlatformPrompt({ ...base, role_id }), /role_id/u, JSON.stringify(role_id));
 });
 
 test("the new refusals are declared once, by their owners, with their kinds", () => {
-  const raised = [kitErrors.report_invalid("x"), agentDefinitionErrors.instruction_role_unknown("x", { owner_id: "o", prompt_id: "p", role_id: "r" }),
-    agentDefinitionErrors.overrides_preview_unknown("x"), agentDefinitionErrors.overrides_row_not_applicable("x")];
+  const raised = [kitErrors.report_invalid("x"), promptErrors.instruction_role_unknown("x", { owner_id: "o", prompt_id: "p", role_id: "r" }),
+    promptErrors.overrides_preview_unknown("x"), promptErrors.overrides_row_not_applicable("x")];
   assert.deepEqual(raised.map(error => [error.code, error.kind]), [
-    ["kit.report_invalid", "invalid"], ["agent_definitions.instruction_role_unknown", "invalid"],
-    ["agent_definitions.overrides_preview_unknown", "not_found"], ["agent_definitions.overrides_row_not_applicable", "conflict"],
+    ["kit.report_invalid", "invalid"], ["prompts.instruction_role_unknown", "invalid"],
+    ["prompts.overrides_preview_unknown", "not_found"], ["prompts.overrides_row_not_applicable", "conflict"],
   ]);
 });

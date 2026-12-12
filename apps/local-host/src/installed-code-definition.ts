@@ -16,13 +16,12 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { InstructionPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import {
   declaresOnly,
   PLUGIN_PACKAGE_FILES, pluginErrors,
   type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginStartContext,
 } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import type { AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { buildEventContract, definitionOrigin, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
@@ -49,10 +48,8 @@ interface BuiltinCodeMeta {
   readonly entry_sha256: string;
   readonly has_health: boolean;
   readonly has_event_types: boolean;
-  readonly agent_prompts?: readonly AgentPromptText[];
-  readonly agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  readonly prompt_bodies?: Readonly<Record<string, string>>;
   readonly agent_skills?: readonly AgentSkillDefinition[];
-  readonly instructions?: readonly InstructionPrompt[];
   readonly methods?: readonly PluginMethodDefinition[];
 }
 
@@ -60,10 +57,8 @@ interface ExtensionCodeSpec {
   readonly manifest: PluginManifest;
   readonly entry: string;
   readonly packageDigest?: string;
-  readonly agent_prompts?: readonly AgentPromptText[];
-  readonly agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  readonly prompt_bodies?: Readonly<Record<string, string>>;
   readonly agent_skills?: readonly AgentSkillDefinition[];
-  readonly instructions?: readonly InstructionPrompt[];
   readonly methods?: readonly PluginMethodDefinition[];
   readonly hasHealth?: boolean;
   readonly passive?: boolean;
@@ -245,12 +240,11 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     manifest,
     execution: 'sandbox',
     ...(spec.packageDigest !== undefined ? { package_digest: spec.packageDigest } : {}),
-    ...(spec.agent_prompts !== undefined ? { agent_prompts: spec.agent_prompts } : {}),
-    ...(spec.agent_prompt_names !== undefined ? { agent_prompt_names: spec.agent_prompt_names } : {}),
+    // Always the package's own files, never what its running code says: the code cannot change the instructions a person reads and edits.
+    ...(spec.prompt_bodies !== undefined ? { prompt_bodies: spec.prompt_bodies } : {}),
     ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
     // Static metadata (when shipped) is visible before `start()`; live code overrides after load.
     get event_types() { return latest?.event_types ?? declaredEventTypes; },
-    get instructions() { return latest?.instructions ?? spec.instructions; },
     get agent_skills() { return latest?.agent_skills ?? spec.agent_skills; },
 
     async preparePartitionSync() {
@@ -355,10 +349,8 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
   return extensionCodeDefinition({
     manifest,
     entry: join(directory, 'index.mjs'),
-    ...(meta.agent_prompts !== undefined ? { agent_prompts: meta.agent_prompts } : {}),
-    ...(meta.agent_prompt_names !== undefined ? { agent_prompt_names: meta.agent_prompt_names } : {}),
+    ...(meta.prompt_bodies !== undefined ? { prompt_bodies: meta.prompt_bodies } : {}),
     ...(meta.agent_skills !== undefined ? { agent_skills: meta.agent_skills } : {}),
-    ...(meta.instructions !== undefined ? { instructions: meta.instructions } : {}),
     ...(meta.methods !== undefined ? { methods: meta.methods } : {}),
     hasHealth: meta.has_health,
   }, ports);

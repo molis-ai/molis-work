@@ -176,15 +176,13 @@ function framingLocaleOf(locale?: string): FramingLocale {
   return (primary ? FRAMING_LOCALES[primary] : undefined) ?? "zh";
 }
 
-function wordingLocaleOf(wording: JudgmentWording, requested?: string): FramingLocale {
+/** The language the program's own words around one question are in: that question's. The other question may be in another one. */
+function wordingLocaleOf(text: string, requested?: string): FramingLocale {
   const target = framingLocaleOf(requested);
-  if (target === "ja") {
-    const sample = `${wording.next}\n${wording.surface}`;
-    if (!/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(sample)) {
-      return /\p{Script=Han}/u.test(sample) ? "zh" : "en";
-    }
-  }
-  return target;
+  const han = /\p{Script=Han}/u.test(text), kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
+  // The shipped wording is English, whatever language the page is in; only words the person wrote in another script change the framing.
+  if (!han && !kana) return "en";
+  return target === "ja" && !kana ? "zh" : target;
 }
 
 /**
@@ -404,10 +402,23 @@ export interface JudgmentWording {
 /** What the questions said before the wording could be edited, word for word (the registered default in 设置 › 提示词 is this). */
 export const DEFAULT_JUDGMENT_WORDING: JudgmentWording = {
   next: [
-    "先看内容本身是什么：观点或判断（需要检验或推敲）、事实或数据（可以作为依据）、计划或步骤（需要落地跟踪）、风险、进展、用户原话、结论、术语，或者是正在写的草稿。",
-    "再结合所在位置和当前对象，从选项里选出他此刻最可能要做的一件事。不要只看选区的长短。",
+    "First identify what the content is: an opinion or judgment (to be tested or refined); a fact or data (usable as evidence); a plan or steps (to be carried out and tracked); a risk; progress; the person's exact words; a conclusion; a term; or a draft in progress.",
+    "Then, from where it appears and the object it is in, choose the one option the person is most likely to want right now. Do not decide only from the length of the selection.",
   ].join("\n\n"),
-  surface: "助手应该以什么形式参与？如果用户只是在浏览、或者动作已经很明确，选 none。",
+  surface: "How should the Assistant take part? Choose none if the person is only browsing or the next action is already clear.",
+};
+
+/** What the program says around the wording of `next`: the opening, the hint for a single word, and how an option reads. */
+const NEXT_FRAMING_BY_LOCALE: Readonly<Record<FramingLocale, {
+  readonly passage: string; readonly passages: string; readonly word: string;
+  readonly option: (candidate: ContextualCandidate) => string;
+}>> = {
+  zh: { passage: "用户在文档里选中了一段内容，想对它做一件事。", passages: "用户在文档里选中了几段内容，想对它做一件事。",
+    word: "他只选中了一个词：更可能想弄清它的意思或查证它。", option: candidate => `${candidate.title}（${candidate.provider_title}）：${candidate.hint}` },
+  en: { passage: "The user selected a passage in the document and wants to act on it.", passages: "The user selected several passages in the document and wants to act on it.",
+    word: "They selected a single word: they are more likely trying to clarify its meaning or verify it.", option: candidate => `${candidate.title} (${candidate.provider_title}): ${candidate.hint}` },
+  ja: { passage: "ユーザーはドキュメント内で1か所を選択し、それに対して操作を行おうとしています。", passages: "ユーザーはドキュメント内で複数の箇所を選択し、それに対して操作を行おうとしています。",
+    word: "単語を1つだけ選択しています：意味を確認したいか裏付けを取りたい可能性が高いです。", option: candidate => `${candidate.title}（${candidate.provider_title}）：${candidate.hint}` },
 };
 
 /**
@@ -417,45 +428,16 @@ export const DEFAULT_JUDGMENT_WORDING: JudgmentWording = {
 export function judgmentQuestions(candidates: readonly ContextualCandidate[], focus?: SurfaceFocus, wording: JudgmentWording = DEFAULT_JUDGMENT_WORDING, locale?: string): Record<string, unknown> {
   const available = judgedCandidates(candidates, focus);
   const many = (focus?.targets.length ?? 1) > 1;
-  const next = wording.next.trim();
-  const lang = wordingLocaleOf(wording, locale);
-  switch (lang) {
-    case "en": {
-      const opening = `The user ${many ? "selected several passages" : "selected a passage"} in the document and wants to act on it.`;
-      const hint = focus ? (focus.granularity === "word" ? "They selected a single word: they are more likely trying to clarify its meaning or verify it." : ACTIVITY_HINTS_BY_LOCALE.en[focus.activity] ?? "") : "";
-      return {
-        next: {
-          type: "choice",
-          instructions: [opening, next, hint].filter(Boolean).join("\n\n"),
-          criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title} (${candidate.provider_title}): ${candidate.hint}`])),
-        },
-        surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.en } },
-      };
-    }
-    case "ja": {
-      const opening = `ユーザーはドキュメント内で${many ? "複数の箇所を選択" : "1か所を選択"}し、それに対して操作を行おうとしています。`;
-      const hint = focus ? (focus.granularity === "word" ? "単語を1つだけ選択しています：意味を確認したいか裏付けを取りたい可能性が高いです。" : ACTIVITY_HINTS_BY_LOCALE.ja[focus.activity] ?? "") : "";
-      return {
-        next: {
-          type: "choice",
-          instructions: [opening, next, hint].filter(Boolean).join("\n\n"),
-          criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title}（${candidate.provider_title}）：${candidate.hint}`])),
-        },
-        surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.ja } },
-      };
-    }
-    case "zh": {
-      const hint = focus ? (focus.granularity === "word" ? "他只选中了一个词：更可能想弄清它的意思或查证它。" : ACTIVITY_HINTS_BY_LOCALE.zh[focus.activity] ?? "") : "";
-      return {
-        next: {
-          type: "choice",
-          instructions: [`用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`, next, hint].filter(Boolean).join("\n\n"),
-          criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title}（${candidate.provider_title}）：${candidate.hint}`])),
-        },
-        surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.zh } },
-      };
-    }
-  }
+  const lang = wordingLocaleOf(wording.next, locale), said = NEXT_FRAMING_BY_LOCALE[lang];
+  const hint = focus ? (focus.granularity === "word" ? said.word : ACTIVITY_HINTS_BY_LOCALE[lang][focus.activity] ?? "") : "";
+  return {
+    next: {
+      type: "choice",
+      instructions: [many ? said.passages : said.passage, wording.next.trim(), hint].filter(Boolean).join("\n\n"),
+      criteria: Object.fromEntries(available.map(candidate => [candidate.key, said.option(candidate)])),
+    },
+    surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE[wordingLocaleOf(wording.surface, locale)] } },
+  };
 }
 
 function record(value: unknown): Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}; }

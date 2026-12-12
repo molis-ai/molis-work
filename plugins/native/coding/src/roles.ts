@@ -1,15 +1,7 @@
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { plannerResultSchema } from "./plan-content.js";
-import readNativeMarkdown from "./native-markdown.js";
-import type {
-  AgentManifest,
-  AgentPromptText,
-} from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { codingSkills } from "./skills.js";
-
-const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
-
 
 /**
  * Coding's roles and the prompts behind them.
@@ -128,76 +120,4 @@ export const codingAgentManifest: AgentManifest = {
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "session-send"],
     },
   ],
-  prompts: [
-    { prompt_id: "coding-planner", version: 6 },
-    { prompt_id: "coding-compaction", version: 2 },
-    { prompt_id: "coding-ending-review", version: 3 },
-    // The product's own constraints, shared by every role. Its own layer so a
-    // role's wording cannot quietly replace it.
-    { prompt_id: "coding-base", version: 2, layer: "base" },
-    { prompt_id: "coding-reader", version: 3 },
-    { prompt_id: "coding-writer", version: 2 },
-    { prompt_id: "coding-reviewer", version: 3 },
-    { prompt_id: "coding-builder", version: 3 },
-    { prompt_id: "coding-background", version: 2 },
-    { prompt_id: "coding-coordinator", version: 2 },
-    { prompt_id: "coding-writers", version: 2 },
-  ],
 };
-
-/** The prompt bodies this package ships. The Host composes a role from these. */
-export const codingPrompts: readonly AgentPromptText[] = [
-  {
-    prompt_id: "coding-planner", version: 6,
-    ...promptBody("coding-planner"),
-  },
-  {
-    prompt_id: "coding-compaction", version: 2,
-    ...promptBody("coding-compaction"),
-  },
-  {
-    prompt_id: "coding-ending-review", version: 3,
-    ...promptBody("coding-ending-review"),
-  },
-  {
-    prompt_id: "coding-base",
-    version: 2,
-    layer: "base",
-    ...promptBody("coding-base"),
-  },
-  {
-    prompt_id: "coding-reader",
-    version: 3,
-    ...promptBody("coding-reader"),
-  },
-  {
-    prompt_id: "coding-writer",
-    version: 2,
-    ...promptBody("coding-writer"),
-  },
-  {
-    prompt_id: "coding-reviewer",
-    version: 3,
-    ...promptBody("coding-reviewer"),
-  },
-  {
-    prompt_id: "coding-builder",
-    version: 3,
-    ...promptBody("coding-builder"),
-  },
-  {
-    // Only for a role that holds the background command tools; the builder prompt is shared with a child that does not.
-    prompt_id: "coding-background",
-    version: 2,
-    ...promptBody("coding-background"),
-  },
-  {
-    prompt_id: "coding-coordinator", version: 2,
-    ...promptBody("coding-coordinator"),
-  },
-  {
-    prompt_id: "coding-writers",
-    version: 2,
-    ...promptBody("coding-writers"),
-  },
-];

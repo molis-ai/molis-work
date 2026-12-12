@@ -791,7 +791,7 @@ export interface AssistantRoundDiagnostics {
     role: { id: string };
     execution: string;
     character: { ref: CharacterRoleRef; title: string } | null;
-    prompts: Array<{ prompt_id: string; version: number; layer: string; user_revision?: number }>;
+    prompts: Array<{ prompt_id: string; hash: string; layer: string; user_revision?: number }>;
     history?: "digest";
     thinking?: ModelThinking;
   } | null;

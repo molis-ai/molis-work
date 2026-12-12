@@ -72,6 +72,7 @@ export interface PluginInstalledView {
   readonly state: string;
   readonly manifest_available: boolean;
   readonly has_views: boolean;
+  readonly mark_uri?: string;
   readonly permissions: readonly PluginPermissionView[];
   readonly artifact_reads?: readonly PluginArtifactReadView[];
   readonly jobs: readonly PluginJobView[];

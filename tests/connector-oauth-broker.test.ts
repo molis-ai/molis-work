@@ -1,3 +1,4 @@
+import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -6,8 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
-import { catalogOAuthMethod } from "@molis-ai/molis-work-integration-catalog";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
 import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
@@ -162,6 +161,7 @@ test("independent app secrets preserve existing providers and never mix or fall 
 
 test("production Host uses the cloud broker for start, callback, identity and refresh without a local app secret", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-broker-host-")); const f = setup();
+  const host = oauthHost(directory);
   const keys = ["MOLIS_WORK_CONNECTOR_BROKER_ORIGIN", "MOLIS_WORK_CONNECTOR_BROKER_SERVICES"];
   const old = keys.map(k => process.env[k]); process.env[keys[0]!] = base; process.env[keys[1]!] = "asana";
   const transport = (async (url, init) => {
@@ -180,7 +180,11 @@ test("production Host uses the cloud broker for start, callback, identity and re
     assert.equal(await resolveApiOAuthToken(directory, started.connection_id, connectorControl(), true, transport), "provider-access");
     assert.doesNotMatch(connectorProtocolSecrets(directory, started.connection_id).get("client")!, /server-only-secret/);
     assert.equal(f.calls[1]!.get("refresh_token"), "provider-refresh");
-  } finally { keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; }); rmSync(directory, { recursive: true, force: true }); }
+  } finally {
+    keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; });
+    await host.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 

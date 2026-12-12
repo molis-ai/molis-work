@@ -6,13 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createGithubIntegrationPlugin, createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { startFixture } from "./fixtures/integration-plugins.js";
 import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, pluginInstallActions, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { FEED_PLUGIN_ID, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorPullReceipt, ConnectorSignalDraft } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertPluginActionCurrent, createPluginConnectorSourceClient, runInPluginAction, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
@@ -217,24 +220,41 @@ test("S-97 RAC-1021: a pull whose call is cancelled, revoked, stopped or refused
 
 // ── The Host's side ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A Home with a GitHub account bound to record `src-1` of the `github` slot in project `p-1`, and a registry whose provider this test owns. */
-async function hostRig(t: TestContext, options: { home?: string; sync?: (binding: IntegrationBinding) => void | Promise<void> } = {}) {
-  const home = options.home ?? await mkdtemp(join(tmpdir(), "connector-source-home-"));
-  if (!options.home) t.after(() => rm(home, { recursive: true, force: true }));
-  const bindings: IntegrationBinding[] = [], syncs: IntegrationBinding[] = [];
-  const registry = homeIntegrationRegistry(home, (_integration, binding): IntegrationProviderPort => {
+async function recordingSource(home: string, sync?: (binding: IntegrationBinding) => void | Promise<void>) {
+  const bindings: IntegrationBinding[] = [], syncs: IntegrationSourceBinding[] = [];
+  // Pair each provider call with the account the Host resolved, even when two pulls overlap.
+  const resolved = new AsyncLocalStorage<IntegrationSourceBinding>();
+  const registry = await homeIntegrationRegistry(home);
+  const providerFor = (binding: IntegrationBinding): IntegrationProviderPort => {
+    const account = resolved.getStore()!;
     bindings.push(binding);
     return {
       type: "github",
       async health() { return { ok: true, status: "connected", message: "ok" }; },
       async sync() {
-        syncs.push(binding); await options.sync?.(binding);
+        syncs.push(account); await sync?.(binding);
         return { ok: true, mode: "live", items: [{ externalId: "n1", title: "Review requested", summary: "A pull request wants your review" }], cursor: "c1" };
       },
     };
-  });
-  const port = createConnectorSourcePort({ home, registry: () => registry });
-  const target = { plugin_id: PLUGIN, install_id: INSTALL, slot_id: "github", service_id: "github", project_id: "p-1", record_key: "src-1" };
+  };
+  const bindSource = registry.bind.bind(registry);
+  registry.bind = (...args) => resolved.run(args[2], () => bindSource(...args));
+  return { bindings, syncs, registry, providerFor };
+}
+
+/** A Home with the github slot of record src-1 in project p-1. */
+async function hostRig(t: TestContext, options: { sync?: (binding: IntegrationBinding) => void | Promise<void> } = {}) {
+  const home = await mkdtemp(join(tmpdir(), "connector-source-home-")), project_id = "p-1";
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const { bindings, syncs, registry, providerFor } = await recordingSource(home, options.sync);
+  // Give the two sources stable fixture titles, independent of the names translated for the settings page.
+  for (const create of [createGithubIntegrationPlugin, createGmailIntegrationPlugin]) {
+    const definition = create({ providerFor }), { manifest } = definition;
+    const connection_services = manifest.connection_services!.map(service => ({ ...service, title: service.service_id }));
+    await startFixture(registry, { ...definition, manifest: { ...manifest, connection_services } }, project_id);
+  }
+  const port = createConnectorSourcePort({ home, partitionId: project_id, registry: async () => registry });
+  const target = { plugin_id: PLUGIN, install_id: INSTALL, slot_id: "github", service_id: "github", project_id, record_key: "src-1" };
   const retained: Array<() => void> = [];
   const run = { signal: new AbortController().signal, current() {}, async beforeEffect() {}, retainProvider(validate: () => void) { retained.push(validate); } };
   const connect = (serviceId = "github") => withConnectorConnections(home, store => store.createToken({ serviceId, displayName: "Work", token: SECRET_VALUE }));
@@ -243,7 +263,7 @@ async function hostRig(t: TestContext, options: { home?: string; sync?: (binding
   const switchAccount = (from: string, to: string) => withConnectorConnections(home, store => store.bind({
     scopeId: pluginBindingScope(target), pluginId: target.plugin_id, slotId: target.slot_id, serviceId: "github", connectionId: to, expectedConnectionId: from }));
   const request = { integration_id: "github", cursor: null as unknown };
-  return { home, port, target, run, retained, connect, bind, switchAccount, request, bindings, syncs, registry: await registry };
+  return { home, port, target, run, retained, connect, bind, switchAccount, request, bindings, syncs, registry };
 }
 const needsAuth = (receipt: ConnectorPullReceipt) => !receipt.result.ok && receipt.result.failure === "needs_auth";
 
@@ -294,7 +314,7 @@ test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the
   assert.equal(pulled.run.outcome, "completed");
   assert.ok((await client.invoke(owner, feedQueryActions.snapshot, {})).items.some(item => item.source_id === source.source_id && item.title === accountName));
 
-  const port = createConnectorSourcePort({ home: h.home, registry: () => homeIntegrationRegistry(h.home) });
+  const port = createConnectorSourcePort({ home: h.home, partitionId: project.project_id, registry: () => homeIntegrationRegistry(h.home) });
   const other = rig(port, { project_id: project.project_id, plugin_id: FEED_PLUGIN_ID, install_id: "another-installation" }, feedManifest.connections);
   const request = { slot_id: service, integration_id, record_key: source.source_id, cursor: null };
   const pull = (input: typeof request) => other.inAction(() => other.client.pull(input), { project_id: project.project_id });
@@ -321,7 +341,8 @@ test("S-97 RAC-1022: a record's pull uses the account the person bound to it, re
   const receipt = await f.port.pull(f.target, f.request, f.run);
   assert.equal(receipt.result.ok, true);
   assert.equal(receipt.result.ok && receipt.result.events.length, 1);
-  // The provider was handed the bound account's connection and credential reference, which the plugin never saw or named.
+  assert.equal(f.bindings[0]!.connection_id, null);
+  assert.equal(f.bindings[0]!.credential_ref, null);
   assert.equal(f.syncs.length, 1);
   assert.equal(f.syncs[0]!.connection_id, account.connection_id);
   assert.equal(f.syncs[0]!.credential_ref, account.credential_ref);
@@ -522,17 +543,14 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
   const home = resolveMolisWorkHome(), test_ = await openTestHome(t);
   const project = await test_.createProject("Connector source", [builtinPluginUuid("feed")]), reference = project.reference;
   const runtime = await test_.host.withProject(reference, runtime => runtime);
-  const syncs: IntegrationBinding[] = [];
-  const registry = homeIntegrationRegistry(home, (_integration, binding): IntegrationProviderPort => ({
-    type: "github", async health() { return { ok: true, status: "connected", message: "ok" }; },
-    async sync() { syncs.push(binding); return { ok: true, mode: "live", items: [{ externalId: "n1", title: "Review requested", summary: "s" }], cursor: "c1" }; },
-  }));
+  const { syncs, registry, providerFor } = await recordingSource(home);
+  await startFixture(registry, createGithubIntegrationPlugin({ providerFor }), reference.project_id);
   const owned = new Set<string>(), registryActions = test_.host.actionRegistry(reference);
   const client = { ...test_.host.actionClient(reference), ...test_.host.syncActionClient(reference) };
   const ports = { db: runtime.store.db, appendEvent: (event: Parameters<typeof runtime.store.appendEvent>[0]) => runtime.store.appendEvent(event), eventCursor: (id: string) => runtime.store.eventCursor(id) };
   const platform = createPluginPlatform({ db: runtime.store.db, project_id: reference.project_id, actor_id: "fixture-person", actions: { registry: registryActions, client, project_id: reference.project_id }, home: null,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }),
-    sourcePullIntegrations: () => registry });
+    sourcePullIntegrations: async () => registry });
   stop = async () => {
     await platform.closeCoordination();
     for (const record of platform.runtime.list()) if (owned.has(record.plugin_id) && record.state === "running") await platform.runtime.stop(record.install_id);
@@ -623,6 +641,6 @@ test("RAC-2615-HOST the Host source port retains the actual registry provider fo
   assert.equal((await f.port.pull(f.target, f.request, f.run)).result.ok, true);
   assert.equal(f.retained.length, 1);
   f.retained[0]!();
-  await f.registry.disable(f.registry.integration("github")!.plugin_id);
+  f.registry.detach(f.registry.integration("github")!.plugin_id, f.target.project_id);
   assert.throws(f.retained[0]!, code("plugin.integration_unavailable"));
 });

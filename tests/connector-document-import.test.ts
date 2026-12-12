@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -11,6 +12,7 @@ import { importLocalArtifactDocument } from "../apps/local-host/dist/artifact-do
 
 test("document import reads only the selected account, preserves provenance and blocks revoked reads", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-document-account-"));
+  await startService(home, "notion");
   const db = openTestSqlite(":memory:");
   db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES('board');");
   createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);

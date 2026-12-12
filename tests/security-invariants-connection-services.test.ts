@@ -1,3 +1,5 @@
+import { openTestHome } from "./fixtures/test-home.js";
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -36,8 +38,8 @@ function manifest(service_id: string): PluginManifest {
   } as PluginManifest;
 }
 
-test("S-69 RAC-346 every Manifest-declared request service names exact https origins (or a tenant's domain), how each kind of connection writes its credential, and a refresh rule", async () => {
-  const registry = await homeIntegrationRegistry("s69-manifest-declarations");
+test("S-69 RAC-346 every Manifest-declared request service names exact https origins (or a tenant's domain), how each kind of connection writes its credential, and a refresh rule", async t => {
+  const registry = await homeIntegrationRegistry((await openTestHome(t)).home);
   const requestServices = registry.connectionServices()
     .map(entry => [entry.declaration.service_id, connectorRequestServiceFrom(entry.declaration)] as const)
     .filter((pair): pair is readonly [string, NonNullable<ReturnType<typeof connectorRequestServiceFrom>>] => pair[1] !== undefined);
@@ -70,7 +72,8 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins (app
   }
   // Feishu, Lark and WeChat exchange an app secret for their token first; Bitbucket and Adobe carry no direct request origins;
   // unknown services have no Manifest declaration. None may send through `services.connections` (refused as `service_unknown`).
-  const home = await mkdtemp(join(tmpdir(), "connection-services-refused-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const { home } = await openTestHome(t);
+  await homeIntegrationRegistry(home);
   const port = createPluginConnectionsPort(home);
   for (const refused of ["feishu", "lark", "wechat", "bitbucket", "adobe", "example-mail"]) {
     const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: `install-refused-${refused}`, slot_id: "account", service_id: refused };
@@ -213,6 +216,7 @@ const dispatch = (url: string): PluginConnectionDispatch =>
 
 async function bound(t: TestContext, service_id: string) {
   const home = await mkdtemp(join(tmpdir(), "connection-services-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, service_id);
   const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: `install-s71-${service_id}`, slot_id: "account", service_id };
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: service_id, displayName: service_id, token: BEARER_VALUE }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "account", serviceId: service_id, connectionId: connection.connection_id }));
@@ -279,7 +283,10 @@ const BOUND = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", slot_id: "acc
 
 /** A connection made the way the Host makes one (`activateConnectorConnection`), bound to the test slot. */
 async function made(t: TestContext, service_id: string, completion: Parameters<typeof activateConnectorConnection>[1], home?: string) {
-  home ??= await mkdtemp(join(tmpdir(), "connection-tenants-home-"));
+  if (!home) {
+    home = await mkdtemp(join(tmpdir(), "connection-tenants-home-"));
+    await startService(home, service_id);
+  }
   const dir = home;
   t.after(() => rm(dir, { recursive: true, force: true }));
   if (completion.kind === "oauth") {

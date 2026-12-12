@@ -1,3 +1,4 @@
+import { startFixture } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
@@ -6,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, IntegrationRegistry, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
@@ -68,7 +69,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
   const ports = { db: runtime.store.db, appendEvent: (event: Parameters<typeof runtime.store.appendEvent>[0]) => runtime.store.appendEvent(event), eventCursor: (id: string) => runtime.store.eventCursor(id) };
   const platform = createPluginPlatform({ db: runtime.store.db, project_id: reference.project_id, actor_id: "fixture-person", actions: { registry, client, project_id: reference.project_id }, home: null,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullFetch, sourcePullGit,
-    ...(integrations ? { sourcePullIntegrations: async () => integrations } : {}),
+    sourcePullIntegrations: async () => integrations ?? homeIntegrationRegistry(test.home),
     // With `permissionService`, the platform's services ask the Host's one permission service (batch 113 P3), its plugins counted enabled
     // beside the project's supervisors; without it, this platform answers from its installations' grants.
     ...(options.permissionService ? { servicePermits: servicePermission(() => host.permissions!.service, reference.project_id) } : {}) });
@@ -440,8 +441,10 @@ test("RAC-2507 a pure presentation rechecks the original consumer authority afte
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, source_presentations: ["deferred-display"] },
     async start() { return { async presentSource() { presentations++; entered.resolve(); await release.promise; return { home_url: "https://example.com/" }; } }; } });
-  await registry.enable(definition); t.after(() => registry.disable(definition.manifest.plugin_uuid));
-  const f = await fixture(t, registry), probe = await f.start("purecurrent", [FEED]); let current = true;
+  const f = await fixture(t, registry);
+  const runtime = await startFixture(registry, definition, f.reference.project_id);
+  t.after(() => runtime.stop(definition.manifest.plugin_uuid));
+  const probe = await f.start("purecurrent", [FEED]); let current = true;
   const pending = probe.in(services => services.sourcePull!.vocabulary!.presentation("deferred-display", {}), probe.query, [FEED],
     { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "read authority revoked"); } });
   const refused = assert.rejects(pending, { code: "actions.forbidden" });

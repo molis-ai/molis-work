@@ -3,6 +3,7 @@ import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
+import { buildRegistration } from './plugin-registry.js';
 import { directoryWordResolver, manifestWordResolver, registeredInstallationText } from './ui-text-provider.js';
 import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
@@ -488,31 +489,21 @@ export class PluginInstallService {
    * An installed code package's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
    * shown with that recovery code instead of its permissions.
    */
-  private assertPackageReadable(entry: InstalledPluginEntry): void {
-    if (!hasStoredPackage(entry.record) || !entry.manifest || declaresOnly(entry.manifest)) return;
-    this.ports.packages.load(entry.record.plugin_id, entry.record.package_digest);
-  }
-
-  private localeReaderFor(entry: InstalledPluginEntry) {
-    if (!hasStoredPackage(entry.record)) return registeredInstallationText(entry.record);
-    try {
-      return this.ports.packages.load(entry.record.plugin_id, entry.record.package_digest).packaged.localePacks ?? null;
-    } catch {
-      return null;
-    }
-  }
-
   private views(entries: InstalledPluginEntry[], locale?: string): PluginInstalledView[] {
     const targetLocale = locale ?? activeLocale();
     return installedPluginViews(entries.map(entry => {
+      const { record, manifest } = entry;
+      if (!hasStoredPackage(record)) return { ...entry, localePacks: registeredInstallationText(record),
+        iconDataUris: manifest && buildRegistration(manifest)?.iconDataUris };
       try {
-        this.assertPackageReadable(entry);
-        return entry;
+        const { localePacks, iconDataUris } = this.ports.packages.load(record.plugin_id, record.package_digest).packaged;
+        return { ...entry, localePacks, iconDataUris };
       } catch (error) {
+        if (!manifest || declaresOnly(manifest)) return entry;
         const code = (error as { code?: unknown } | null)?.code;
         return { ...entry, manifest: undefined, recoveryCode: typeof code === 'string' ? code : 'plugin.package_invalid' };
       }
-    }), this.ports.ledger, entry => manifestWordResolver(this.localeReaderFor(entry), targetLocale));
+    }), this.ports.ledger, entry => manifestWordResolver(entry.localePacks ?? null, targetLocale));
   }
 
   /** The personal space's plugins as the settings page shows them (「个人空间里的插件」): the same view as a project's. */

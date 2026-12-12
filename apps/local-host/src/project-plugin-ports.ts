@@ -25,7 +25,7 @@ import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { holdsInstalledEdition, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
-import { perPartitionPlugins } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, perPartitionPlugins } from "./partition-plugin-host.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
@@ -382,13 +382,18 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
   await ensureProjectPluginActions(source, reference);
   const entries = await source.host.withRuntime(reference, async runtime => {
     const installed = source.options.homeDirectory ? await installedPluginsOf(source, reference, runtime, true) : undefined;
-    // Why a package of this project is not running, when its plugin host knows; a plugin of the Host's build has none here.
+    const partition = source.options.homeDirectory ? existingPartitionPluginHost(source.options.homeDirectory) : undefined;
     // An uninstall whose clean-up did not finish stays listed, stopped, so the person can retry it with the same choice (BL-915).
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
     // A package is listed where it is installed (enabled in this partition, batch 109-3); the Home's row of one installed elsewhere is not this partition's.
     const here = installed ? new Set(installed.records().map(record => record.plugin_id)) : undefined;
     const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && hasStoredPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
-    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
+    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => {
+      const { record } = entry, id = record.plugin_id;
+      if (record.state !== "uninstalled" && installed?.switchedOffHere(id)) return { ...entry, record: { ...record, state: "disabled" as const } };
+      const failure = partition?.failure(id, projectId);
+      return { ...entry, recoveryCode: installed?.recoveryErrors.code(id) ?? (failure ? failure.code ?? "plugin.executor_failed" : undefined) };
+    });
   });
   return entries;
 }

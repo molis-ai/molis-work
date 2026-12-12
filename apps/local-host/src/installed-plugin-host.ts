@@ -405,6 +405,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       /** Restarts a running installed plugin in this partition (e.g. right after `supersedes` install consent is recorded so `services.predecessor` attaches). */
       reload: (pluginId: string) => reloading.reload(pluginId),
       /** The person's 「停用」 (`off`) or enable here was just recorded in the catalog: a restore here from now on reads it so. */
+      switchedOffHere: (pluginId: string) => switchedOff.has(pluginId),
       noteSwitchedOff(pluginId: string, off: boolean) {
         if (off) switchedOff.add(pluginId);
         else switchedOff.delete(pluginId);

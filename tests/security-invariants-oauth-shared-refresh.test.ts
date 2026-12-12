@@ -1,3 +1,4 @@
+import { startFixture, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -46,6 +47,7 @@ const target = { plugin_id: "04d154f0-1af9-4392-a239-105603ff44d5", install_id: 
 /** A Home with an Asana account authorized through the generic flow (access `old-access`, refresh `refresh-1`), bound to the plugin's slot. */
 async function connected(t: TestContext, expired = true) {
   const home = await mkdtemp(join(tmpdir(), "oauth-shared-refresh-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "asana");
   const started = await startApiOAuth(home, { serviceId: "asana", displayName: "Asana", clientId: "asana-app", clientSecret: "asana-secret", origin: ORIGIN });
   const state = new URL(started.authorization_url).searchParams.get("state")!;
   await completeApiOAuth(home, { origin: ORIGIN, state, code: "code-from-provider" }, (async (url: unknown) => String(url) === ASANA_TOKEN
@@ -369,9 +371,9 @@ test("RAC-1085 the declaring plugin disabled, or replaced by another plugin, whi
       const pending = port.request(target, call().dispatch);
       await sent;
       const refused = assert.rejects(pending, unavailable);
-      await registry.disable(owner.plugin_id);
+      registry.detach(owner.plugin_id);
       if (change === "another plugin") {
-        await registry.enable(alternateAsanaIntegration());
+        await startFixture(registry, alternateAsanaIntegration());
         assert.notEqual(registry.oauthOwner("asana")?.install_id, owner.install_id);
       }
       net.refreshes[0]!.release();
@@ -387,8 +389,8 @@ test("RAC-1085 a different plugin claims the same service, while the refresh is 
   const { home, stored, protocol } = await connected(t), net = network(t), port = createPluginConnectionsPort(home);
   const registry = await homeIntegrationRegistry(home), originalId = registry.oauthOwner("asana")!.plugin_id;
   const replacement = alternateAsanaIntegration();
-  await registry.disable(originalId);
-  await registry.enable({ ...replacement, manifest: { ...replacement.manifest, plugin_uuid: originalId } });
+  registry.detach(originalId);
+  await startFixture(registry, { ...replacement, manifest: { ...replacement.manifest, plugin_uuid: originalId } });
   const owner = registry.oauthOwner("asana")!;
   const before = { stored: stored(), protocol: protocol() };
   try {
@@ -396,9 +398,9 @@ test("RAC-1085 a different plugin claims the same service, while the refresh is 
     const pending = port.request(target, call().dispatch);
     await sent;
     const refused = assert.rejects(pending, unavailable);
-    await registry.disable(owner.plugin_id);
+    registry.detach(owner.plugin_id);
     // A different UUID offering the same method cannot finish a refresh started for the previous owner.
-    await registry.enable(replacement);
+    await startFixture(registry, replacement);
     const reinstalled = registry.oauthOwner("asana")!;
     assert.equal(reinstalled.plugin_id, replacement.manifest.plugin_uuid);
     assert.deepEqual(reinstalled.method, owner.method);
@@ -464,13 +466,13 @@ test("RAC-1088 while the declaring plugin is disabled an OAuth connection sends 
   for (const expired of [true, false]) await t.test(expired ? "expired access token" : "usable access token", async t => {
     const { home, id, stored, state } = await connected(t, expired), net = network(t), port = createPluginConnectionsPort(home);
     const registry = await homeIntegrationRegistry(home), owner = registry.oauthOwner("asana")!, before = stored();
-    await registry.disable(owner.plugin_id);
+    registry.detach(owner.plugin_id);
     await assert.rejects(port.request(target, call().dispatch), unavailable);
     await assert.rejects(readConnectorAccount(home, id, connectorControl()), /方法不可用/u);
     assert.deepEqual([net.refreshes.length, net.reads.length], [0, 0]);
     assert.deepEqual(stored(), before);
     assert.equal(state(), "connected", "a disabled plugin is no refusal of the account: nothing is marked");
-    await registry.enable(createCatalogIntegrationPlugin({ connectorId: "asana", providerFor: () => { throw new Error("the test reads no integration records"); } }));
+    await startFixture(registry, createCatalogIntegrationPlugin({ connectorId: "asana", providerFor: () => { throw new Error("the test reads no integration records"); } }));
     assert.equal(registry.oauthOwner("asana")?.install_id, owner.install_id, "enabled again as the same install");
     const sent = net.next(), answered = port.request(target, call().dispatch);
     if (expired) { await sent; net.refreshes[0]!.release(); }

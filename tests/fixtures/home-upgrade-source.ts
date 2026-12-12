@@ -51,10 +51,9 @@ export function integrationPackage(publisher = packageAuthor(), options: { plugi
       ...options.connectionsUse ? [{ permission: "connections:use", reason: "通过本人选的账号读取来源" }] : []],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     // A signed code package runs in each partition it is installed in (batch 109-3): it declares no runtime scope.
-    // A service of the platform's request table takes the table's origins; any other declares its own.
     connection_services: [{ service_id: serviceId, title: options.title ?? "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",
       auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "Feed 拉取", fulfillment: "live" }],
-      ...(options.tenant ? { tenant: options.tenant } : serviceId === "github" ? {} : { origins: options.origins ?? ORIGINS }) }],
+      ...(options.tenant ? { tenant: options.tenant } : options.origins?.length === 0 ? {} : { origins: options.origins ?? ORIGINS }) }],
     integrations: [{ integration_id: options.integrationId ?? serviceId, kind: "source", service_id: serviceId }],
   };
   const payload = payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: options.code ?? integrationCode(manifest) });

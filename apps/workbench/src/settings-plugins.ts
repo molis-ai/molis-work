@@ -108,14 +108,20 @@ return row(readText(words.name), said, words.meaning ? readText(words.meaning, {
 }));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
 row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: [...new Set(item.permissions.map(permissionName))].join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
+const serviceOnly = (plugin) => plugin.manifest_available && plugin.has_views === false;
+const serviceStatus = (plugin) => plugin.recovery_error || plugin.state === "crashed" || plugin.state === "quarantined"
+  ? "workbench.unavailable-plugin-stage.failed-start" : plugin.state === "disabled" ? STATE.disabled : null;
 const draw = (target, empty, plugins, render) => {
 const rows = [], services = [];
-for (const plugin of plugins) (plugin.manifest_available && !plugin.has_views ? services : rows).push(render(plugin));
+for (const plugin of plugins) {
+if (serviceOnly(plugin)) services.push(plugin); else rows.push(render(plugin));
+}
 if (services.length) {
 const item = el("li"), group = el("details", "settings-advanced"), summary = el("summary");
-summary.append(el("strong", "", readText("workbench.settings-plugins.services-and-actions")));
+services.sort((a, b) => Number(!!serviceStatus(b)) - Number(!!serviceStatus(a)) || a.name.localeCompare(b.name, document.documentElement.lang));
+summary.append(el("strong", "", readText("workbench.settings-plugins.services-and-actions", { count: services.length })));
 const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
-const list = el("ul", "plugin-trust-list"); list.append(...services);
+const list = el("ul", "plugin-trust-list"); list.append(...services.map(render));
 group.open = Boolean(target.querySelector("details[open] > .plugin-trust-list") || list.querySelector("details[open]"));
 group.append(summary, list); item.append(group); rows.push(item);
 }
@@ -200,16 +206,26 @@ const artifactReads = (types) => types?.length ? el("p", "settings-muted", readT
 })) : document.createDocumentFragment();
 const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
-const status = el("span");
+const compact = serviceOnly(plugin), status = el("span", compact ? "settings-muted" : "");
+const state = serviceStatus(plugin);
 status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.package-install-card.installed-from-package" : "workbench.package-install-card.ships-with-molis-work"), " · ");
-status.append(pluginWord(el("span"), STATE[plugin.state] || plugin.state));
-copy.append(el("strong", "", plugin.name), status);
+status.append(pluginWord(el("span"), STATE[plugin.state] || state));
+if (compact) {
+copy.classList.add("plugin-trust-service");
+if (plugin.mark_uri) {
+const mark = el("span", "settings-connector-mark"), image = el("img");
+image.alt = ""; image.src = plugin.mark_uri; mark.append(image); copy.append(mark);
+}
+}
+copy.append(el("strong", "", plugin.name));
+if (!compact) copy.append(status); else if (state) copy.append(pluginWord(el("span"), state));
 copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
 summary.setAttribute("aria-label", readText("workbench.settings-plugins.plugin-details", { plugin: plugin.name }));
 summary.setAttribute("aria-describedby", copy.id);
 summary.append(copy); const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
 if (plugin.install_id === focusedInstall) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
 const body = el("div", "plugin-trust-body");
+if (compact) body.append(status);
 body.append(el("span", "settings-muted", plugin.plugin_id));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
@@ -247,10 +263,11 @@ const revision = ++loading;
 const data = await api("/overview");
 const homeData = (await homeApi("list")).plugins;
 if (revision !== loading) return;
-current = data.plugins; personal = homeData;
+current = data.plugins;
+personal = homeData.filter(home => !current.some(plugin => plugin.plugin_id === home.plugin_id && serviceOnly(plugin)));
 draw($("list"), readText("workbench.settings-plugins.no-plugins-installed-project"), data.plugins, (plugin) => {
 const item = installed(plugin);
-// A plugin that also runs in the personal space is listed in both groups (F-20): say why on the project's row.
+// Explain the separate content of a plugin listed in both spaces.
 if (personal.some((home) => home.plugin_id === plugin.plugin_id)) item.querySelector(".setting-copy")?.append(el("span", "settings-muted", readText("workbench.settings-plugins.also-personal-space-project-s-content-here")));
 return item;
 });

@@ -1,3 +1,4 @@
+import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -115,6 +116,7 @@ test("RAC-1080 the method option of every declared service is the one the platfo
 });
 for (const mode of ["direct", "broker"] as const) for (const c of contracts) test(`${mode}: ${c.id} exchange → stable account → persisted token → refresh`, async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-contract-"));
+  const host = oauthHost(home);
   const origin = "http://127.0.0.1:19478";
   const base = "https://auth.molis.test";
   // A client the person registered keeps the service's registered alias; the generic callback is the platform's own.
@@ -183,12 +185,13 @@ for (const mode of ["direct", "broker"] as const) for (const c of contracts) tes
     } else { assert.equal(secrets.get("oauth"), null); await assert.rejects(resolveApiOAuthToken(home, start.connection_id, connectorControl(), true, transport), /重新授权/); }
   } finally {
     keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; });
-    rmSync(home, { recursive: true, force: true });
+    await host.close(); rmSync(home, { recursive: true, force: true });
   }
 });
 
 test("Sentry reauthorization rejects a different user in the same organization and preserves the original token", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-sentry-")), origin = "http://127.0.0.1:19478";
+  const host = oauthHost(home);
   let user: string | undefined = "original";
   const transport = (async input => {
     if (String(input) === "https://sentry.io/oauth/token/") return Response.json({ access_token: `access-${user}`, ...(user ? { user: { id: user } } : {}) });
@@ -209,12 +212,13 @@ test("Sentry reauthorization rejects a different user in the same organization a
     const missing = await startApiOAuth(home, args);
     await assert.rejects(complete(missing.authorization_url), /oauth_user_id/);
     assert.equal(connectorProtocolSecrets(home, missing.connection_id).get("access"), null);
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
 for (const serviceId of ["outlook", "dropbox", "gitlab", "airtable", "x", "cloudflare", "huggingface"]) test(`public PKCE client: ${serviceId} never requires or sends a client secret`, async () => {
   const c = contracts.find(row => row.id === serviceId)!;
   const home = mkdtempSync(join(tmpdir(), "molis-public-client-")), origin = "http://127.0.0.1:19478";
+  const host = oauthHost(home);
   try {
     const start = await startApiOAuth(home, { serviceId, displayName: "Public", clientId: "molis-public", origin, settings: serviceId === "cloudflare" ? { api_scopes: "zone.read", client_auth: "none" } : undefined });
     await completeApiOAuth(home, { origin, state: new URL(start.authorization_url).searchParams.get("state")!, code: "code" }, (async (input, init) => {
@@ -227,5 +231,5 @@ for (const serviceId of ["outlook", "dropbox", "gitlab", "airtable", "x", "cloud
       assert.equal(String(input), c.identity); return Response.json(c.profile);
     }) as typeof fetch);
     assert.equal(await resolveApiOAuthToken(home, start.connection_id, connectorControl()), "public-access");
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 });

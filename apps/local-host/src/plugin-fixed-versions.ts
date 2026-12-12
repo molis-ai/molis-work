@@ -112,7 +112,11 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
           sha256, size: bytes.byteLength, fixed_at: new Date().toISOString(), fixed_by: caller.audit_actor_id ?? caller.actor_id, withdrawn_at: null };
         writer.insert(version);
         return { version, created: true };
-      }));
+      })).catch((error: unknown) => {
+        // Nothing records these bytes: they go at once. A process that stops here leaves them for the project's deletion.
+        try { blobs.release(owner, [versionUuid]); } catch { /* the write's own failure is what the caller needs to see */ }
+        throw error;
+      });
       if (!outcome.created) { blobs.release(owner, [versionUuid]); return { version: outcome.version, ref: assetRefOf(owner, outcome.version), created: false }; }
       const ref = assetRefOf(owner, outcome.version);
       try { ports.registered?.(partition, ref, outcome.version); } catch { /* the 成果库 picks it up when it next rebuilds */ }

@@ -1,6 +1,7 @@
 import { PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ActionDefinition } from "../platform/actions.js";
+import { defineSubjectContextAction } from "../platform/action-subjects.js";
 import type { FileContent } from "../platform/file-sources.js";
 import type { PushPublishInput, PushPublishResult, PushReference, PushReferenceVersion, PushTarget } from "../platform/push-publication.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
@@ -182,6 +183,8 @@ export const placementAttachActions = {
     output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, attached_key: { type: ["string", "null"] } }) } } as ActionDefinition<PlacementCreateRequest, PlacementConvertResponse & { attached_key: string | null }>,
 };
 
+/** A reference as an object of its project: what a Goal, a discussion or the mainline relates to, whichever version it points at now. */
+export const PUSH_REFERENCE_KIND = "push_reference";
 /** One reference in a project, and the version of it meant (the one it points at when none is named). */
 export interface PublishedItemInput { project_id: string; reference_id: string; version_uuid?: string; request_id?: string }
 const uuidText = { type: "string", minLength: 1, maxLength: 60 };
@@ -209,6 +212,7 @@ export const publishingActions = {
   reference: { capability_id: "placement.references.get", operation: "query", action: { ...read,
     title: "一条引用的各版", description: "读取项目里一条引用以及发布给这个项目的各个版本；不读取正文。",
     input_schema: object({ project_id: projectRef, reference_id: uuidText }), output_schema: object({ reference: referenceView, versions: { type: "array", items: referenceVersion } }) } } as ActionDefinition<PublishedItemInput, { reference: PushReference; versions: PushReferenceVersion[] }>,
+  subject: defineSubjectContextAction("placement.references.subject", PUSH_REFERENCE_KIND, "发布给项目的内容", [PLACEMENT_READ_PERMISSION]),
   open: { capability_id: "placement.references.open", operation: "query", action: { ...read,
     title: "打开发布的一版", description: "只读打开发布给这个项目的一版正文；不给版本时打开引用现在指向的那一版。没有发布给这个项目或已撤回时拒绝。",
     input_schema: object({ project_id: projectRef, reference_id: uuidText, version_uuid: uuidText }, ["project_id", "reference_id"]),

@@ -1,10 +1,11 @@
-import { ActionError, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionExecutionContext, type ActionHandlerBinding, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { publishingActions, type PublishedItemInput } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PublishingService, publishingErrors, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { openAssetBlob } from "./asset-reader.js";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
@@ -87,6 +88,10 @@ export function publishingHandlers(service: () => PublishingService): ActionHand
     { ...publishingActions.withdraw, handle: (caller, input) => service().withdraw(caller, (input as { version_uuid: string }).version_uuid) },
     { ...publishingActions.references, handle: (caller, input) => ({ references: service().references(ownProject(caller, (input as { project_id: string }).project_id)) }) },
     { ...publishingActions.reference, handle: (caller, input) => { const at = item(caller, input); return service().reference(at.project_id, at.reference_id); } },
+    { ...publishingActions.subject, handle: async (caller, input) => {
+      const request = input as SubjectContextRequest;
+      return subjectContextPage(await service().subject(caller, caller.project_id!, request.subject_id), request, caller);
+    } },
     { ...publishingActions.open, handle: (caller, input) => { const at = item(caller, input); return service().open(caller, at.project_id, at.reference_id, at.version_uuid); } },
     { ...publishingActions.choose, handle: async (caller, input) => {
       const at = item(caller, input);

@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, publishingActions, PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME, AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PACKAGE_NOTE_KIND, packageNotePermissions, packageNotes, publishingBundle } from "./fixtures/code-package-publishing.js";
@@ -17,7 +18,7 @@ const body = (text: string) => ({ type: "doc" as const, content: [{ type: "parag
 
 async function fixture(t: test.TestContext) {
   const { home, host, createProject } = await openTestHome(t);
-  const a = (await createProject("Project A", [PAGES_PLUGIN_ID])).reference, b = (await createProject("Project B", [])).reference;
+  const a = (await createProject("Project A", [PAGES_PLUGIN_ID])).reference, b = (await createProject("Project B", [GOALS_PLUGIN_ID])).reference;
   const space = await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
     const personal = await catalog.ensurePersonalSpace();
     catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: PAGES_PLUGIN_ID, actor_id: LOCAL_PERSON_ACTOR_ID });
@@ -143,4 +144,27 @@ test("what the Assistant publishes is told to the person, with the project by na
   for (let wait = 0; wait < 50 && !told().length; wait += 1) await new Promise(resolve => setTimeout(resolve, 20));
   const [notice] = told();
   assert.deepEqual(notice!.text, { owner: "workbench", key: "workbench.assistant-notice.published", args: [{ name: "title", kind: "text", text: "方案" }, { name: "project", kind: "text", text: "Project A" }] });
+});
+
+test("a Goal related to a reference keeps it when the reference moves to a new version, and reads the version it points at", async t => {
+  const { b: project, me, host, subject, edit } = await fixture(t), send = () => me.invoke(publishingActions.publish, { subject, to_partition_ids: [project.project_id], enable_plugin: true });
+  const base: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
+  const permissions = [...new Set((await host.inspectActions(base, project)).flatMap(view => view.action.permissions))];
+  const goals = bindActionClient(host.actionClient(project), () => ({ ...base, permissions }));
+  const { goal } = await goals.invoke(goalsActions.create, { title: "写完方案", outcome: "方案定稿", idempotency_key: "goal-1" });
+  const first = await send(), reference_id = first.targets[0]!.reference_id!;
+  const object = { kind: PUSH_REFERENCE_KIND, id: reference_id, project_id: project.project_id }, target = { kind: "goal", id: goal.goal_id };
+  await goals.invoke(placementAttachActions.attach, { object, project_id: project.project_id, target });
+  const related = async () => (await goals.invoke(goalsActions.attachList, { subject: { kind: object.kind, id: object.id } })).targets;
+  assert.deepEqual(await related(), [target]);
+  await edit("第二版正文");
+  const second = await send();
+  await me.invoke(publishingActions.choose, { project_id: project.project_id, reference_id, version_uuid: second.publication.version.asset_uuid });
+  assert.deepEqual(await related(), [target]);
+  const read = await goals.invoke(publishingActions.subject, { subject_id: reference_id });
+  assert.match(read.content, /第二版正文/u);
+  await me.invoke(publishingActions.withdraw, { version_uuid: second.publication.version.asset_uuid });
+  const gone = await goals.invoke(publishingActions.subject, { subject_id: reference_id });
+  assert.deepEqual([gone.title, gone.content], ["方案", ""], "withdrawn, only what it was called remains");
+  assert.deepEqual(await related(), [target]);
 });

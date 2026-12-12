@@ -1,9 +1,9 @@
-import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext, type ActionSubjectContext, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssetRef } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isDirectHuman, type AssetPublishingGrants } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PlacedObject, PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
+import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import type { PlacementScope } from "./index.js";
 import { publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
 
@@ -159,8 +159,17 @@ export class PublishingService {
     const artifact = versionRecord(reference, version);
     if (owner) return { reference, version, generic: false, file: await owner.client.invoke(this.during(owner.caller, caller), owner.action, { artifact }) as FileContent };
     const bytes = await this.ports.content(caller, version.version.asset_uuid), { title, media_type = "application/octet-stream" } = version.version.snapshot;
-    return { reference, version, generic: true, file: fileContentOf({ subject: { kind: "push_reference", id: referenceId }, revision: version.version.asset_uuid, title, media_type,
+    return { reference, version, generic: true, file: fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
       ...(/^text\/|[/+]json$/u.test(media_type) ? { text: new TextDecoder().decode(bytes) } : { bytes }) }) };
+  }
+
+  /** A reference read as an object of its project: the text of the version it points at now, or only its title once that was withdrawn. */
+  async subject(caller: ActionExecutionContext, partitionId: string, referenceId: string): Promise<Pick<ActionSubjectContext, "subject" | "revision" | "title" | "content">> {
+    const { reference } = this.reference(partitionId, referenceId), { version, state } = reference;
+    const said = { subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: `${version.asset_uuid}:${state}`, title: version.snapshot.title };
+    if (state === "withdrawn") return { ...said, content: "" };
+    const { file } = await this.open(caller, partitionId, referenceId);
+    return { ...said, content: file.encoding === "utf8" ? file.data : "" };
   }
 
   /** The project's own object made from a version; from here on the two have nothing to do with each other. The same request makes one. */

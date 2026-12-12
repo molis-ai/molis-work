@@ -1,3 +1,4 @@
+import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { ASSIGNMENT, HAND_BACK_TRIGGER, PARKED_ANSWER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { CONTINUATION_RESUME } from "@molis-ai/molis-work-service-agent-host";
@@ -365,8 +366,8 @@ export class AssistantDispatch {
         const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
         const directives = [...ready.instructions ?? []];
         if (event) directives.push({ wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER }[event.source]);
-        const task = event ? fencedMaterials(event, "EVENT_" + randomUUID()) : text;
-        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
+        const task = intent?.reask ? QUESTION_REASK.task : event ? fencedMaterials(event, "EVENT_" + randomUUID()) : text;
+        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}),
             round_instructions: directives,

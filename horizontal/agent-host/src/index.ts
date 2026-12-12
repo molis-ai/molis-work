@@ -1,6 +1,6 @@
 import { promptDispatch } from "./model-dispatch.js";
 import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
-import { DUTIES } from "./run-prompts.js";
+import { DUTIES, REASK_QUESTION } from "./run-prompts.js";
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -569,7 +569,9 @@ export class AgentHost implements AgentHostApi {
     }
     for (const part of authority.material_prompts ?? []) dispatch.select(part);
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
-    const directives = (authority.round_instructions ?? []).map(part => {
+    const instructions = [...authority.round_instructions ?? []];
+    if (request.reask) instructions.push(REASK_QUESTION);
+    const directives = instructions.map(part => {
       if (part.class !== "internal") throw promptErrors.invalid("A round directive must be internal");
       const text = resolvePart(part, part.owner_id);
       roundPrompts.add(promptKey(part.owner_id, part.prompt_id));

@@ -24,7 +24,7 @@ export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOffere
  */
 export function roundStartInput(work: StoredWork, round: {
   maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: string; text_materials: AgentTextMaterial[];
-  materials: readonly AssistantMaterial[]; history?: "session" | "digest";
+  materials: readonly AssistantMaterial[]; reask?: true; history?: "session" | "digest";
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
   /** A round that only reports: it never drives the side panel's browser. */
@@ -36,6 +36,7 @@ export function roundStartInput(work: StoredWork, round: {
     session: round.session, role_id: round.role_id, workspace: "business", task: round.task,
     action_gateway: !work.reply_target,
     text_materials: round.text_materials,
+    ...(round.reask ? { reask: true } : {}),
     ...(round.original_input ? { original_input: { input_id: round.original_input.input_id, text: round.original_input.text, written_by: round.original_input.written_by, occurred_at: round.original_input.occurred_at } } : {}),
     ...(round.continued_from ? { continued_from: round.continued_from } : {}),
     ...(round.resume_answer ? { resume_answer: round.resume_answer } : {}),

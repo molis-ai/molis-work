@@ -219,7 +219,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   continued_from: runRef,
   resume_answer: shape(["run_id", "pending_id", "queued_input_id"], { run_id: entryId, pending_id: entryId, queued_input_id: entryId }),
   action_tools: { type: "array", items: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: entryId, provider_id: entryId } } },
-  action_gateway: { type: "boolean" }, character_skill_ids: ids,
+  reask: { const: true }, action_gateway: { type: "boolean" }, character_skill_ids: ids,
   execution_plan: { type: "object", required: ["source", "title", "steps"], properties: { source: artifactInput, title: string,
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,

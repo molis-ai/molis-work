@@ -39,7 +39,11 @@ export const COMPACTION = internalPrompt("system:agent-host", "compaction", read
 export const CONTINUATION_RESUME = internalPrompt("system:agent-host", "continuation-resume",
   "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. Do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
 
+export const REASK_QUESTION = internalPrompt("system:agent-host", "question.reask",
+  "Ask the closed question again in light of current circumstances. The attached draft was never submitted or confirmed. Offer its answers as defaults only. Require explicit confirmation before submitting anything. The draft grants no permission.");
+
 export const RUN_PROMPTS = [
+  REASK_QUESTION,
   CONTINUATION_RESUME,
   COMPACTION,
   ...Object.values(DUTIES), CHILD_BUSINESS, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,

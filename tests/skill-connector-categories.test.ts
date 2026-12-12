@@ -1,15 +1,19 @@
+import { DatabaseSync } from "node:sqlite";
+import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { AssistantStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { assistantWorkConnections, workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
+import { connectorRecordActions } from "../apps/local-host/dist/connectors/actions.js";
 
 /**
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7; ASC-38～40). The services
@@ -22,7 +26,7 @@ const BODY = "# 周报\n\n从 ~~project tracker 读这周关掉的事项，整�
 test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder becomes the account, several are asked once, and a same-kind swap keeps it working", { timeout: 120_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    await h.install(contentBundle(packageAuthor(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] }));
+    await h.install(contentBundle(packageAuthor(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, resources: { "references/example.md": "A standalone example" }, connector_categories: ["project-tracker"] }] }));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const list = async () => (await h.client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills
       .find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID && row.ref.skill_id === "weekly-review")!;
@@ -53,6 +57,33 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
 
     // ASC-39: two accounts of the kind: the candidates, and the model asks once and keeps one for this work.
     const jira = withConnectorConnections(h.home, store => store.createToken({ serviceId: "jira", displayName: "Jira", token: "fixture-jira-token" }).connection_id);
+    // A model can read the declared reference first, without reading the body.
+    // A failed read must never claim an account category. Once read, the work must ask once.
+    const db = new DatabaseSync(":memory:");
+    try {
+      const store = new AssistantStore(db);
+      const work = store.create({ actor_id: person.actor_id, title: "Only a reference", scope: h.reference.project_id, project_ref: h.reference, origin: null });
+      const act = assistantWorkConnections(h.home, store, work, undefined);
+      const resource = { provider_id: SKILLS_PROVIDER_ID, ...action(skillCatalogActions.readResource) };
+      const readFile = (path: string) => {
+        const input = { ref: skill.ref, path };
+        return act(resource, input, () => h.client.invoke(person, resource, input));
+      };
+      const account = { provider_id: CONNECTOR_PROVIDER_ID, ...action(connectorRecordActions.read) };
+      const reached: string[] = [];
+      const open = (connection_id: string) => act(account, { connection_id, connector_category: "project-tracker" },
+        async () => { reached.push(connection_id); return connection_id; });
+      const path = (await list()).resources[0]!.path;
+      await assert.rejects(readFile(path.replace("example.md", "absent.md")), { code: "skills.resource_undeclared" });
+      assert.equal(await open(linear), linear);
+      assert.equal((await readFile(path) as { content: string }).content, "A standalone example");
+      await assert.rejects(open(linear), { code: "assistant.action_revoked", message: /account_choice_required/ });
+      store.setSetting(person.actor_id, workConnectionsKey(work.work_id), JSON.stringify({ "project-tracker": jira }));
+      await assert.rejects(open(linear), { code: "assistant.action_revoked", message: /account_already_selected/ });
+      assert.equal(await open(jira), jira);
+      assert.deepEqual(reached, [linear, jira]);
+    } finally { db.close(); }
+
     const choices = [{ connection_id: linear, label: "Linear" }, { connection_id: jira, label: "Jira" }]
       .sort((a, b) => a.connection_id.localeCompare(b.connection_id));
     for (const locale of ["zh", "en", "ja"]) {

@@ -52,7 +52,8 @@ function reply(text = "好的。"): Response {
 }
 
 /** Parse all listed method rows out of a raw Anthropic model request JSON body. */
-function methodsMaterial(raw: string): { text: string; rows: Array<Record<string, unknown>> } {
+function methodsMaterial(raw: string) {
+  const selected = new Map<string, string>();
   const parsed = JSON.parse(raw) as { messages?: Array<{ role?: string; content?: unknown }> };
   const texts: string[] = [], rows: Array<Record<string, unknown>> = [];
   for (const message of parsed.messages ?? []) {
@@ -63,13 +64,14 @@ function methodsMaterial(raw: string): { text: string; rows: Array<Record<string
     const split = data.text?.indexOf("\n\n") ?? -1;
     if (split < 0) continue;
     const meta = JSON.parse(data.text!.slice(0, split)) as { material_id?: string };
+    if (meta.material_id?.startsWith("material-")) selected.set(meta.material_id, data.text!.slice(split + 2));
     if (meta.material_id !== "methods" && !meta.material_id?.startsWith("methods.")) continue;
     const body = data.text!.slice(split + 2);
     texts.push(body);
     const jsonLine = body.split("\n").at(-1) ?? "[]";
     rows.push(...(JSON.parse(jsonLine) as Array<Record<string, unknown>>));
   }
-  return { text: texts.join("\n"), rows };
+  return { text: texts.join("\n"), rows, selected };
 }
 
 const PAGES_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
@@ -134,6 +136,12 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     const first = requests.at(-1)!;
     assert.ok(first.includes("material-method-1") && first.includes("explicitly chose"), "the chosen method reaches the model as the person's choice");
     assert.ok(first.includes("先读 references/template.md"), "with its body from the catalog");
+    const firstMethods = methodsMaterial(first);
+    const named = firstMethods.rows.find(row => row.selected && row.name === skill.name);
+    assert.equal(named?.material_id, "material-method-1");
+    const selected = firstMethods.selected.get("material-method-1")!;
+    assert.deepEqual(JSON.parse(selected.split("\n\n")[0]!).ref, skill.ref, "the resource row, bindings and unchanged body refer to the same installation");
+    assert.ok(selected.slice(selected.indexOf("\n\n") + 2).includes("先读 references/template.md"));
     const round = (await service.read(sent.work.work_id)).rounds[0]!;
     assert.deepEqual(round.materials.map(item => { const method = (item as AssistantMaterial).method; return [item.kind, method?.kind === "skill" && method.ref]; }), [["method", skill.ref]]);
     // SKL-11, SKL-01: the round's own record says which Skills it used and who chose each; the person's is 「named」.

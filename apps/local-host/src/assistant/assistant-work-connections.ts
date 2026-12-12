@@ -24,7 +24,8 @@ export function readWorkSkills<T>(store: Choices, work: StoredWork, categories: 
 export function assistantWorkConnections(home: string, store: Choices, work: StoredWork, named: ReadonlySet<string> | undefined) {
   const categories = new Set(named);
   return async (action: ActionReference, input: unknown, invoke: () => Promise<unknown>): Promise<unknown> => {
-    if (action.provider_id === SKILLS_PROVIDER_ID && action.capability_id === skillCatalogActions.readBodies.capability_id)
+    if (action.provider_id === SKILLS_PROVIDER_ID && (action.capability_id === skillCatalogActions.readBodies.capability_id
+      || action.capability_id === skillCatalogActions.readResource.capability_id))
       return readWorkSkills(store, work, categories, invoke);
     if (action.provider_id === CONNECTOR_PROVIDER_ID && action.capability_id === connectorRecordActions.read.capability_id
       && input && typeof input === "object" && "connection_id" in input) {

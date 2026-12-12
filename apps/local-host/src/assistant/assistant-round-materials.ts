@@ -228,7 +228,8 @@ export class AssistantRoundMaterials {
       // A manual Skill nobody chose is not listed (the catalog refuses it unnamed); only an auto one is readable by this round.
       // Each catalog row gets a short handle. The Host/Gateway resolves it to the SkillSelection frozen for this round.
       const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
-      const chosen = new Set(materials.flatMap(item => item.kind === "method" && item.method ? [methodKey(item.method)] : []));
+      const chosen = new Map(materials.flatMap(item => item.kind === "method" && item.method
+        ? [[methodKey(item.method), `material-${item.material_id}`] as const] : []));
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
       const methodsHeader = JSON.stringify({
@@ -246,7 +247,7 @@ export class AssistantRoundMaterials {
       };
       let needsBindings = Boolean(bindings);
       for (const method of methods) {
-        const named = chosen.has(methodKey(method));
+        const named = chosen.get(methodKey(method));
         if (named ? method.kind !== "skill" || !method.skill.resources.length
           : method.kind === "skill" && (!autoSkills || method.skill.state !== "auto")) continue;
         let row: object;
@@ -257,7 +258,7 @@ export class AssistantRoundMaterials {
           entryHandle = [handle, structuredClone(method.skill.ref)];
           needsBindings ||= Boolean(choice.resources || method.skill.connector_categories.length);
           row = { kind: "skill", handle, ...choice, provider_id: method.skill.pack.plugin_id,
-            ...(named ? { selected: true } : {}) };
+            ...(named ? { selected: true, material_id: named } : {}) };
         } else {
           row = { kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary };
         }

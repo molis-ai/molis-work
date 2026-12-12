@@ -257,7 +257,7 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [SRV-7-B](batches/srv-7.md#srv-7-item-2) | 成员可随时收回团队记忆发布（对齐决定 70 `D-45`）、懒加载管理页、三类交接与评测验收 | C2 | 是 | A、B、D、G |
 | [SRV-8-B](batches/srv-8.md#srv-8-item-2) | 本机端到端加密增量定时在线备份与恢复（`REL-5` 后 Day-1 并行，`home-backup.ts` 单链末棒） | G | 是 | D、F |
 | [SRV-8-C](batches/srv-8.md#srv-8-item-3) | 默认关闭、开启前透明预览的可选崩溃上报（`REL-5` 后 Day-1 并行） | G | 是 | F |
-| [REL-3-A](batches/rel-3.md#rel-3-item-1) | 本机脱敏日志轮转、Node／Rust 崩溃恢复与透明预览诊断包（早启动 post-`70-1`+`113-6`） | F | 是 | C1 |
+| [REL-3-A](batches/rel-3.md#rel-3-item-1) | 本机脱敏日志轮转、Node／Rust 崩溃恢复与透明预览诊断包（`113-6` 后可提前启动） | F | 是 | C1 |
 | [REL-3-B](batches/rel-3.md#rel-3-item-2) | 消费 `W0-A` `DiagnosticLogger` 窄口补记关键 `catch`（`BL-812`，Boy Scout／post-`76` 安静窗口） | C1 | 是 | A、B、C2、C3 |
 | [REL-4-A](batches/rel-4.md#rel-4-item-1) | 基于 Clean v1 起点的合同过渡 U5 与门禁切换（post-`90`） | C1 | 是 | A、E |
 | [REL-4-B](batches/rel-4.md#rel-4-item-2) | 秒级库级副本演练 U6 与回退衔接（`home-backup.ts` 单链紧接 `73-B` 早启动） | F | 是 | — |

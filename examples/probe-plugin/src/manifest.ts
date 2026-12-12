@@ -1,34 +1,56 @@
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_WRITE } from "./actions.js";
-import { probeMethods } from "./methods.js";
+import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_SUBJECT_KIND, PROBE_WRITE, probeActions, settings } from "./actions.js";
+import { probeMethods, probePrompt } from "./methods.js";
 
 export const PROBE_PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
-/** The plugin's key inside a project. */
-export const PROBE_PROJECT_PLUGIN_ID = "probe";
+export const PAGE = PROBE_PLUGIN_ID + ".notes";
+export const CREATED = { event_type_id: PROBE_PLUGIN_ID + ".created", type_version: 1 };
+export const NOTE_TYPE = { artifact_type_id: "26793f64-d1a0-409f-b944-899415a9fc08", schema_version: 1 };
+export const attention = { subjects: [{ type: PROBE_SUBJECT_KIND, object_kind: PROBE_SUBJECT_KIND, reasons: [{ id: "shared" }] }] };
 
-/**
- * The probe's whole surface is declarations the platform reads (W4-01): one route, an undoable command, a search source, a file
- * source, a kept background job and one method. It has no page of its own and names no other plugin.
- */
 export const probeManifest: PluginManifest = {
   plugin_uuid: PROBE_PLUGIN_ID,
   name: "Probe",
-  summary: "只为测试平台的生命周期：记下几条笔记，可搜索、可在侧栏文件里看到、可撤销。",
+  name_text: { key: "probe.name" },
+  summary: "在项目里记下、搜索和分享笔记。",
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  market: { category: "write" },
   permissions: [
-    { permission: "storage:private", reason: "保存探针的笔记" },
-    { permission: PROBE_READ, reason: "读取探针的笔记" },
-    { permission: PROBE_WRITE, reason: "记下或删掉探针的笔记" },
+    { permission: "storage:private", reason: "保存笔记和设置" },
+    { permission: PROBE_READ, reason: "读取笔记" },
+    { permission: PROBE_WRITE, reason: "记下或删掉笔记" },
+    { permission: "artifact:read", reason: "预览笔记" },
+    { permission: "artifact:write", reason: "固定一版笔记" },
+    { permission: "attention:write", reason: "标记分享的笔记" },
+    { permission: "notifications:write", reason: "通知你查看笔记" },
   ],
   capabilities: { provides: [] },
-  actions: PROBE_ACTIONS,
-  artifacts: { produces: [], consumes: [] },
+  actions: localizeManifestActions(PROBE_ACTIONS, Object.fromEntries(PROBE_ACTIONS.map(({ capability_id: id }) => [id, [id, id]]))),
+  artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
+  ports: { outputs: [{ port: "shared", ...NOTE_TYPE }], inputs: [{ port: "received", ...NOTE_TYPE }] },
+  events: { publishes: [CREATED], subscribes: [{ ...CREATED, from_plugin_ids: [PROBE_PLUGIN_ID] }] },
   routes: [
-    { route_id: "probe.notes.list", method: "GET", path: "/notes" },
-    { route_id: "probe.notes.create", method: "POST", path: "/notes", max_body_bytes: 16_384 },
+    { route_id: probeActions.list.capability_id, method: "GET", path: "/notes" },
+    { route_id: probeActions.create.capability_id, method: "POST", path: "/notes", max_body_bytes: 16_384 },
   ],
-  background: { jobs: [{ job_id: PROBE_KEEP_JOB, reason: "启动时留一个后台作业，停用时由平台收走", permissions: ["storage:private", PROBE_READ] }] },
-  methods: probeMethods.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools] })),
-  ui: { contributions: [] },
+  background: { jobs: [{ job_id: PROBE_KEEP_JOB, reason: "等待笔记更新", permissions: ["storage:private", PROBE_READ] }] },
+  databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
+    schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n" + ATTENTION_TABLE_SQL } },
+  sync: { protocol_version: 1, collections: [{ id: "notes", title: "探针笔记", schema_version: 1, requires: [],
+    adapter: { projection: "declared", conflict: "keep-both" },
+    aggregates: [{ kind: PROBE_SUBJECT_KIND, table: "notes", columns: ["id", "title", "created_at", "updated_at"], children: [] }] }, ATTENTION_SYNC_COLLECTION] },
+  attention,
+  methods: probeMethods.map(({ body: _body, ...method }) => ({ ...method, body: `skills/${method.skill_id}/SKILL.md` })),
+  agent: { roles: [{ role_id: "reader", name: "读笔记", workspace: "none", prompts: [probePrompt.prompt_id] }],
+    prompts: [{ prompt_id: probePrompt.prompt_id, version: probePrompt.version }] },
+  settings_entries: {
+    entries: [{ key: "notebook", title: { key: "probe.notebook" }, layers: ["project", "personal"], schema: { type: "string" } }],
+    read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id },
+  },
+  ui: { contributions: [PAGE], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" }, views: [
+    { view_id: "directory", slot: "navigator", contribution_id: PAGE, title: "Probe", icon: "book" },
+    { view_id: "notes", slot: "stage", contribution_id: PAGE, title: "Probe" },
+  ] },
 };

@@ -993,6 +993,7 @@
   "tests/presentation-surface-contracts.test.ts": 2,
   "tests/primitive-catalog-bar.test.ts": 6,
   "tests/primitives.test.ts": 3,
+  "tests/probe-plugin.test.ts": 115,
   "tests/production-action-mcp.test.ts": 55,
   "tests/project-approvals.test.ts": 1,
   "tests/project-arrival-chooser.test.ts": 6,

@@ -5,7 +5,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
+import { publishingProject } from "./fixtures/published-object.js";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { lingguangManifest, lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
@@ -405,4 +407,28 @@ test("RAC-1686: a conversation gets every chosen spark whole, however long (deci
     assert.deepEqual(conversationMaterial(prompts[0]!), { sparks: [short.id, long.id].sort().map(id => shown.get(id)!), history: [], message: "接着想" },
       "each spark reaches the model whole");
   }, async prompt => { prompts.push(prompt); return "回应"; });
+});
+
+test("a spark publishes its full text without the other sparks in its conversation", async t => {
+  const { personal, project, me, publish } = await publishingProject(t, lingguangManifest);
+  const body = "正文 🍃\n".repeat(32_000);
+  const { spark } = await personal.invoke(actions.create, { title: "Idea", body });
+  const other = await personal.invoke(actions.create, { title: "Private", body: "Not shared" });
+  await personal.invoke(actions.openConversation, { spark_ids: [spark.id, other.spark.id] });
+  const { file, here, save, version_uuid } = await publish("lingguang_spark", spark.id);
+  assert.equal(file.data, body);
+  assert.deepEqual((await project.invoke(actions.list, {})).items, []);
+  await personal.invoke(actions.update, { id: spark.id, body: "Changed" });
+  const next = await publish("lingguang_spark", spark.id);
+  assert.notEqual(next.version_uuid, version_uuid);
+  assert.equal(next.file.data, body);
+  const id = await save();
+  assert.equal((await project.invoke(actions.get, { id })).spark.body, body);
+  await me.invoke(publishingActions.choose, { ...here, version_uuid: next.version_uuid });
+  assert.equal((await me.invoke(publishingActions.open, here)).file.data, "Changed");
+  await me.invoke(publishingActions.withdraw, { version_uuid });
+  await assert.rejects(me.invoke(publishingActions.open, { ...here, version_uuid }), { code: "placement.publish_withdrawn" });
+  await project.invoke(actions.update, { id, body: "Working copy" });
+  assert.equal((await project.invoke(actions.get, { id })).spark.body, "Working copy");
+  assert.equal((await personal.invoke(actions.get, { id: spark.id })).spark.body, "Changed");
 });

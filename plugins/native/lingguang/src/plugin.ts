@@ -1,3 +1,4 @@
+import { sparkPublication } from "./publication.js";
 import { lingguangAggregates } from "./replication.js";
 import { bindPluginActionRoute, decodeMaterialUpload, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -38,8 +39,20 @@ export function createLingguangPlugin(): PluginDefinition {
       } } : {}),
       ...(materials?.readSource ? { readSource: (input, caller) => materials.readSource!(input.url, { signal: caller.signal }) } : {}),
     };
+    // Only the spark is published. A conversation may discuss other, private sparks.
+    const publication = sparkPublication.bind(context.services.fixedVersions!, {
+      snapshot: id => stores.read(store => {
+        const { title, body } = store.get(id);
+        return { title, body };
+      }),
+      preview: spark => ({ media_type: "text/plain", text: spark.body }),
+      save: ({ title, body }, caller, copyId) => stores.write(caller, store => {
+        const spark = store.create({ title, body, request_id: "publish:" + copyId });
+        return { surface: "lingguang", id: spark.id, title: spark.title };
+      }),
+    });
     return { views: [lingguangUiContribution],
-      actions: [...createLingguangActionHandlers(ports), ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
+      actions: [...createLingguangActionHandlers(ports), ...publication, ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
   } };
 }
 

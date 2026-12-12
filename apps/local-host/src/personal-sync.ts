@@ -13,7 +13,8 @@ import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/stora
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
-import {createPersonalFixedVersionBindings} from './personal-artifact-sync.js';
+import {artifactSyncSelection, createPersonalFixedVersionBindings} from './personal-artifact-sync.js';
+import {fixedVersionsCollection} from './plugin-sync-database.js';
 import {personalDocumentRegistrations,createPersonalCharacterRegistration} from './personal-plugin-sync.js';
 import {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 import {createPersonalEnablementRegistration} from './personal-enablement-sync.js';
@@ -77,6 +78,8 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
     ...destination,
     authority: { ...lease, assertCurrent: check },
     registrations: staticRegistrations,
+    // A plugin's fixed versions are one part of 成果及固定版本: the person makes that one choice, never one per plugin.
+    follows: selection => selection.collection_id === fixedVersionsCollection.id ? artifactSyncSelection : null,
     ...(discover
       ? {
           discover: async () => {

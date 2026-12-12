@@ -56,3 +56,9 @@ function ownerAnswer(home: string, projectId: string, pluginId: string): KeptVer
   } catch { return { unavailable: true, reason: "owner_unreadable" }; }
   finally { db.close(); }
 }
+
+/** Whether the owner's library in one partition records this version; null when that library cannot be read now. */
+export function keptVersionRecorded(home: string, partitionId: string, pluginId: string, versionUuid: string): boolean | null {
+  const answer = ownerAnswer(home, partitionId, pluginId);
+  return "unavailable" in answer ? null : answer.versions.some(version => version.version_uuid === versionUuid);
+}

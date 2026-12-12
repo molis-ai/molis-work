@@ -145,15 +145,18 @@ test("S-asset-bytes AST-05 changed, missing or linked files are reported, never 
   await keep(V1, "原文");
   await writeFile(fileOf(V1), "被改");
   await assert.rejects(read(caller, V1), { code: "storage.asset.damaged" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.damaged" });
   await rm(fileOf(V1));
   assert.equal(store.record(V1)?.local, false);
   await assert.rejects(read(caller, V1), { code: "storage.asset.not_local" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.not_local" });
   assert.equal((await keep(V1, "原文")).local, true, "the same write puts the file back");
   const outside = join(home, "outside");
   await writeFile(outside, "原文");
   await rm(fileOf(V1));
   await symlink(outside, fileOf(V1));
   await assert.rejects(read(caller, V1), { code: "storage.asset.foreign" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.foreign" });
   await mkdir(join(home, "elsewhere"));
   await symlink(join(home, "elsewhere"), join(home, "blobs", V2.slice(0, 2)));
   await assert.rejects(keep(V2, "写到别处"), { code: "storage.asset.foreign" });
@@ -164,6 +167,7 @@ test("S-asset-bytes AST-05 changed, missing or linked files are reported, never 
   await rm(join(home, "blobs", V2.slice(0, 2)), { recursive: true });
   await symlink(join(home, "elsewhere"), join(home, "blobs", V2.slice(0, 2)));
   await writeFile(join(home, "elsewhere", V2), "别人的文件");
+  assert.throws(() => store.bytesSync(V2), { code: "storage.asset.foreign" });
   assert.equal(store.release(PAGES, [V2]), 1);
   assert.equal(await readFile(join(home, "elsewhere", V2), "utf8"), "别人的文件");
 });

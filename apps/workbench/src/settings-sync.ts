@@ -148,7 +148,8 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       if(rebuild)fields.replaceChildren(node('legend','',readText("workbench.settings-sync.content-sync")));
       const groups=[[readText("workbench.settings-sync.group-platform"),item=>item.group==='platform'],[readText("workbench.settings-sync.group-plugins"),item=>item.group!=='platform']];
       for(const [groupLabel,match] of groups){
-        const items=data.collections.map((item,index)=>[index,item]).filter(([,item])=>match(item));
+        // A collection that follows another choice (a plugin's fixed versions follow 成果及固定版本) is counted there and chosen there.
+        const items=data.collections.map((item,index)=>[index,item]).filter(([,item])=>!item.follows&&match(item));
         if(!items.length)continue;
         if(rebuild)fields.append(node('p','settings-muted',groupLabel));
         for(const [index,item] of items){
@@ -162,8 +163,9 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           const ns=namespace(item.selection);
           const checked=draft?.get(ns) ?? selected.has(ns);
           if(collectionInputs[index].checked!==checked)collectionInputs[index].checked=checked;
-          const waiting=item.waitingCount;
-          const countText=readText("workbench.settings-sync.pending-upload")+' '+item.pending+' · '+readText("workbench.settings-sync.conflict")+' '+item.decisionCount+(waiting?' · '+readText("workbench.settings-sync.waiting-linked-assets")+' '+waiting:'');
+          const counted=[item,...data.collections.filter(row=>row.follows&&namespace(row.follows)===ns)],total=key=>counted.reduce((sum,row)=>sum+row[key],0);
+          const waiting=total('waitingCount');
+          const countText=readText("workbench.settings-sync.pending-upload")+' '+total('pending')+' · '+readText("workbench.settings-sync.conflict")+' '+total('decisionCount')+(waiting?' · '+readText("workbench.settings-sync.waiting-linked-assets")+' '+waiting:'');
           if(collectionCounts[index].textContent!==countText)collectionCounts[index].textContent=countText;
         }
       }

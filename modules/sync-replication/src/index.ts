@@ -6,6 +6,7 @@ import type { TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform
 import type { SyncEvent, SyncMutation, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { SqliteReplica } from '@molis-ai/molis-work-sync-journal';
 export {partitionedReplica} from './partitioned-replica.js';
+export {blobReference} from './blob-transfer.js';
 import {readOwnerConflictPage} from './partitioned-replica.js';
 export {SYNC_HOME_STORE,SYNC_HOME_TABLES,SYNC_STORE_BASELINE} from './database.js';
 export {hasProtectedSyncPayloads} from './local-protection.js';
@@ -140,7 +141,7 @@ export class PersonalSync {
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
   /** `onTransfer`: bytes of a cycle or a conflict moved, or a transfer began or ended; the indicator's status changed with them. */
-  constructor(private options:{home:string;spaceId:string;endpoint:string;localOrigin?:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch;onTransfer?:()=>void}) {
+  constructor(private options:{home:string;spaceId:string;endpoint:string;localOrigin?:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;follows?:(selection:SyncSelection)=>SyncSelection|null;fetch?:typeof fetch;onTransfer?:()=>void}) {
     validateSyncEndpoint(options.endpoint, options.localOrigin);
     this.db(()=>{});
     this.device=syncDevicePreference(options.home,options.spaceId);
@@ -208,6 +209,27 @@ export class PersonalSync {
     const raw=this.readRawPolicy(db);
     return raw!==undefined?parseSpaceSyncPolicy(raw,this.options.spaceId):{spaceId:this.options.spaceId,revision:0,selections:[]};
   }
+  /**
+   * Collections the person never chooses one by one: each follows another choice (`follows`). Where that choice is on, every one this
+   * device has is on too, a plugin added later included; where it is off none is. The server sends only what the stored policy selects,
+   * so they are written into it, and one only another device has is kept.
+   */
+  private withFollowers(policy:SpaceSyncPolicy):SpaceSyncPolicy {
+    const follows=this.options.follows;if(!follows)return policy;
+    const chosen=new Set(policy.selections.filter(s=>!follows(s)).map(syncNamespace));
+    const on=(s:SyncSelection)=>{const target=follows(s);return !target||chosen.has(syncNamespace(target));};
+    const kept=policy.selections.filter(on),have=new Set(kept.map(syncNamespace));
+    const added=this.registry.current().map(r=>r.selection).filter(s=>follows(s)&&on(s)&&!have.has(syncNamespace(s)));
+    return added.length||kept.length!==policy.selections.length?{...policy,selections:[...kept,...added]}:policy;
+  }
+  /** What the person is told about: a follower this device has no plugin for is not something missing here. */
+  private shown(policy:SpaceSyncPolicy,available:ReadonlySet<string>):SpaceSyncPolicy {
+    return {...policy,selections:policy.selections.filter(s=>available.has(syncNamespace(s))||!this.options.follows?.(s))};
+  }
+  private async storePolicy(parsed:SpaceSyncPolicy,input:unknown,previousRaw:unknown):Promise<SpaceSyncPolicy> {
+    const saved=preserveSpaceSyncPolicy(await this.request('/v1/policy',buildSpaceSyncPolicyWire(parsed,input,previousRaw),'PUT'),this.options.spaceId);
+    return this.cache(saved.policy,saved.wire);
+  }
   private cache(policy:SpaceSyncPolicy,wire?:Record<string,unknown>):SpaceSyncPolicy {
     this.assert();
     this.db(db=>db.prepare('INSERT INTO sync_policy VALUES (1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json WHERE json<>excluded.json').run(JSON.stringify(wire??policy)));return policy;
@@ -223,11 +245,11 @@ export class PersonalSync {
       if(input.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw syncError('unsupported','sync.format_unsupported');
       // Host-declared properties (cascade_children) come from the registration, never from the editor's input;
       // unknown fields from previous server policy or caller input are preserved verbatim (P1-09 / Decision 105).
-      const parsed:SpaceSyncPolicy={...input,selections:input.selections.map(s=>known.get(syncNamespace(s))??old.get(syncNamespace(s))!)};
+      const given=new Set(input.selections.map(syncNamespace)),follows=this.options.follows;
+      const parsed=this.withFollowers({...input,selections:[...input.selections.map(s=>known.get(syncNamespace(s))??old.get(syncNamespace(s))!),
+        ...[...old].filter(([namespace,s])=>follows?.(s)&&!given.has(namespace)).map(([,s])=>s)]});
       for(const registration of this.registry.current())if(parsed.selections.some(s=>syncNamespace(s)===syncNamespace(registration.selection)))assertSyncDependencies(registration,this.registry.current(),parsed);
-      const wireBody=buildSpaceSyncPolicyWire(parsed,policy,previousRaw);
-      const saved=preserveSpaceSyncPolicy(await this.request('/v1/policy',wireBody,'PUT'),this.options.spaceId);
-      return this.cache(saved.policy,saved.wire);
+      return this.storePolicy(parsed,policy,previousRaw);
     });
     if(this.device.read().automatic===true)await this.run();
     return result;
@@ -300,14 +322,18 @@ export class PersonalSync {
   private async cycle(){
     await this.registry.refresh();
     const startedWrites=this.writes,team=this.options.authority.team;
-    const summary=parseSyncRound(await this.request('/v1/round'),this.options.spaceId,team!==undefined);
-    const policy=this.cache(summary.policy,summary.rawPolicy),quota=this.quota=summary.quota;
+    const round=async()=>parseSyncRound(await this.request('/v1/round'),this.options.spaceId,team!==undefined);
+    let summary=await round(),policy=this.cache(summary.policy,summary.rawPolicy);
+    // A plugin added since the choice was saved: its follower is written first, then this round covers it.
+    const followed=team||summary.readOnly?policy:this.withFollowers(policy);
+    if(followed!==policy){await this.storePolicy(followed,followed,summary.rawPolicy);summary=await round();policy=this.cache(summary.policy,summary.rawPolicy);}
+    const quota=this.quota=summary.quota;
     let quotaAtWrite=startedWrites;
     let quotaFull=quota.usedBytes>=quota.limitBytes;
     let pulled=false,received=this.localChangePending;
     this.localChangePending=false;
     const registrations=this.registry.current();
-    const errors=unavailableSyncSelections(registrations,policy);
+    const errors=unavailableSyncSelections(registrations,this.shown(policy,new Set(registrations.map(r=>syncNamespace(r.selection)))));
     const budget={remaining:32};
     const selectedRegistrations=registrations.filter(r=>summary.heads.has(syncNamespace(r.selection)));
     const layers=partitionSyncLayers(selectedRegistrations);
@@ -526,19 +552,20 @@ export class PersonalSync {
       const namespaces=[...selected].filter(namespace=>available.has(namespace));
       return {policy,selected,failures:readSyncFailures(db,namespaces)};
     });
+    const followed=(selection:SyncSelection)=>{const follows=this.options.follows?.(selection);return follows?{follows}:{};};
     const collections = registrations.map(r => {
       const namespace = syncNamespace(r.selection);
       const group = r.group ?? 'plugin';
       return selected.has(namespace)
-        ? { selection: r.selection, title: r.title, group, ...r.withReplica(a => ({
+        ? { selection: r.selection, title: r.title, group, ...followed(r.selection), ...r.withReplica(a => ({
           pending: a.counts().pending, ...(readOwnerConflictPage(a) ?? conflictPage(a.conflicts())),
         })), failures: failures.get(namespace)??[] }
-        : { selection: r.selection, title: r.title, group, pending: 0, ...conflictPage([]), failures: [] };
+        : { selection: r.selection, title: r.title, group, ...followed(r.selection), pending: 0, ...conflictPage([]), failures: [] };
     });
-    const running=this.isRunning,progress=syncProgress({policy,collections,running,error:this.error,lastSuccess:this.lastSuccess});
+    const running=this.isRunning,progress=syncProgress({policy:this.shown(policy,available),collections,running,error:this.error,lastSuccess:this.lastSuccess});
     this.lastProgress=progress;
     this.indicatorDirty=false;
-    return {policy,device:this.device.read(),quota:this.quota,running,error:this.error,lastSuccess:this.lastSuccess,collections,progress,transfer:this.transferBytes,unavailable:policy.selections.filter(s=>!available.has(syncNamespace(s)))};
+    return {policy,device:this.device.read(),quota:this.quota,running,error:this.error,lastSuccess:this.lastSuccess,collections,progress,transfer:this.transferBytes,unavailable:policy.selections.filter(s=>!available.has(syncNamespace(s))&&!this.options.follows?.(s))};
   }
   indicatorStatus(){
     this.assert();

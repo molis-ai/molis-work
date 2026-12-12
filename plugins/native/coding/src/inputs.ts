@@ -1,6 +1,6 @@
 import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
 import {isDeepStrictEqual} from 'node:util';
-import type {PluginDatabase,PluginDatabaseReader} from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 const errors=defineErrorCodes('coding',{inputs_invalid:'invalid'});
 export interface CodingInputs {draft:string;question_drafts:Record<string,unknown>;revision:number}
@@ -41,22 +41,27 @@ function readInputs(db:PluginDatabaseReader,sessionId:string):CodingInputs {
  const clock=db.get('SELECT revision FROM coding_input_versions WHERE session_id=?',[sessionId]);
  return {draft:'',question_drafts:{},revision:Number(clock?.revision??0)};
 }
+export function writeInputsIn(tx: PluginDatabaseTransaction, sessionId: string, expected: unknown,
+  patch: { draft?: unknown; question_drafts?: unknown }): CodingInputsWriteResult {
+  const current = readInputs(tx, sessionId);
+  if (expected !== undefined && (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0)) throw errors.inputs_invalid("草稿编辑版本无效");
+  const next = validateCodingInputs(patch.draft === undefined ? current.draft : patch.draft,
+    patch.question_drafts === undefined ? current.question_drafts : patch.question_drafts);
+  if (isDeepStrictEqual(next, { draft: current.draft, question_drafts: current.question_drafts })) return current;
+  const revision = current.revision + 1;
+  if (!Number.isSafeInteger(revision)) throw errors.inputs_invalid("草稿编辑版本无效");
+  tx.run("INSERT INTO coding_inputs VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision,draft=excluded.draft,questions_json=excluded.questions_json",
+    [sessionId, revision, next.draft, JSON.stringify(next.question_drafts)]);
+  tx.run("INSERT INTO coding_input_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, revision]);
+  return { ...next, revision, previous: current };
+}
+
 export class CodingInputStore {
  constructor(private readonly db:PluginDatabase){}
  read(sessionId:string):CodingInputs{return readInputs(this.db,sessionId);}
  /** Last-write-wins for local draft saves (D6 / S-117): advances the monotonic clock and returns the overwritten state for one-click undo. */
  async write(beforeEffect:()=>Promise<void>,sessionId:string,expected:unknown,patch:{ draft?:unknown; question_drafts?:unknown }):Promise<CodingInputsWriteResult>{
-  return this.db.transaction(beforeEffect,tx=>{
-   const current=readInputs(tx,sessionId);
-   if(expected!==undefined&&(typeof expected!=="number"||!Number.isSafeInteger(expected)||expected<0))throw errors.inputs_invalid('草稿编辑版本无效');
-   const next=validateCodingInputs(patch.draft===undefined?current.draft:patch.draft,patch.question_drafts===undefined?current.question_drafts:patch.question_drafts);
-   if(isDeepStrictEqual(next,{draft:current.draft,question_drafts:current.question_drafts}))return current;
-   const nextRevision=current.revision+1;
-   if(!Number.isSafeInteger(nextRevision))throw errors.inputs_invalid('草稿编辑版本无效');
-   tx.run('INSERT INTO coding_inputs VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision,draft=excluded.draft,questions_json=excluded.questions_json',[sessionId,nextRevision,next.draft,JSON.stringify(next.question_drafts)]);
-   tx.run('INSERT INTO coding_input_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision',[sessionId,nextRevision]);
-   return {...next,revision:nextRevision,previous:current};
-  });
+  return this.db.transaction(beforeEffect, tx => writeInputsIn(tx, sessionId, expected, patch));
  }
  /** An accepted run clears only the exact revision it started with. */
  async clearIfUnchanged(beforeEffect:()=>Promise<void>,sessionId:string,expected:number):Promise<boolean>{

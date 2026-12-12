@@ -96,6 +96,7 @@ interface PendingOriginal {
   sourceFilename?: string;
 }
 
+/** The import is also called without the action, so its values arrive unchecked; the field names still come from the schema. */
 type RawFields<T> = Partial<Record<keyof T, unknown>>;
 type RawOriginal = RawFields<NonNullable<ArtifactFileImport["original_file"]>>;
 

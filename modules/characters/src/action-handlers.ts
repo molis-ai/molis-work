@@ -1,6 +1,6 @@
-import { type ActionCallContext, type ActionDefinition, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterErrors, type characterRoleActions, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
+import { characterErrors, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
   type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
@@ -49,7 +49,6 @@ function recordHandlers(drafts: CharactersService) {
   };
 }
 
-type AdoptPluginTemplateInput = typeof characterRoleActions.adoptPluginTemplate extends ActionDefinition<infer I, unknown> ? I : never;
 type WriteCharacter = <T>(operation: () => T, ...targets: (string | undefined)[]) => Promise<T>;
 
 function originalHandlers(store: CharactersService, write: WriteCharacter) {
@@ -157,7 +156,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       input.state) }), input.member_id),
     defaults: (input: CharacterDefaultSelection) => write(() => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); }),
     pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
-    adoptPluginTemplate: async (input: AdoptPluginTemplateInput) => {
+    adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
       if (!templates) throw characterErrors.invalid("当前项目没有可用的随包角色");
       const selected = templates.read({ plugin_id: input.plugin_id, role_id: input.role_id });
       const adopted: CharacterTemplateAdoptionInput = { origin: selected.origin, layer: "project", selection: { kind: "create" },

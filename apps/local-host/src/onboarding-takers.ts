@@ -11,7 +11,7 @@ export interface OnboardingTaker {
   readonly plugin_id: string;
   /** The workbench surface for the link to the result. */
   readonly surface: string;
-  /** The plugin's name in the current language (`name_text`), the Manifest's `name` when it has none. */
+  /** The plugin's name for the page (`pluginDisplayName`): a built-in's in the current language, otherwise the Manifest's `name`. */
   readonly name: string;
   /** Its own declared action, with its own permissions; the platform calls this one only. */
   readonly take: ActionDefinition;

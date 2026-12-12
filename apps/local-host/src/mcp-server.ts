@@ -32,7 +32,7 @@ import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { frozenRuntimeHost, type ContextCacheUpdate } from "./mcp-context-envelope.js";
 import { forwardMcpContext } from "./mcp-context-client.js";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { resolveActionErrorText } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";
@@ -468,7 +468,9 @@ export class LocalMcpServer {
           : { tools };
       },
       callTool: (name, input, context) => this.callToolResult(name, input, context),
-      words: error => localizeActionErrorResponse(error, lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())).body.error,
+      // Only a failure that names its words is reworded; one without (an `mcp.*` refusal, the stock 104-2 keys) keeps its own text, which
+      // tells the client what to do; a generic sentence by kind would not.
+      words: error => resolveActionErrorText(error, lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())),
     });
   }
 }

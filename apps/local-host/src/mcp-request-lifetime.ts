@@ -30,8 +30,8 @@ export function mcpResidentManagement(ensure: EnsureMcpResidentHost | undefined,
 export function handleLocalMcpRequest(message: Record<string, unknown>, signal: AbortSignal | undefined, ports: {
   tools(context: McpToolCallContext): Promise<McpToolList>;
   callTool(name: string, input: Record<string, unknown>, context: McpToolCallContext): Promise<string | McpToolResult>;
-  /** What the client reads for a failure: dictionary words in the Home's language, never the developer's message. */
-  words(error: unknown): string;
+  /** The words a failure names, in the Home's language, read in place of the developer's message; null keeps the failure's own text. */
+  words(error: unknown): string | null;
 }): Promise<Record<string, unknown> | null> {
   // The Host creates the operation number; a client's metadata cannot supply it.
   return requests.run({ signal }, () => withCallId(newCallId(), async () => {

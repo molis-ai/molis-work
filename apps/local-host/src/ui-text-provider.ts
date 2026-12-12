@@ -230,7 +230,10 @@ export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?:
   return reader ? runWithRegisteredText(reader, () => draw(resolve)) : draw(resolve);
 }
 
-/** A plugin's name in the language of the scope under way (its `name_text`); the Manifest's `name` where no language is active. Display only. */
+/**
+ * A built-in plugin's name in the language of the scope under way (its `name_text`); the Manifest's `name` where no language is active,
+ * and for an installed or `plugin dev` release, whose own language files are read only where the plugin directory is drawn. Display only.
+ */
 export function pluginDisplayName(manifest: PluginManifest): string {
   return pluginNameWords(manifest, manifestWordResolver(registeredBuiltinText(manifest))).name;
 }

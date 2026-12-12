@@ -44,7 +44,7 @@ const SYSTEM_LIBRARY_TITLES: Readonly<Record<string, string>> = {
 
 /**
  * Resolve localized action titles, descriptions, provider names and destination buttons (`intake` / `attach` `verb_text`) from `*_text`
- * declarations, falling back to capability-library keys and raw fields.
+ * declarations; a system action that declares no title falls back to its capability-library word (`SYSTEM_LIBRARY_TITLES`), the rest to raw fields.
  */
 export function resolveActionLibraryWords(
   actions: readonly ActionView[],
@@ -92,9 +92,9 @@ export function resolveActionLibraryWords(
     const resolve = manifestWordResolver(reader, locale);
     if (view.action.title_text !== undefined) {
       titles.set(view, resolveManifestText(owner, view.action.title, view.action.title_text, resolve));
-    } else if (useLibraryKeyTitles && reader) {
-      const key = kind === "system" ? SYSTEM_LIBRARY_TITLES[`${provider_id}/${view.capability_id}`]
-        : `${reader.textOwner.prefix}.capability-library.${view.capability_id.replaceAll(".", "-")}.title`;
+    } else if (useLibraryKeyTitles && reader && kind === "system") {
+      // A plugin titles its actions with `title_text`; only these system actions name a word of the platform's own.
+      const key = SYSTEM_LIBRARY_TITLES[`${provider_id}/${view.capability_id}`];
       const selected = locale ? reader.pack(locale) : null;
       const fallback = reader.pack(reader.default);
       const message = key && (selected?.messages[key] ?? fallback?.messages[key]);

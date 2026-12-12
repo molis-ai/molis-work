@@ -1,3 +1,5 @@
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { READ_MATERIALS, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -179,4 +181,26 @@ test("a body is composed from whole parts, and a place without a value is refuse
   assert.equal(composePrompt(" Base. ", "", "\nMore.\n"), "Base.\n\nMore.");
   assert.equal(fillPrompt("At most {{rounds}} rounds.", { rounds: 4 }), "At most 4 rounds.");
   assert.throws(() => fillPrompt("At most {{rounds}} rounds.", {}), code("prompts.invalid"));
+});
+
+test("overflow after dispatch adds the reader exactly once to the same receipt and keeps the language last", t => {
+  const { db, register } = open();
+  t.after(() => db.close());
+  register.register(owner([prompt("request")]));
+  register.register({ owner_id: REPLY_LANGUAGE.owner_id, source: { kind: "system", module: "agent-host", title: "Runtime" },
+    prompts: [REPLY_LANGUAGE, UNMARKED_IMAGES, READ_MATERIALS, MATERIALS_NOTICE] });
+  const prepared = register.prepare(call("request", "private", { accompanying: [MATERIALS_NOTICE] }));
+  const system = prepared.withInternal(UNMARKED_IMAGES);
+  assert.equal(system, `Do request.\n\n${UNMARKED_IMAGES.body}\n\n${replyLanguageLine("日本語")}`);
+  const records = () => db.prepare("SELECT key, call_id FROM prompt_calls ORDER BY key").all() as { key: string; call_id: string }[];
+  assert.deepEqual(records(), []);
+  prepared.recordUse();
+  assert.ok(!records().some(row => row.key.endsWith("/" + READ_MATERIALS.prompt_id)));
+  const retry = prepared.withInternal(READ_MATERIALS);
+  assert.equal(retry, `Do request.\n\n${UNMARKED_IMAGES.body}\n\n${READ_MATERIALS.body}\n\n${replyLanguageLine("日本語")}`);
+  prepared.recordUse();
+  assert.equal(prepared.withInternal(READ_MATERIALS), retry);
+  prepared.recordUse();
+  assert.deepEqual(records().map(row => row.key), [`${PLUGIN}/request`, ...[UNMARKED_IMAGES, READ_MATERIALS, REPLY_LANGUAGE, MATERIALS_NOTICE].map(item => `${item.owner_id}/${item.prompt_id}`)].sort());
+  assert.equal(new Set(records().map(row => row.call_id)).size, 1);
 });

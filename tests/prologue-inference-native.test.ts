@@ -1,3 +1,10 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/src/agent-definitions/instructions.js";
+import { ASSISTANT_WORK_TITLE } from "../apps/local-host/src/agent-definitions/system-prompts.js";
+import { replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
+import { ROLE_POINTER, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
+import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -217,9 +224,9 @@ test("automation fit gives both root instruction files to the model as fenced ma
     assert.equal(refused, 1);
     assert.equal(verdicts.get(fitKey(candidate))?.fits, true);
     assert.deepEqual(read.map(material => {
-      const fenced = /BEGIN_(PROJECT_DOCUMENT_\w+)\n([\s\S]*?)\nEND_\1/u.exec(material);
-      assert.ok(fenced && material.startsWith("下面 BEGIN_"));
-      return JSON.parse(fenced[2]!).text;
+      const envelope = extractFencedMaterials(material);
+      assert.ok(envelope?.boundary.startsWith("PROJECT_DOCUMENT_") && envelope.block === material);
+      return (envelope.data as { text: string }).text;
     }), [...original.values()]);
   } finally { await adapter.close(); }
 });
@@ -628,4 +635,60 @@ test("a first-answer deadline stops a silent call but cannot cancel an active ma
     assert.equal(cancelled, 1);
   } finally { await inference.close(); }
   assert.equal(archived, 2);
+});
+
+test("BL-1002 one structured request keeps a long saved instruction separate from a document through the last reader turn", async t => {
+  const home = await mkdtemp(join(tmpdir(), "one-shot-instructions-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const key = `${ASSISTANT_WORK_TITLE.owner_id}/${ASSISTANT_WORK_TITLE.prompt_id}`;
+  const prefix = "🪁 単発の指示\r\n".repeat(12_000), last = "END_OF_INSTRUCTION_127";
+  const document = "END_OF_DOCUMENT_127", register = homePrompts(home);
+  register.save(key, prefix + last, allowedEditor("web-user"));
+  const data = fencedMaterials({ source: "picked", material_id: "source" }, "TEST_127");
+  const prepare = () => preparePrompt(home, { ...ASSISTANT_WORK_TITLE, locale: "ja", data, accompanying: [MATERIALS_NOTICE] });
+  const preview = prepare();
+  assert.equal(preview.system, `${prefix}${last}\n\n${replyLanguageLine("日本語")}`);
+  assert.equal(register.uses(key).length, 0);
+  const requests: { system: string; messages: string; tools: string[] }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const system = typeof body.system === "string" ? body.system : body.system.map((part: { text: string }) => part.text).join("\n");
+    requests.push({ system, messages: JSON.stringify(body.messages), tools: body.tools.map((tool: { name: string }) => tool.name).sort() });
+    if (requests.length === 1) return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: key, offset: prefix.length, characters: 200 } });
+    if (requests.length === 2) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "source", page_size: 200 } });
+    return cogniaScriptedResponse(undefined, '{"ok":true}');
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.single-read.test", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const original = prepare();
+    const reply = await generate(original.user, promptRequest(original, {
+      text_materials: [{ material_id: "source", title: "Document", text: document, delivery: "on-demand" }],
+      structured: { schema: { type: "object" } },
+    }));
+    assert.deepEqual(reply.structured, { ok: true });
+    assert.equal(requests.length, 3);
+    for (const { system, tools } of requests) {
+      assert.deepEqual(tools, ["read-role-prompt", "read_text_material"]);
+      assert.ok(system.includes(key) && system.includes(READ_MATERIALS.body));
+      assert.equal(system.split(replyLanguageLine("日本語")).length, 2);
+      assert.ok(system.trimEnd().endsWith(replyLanguageLine("日本語")));
+      assert.ok(!system.includes(last) && !system.includes(document) && !system.includes("TEST_127"));
+    }
+    assert.ok(!requests[0]!.messages.includes(last) && !requests[0]!.messages.includes(document));
+    assert.ok(requests[1]!.messages.includes(last) && !requests[1]!.messages.includes(document));
+    assert.ok(requests[2]!.messages.includes(document));
+    const call = register.uses(key);
+    assert.equal(call.length, 1);
+    assert.ok(call[0]!.user_revision);
+    for (const clause of [READ_MATERIALS, ROLE_POINTER, MATERIALS_NOTICE, REPLY_LANGUAGE]) {
+      const records = register.uses(`${clause.owner_id}/${clause.prompt_id}`);
+      assert.deepEqual(records.map(entry => entry.call_id), [call[0]!.call_id]);
+      assert.ok(!JSON.stringify(records).includes(document));
+    }
+  } finally { await adapter.close(); }
 });

@@ -1,3 +1,4 @@
+import { rolePromptReader } from "./prologue-role-materials.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
@@ -109,6 +110,14 @@ export function createPrologueInference(runtime: Runtime,
       try {
         wait.signal.throwIfAborted();
         const readers = [];
+        if (input.instruction_pages) {
+          const { originals, window_tokens } = input.instruction_pages;
+          readers.push(rolePromptReader(originals, session.ref.id, async () => {
+            await check();
+            input.assertDispatchCurrent?.();
+            wait.signal.throwIfAborted();
+          }, window_tokens));
+        }
         const readPage = input.readText;
         if (readPage) {
           readers.push(roundTextReader(async (id, offset, length) => {
@@ -124,9 +133,11 @@ export function createPrologueInference(runtime: Runtime,
         // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
         const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []),
-            // The local check carries no schema on the wire: the model is told it beside the owner's instructions.
-            ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS,
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [
+            // Keep the caller's dynamic reply language at the end of the system block.
+            ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
+            ...(input.system ? [{ role: "system" as const, text: input.system }] : []),
+            { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS,
           params: { maxOutputTokens: input.max_output_tokens, ...(route && !(readers.length && route.kind === "local") ? route.params : {}) },
           ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };

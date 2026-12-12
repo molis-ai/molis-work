@@ -343,6 +343,7 @@ const INSTRUCTIONS_RESOLVERS = new Set([
   "homePrompts",
   "preparePrompt",
   "platformPrompt",
+  "materialPrompt",
 ]);
 const INSTRUCTIONS_OWNER_MODULE = join(ROOT, "apps/local-host/src/agent-definitions/instructions.js");
 

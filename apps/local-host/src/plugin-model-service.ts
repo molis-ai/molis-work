@@ -97,7 +97,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
           onReceipt: team ? receipt => { teamReceipt = receipt; } : observe,
           ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };
         // Team use waits until the member still has access to the answer.
-        const options = team ? { ...request, system: sent.system, withInternal: sent.withInternal } : promptRequest(sent, request);
+        const options = team ? { ...request, system: sent.system, prepared: sent } : promptRequest(sent, request);
         if (injected) {
           const answer = await injected(text, options);
           if (!structured?.schema) return { text: answer, validateResult: () => {} };

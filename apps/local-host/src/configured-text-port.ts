@@ -1,3 +1,4 @@
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
@@ -24,7 +25,7 @@ export async function onboardingTextModel(homeDirectory: string, injected?: (hom
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {
-        const sent = preparePrompt(homeDirectory, { owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
+        const sent = preparePrompt(homeDirectory, { accompanying: [MATERIALS_NOTICE], owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
         return complete(sent.user, promptRequest(sent, request));
       } } : {}),
     };

@@ -15,14 +15,14 @@ export function promptInstruction(prompt: Pick<AgentPromptText, "body" | "prompt
 }
 
 /** Page the largest documents first, leaving short rules and host constraints in place and in order. */
-export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS, outputTokens = windowOutputCeiling(windowTokens)) {
   const originals = new Map<string, string>();
   const materials: AgentTextMaterial[] = [];
   const bodies = parts.map(part => part.body);
   const delivered = () => ({ instructions: composePrompt("", ...bodies), originals, materials });
   if (!parts.some(part => part.on_demand_id)) return delivered();
   const counter = createConservativeCounter();
-  const available = windowTokens - windowOutputCeiling(windowTokens) - context.reduce((sum, text) => sum + counter.count(text).tokens, 0);
+  const available = windowTokens - outputTokens - context.reduce((sum, text) => sum + counter.count(text).tokens, 0);
   let units = bodies.reduce((sum, text) => sum + text.length, Math.max(0, parts.length - 1) * 2);
   if (!defer && units <= budgets.instructionChars && counter.count(bodies.join("\n\n")).tokens < available) return delivered();
 
@@ -44,12 +44,12 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
 }
 
 /** Only this session's frozen originals are addressable. Offset is the UTF-16 cursor returned by the preceding read. */
-export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS): DynamicTool {
+export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void | Promise<void>, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS): DynamicTool {
   const counter = createConservativeCounter();
   const inputTokens = Math.max(1, windowTokens - windowOutputCeiling(windowTokens));
   return {
     registration: {
-      name: READ_ROLE_PROMPT, description: "Read the next part of a role instruction attached to this run. Follow next_offset until null.",
+      name: READ_ROLE_PROMPT, description: "Read the next part of a registered instruction for this run. Follow next_offset until null.",
       parameters: { type: "object", additionalProperties: false, required: ["prompt", "offset", "characters"], properties: {
         prompt: { type: "string" }, offset: { type: "integer", minimum: 0 },
         // The caller chooses a page that fits its window; the existing material and tool observation budgets bound a single reply.
@@ -58,7 +58,9 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
     },
     run: async ({ args, origin, signal }) => {
       signal?.throwIfAborted();
-      assertCurrent();
+      const checked = assertCurrent();
+      if (checked) await checked;
+      signal?.throwIfAborted();
       const body = origin?.session === session && typeof args.prompt === "string" ? originals.get(args.prompt) : undefined;
       if (body === undefined) throw new Error("The requested role instruction is unavailable in this session.");
       const { offset, characters: count } = args;

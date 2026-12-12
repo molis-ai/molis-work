@@ -5,7 +5,7 @@ import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-age
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { checkText } from "./assistant-service-shared.js";
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
-import { platformPrompt, promptRequest } from "../agent-definitions/instructions.js";
+import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
 import type { WebLocale } from "../web-locale.js";
 
@@ -39,7 +39,7 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
   return async (request, { locale, signal }) => {
     const generate = generation();
     if (!generate) return null;
-    const prompt = platformPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale);
+    const prompt = materialPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale);
     const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window",
       structured: { name: "work_title", schema: WORK_TITLE_SCHEMA } }));
     result.validateResult();

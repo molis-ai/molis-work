@@ -37,6 +37,8 @@ export interface PrologueCredentialInput {
 export interface PrologueTextInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string; prompt: string;
   system?: string;
+  /** Frozen registered instructions. Untrusted data uses the separate material reader. */
+  instruction_pages?: { readonly originals: ReadonlyMap<string, string>; readonly window_tokens?: number };
   structured?: PrologueStructuredRequest;
   text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */

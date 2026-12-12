@@ -47,7 +47,7 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
     resolveInference: () => resolvePrologueInference(teamHome)});
   if (!generate) throw textModelRequired();
   const sent = preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt });
-  const answer = await generate(sent.user, { system: sent.system, signal,
+  const answer = await generate(sent.user, { system: sent.system, prepared: sent, signal,
     beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled" });
   await check();
   answer.validateResult();

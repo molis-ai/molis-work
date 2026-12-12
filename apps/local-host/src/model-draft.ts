@@ -10,7 +10,7 @@ import { preparePrompt, promptRequest } from "./agent-definitions/instructions.j
 import { pluginPrompts } from "./plugin-instructions.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
 
-import { DRAFT_READ, DRAFT_RESULT } from "./draft-instructions.js";
+import { DRAFT_RESULT } from "./draft-instructions.js";
 
 /** A draft with access only to its supplied material through the owning Home Runtime; no workspace or durable conversation is created. */
 export async function draftText(options: HostTextOptions, input: AgentDraftTextRequest,
@@ -36,7 +36,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     };
     const data = fencedMaterials({ source: "draft", purpose: deliver(input.purpose, "Draft purpose"), material: deliver(input.material, "Draft material") }, "DRAFT_" + randomUUID());
     const prompt = preparePrompt(home, { owner_id: plugin_id, prompt_id: input.prompt, data, caller: plugin_id,
-      internal: materials.length ? [DRAFT_RESULT, DRAFT_READ] : [DRAFT_RESULT], accompanying: [MATERIALS_NOTICE], declared: pluginPrompts(declaration) });
+      internal: [DRAFT_RESULT], accompanying: [MATERIALS_NOTICE], declared: pluginPrompts(declaration) });
     const structured = typeof input.output === "object" ? pluginModelStructure(structuredClone(input.output)) : undefined;
     await lifetime.wait(Promise.resolve(execution.beforeDispatch?.()));
     lifetime.assertActive();

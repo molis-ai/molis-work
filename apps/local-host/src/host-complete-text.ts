@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
@@ -8,7 +9,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
@@ -17,7 +18,7 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
-import { dispatchParts, modelDispatch, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { dispatchParts, modelDispatch, ROLE_POINTER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
@@ -27,7 +28,7 @@ interface HostTextRequestBase {
   assertDispatchCurrent?: PrologueTextInput["assertDispatchCurrent"];
   readText?: PrologueTextInput["readText"];
   system?: string;
-  withInternal?: import("@molis-ai/molis-work-service-prompts").PreparedPrompt["withInternal"];
+  prepared?: import("@molis-ai/molis-work-service-prompts").PreparedPrompt;
   /** Trusted Host sources; refused only for a configured model marked as not seeing images (decision 51 ③). */
   images?: readonly PrologueInputImage[];
   text_materials?: readonly AgentOnDemandTextMaterial[];
@@ -272,9 +273,28 @@ function assertVisionInput(request: HostTextRequestOptions | undefined, vision: 
 /** An unmarked model sent pictures is told, as an Agent round's is, to say so if it cannot see them rather than guess. */
 function withUnmarkedImagesNote(home: string, request: HostTextRequestOptions | undefined, vision: boolean | undefined): HostTextRequestOptions | undefined {
   if (!request?.images?.length || vision !== undefined) return request;
-  if (request.withInternal) return { ...request, system: request.withInternal(UNMARKED_IMAGES) };
+  if (request.prepared) return { ...request, system: request.prepared.withInternal(UNMARKED_IMAGES) };
   const note = platformPrompt(home, UNMARKED_IMAGES, "");
-  return { ...promptRequest(note, request), system: composePrompt(request.system ?? "", note.system) };
+  const { beforeDispatch } = promptRequest(note, request);
+  return { ...request, beforeDispatch, system: composePrompt(request.system ?? "", note.system) };
+}
+
+/** An ephemeral call uses the same instruction reader as an Agent, scoped to the session that actually receives it. */
+function deliverInstructions(request: HostTextRequestOptions, input: TextInput, windowTokens: number | undefined, outputTokens: number, defer: boolean) {
+  if (!request.prepared) return request.system === undefined ? {} : { system: request.system };
+  if (input.text_materials?.length) request.prepared.withInternal(READ_MATERIALS);
+  const context = [input.prompt, ...(request.structured ? [JSON.stringify(request.structured.schema)] : [])];
+  const { instructions, originals } = rolePromptDelivery(request.prepared.instructionParts(), windowTokens, context, defer, undefined, outputTokens);
+  if (!originals.size) return { system: instructions };
+  request.prepared.selectInternal(ROLE_POINTER);
+  return { system: instructions, instruction_pages: { originals, ...(windowTokens ? { window_tokens: windowTokens } : {}) } };
+}
+
+/** The original user channel remains data when it cannot fit. No part becomes an instruction. */
+function referencedInput(prompt: string, others: TextInput["text_materials"]): TextInput {
+  const material_id = `request-${randomUUID()}`;
+  return { prompt: JSON.stringify({ source: "request", material_id }),
+    text_materials: [...(others ?? []), { material_id, title: "Original request", text: prompt, delivery: "on-demand" }] };
 }
 
 function validatePrompt(prompt: string): void {
@@ -319,7 +339,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       credential();
       dispatched = true;
       const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
-      const infer = ({ prompt, text_materials }: TextInput) => inference.completeTextResult({
+      const infer = ({ prompt, text_materials }: TextInput, defer = false) => inference.completeTextResult({
         beforeDispatch: sent ? modelDispatch(recheck, sent) : recheck,
         ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
         ...(request.readText ? { readText: request.readText } : {}),
@@ -328,7 +348,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
         prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
         ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
-        ...(request.system === undefined ? {} : { system: request.system }),
+        ...deliverInstructions(request, { prompt, text_materials }, config.context_tokens, maxOutputTokens, defer),
         ...(text_materials?.length ? { text_materials } : {}),
         ...(request.images === undefined ? {} : { images: request.images }),
         ...(request.structured === undefined ? {} : { structured: request.structured }),
@@ -339,15 +359,30 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
         ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
       });
+      const overflow = request.onContextOverflow;
+      const fits = (parts: string[]) => fitsModelInput(config.context_tokens, maxOutputTokens, parts);
+      const inline = { prompt, text_materials: request.text_materials };
+      const initial = overflow && !fits([request.system ?? "", prompt]) ? overflow()
+        : request.prepared && !fits([prompt]) ? referencedInput(prompt, request.text_materials)
+        : inline;
       let completed: PrologueTextResult;
-      if (request.onContextOverflow && !fitsModelInput(config.context_tokens, maxOutputTokens, [request.system ?? "", prompt])) {
-        completed = await infer(request.onContextOverflow());
-      } else {
-        try { completed = await infer({ prompt, text_materials: request.text_materials }); }
-        catch (error) {
-          if (!request.onContextOverflow || answered || !modelContextOverflow(error)) throw error;
-          await checkAuthority();
-          completed = await infer(request.onContextOverflow());
+      try { completed = await infer(initial); }
+      catch (error) {
+        if (answered || !modelContextOverflow(error)) throw error;
+        // A provider may have a smaller window than it advertised. Retry once only if delivery changes.
+        await checkAuthority();
+        if (overflow && initial === inline) completed = await infer(overflow());
+        else {
+          if (!request.prepared) throw error;
+          const current = deliverInstructions(request, initial, config.context_tokens, maxOutputTokens, false);
+          const deferred = deliverInstructions(request, initial, config.context_tokens, maxOutputTokens, true);
+          if (current.system !== deferred.system) completed = await infer(initial, true);
+          else {
+            if (initial !== inline || initial.text_materials?.length) throw error;
+            const compact = referencedInput(prompt, request.text_materials);
+            if (compact.prompt.length + READ_MATERIALS.body.length >= prompt.length) throw error;
+            completed = await infer(compact);
+          }
         }
       }
       answered = true;

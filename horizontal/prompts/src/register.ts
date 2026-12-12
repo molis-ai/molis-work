@@ -71,6 +71,10 @@ export interface PromptRequest {
 
 /** A resolved call, and the record of it: written once, when the caller says the call was dispatched. */
 export interface PreparedPrompt extends ResolvedPrompt {
+  /** Separate editable instruction pages from short immutable directives and the language tail. */
+  instructionParts(): readonly { body: string; on_demand_id?: string }[];
+  /** Record a fixed clause used by an adapter without appending a second copy to system. */
+  selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
   withInternal(prompt: OwnedPrompt): string;
   recordUse(call_id?: string): void;
@@ -232,27 +236,40 @@ export class PromptRegister {
     }), ...(request.before ?? []).map(read), own];
     const uses = new Map(parts.map(({ text }) => [text.use.key, text.use]));
     if (uses.size !== parts.length) throw promptErrors.invalid("A prompt cannot appear twice in one call");
-    for (const prompt of request.accompanying ?? []) {
-      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may accompany data");
-      const { use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
-      uses.set(use.key, use);
-    }
-    const bodies = parts.map(({ text }) => request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body);
+    const selected = new Set(uses.keys());
+    const selectInternal = (prompt: OwnedPrompt) => {
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
+      const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
+      if (!selected.has(use.key)) {
+        uses.set(use.key, use);
+        selected.add(use.key);
+      }
+      return { key: use.key, body };
+    };
+    for (const prompt of request.accompanying ?? []) selectInternal(prompt);
+    const instructions = parts.map(({ prompt, text }) => ({
+      body: request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body,
+      ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
+    }));
     const tail: string[] = [];
     if (own.prompt.reply_language === "follow") {
       const { use } = this.inForce(REPLY_LANGUAGE.owner_id, REPLY_LANGUAGE.prompt_id, REPLY_LANGUAGE);
       uses.set(use.key, use);
       tail.push(replyLanguageLine(request.language));
     }
-    const system = composePrompt("", ...bodies, ...tail);
+    const additional = new Map<string, string>();
+    const instructionParts = () => [...instructions, ...[...additional.values(), ...tail].map(body => ({ body }))];
+    const systemText = () => composePrompt("", ...instructionParts().map(part => part.body));
     const withInternal = (prompt: OwnedPrompt) => {
-      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
-      const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
-      uses.set(use.key, use);
-      return composePrompt("", ...bodies, body, ...tail);
+      const { body, key } = selectInternal(prompt);
+      if (!parts.some(part => part.text.use.key === key)) additional.set(key, body);
+      return systemText();
     };
-    return { system, withInternal, user: request.data, use: own.text.use, recordUse: (call_id = randomUUID()) => {
-      for (const use of uses.values()) this.recordUse(use, request.caller, call_id);
+    // Overflow can introduce a reader after the first send. Bill only the new clause under this same logical call.
+    let firstDispatch: string | undefined;
+    return { system: systemText(), withInternal, selectInternal, instructionParts, user: request.data, use: own.text.use, recordUse: (call_id?: string) => {
+      firstDispatch ??= call_id ?? randomUUID();
+      for (const use of uses.values()) this.recordUse(use, request.caller, firstDispatch);
       uses.clear();
     } };
   }

@@ -1,18 +1,23 @@
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
-import { type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { windowOutputCeiling } from "./prologue-frozen.js";
 
-export type InstructionPart = { body: string; prompt_id?: string; user_revision?: number };
+export type InstructionPart = { body: string; on_demand_id?: string };
 export const READ_ROLE_PROMPT = "read-role-prompt";
 
-/** Defer only the person's overrides. Keep the position of each instruction and all Host instructions in the system layer. */
+export function promptInstruction(prompt: Pick<AgentPromptText, "body" | "prompt_id" | "user_revision">): InstructionPart {
+  return { body: prompt.body, ...(prompt.user_revision !== undefined ? { on_demand_id: prompt.prompt_id } : {}) };
+}
+
+/** Keep instructions in their original order and page the person's frozen text when it would overflow. */
 export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const originals = new Map<string, string>();
   const materials: AgentTextMaterial[] = [];
   const inline = () => parts.map(part => part.body).join("\n\n");
-  if (!parts.some(part => part.user_revision !== undefined)) return { instructions: inline(), originals, materials };
+  if (!parts.some(part => part.on_demand_id)) return { instructions: inline(), originals, materials };
   const units = parts.reduce((sum, part) => sum + part.body.length, Math.max(0, parts.length - 1) * "\n\n".length);
   if (!defer && units <= budgets.instructionChars) {
     const instructions = inline(), counter = createConservativeCounter();
@@ -21,8 +26,8 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
   }
 
   const instructions = parts.map(part => {
-    if (part.user_revision === undefined || !part.prompt_id) return part.body;
-    const id = part.prompt_id;
+    const id = part.on_demand_id;
+    if (!id) return part.body;
     originals.set(id, part.body);
     const pointer = `Read this role instruction using ${READ_ROLE_PROMPT} with prompt ${JSON.stringify(id)}, starting at offset 0 and following next_offset.`;
     materials.push({ material_id: `role-prompt:${id}`, title: id, text: pointer, delivery: "on-demand" });

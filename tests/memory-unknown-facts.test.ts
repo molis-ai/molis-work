@@ -84,10 +84,15 @@ test("unknown timestamps have no fresh boost and cannot establish ninety days of
     origin: "Known current record", meta: { kind: "convention", source: "auto", classification, basis: "repeated", approved_by: { by: "person" } } });
   const listed = await service.list(caller("list"), { scope: "project" });
   assert.equal(listed.items[0]!.memory_id, known.memory_id);
-  const recall = await service.recall(caller("recall"), { query: "publication convention", scopes: ["project"] }, { readMode: "explicit" });
+  // Recall ranks by the full-text index alone: the known record holds more of the query's words, and the unknown timestamp neither
+  // lifts the historical one above it nor leaves it out.
+  const recall = await service.recall(caller("recall"), { query: "publication convention current", scopes: ["project"] }, { readMode: "explicit" });
   assert.equal(recall.items[0]!.memory_id, known.memory_id);
-  const report = await service.upkeep(caller("upkeep"), { projects: ["project-a"] });
+  assert.equal(recall.items.length, 2);
+  const historicalId = listed.items.find(item => item.memory_id !== known.memory_id)!.memory_id;
+  const report = await service.upkeep(caller("upkeep"), { projects: ["project-a"], tidy: async () => ({ duplicates: [[known.memory_id, historicalId]], conflicts: [] }) });
   assert.equal(report.unused, 0); assert.equal(report.merged, 0, "unknown creation order is not invented for automatic merge");
+  assert.equal(report.pairs, 1, "the named pair goes to the person instead");
   assert.equal((await service.list(caller("after"))).items.find(item => item.memory_id !== known.memory_id)!.state, "active");
 });
 
@@ -105,7 +110,9 @@ test("undo recreates the saved unknown basis, approval and evidence rather than 
     assert.equal(current.version, confirmed.memory!.version);
     assert.deepEqual(current.meta, entry.meta); assert.equal(current.origin, entry.origin);
   }
-  const report = await service.upkeep(caller("merge"), { projects: ["project-a"] }); assert.equal(report.merged, 1);
+  // Only a pair the model's structured tidy answer names can merge.
+  const report = await service.upkeep(caller("merge"), { projects: ["project-a"], tidy: async () => ({ duplicates: [[first.memory_id, second.memory_id]], conflicts: [] }) });
+  assert.equal(report.merged, 1);
   const change = (await service.changes(caller("changes"))).find(item => item.kind === "merged")!; assert.ok(change);
   const keep = (await f.raw().list("project", "project-a"))[0]!;
   const removed = keep.memory_id === first.memory_id ? second : first;

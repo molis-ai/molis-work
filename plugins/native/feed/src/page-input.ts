@@ -5,7 +5,7 @@ import { pageFields, pageSize } from "./pagination.js";
 
 export type FeedPageRequest = PageRequest & { filter?: string };
 export const FEED_PAGE_INPUTS = ["cursor", "page_size", "filter", "runs"];
-export const feedPageSchema = { type: "object", properties: { ...pageFields, filter: { type: "string", maxLength: 2000 } } };
+export const feedPageSchema = { type: "object", properties: { ...pageFields, filter: { type: "string" } } };
 // Stage routes forward URL query parameters as strings. Direct action and HTTP callers use PageRequest.
 export const stagePageFields = { ...pageFields, page_size: { anyOf: [pageFields.page_size, { type: "string", pattern: "^[1-9][0-9]*$" }] } };
 export function routePage(input: { page_size?: number | string; cursor?: string | null; filter?: string }): FeedPageRequest {

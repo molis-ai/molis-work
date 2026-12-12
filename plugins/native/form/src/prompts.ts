@@ -1,5 +1,6 @@
 import readNativeMarkdown from "./native-markdown.js";
 import { defineInstructionPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { FORM_PLUGIN_ID } from "./contract.js";
 
 const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
 
@@ -14,4 +15,9 @@ export const FORM_DRAFT_QUESTIONS = defineInstructionPrompt({
   purpose: "按用户的要求为问卷拟几道题；不清楚给谁填、要多少题或用来做什么时，先问几个选择题", used_by: [{ key: "form.agent-prompt.form-draft-questions.used-by-1", fallback: "Form 生成题目" }],
   ...promptBody("form.draft-questions"),
 });
-export const FORM_INSTRUCTIONS: readonly InstructionPrompt[] = [FORM_DRAFT_QUESTIONS];
+export const FORM_RECEIVE_QUESTIONS = defineInstructionPrompt({
+  owner_id: FORM_PLUGIN_ID, prompt_id: "form.receive-questions", version: 1, title: "根据交接内容拟题",
+  purpose: "根据工作流交接的原文拟定问卷题目与说明", used_by: [{ key: "form.cap.content-receive.title", fallback: "接收内容并拟题" }],
+  ...promptBody("form.receive-questions"),
+});
+export const FORM_INSTRUCTIONS: readonly InstructionPrompt[] = [FORM_DRAFT_QUESTIONS, FORM_RECEIVE_QUESTIONS];

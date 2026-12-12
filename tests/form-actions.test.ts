@@ -6,13 +6,16 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createFormContentHandlers } from "../plugins/native/form/dist/content-actions.js";
+import { ownFormStores } from "../plugins/native/form/dist/store.js";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) }, catalogPolicy: !plugin });
   const { reference: ref } = await createProject("Form actions", [builtinPluginUuid("form")]);
@@ -339,33 +342,102 @@ test("the store itself refuses an answer-file import from anyone but the person 
   assert.ok(rows.every(row => row.source === "file"), "imported answers are answer files whoever imports them");
 });
 
-test("B-F2: a title and question list a workflow hands over are kept whole, however long", async t => {
-  // B2 F2 (decision 70): a form has no title, question-count or question-length bound; only the route's body size bounds a request.
+test("B-F2: a workflow submits structured questions and retains the full source across retry", async t => {
   const wide = (count: number) => "🟢".repeat(count);
-  const f = await fixture(t);
+  const lines = Array.from({ length: 60 }, (_, index) => `第 ${index + 1} 题？`);
+  lines.splice(2, 0, wide(201));
+  const body = "# 发起调查\r\n\r\n" + lines.map(line => "- " + line).join("\r\n");
+  let calls = 0;
+  const f = await fixture(t, async (prompt, options) => {
+    calls++;
+    assert.equal(options?.structured?.name, "form_handoff");
+    assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
+    assert.ok(prompt.includes(JSON.stringify(body)));
+    return JSON.stringify({ description: "", questions: lines });
+  });
   const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));
-  const lines = Array.from({ length: 60 }, (_, index) => `- 第 ${index + 1} 题？`);
-  lines.splice(2, 0, "- " + wide(201));
-  const received = await workflow.invoke(formContentActions.receive, { title: "  a" + wide(100) + "  ", body: lines.join("\n"), request_id: "workflow:run-1:1" });
-  assert.deepEqual(received.subject.kind, "form");
+  const input = { title: "  a" + wide(100) + "  ", body, request_id: "workflow:run-1:1" };
+  const [received, duplicate] = await Promise.all([workflow.invoke(formContentActions.receive, input), workflow.invoke(formContentActions.receive, input)]);
+  assert.deepEqual(duplicate, received);
+  assert.equal(received.subject.kind, "form");
   const { form } = await f.bound.invoke(actions.get, { id: received.subject.id });
-  assert.equal(form.title, "a" + wide(100), "the title is kept whole");
-  assert.equal(form.questions.length, 61, "every line becomes a question");
-  assert.equal(form.questions[2]!.title, wide(201), "a long line is a question too");
-  assert.ok(form.questions.every(question => question.type === "text" && !question.required), "every question is an optional fill-in");
+  assert.equal(form.title, "a" + wide(100));
+  assert.equal(form.source_text, body);
+  assert.deepEqual(form.questions.map(question => question.title), lines);
+  assert.ok(form.questions.every(question => question.type === "text" && !question.required));
+  assert.deepEqual(await workflow.invoke(formContentActions.receive, input), received);
+  assert.equal(calls, 1);
 });
 
-test("decision 91: a handed-over list keeps its headings and Markdown as written, and the CSV keeps an answer's line breaks", async t => {
-  const f = await fixture(t);
+test("a cancelled Form handoff lets a live waiter retry and save the original with zero questions", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-retry-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const first = new AbortController(), waiter = new AbortController(), retry = new AbortController();
+  const reached = new Map([waiter, retry].map(controller => [controller.signal, Promise.withResolvers<void>()]));
+  let calls = 0;
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete(_prompt, { signal } = {}) {
+    if (++calls === 1) {
+      assert.equal(signal, first.signal);
+      started.resolve();
+      await release.promise;
+    } else {
+      assert.equal(signal, retry.signal);
+    }
+    return { text: "", value: { description: "No questions in the source", questions: [] }, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {
+      caller.signal?.throwIfAborted();
+      if (caller.signal) reached.get(caller.signal)?.resolve();
+    } }, input),
+  }] });
+  const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
+  const receive = (signal?: AbortSignal) => harness.actions.invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS, signal }, action, input);
+  const initial = assert.rejects(receive(first.signal), { name: "AbortError" });
+  try {
+    await started.promise;
+    const cancelled = assert.rejects(receive(waiter.signal), { name: "AbortError" });
+    const live = receive(retry.signal);
+    await Promise.all([...reached.values()].map(mark => mark.promise));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    waiter.abort();
+    await cancelled;
+    assert.equal(calls, 1, "cancelling a waiter leaves the initiating call waiting");
+    first.abort();
+    await initial;
+    const received = await live;
+    assert.equal(calls, 2);
+    assert.deepEqual(store.get(received.subject.id).questions, []);
+    assert.equal(store.get(received.subject.id).source_text, input.body);
+    assert.deepEqual(await receive(), received);
+    assert.equal(store.list().length, 1);
+  } finally { release.resolve(); }
+});
+
+test("decision 91: Form keeps the handoff separate from its generated questions and preserves CSV answer line breaks", async t => {
+  const long = "长🟢".repeat(9000);
+  const body = ["# 调查", "2024. 回顾", "- 你的 snake_case_name 是？", "", long].join("\r\n");
+  const titles = ["2024. 回顾", "Q?", long];
+  const f = await fixture(t, async (prompt, options) => {
+    assert.equal(options?.structured?.name, "form_handoff");
+    assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
+    assert.ok(!prompt.includes(long));
+    assert.ok(options?.text_materials?.[0]?.text.includes(JSON.stringify(body)));
+    return JSON.stringify({ description: "基本信息", questions: titles });
+  });
   const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));
-  const long = "长🟢".repeat(3000) + "\n";
-  const body = ["# 调查", "## 基本信息 **必读**", "- 你的 snake_case_name 是？", "1. a*b 等于几？", "* `code` 和 [链接](https://example.invalid) 怎么写？", "- " + long.trim()].join("\r\n");
   const received = await workflow.invoke(formContentActions.receive, { title: "调查", body, request_id: "workflow:run-90:1" });
   let { form } = await f.bound.invoke(actions.get, { id: received.subject.id });
-  assert.deepEqual(form.questions.map(question => question.title),
-    ["你的 snake_case_name 是？", "a*b 等于几？", "`code` 和 [链接](https://example.invalid) 怎么写？", long.trim()], "each line's text is kept as written");
-  assert.equal(form.description, "基本信息 **必读**", "a heading is kept in the description; the one that repeats the title is the title");
+  assert.deepEqual(form.questions.map(question => question.title), titles);
+  assert.equal(form.source_text, body);
+  assert.equal(form.description, "基本信息");
   form = (await f.bound.invoke(actions.update, { id: form.id, questions: [{ id: "q", type: "text", title: "多行" }] })).form;
+  assert.equal(form.source_text, body);
   await f.bound.invoke(actions.publish, { id: form.id });
   const answer = "第一行\n第二行 🟢\r\n" + "很长".repeat(5000);
   await f.bound.invoke(actions.submit, { id: form.id, answers: { q: answer }, source: "fill", request_id: "multi-line" });

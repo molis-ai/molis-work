@@ -88,8 +88,8 @@ const writersPrepareInput = { ...strict, properties: { workspace_id: idInput, op
 /** Whose result, in which run of which session (`WriterIntegrationSource`); the child only for a parallel-writers round. */
 const sourceProperties = { session_id: idInput, run_id: idInput, subagent_id: idInput } as const;
 const integrationReadInput = { ...strict, properties: sourceProperties, required: ["session_id", "run_id"] } as const;
-/** The files a person chose, each at the revision they saw; `resolution` is their finished three-way merge, at most 256 KiB. */
-const integrationChoiceInput = { ...strict, properties: { path: pathInput, revision: idInput, resolution: { type: "string", maxLength: 262_144 } }, required: ["path", "revision"] } as const;
+/** The files a person chose, each at the revision they saw; `resolution` is their finished three-way merge. */
+const integrationChoiceInput = { ...strict, properties: { path: pathInput, revision: idInput, resolution: { type: "string" } }, required: ["path", "revision"] } as const;
 const integrationPrepareInput = { ...strict, properties: { ...sourceProperties, operation_id: operationIdInput, files: { type: "array", items: integrationChoiceInput } },
   required: ["session_id", "run_id", "operation_id", "files"] } as const;
 const integrationResultsInput = { ...strict, properties: { workspace_id: idInput }, required: [] } as const;

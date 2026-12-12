@@ -1,4 +1,5 @@
 import type { PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SHELF_WRITE_BODY_BYTES } from "../contract.js";
 
 type ShelfPluginHttpMethod = "GET" | "POST";
 
@@ -29,7 +30,7 @@ export type ShelfPluginRouteHandler = (
 
 // R8: Shelf owns the buffered upload envelope. 32 MB of folder bytes is about 42.7 MB once base64-encoded, under 45,000,000 bytes with the entries' names.
 const UPLOAD_BYTES = 45_000_000;
-const WRITE_BYTES = 3_000_000;
+const WRITE_BYTES = SHELF_WRITE_BODY_BYTES;
 
 /**
  * Shelf's routes, all answered by its Home half: on a project page the request chain hands them past the project half to the Home,

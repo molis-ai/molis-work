@@ -231,7 +231,8 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   assert.deepEqual(saved.images,[image]); assert.equal("supplement" in saved.context,false);
   assert.equal(saved.entered_via, "manual"); assert.equal(saved.context.page?.url, `/projects/${project.project_id}`); assert.equal(saved.context.page?.provenance, "client_reported");
   const tooLargeDefault=await request("/api/settings/mcp/actions",{client_id:clientId,padding:"界".repeat(90000)});
-  assert.ok(tooLargeDefault.status>=400); assert.match(await tooLargeDefault.text(),/请求内容过大/u);
+  assert.equal(tooLargeDefault.status, 413);
+  assert.equal((await tooLargeDefault.json() as { code: string }).code, "actions.input_too_large");
   changeMcpClientCredential(home, clientId, "connect");
   const before = await served.mcp(clientId, project.project_id);
   assert.equal((await before.client.discover(before.caller)).filter(view => view.capability_id.startsWith("issues.")).length, 0);

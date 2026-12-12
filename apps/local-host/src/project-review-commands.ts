@@ -235,7 +235,6 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
   }));
   held.assertCurrent();
   const rulesRevision = rules.read(false).revision;
-  if (lookup.draft && (canonicalJsonText(lookup.draft)?.length ?? 100_001) > 100_000) throw new ActionError("actions.input_invalid", "审查草稿过长");
   const candidate = await host.actionClient(project).invoke({ ...held.caller, allowed_effects: narrowAllowedEffects(held.caller.allowed_effects, READ_ONLY_EFFECTS) }, held.reader,
     { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
   held.assertCurrent();

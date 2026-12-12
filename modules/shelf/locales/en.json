@@ -115,6 +115,8 @@
     "shelf.preview.done-editing": "Done editing",
     "shelf.preview.download-file": "Download file",
     "shelf.preview.edit-copy": "Edit copy",
+    "shelf.subject.copy-missing": "The copy file is missing. Any text below is the saved preview.",
+    "shelf.edit.json-buffer-limit": "Editing requires the text and its JSON encoding to fit the local request buffer of {bytes} bytes.",
     "shelf.preview.empty-file": "This file is empty.",
     "shelf.preview.material": "Material",
     "shelf.preview.origin-project-deleted": "Project deleted",

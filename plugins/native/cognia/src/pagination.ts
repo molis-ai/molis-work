@@ -17,7 +17,6 @@ function decode(cursor: string, count: number): (string | null)[] {
 /** SQLite's lower() is ASCII-only. Match the original Unicode search in bounded batches, before counting matches. */
 export function materialPage(db: CogniaSql, filters: Filters, page: PageRequest): Page<Material> {
   const query = filters.query ?? "";
-  requireCognia([...query].length <= 500, "搜索词过长");
   const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
   const size = sizeOf(page), batch = Math.min(size + 1, 100);
   let after = page.cursor == null ? null : decode(page.cursor, 2);

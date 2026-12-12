@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
-import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
+import { functionsConnectionSnapshot, functionsCredentialConfigured, isJoinedHomeDock, openFunctionsService, projectDockChoices, projectDockRecord, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostAssetEditPermission } from "./board-permission.js";
@@ -24,6 +24,9 @@ export function hostJudgmentRuleEditPermission(service: UnifiedPermissionService
 /** Ephemeral registrations reflect the existing function store; this is not a second function catalog. */
 export class SystemFunctionsActions {
   private readonly registrations = new Map<string, { hash: string; dispose(): void }>();
+  private readonly projects = new Map<string, ActionRegistryPort>();
+  private readonly dockChoices = new Map<string, ReturnType<typeof projectDockChoices>>();
+  private offers: readonly SubjectOfferSource[] = [];
   private readonly ports: FunctionsActionPorts;
   private readonly removeManagement: () => void;
   private serviceResource?: ReturnType<typeof openFunctionsService>;
@@ -154,29 +157,76 @@ export class SystemFunctionsActions {
     });
   }
 
+  private readonly projectRule = (record: JudgmentRuleRecord, projectId: string): JudgmentRuleRecord => {
+    if (!isJoinedHomeDock(record)) return record;
+    let choices = this.dockChoices.get(projectId);
+    if (!choices) {
+      choices = projectDockChoices(this.home, projectId, this.offers, record.scene_map);
+      this.dockChoices.set(projectId, choices);
+    }
+    return projectDockRecord(record, choices);
+  };
+
   private service() {
-    return (this.serviceResource ??= openFunctionsService(this.home, this.options)).service;
+    return (this.serviceResource ??= openFunctionsService(this.home, this.options, this.projectRule)).service;
   }
 
-  refresh(): void {
-    const rules = this.ports.read(service => service.list()).filter(isReadyToEvaluate);
-    const current = new Set(rules.map(record => record.function_key));
-    for (const [key, registration] of this.registrations) {
-      if (!current.has(key)) { registration.dispose(); this.registrations.delete(key); }
+  openProject(projectId: string, registry: ActionRegistryPort): void {
+    this.projects.set(projectId, registry);
+    this.refresh();
+  }
+
+  closeProject(projectId: string): void {
+    this.projects.delete(projectId);
+    this.dockChoices.delete(projectId);
+    const registration = this.registrations.get(`project:${projectId}`);
+    this.registrations.delete(`project:${projectId}`);
+    registration?.dispose();
+  }
+
+  refresh(offers?: readonly SubjectOfferSource[]): void {
+    if (offers) {
+      this.offers = offers;
+      this.dockChoices.clear();
     }
+    const rules = this.ports.read(service => service.list());
+    const wanted = new Map<string, { record: JudgmentRuleRecord; registry: ActionRegistryPort; homeOnly?: true }>();
     for (const record of rules) {
-      const key = record.function_key;
-      // The model configuration hash excludes scene mappings and subject types.
-      // Registration must also follow changes to the actual public contract.
-      const hash = JSON.stringify([record.config_hash, ruleFunctionAction(record)]);
+      const joined = isJoinedHomeDock(record);
+      if (isReadyToEvaluate(record)) wanted.set(ruleFunctionReference(record).capability_id, { record, registry: this.registry, ...(joined && { homeOnly: true }) });
+      if (!joined) continue;
+      for (const [projectId, registry] of this.projects) {
+        const effective = this.projectRule(record, projectId);
+        if (isReadyToEvaluate(effective)) wanted.set(`project:${projectId}`, { record: effective, registry });
+      }
+    }
+    for (const [key, registration] of this.registrations) {
+      if (!wanted.has(key)) { registration.dispose(); this.registrations.delete(key); }
+    }
+    // One project that is closing (its entry no longer takes registrations) must not stop the others, nor the rules after it.
+    let failure: unknown;
+    for (const [key, { record, registry, homeOnly }] of wanted) {
+      const hash = JSON.stringify([record.config_hash, ruleFunctionAction(record), homeOnly]);
       const existing = this.registrations.get(key);
       if (existing?.hash === hash) continue;
       existing?.dispose();
       this.registrations.delete(key);
       const ruleProvider = ruleFunctionProvider(record, this.ports);
-      const dispose = this.registry.registerProvider({ ...ruleProvider, provider: { ...ruleProvider.provider, title_text: { owner: "workbench", key: "workbench.provider.judgment-rules" } } });
-      this.registrations.set(key, { hash, dispose });
+      try {
+        const dispose = registry.registerProvider({ ...ruleProvider, home_only: homeOnly,
+          provider: { ...ruleProvider.provider, title_text: { owner: "workbench", key: "workbench.provider.judgment-rules" } } });
+        this.registrations.set(key, { hash, dispose });
+      } catch (error) {
+        if (key.startsWith("project:") && error instanceof ActionError && error.code === "host.project_closing") {
+          const projectId = key.slice("project:".length);
+          this.projects.delete(projectId);
+          this.dockChoices.delete(projectId);
+          continue;
+        }
+        failure ??= error;
+      }
     }
+    if (failure !== undefined) throw failure;
   }
 
   dispose(): void {

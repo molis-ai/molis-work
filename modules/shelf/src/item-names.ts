@@ -3,10 +3,8 @@ import { editableFile } from "./editable-file.js";
 import path from "node:path";
 import type { ShelfItemKind } from "./contract.js";
 
-export const MAX_EDIT_BYTES = 512 * 1024;
-
-export function isEditableShelfItem(item: { kind: ShelfItemKind; name: string; size_bytes: number }): boolean {
-  return item.size_bytes <= MAX_EDIT_BYTES && editableFile(item.kind, item.name);
+export function isEditableShelfItem(item: { kind: ShelfItemKind; name: string }): boolean {
+  return editableFile(item.kind, item.name);
 }
 
 /**

@@ -22,7 +22,7 @@ import { activePermissionService } from "./permission-host.js";
 import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { liveObservation } from "./observation-live.js";
 import {
-  DERIVED_NAME, VCS_GIT_PREFIX, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
+  DERIVED_NAME, VCS_GIT_PREFIX, VCS_LIMITS, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
 } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 import {
@@ -43,6 +43,7 @@ import {
  * cancelled or revoked, that `beforeEffect` passes and that the directory is still the one it resolved (S-103 ②).
  */
 
+// L5-16: bound the child-process output buffered in memory.
 export const VCS_OUTPUT_LIMIT = 8 * 1024 * 1024;
 const KILL_GRACE_MS = 2_000;
 /** The first git that reads `--end-of-options` in every subcommand of the allow-list (`rev-parse` learned it in 2.31). */
@@ -60,6 +61,8 @@ export interface VcsProcessRequest {
   readonly timeout_ms?: number;
   /** Bytes of standard output and error together before the run is stopped; `VCS_OUTPUT_LIMIT` when not given. */
   readonly output_limit?: number;
+  /** An already opened scratch file when the caller streams stdout instead of buffering it. */
+  readonly stdout_fd?: number;
   readonly signal?: AbortSignal;
   /** `probe`: the platform's own read (version, top level, remotes, filters, object format); `run`: what the plugin asked for. */
   readonly purpose: "probe" | "run";
@@ -131,7 +134,8 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
     done();
   } };
   let stopped: "timeout" | "size" | "cancelled" | undefined, kill: NodeJS.Timeout | undefined;
-  const child = spawn(request.program, [...request.argv], { cwd: request.cwd, env: { ...request.env }, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(request.program, [...request.argv], { cwd: request.cwd, env: { ...request.env }, shell: false, windowsHide: true,
+    stdio: ["pipe", request.stdout_fd ?? "pipe", "pipe"] });
   const stop = (why: NonNullable<typeof stopped>) => {
     if (stopped) return;
     stopped = why;
@@ -151,17 +155,17 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
     size += chunk.length;
     if (size > limit) stop("size"); else into.push(chunk);
   };
-  child.stdout.on("data", collect(out));
-  child.stderr.on("data", collect(err));
-  child.stdin.on("error", () => undefined);
+  child.stdout?.on("data", collect(out));
+  child.stderr!.on("data", collect(err));
+  child.stdin!.on("error", () => undefined);
   child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("这台电脑找不到这个程序") : error)));
   child.on("close", exitCode => settle(() => {
     if (stopped === "timeout") return reject(vcsErrors.timeout("运行超时，已停止"));
-    if (stopped === "size") return reject(vcsErrors.output_too_large("输出超过上限，已停止"));
+    if (stopped === "size") return reject(vcsErrors.output_too_large(`子进程输出超过本机 ${limit} 字节的内存缓冲容量，已停止`, { max_bytes: limit }));
     if (stopped === "cancelled") return reject(vcsErrors.cancelled("调用已取消，已停止"));
     resolve({ exit_code: exitCode ?? -1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
   }));
-  child.stdin.end(request.stdin ?? "");
+  child.stdin!.end(request.stdin ?? "");
 });
 
 /**
@@ -628,8 +632,22 @@ class VcsExecutor {
     let plan: VcsPlan | undefined, started = false;
     try {
       this.alive(call);
-      if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index"])) throw vcsErrors.value_invalid("运行参数只认 program、args、directory、stdin、presets、scratch_index");
-      plan = planVcsRun({ program: input.program, args: input.args, stdin: input.stdin, hasScratchIndex: input.scratch_index !== undefined }, call.mode, this.programs);
+      if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index", "stdout_to"])) throw vcsErrors.value_invalid("运行参数只认 program、args、directory、stdin、presets、scratch_index、stdout_to");
+      const document = call.review?.document, stdin = input.stdin;
+      // Hashing a large conflict resolution is limited to the exact bytes of a file the person approved in this execution.
+      const reviewedBlob = typeof stdin === "string" && stdin.length > VCS_LIMITS.stdin
+        && document?.shape === "file-changes" && document.files.some(file => file.after_text === stdin);
+      plan = planVcsRun({ program: input.program, args: input.args, stdin, hasScratchIndex: input.scratch_index !== undefined, reviewedBlob }, call.mode, this.programs);
+      const stdout = input.stdout_to;
+      let stdoutPath: string | undefined;
+      if (stdout !== undefined) {
+        // S-git-plugin-command-scope: only these read commands may stream, and only into a file owned by this call.
+        if (plan.subcommand !== "merge-file" && !(plan.subcommand === "cat-file" && plan.argv[1] === "blob"))
+          throw vcsErrors.value_invalid("stdout_to 只用于 cat-file blob 和 merge-file -p");
+        if (!plain(stdout) || !exactKeys(stdout, ["scratch_id", "name"]) || !validScratchName(stdout.name))
+          throw vcsErrors.scratch_invalid("stdout_to 要写成 {scratch_id, name}");
+        stdoutPath = path.join(this.scratchOf(call, stdout.scratch_id).directory, stdout.name);
+      }
       if (!(await this.available(plan.program))) throw vcsErrors.unavailable("这台电脑上的程序不可用或版本太低");
       const writing = plan.mode === "write";
       const place = await this.place(call, input.directory, writing);
@@ -645,7 +663,7 @@ class VcsExecutor {
       // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
       const effecting = writing && plan.scratchIndex !== "required";
       await this.substitute(call, plan, place, argv, presets.pinned, configuration);
-      if (plan.stdin === "index-info") checkIndexInfo(input.stdin as string, await this.objectFormat(call, place), call.review?.reviewed ?? new Set());
+      if (plan.stdin === "index-info") checkIndexInfo(stdin as string, await this.objectFormat(call, place), call.review?.reviewed ?? new Set());
       // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (gh, a write
       // without the preset) checks only the top level when nothing is vetted yet, as it always did.
       const vet = (fresh: boolean) => filtersOff ? this.vet(call, place, fresh)
@@ -670,11 +688,18 @@ class VcsExecutor {
       }
       if (filtersOff) configuration.push(...vetting.filters);
       const env = vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration, ...(indexFile ? { indexFile } : {}) });
-      started = true;
       const program = plan.program;
-      const start = () => this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
-        ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}),
-        ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
+      const start = async () => {
+        const stream = stdoutPath === undefined ? undefined : await open(stdoutPath,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+        try {
+          this.alive(call);
+          started = true;
+          return await this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
+            ...(typeof stdin === "string" ? { stdin } : {}), ...(stream ? { stdout_fd: stream.fd } : {}),
+            ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
+        } finally { await stream?.close(); }
+      };
       const result = effecting ? await this.effect(call, start) : await start();
       this.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });
       return Object.freeze({ exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr });
@@ -746,7 +771,7 @@ class VcsExecutor {
       scratch_id: id,
       async write(name: string, text: string) {
         executor.alive(call);
-        if (!validScratchName(name) || typeof text !== "string" || text.length > VCS_OUTPUT_LIMIT) throw vcsErrors.scratch_invalid("临时区的名字只能是一段，内容要是文本");
+        if (!validScratchName(name) || typeof text !== "string") throw vcsErrors.scratch_invalid("临时区的名字只能是一段，内容要是文本");
         const handle = await open(path.join(area().directory, name), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
         try { await handle.writeFile(text); } finally { await handle.close(); }
       },
@@ -755,9 +780,13 @@ class VcsExecutor {
         if (!validScratchName(name)) throw vcsErrors.scratch_invalid("临时区的名字只能是一段");
         const handle = await open(path.join(area().directory, name), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => { throw vcsErrors.scratch_invalid("临时区里没有这个文件"); });
         try {
-          const bytes = await handle.readFile();
-          if (bytes.length > VCS_OUTPUT_LIMIT) throw vcsErrors.output_too_large("临时文件太大");
-          return bytes.toString("utf8");
+          return await handle.readFile({ encoding: "utf8" });
+        } catch (error) {
+          // L5-11: Node must be able to represent the entire scratch file as one string.
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === "ERR_FS_FILE_TOO_LARGE" || code === "ERR_STRING_TOO_LONG")
+            throw vcsErrors.output_too_large("临时文件超过 Node 可读取为单块文本的容量");
+          throw error;
         } finally { await handle.close(); }
       },
       async index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex> {

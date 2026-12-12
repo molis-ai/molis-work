@@ -291,7 +291,8 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
   process.env.HOME = userHome;
   try {
     await writeSkill(join(userHome, ".claude", "skills"), "notes", good("notes"), { "scripts/run.sh": "echo test\n" });
-    await writeSkill(join(userHome, ".claude", "skills"), "plain", skillMd(["name: plain", "description: 用户要整理时使用。"]));
+    await writeSkill(join(userHome, ".claude", "skills"), "plain", skillMd(["name: plain", "description: 用户要整理时使用。"])
+      + "\nCompare the Bash and shell examples in the documentation.\n");
     const h = await installedPackageHost();
     try {
       const prior = contentPackageDraft({ plugin_uuid: "2b5e6c27-adfc-43cc-94c1-2c66accc9b4d", name: "Previous publication",
@@ -323,6 +324,8 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       assert.equal(imported.state, "off");
       assert.equal(imported.availability.available, false);
       if (!imported.availability.available) assert.equal(imported.availability.reason, "native_only");
+      const plain = catalog.skills.find(skill => skill.pack.plugin_id === result.plugin_id && skill.ref.skill_id === "plain")!;
+      assert.deepEqual(plain.availability, { available: true }, "mentioning Bash in prose has no effect on portability");
 
       // The next preview reads the package selected by the install row.
       await writeFile(join(userHome, ".claude", "skills", "notes", "SKILL.md"), good("notes").replace("按步骤做。", "更新后的正文。"));

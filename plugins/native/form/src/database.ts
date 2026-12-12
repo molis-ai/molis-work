@@ -10,6 +10,7 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     description TEXT NOT NULL,
+    source_text TEXT,
     status TEXT NOT NULL,
     share_id TEXT,
     questions_json TEXT NOT NULL,

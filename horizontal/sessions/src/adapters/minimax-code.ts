@@ -16,11 +16,11 @@ import {
 
 const DISCOVERY_BATCH_SIZE = 50;
 const DISCOVERY_SCAN_BYTES = 2 * 1024 * 1024;
+// Decision 90, C-02/C-03: exact credential filenames veto reads during discovery and history lookup.
+const CREDENTIAL_FILES = new Set(["auth.jsonl", "auth-token.jsonl", "credential.jsonl", "credentials.jsonl", "token.jsonl", "tokens.jsonl"]);
 
-function isMinimaxSessionFile(relative: string, fileName: string): { candidate: boolean; stem: string } {
-  if (!fileName.endsWith(".jsonl")) return { candidate: false, stem: "" };
-  const lower = relative.toLowerCase();
-  if (lower.includes("auth") || lower.includes("credential") || lower.includes("token") || lower.includes("config")) {
+function isMinimaxSessionFile(_relative: string, fileName: string): { candidate: boolean; stem: string } {
+  if (!fileName.endsWith(".jsonl") || CREDENTIAL_FILES.has(fileName.toLowerCase())) {
     return { candidate: false, stem: "" };
   }
   return { candidate: true, stem: fileName.slice(0, -".jsonl".length) };

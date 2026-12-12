@@ -59,7 +59,7 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
   if (Object.keys(wire).sort().join(",") !== "format,images,project,record,spaceId"
     || wire.format !== 1 || wire.spaceId !== spaceId
     || Object.keys(project).sort().join(",") !== "id,title" || project.id !== projectId
-    || typeof project.title !== "string" || !project.title.trim() || project.title.length > 120) {
+    || typeof project.title !== "string" || !project.title.trim()) {
     throw imagesErrors.invalid("图片同步空间或项目不匹配");
   }
   if (Object.keys(row).sort().join(",") !== [...portableColumns].sort().join(",")
@@ -67,7 +67,7 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
     || !portableColumns.every(column => typeof row[column] === "string" || (column === "finished_at" && row[column] === null))
     || !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status))
     || !isImageModelApiFormat(row.api_format)
-    || String(row.prompt).length > 100000 || !Number.isFinite(Date.parse(String(row.created_at)))
+    || !String(row.prompt).trim() || !Number.isFinite(Date.parse(String(row.created_at)))
     || (row.finished_at !== null && !Number.isFinite(Date.parse(String(row.finished_at))))
     || !Array.isArray(wire.images) || wire.images.length > 100) {
     throw imagesErrors.invalid("图片同步业务字段无效");

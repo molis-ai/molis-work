@@ -6,6 +6,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
+import { sweepHomeExtensionHosts } from "./extension-host/home-extension-host.js";
 import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -16,7 +17,7 @@ import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin
 import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PartitionPluginAssembly, type PartitionPluginLease, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+import { PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, type PartitionPluginLease, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
@@ -114,7 +115,7 @@ export type PartitionOpener = <Result>(partitionId: string, work: (ports: Projec
 
 /** Starts the instance for one plugin in this partition. */
 type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plugin-assembly.js").PartitionPluginScope, entries: readonly PluginPlatformEntry[],
-  installDatabase: ReturnType<typeof openHomePluginStore>["db"], peers: PartitionPeers, options: { keepFailedInstallation: boolean }) => Promise<PartitionPluginInstance>;
+  installDatabase: ReturnType<typeof openHomePluginStore>["db"], peers: PartitionPeers, options: { keepFailedInstallation: boolean; openingPartition?: boolean }) => Promise<PartitionPluginInstance>;
 
 /** How often the Host sweeps idle instances. */
 const SWEEP_MS = 60_000;
@@ -418,7 +419,10 @@ export class PartitionPluginHost {
     this.stopAttentionMarks ??= onAttentionChangeOf(partitionId => {
       if (partitionId !== null) try { this.services?.overview.markDirty(partitionId, ATTENTION_OVERVIEW_SOURCE); } catch { /* the next sync or restore marks it again */ }
     });
-    this.sweep ??= setInterval(() => { void this.assembly.sweep().catch(() => {}); }, SWEEP_MS);
+    this.sweep ??= setInterval(() => {
+      void this.assembly.sweep().catch(() => {});
+      void sweepHomeExtensionHosts(this.home, Date.now() - PARTITION_PLUGIN_IDLE_MS).catch(() => {});
+    }, SWEEP_MS);
     this.sweep.unref?.();
   }
 
@@ -534,11 +538,15 @@ export class PartitionPluginHost {
     const entry = this.entryOf(scope.plugin_id);
     if (!entry) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
     const entries = [entry];
+    const needsOpenPartition = reason === "open" || reason === "refresh";
     const run = async (ports: ProjectPluginPorts) => {
       if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
       this.noteStore(ports.store, ports.projectId);
       // A failed start of an installed plugin stays as its instance, to be recovered there (`startPartitionPluginInstance`).
-      const instance = await this.startInstance(ports, scope, entries, this.installDatabase(), this.partitionPeers(scope.partition_id), { keepFailedInstallation: true });
+      const instance = await this.startInstance(ports, scope, entries, this.installDatabase(), this.partitionPeers(scope.partition_id), {
+        keepFailedInstallation: true,
+        openingPartition: reason !== "refresh",
+      });
       if (this.closed || this.releasing.has(scope.partition_id)) {
         await instance.stop().catch(() => {});
         throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
@@ -549,13 +557,13 @@ export class PartitionPluginHost {
     const opened = this.open.get(scope.partition_id);
     if (opened) {
       const instance = await run(opened.ports);
-      if (reason === "open" && (this.open.get(scope.partition_id) !== opened || this.releasing.has(scope.partition_id))) {
+      if (needsOpenPartition && (this.open.get(scope.partition_id) !== opened || this.releasing.has(scope.partition_id))) {
         await instance.stop().catch(() => {});
         throw new ActionError("actions.plugin_unavailable", "这个分区已关闭");
       }
       return instance;
     }
-    if (reason === "open" || !this.opener) throw new ActionError("actions.plugin_unavailable", "这个分区现在没有打开");
+    if (needsOpenPartition || !this.opener) throw new ActionError("actions.plugin_unavailable", "这个分区现在没有打开");
     return this.opener(scope.partition_id, run);
   }
 
@@ -779,7 +787,7 @@ export class PartitionPluginHost {
         try {
           if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
           waited = true;
-          const lease = await this.assembly.acquire(pluginId, partitionId, "open");
+          const lease = await this.assembly.acquire(pluginId, partitionId, reason);
           // Closed while it started: the lease goes with the partition.
           if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) {
             lease.release();

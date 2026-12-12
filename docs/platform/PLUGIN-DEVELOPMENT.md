@@ -110,6 +110,8 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 ## 作者 API 与公共测试入口
 
+安装、升级、启用、重启和创作台试运行都会立即执行 `start(context)`，启动错误会当场报告。打开或后台唤醒分区时，声明了 `ui.views`、`events.subscribes`、`background.jobs`、`ports.inputs`、`action_scenes`、`databases.partition`、`sync` 或 `overview_projection` 的插件立即执行 `start`，其他插件先登记声明，首次调用动作、路由、来源绑定、来源展示或网页搜索时再加载，并发调用共用一次加载。允许按需加载的 worker 空闲 10 分钟后可被回收，再次调用会重新执行 `start`，需要保留的数据请写入存储。
+
 作者从 `@molis-ai/molis-work-plugin-sdk` 导入 `definePlugin` / `pollingSource` 及公开类型，在 `start(context)` 中使用 `context.services`：
 
 - `storage`：字符串 get/set/delete，仅自身安装数据；同空间已启用的插件都拿得到，每次调用问权限服务 `storage:private`（本机写，按同空间默认放行，第 113 批 P3）。支持的 Host 还提供可选 `compareAndSet(key, expected, value)`，原子地按旧值更新；null 表示仅在 key 不存在时创建。冲突返回 false 且不写入。需要此能力的插件须检查方法是否存在，不能用 get/set 模拟；它不是跨 key 事务或团队同步。
@@ -517,7 +519,7 @@ export default definePlugin({
 });
 ```
 
-示意中的 `readAction` 来自 Manifest，`makeProvider` 为每个绑定创建提供 `health` 和 `sync` 的对象。也可以同时声明页面、路由和设置。网页搜索在 `integrations` 写 `kind: "web_search"`，在 `web_search[integration_id]` 交付带 `search` 的对象。声明了 `source_presentations` 就交付 `presentSource`。漏交实现或多交未声明的键会导致启动失败。
+示意中的 `readAction` 来自 Manifest，`makeProvider` 为每个绑定创建提供 `health` 和 `sync` 的对象。来源绑定可以直接返回结果，也可以返回 Promise，调用方用 `await` 取得驱动和适配器。也可以同时声明页面、路由和设置。网页搜索在 `integrations` 写 `kind: "web_search"`，在 `web_search[integration_id]` 交付带 `search` 的对象。只有网页搜索可以在该声明中写 `max_query_characters`（正整数，按 Unicode 码点计），宿主在调用前按声明拒绝超长查询。列出或解析搜索提供方不会加载按需运行的插件。声明了 `source_presentations` 就交付 `presentSource`。加载代码时会核对全部声明，漏交实现或多交未声明的键会让启动或触发加载的调用失败，并指出不匹配的项。
 
 需要账号的来源声明 `connections:use` 和服务允许访问的精确公开 HTTPS 来源 `origins`，拉取时用 `control.account`。凭据由宿主在请求时附加。安装包不能占用随应用提供的插件或服务 ID，连接固定到原声明方。停用插件会关闭这些入口，已保存的连接与 Feed 来源保留。
 

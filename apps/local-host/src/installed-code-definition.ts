@@ -2,8 +2,8 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
 /**
  * The definition of an installed code package (`PLUGIN_PACKAGE_FILES`): what Plugin Runtime holds for it, while its code runs in the
  * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the package (its
- * Manifest, its methods' and roles' bodies); the plugin's code is loaded when an instance starts, one worker per running instance, so
- * stopping an instance in one partition drops everything the Host handed it there (C-09).
+ * Manifest, its methods' and roles' bodies). A partition opening can defer its worker until a call. An explicit start runs the code.
+ * Stopping an instance in one partition drops everything the Host handed it there (C-09).
  *
  * A worker that ended without being stopped (it kept the Host waiting too long, or crashed) is started again on the next use of the
  * instance: the call that finds it gone loads the code again, starts it with the context it was started with, and runs on the new
@@ -16,17 +16,19 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import type { WebSearchDriver } from '@molis-ai/molis-work-contracts/platform/integration-drivers';
 import type { InstructionPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import {
   declaresOnly,
   PLUGIN_PACKAGE_FILES, pluginErrors,
-  type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginStartContext,
+  type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginRouteRequest, type PluginSource, type PluginStartContext,
 } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { buildEventContract, definitionOrigin, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
+import { dispatchChunkedJsonRoute } from '@molis-ai/molis-work-plugin-sdk';
+import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
-import { nonBlockingStub } from './extension-host/peer.js';
+import { nonBlockingStub, type NonBlockingStubOptions } from './extension-host/peer.js';
 import { BUILTIN_PLUGINS_DIRECTORY, type LocalAccessPolicy } from './extension-host/launch.js';
 import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
@@ -72,8 +74,7 @@ interface ExtensionCodeSpec {
 interface Instance {
   readonly key: string;
   readonly context: PluginStartContext;
-  /** Counts the loads of this instance's code: a function from an earlier load finds its counterpart in the current one. */
-  generation: number;
+  readonly deferred: boolean;
   host?: ExtensionHost;
   loaded?: PluginDefinition;
   contribution?: PluginContribution;
@@ -84,16 +85,30 @@ interface Instance {
   stopped: boolean;
 }
 
+const available = () => ({ available: true as const });
 let serial = 0;
+type Handler = (...args: never[]) => unknown;
 type Path = ReadonlyArray<string | number>;
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const at = (root: unknown, path: Path): unknown => path.reduce<unknown>((value, step) => (value as Record<string | number, unknown> | undefined)?.[step], root);
 
-type PartitionCodeDefinition = PluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
+function loadsOnFirstUse(manifest: PluginManifest): boolean {
+  return !manifest.ui.views?.length && !manifest.events?.subscribes?.length && !manifest.background?.jobs.length
+    && !manifest.ports?.inputs.length && !manifest.action_scenes?.length && !manifest.databases?.partition
+    && !manifest.sync && !manifest.overview_projection;
+}
+
+export interface HostPluginDefinition extends PluginDefinition {
+  /** Only the Host opening a partition can register the Manifest in place of running the code. */
+  startOnFirstUse?: PluginDefinition['start'];
+}
+
+type PartitionCodeDefinition = HostPluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
 
 function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionPorts): PartitionCodeDefinition {
   const { manifest, entry } = spec;
+  const canDefer = loadsOnFirstUse(manifest);
   const about = { plugin_uuid: manifest.plugin_uuid, name: manifest.name };
   // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
   const own = `${manifest.plugin_uuid}/${++serial}`;
@@ -164,14 +179,20 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   function endWorker(instance: Instance): Promise<void> {
     return instance.ending ??= Promise.all([instance.revokeNetwork?.(), instance.host?.unload(instance.key)]).then(() => {
+      if (canDefer) {
+        if (latest === instance.loaded) latest = [...instances.values()].find(other => other !== instance && live(other))?.loaded;
+        instance.loaded = undefined;
+        instance.contribution = undefined;
+      }
       instance.releaseAccess?.();
       instance.releaseAccess = undefined;
       instance.revokeNetwork = undefined;
     });
   }
 
-  function assertWorkerLive(instance: Instance): void {
+  function assertWorkerLive(instance: Instance): ExtensionHost {
     if (instance.stopped || !instance.host?.running(instance.key)) throw pluginStopped(manifest.plugin_uuid);
+    return instance.host;
   }
 
   async function load(instance: Instance): Promise<void> {
@@ -179,9 +200,15 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const loaded = await loadWorker(instance);
       assertWorkerLive(instance);
       verifyEventTypes(loaded);
+      if (!held.has(instance)) {
+        latest = loaded;
+        held.set(instance, ports.hold?.(definition, instance.context.install_id));
+      }
       const contribution = await startLoaded(loaded, instance.context);
-      assertWorkerLive(instance);
-      instance.generation += 1;
+      const host = assertWorkerLive(instance);
+      // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
+      if (instance.deferred) assertContributionMatchesManifest(manifest, contribution);
+      if (canDefer) host.unloadWhenIdle(instance.key, () => endWorker(instance));
       instance.loaded = latest = loaded;
       instance.contribution = contribution;
     } catch (error) {
@@ -191,26 +218,81 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   function restarted(instance: Instance): Promise<void> {
-    return instance.restarting ??= load(instance).finally(() => { instance.restarting = undefined; });
+    return instance.restarting ??= outsidePluginAction(() => load(instance)).finally(() => { instance.restarting = undefined; });
   }
 
-  /** The contribution as the Runtime holds it: each function reaches the instance's current worker, starting it again when it is gone. */
+  /** Both first use and recovery resolve the handler on the worker that actually started. */
+  function handler<T extends Handler>(instance: Instance, select: (contribution?: PluginContribution) => T | undefined): T {
+    const invoke = (args: never[], options?: NonBlockingStubOptions) => {
+      if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+      const current = () => {
+        assertWorkerLive(instance);
+        const fn = select(instance.contribution);
+        if (typeof fn !== 'function') throw pluginStopped(manifest.plugin_uuid);
+        const call = options && nonBlockingStub(fn);
+        return call ? call(args, options) : fn(...args);
+      };
+      if (live(instance)) return current();
+      const unloaded = select();
+      if (unloaded) return unloaded(...args);
+      const action = currentPluginAction();
+      const caller = action && inPluginInstance(action, instance.context) ? action : undefined;
+      caller?.signal?.throwIfAborted();
+      return restarted(instance).then(() => {
+        assertWorkerLive(instance);
+        // Repeat admission with the loaded handler's availability and owner restriction, for each waiting caller.
+        assertCapturedPluginActionCurrent(caller, instance.context);
+        return current();
+      });
+    };
+    return attachNonBlockingCall((...args: never[]) => invoke(args), async (args, options) => invoke(args, options ?? {})) as T;
+  }
+
+  function declared(instance: Instance): PluginContribution {
+    const sources: Record<string, PluginSource> = {};
+    const searches: Record<string, WebSearchDriver> = {};
+    for (const { kind, integration_id: id } of manifest.integrations ?? []) {
+      if (kind === 'source') sources[id] = handler(instance, c => c?.sources?.[id]);
+      if (kind === 'web_search') searches[id] = { search: handler(instance, c => c?.web_search?.[id]?.search) };
+    }
+    return {
+      actions: manifest.actions?.map(({ capability_id }) => {
+        const action = (c?: PluginContribution) => c?.actions?.find(h => h.capability_id === capability_id);
+        return {
+          capability_id,
+          get owner_only() { return live(instance) ? action(instance.contribution)?.owner_only : undefined; },
+          availability: handler(instance, c => action(c)?.availability ?? available),
+          handle: handler(instance, c => action(c)?.handle),
+        };
+      }),
+      routes: manifest.routes?.map(({ route_id }) => ({
+        route_id,
+        handle: handler(instance, c => {
+          const route = c?.routes?.find(r => r.route_id === route_id);
+          return route?.chunked_json ? (request: PluginRouteRequest) => dispatchChunkedJsonRoute(route, request) : route?.handle;
+        }),
+      })),
+      ...(Object.keys(sources).length ? { sources } : {}),
+      ...(Object.keys(searches).length ? { web_search: searches } : {}),
+      ...(manifest.source_presentations?.length ? { presentSource: handler(instance, c => c?.presentSource) } : {}),
+      state_machines: manifest.state_machines,
+    };
+  }
+
+  /** Keep the full shape of contributions needed at startup, routing their calls through the same worker lookup. */
   function routed(instance: Instance, value: unknown, path: Path, seen: WeakMap<object, unknown>): unknown {
     if (typeof value === 'function') {
-      const generation = instance.generation;
-      const invoke = (...args: unknown[]) => {
-        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-        if (live(instance)) return (instance.generation === generation ? value as (...a: unknown[]) => unknown : current(instance, path))(...args);
-        return restarted(instance).then(() => current(instance, path)(...args));
-      };
-      return attachNonBlockingCall(invoke, async (args, options) => {
-        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-        if (!live(instance)) await restarted(instance);
-        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-        const target = instance.generation === generation ? value as (...a: unknown[]) => unknown : current(instance, path);
-        const call = nonBlockingStub(target);
-        return call ? await call(args, options) : await target(...args);
-      });
+      const [group, index, ...rest] = path;
+      if (group === 'actions' && typeof index === 'number') {
+        const id = instance.contribution!.actions![index]!.capability_id;
+        if (canDefer && rest[0] === 'availability') return handler(instance, c => c?.actions?.find(h => h.capability_id === id)?.availability ?? available);
+        return handler(instance, c => at(c?.actions?.find(h => h.capability_id === id), rest) as Handler);
+      }
+      if (group === 'routes' && typeof index === 'number') {
+        const id = instance.contribution!.routes![index]!.route_id;
+        return handler(instance, c => at(c?.routes?.find(r => r.route_id === id), rest) as Handler);
+      }
+      return handler(instance, c => at(c, path) as Handler);
     }
     if (!value || typeof value !== 'object' || (!Array.isArray(value) && !isPlain(value))) return value;
     if (seen.has(value)) return seen.get(value);
@@ -218,13 +300,6 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     seen.set(value, copy);
     for (const [key, item] of Object.entries(value)) (copy as Record<string, unknown>)[key] = routed(instance, item, [...path, Array.isArray(value) ? Number(key) : key], seen);
     return copy;
-  }
-
-  function current(instance: Instance, path: Path): (...args: unknown[]) => unknown {
-    const fn = at(instance.contribution, path);
-    // The code started again gave no function where it gave one before: the plugin changed what it contributes, and this call has nowhere to go.
-    if (typeof fn !== 'function') throw pluginStopped(manifest.plugin_uuid);
-    return fn as (...args: unknown[]) => unknown;
   }
 
   // Pre-start event_types proxies allow `buildEventContract` to pass before the worker loads; `verifyEventTypes` rechecks the worker's
@@ -241,6 +316,30 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       }))
     : undefined;
 
+  async function start(context: PluginStartContext, deferred: boolean): Promise<PluginContribution> {
+    const key = keyOf(context);
+    if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
+    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, stopped: false };
+    instances.set(key, instance);
+    try {
+      if (deferred) {
+        // A restored installation must have a confined launch here before its actions can be offered.
+        await ports.host();
+        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        held.set(instance, ports.hold?.(definition, context.install_id));
+        return declared(instance);
+      }
+      await load(instance);
+      return routed(instance, instance.contribution, [], new WeakMap()) as PluginContribution;
+    } catch (error) {
+      if (instances.get(key) === instance) instances.delete(key);
+      instance.stopped = true;
+      await endWorker(instance);
+      held.get(instance)?.();
+      throw error;
+    }
+  }
+
   const definition: PartitionCodeDefinition = {
     manifest,
     execution: 'sandbox',
@@ -248,10 +347,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     ...(spec.agent_prompts !== undefined ? { agent_prompts: spec.agent_prompts } : {}),
     ...(spec.agent_prompt_names !== undefined ? { agent_prompt_names: spec.agent_prompt_names } : {}),
     ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
-    // Static metadata (when shipped) is visible before `start()`; live code overrides after load.
-    get event_types() { return latest?.event_types ?? declaredEventTypes; },
-    get instructions() { return latest?.instructions ?? spec.instructions; },
-    get agent_skills() { return latest?.agent_skills ?? spec.agent_skills; },
+    // An idle worker can go away without withdrawing its package declarations.
+    get event_types() { return canDefer ? declaredEventTypes : latest?.event_types ?? declaredEventTypes; },
+    get instructions() { return canDefer ? spec.instructions : latest?.instructions ?? spec.instructions; },
+    get agent_skills() { return canDefer ? spec.agent_skills : latest?.agent_skills ?? spec.agent_skills; },
 
     async preparePartitionSync() {
       if (!needsPassiveWorker || (passiveLoaded && passiveHost?.running(passiveKey))) return;
@@ -274,37 +373,14 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         const instance = instances.get(keyOf(context));
         if (!instance || instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         if (!live(instance)) await restarted(instance);
+        assertWorkerLive(instance);
         if (!instance.loaded?.health) return { ok: true, message: 'ok' };
         return instance.loaded.health(context);
       },
     } : {}),
 
-    async start(context) {
-      const key = keyOf(context);
-      if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
-      const instance: Instance = { key: `${key}/${++serial}`, context, generation: 0, stopped: false };
-      instances.set(key, instance);
-      let withdraw: (() => void) | undefined;
-      try {
-        // The code is loaded before the Agent declarations are held: what it declares is what is held.
-        const loaded = await loadWorker(instance);
-        assertWorkerLive(instance);
-        verifyEventTypes(loaded);
-        latest = loaded;
-        withdraw = ports.hold?.(definition, context.install_id);
-        const contribution = await startLoaded(loaded, context);
-        assertWorkerLive(instance);
-        Object.assign(instance, { loaded, contribution, generation: 1 });
-        held.set(instance, withdraw);
-        return routed(instance, contribution, [], new WeakMap()) as PluginContribution;
-      } catch (error) {
-        if (instances.get(key) === instance) instances.delete(key);
-        instance.stopped = true;
-        await endWorker(instance);
-        withdraw?.();
-        throw error;
-      }
-    },
+    start: context => start(context, false),
+    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext) => start(context, true) } : {}),
 
     async stop(context) {
       const key = keyOf(context);

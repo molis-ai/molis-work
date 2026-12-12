@@ -33,7 +33,7 @@ const SERVICE_FIELDS = new Set([
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
 const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
@@ -418,6 +418,11 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
     if (documentSource !== undefined) problems.push(`集成 ${id} 只有文档导入才写 document_source`);
     if (value.connection_methods !== undefined) problems.push(`集成 ${id} 只有文档导入才写 connection_methods`);
     if (value.title !== undefined) problems.push(`集成 ${id} 只有文档导入才写 title`);
+  }
+  const limit = value.max_query_characters;
+  if (limit !== undefined) {
+    if (value.kind !== "web_search") problems.push(`集成 ${id} 只有网页搜索才写 max_query_characters`);
+    else if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit <= 0) problems.push(`集成 ${id} 的 max_query_characters 必须是正整数`);
   }
   if (value.read_methods !== undefined) {
     if (value.kind !== "source" && value.kind !== "web_search") problems.push(`集成 ${id} 只有来源和网页搜索才写 read_methods`);

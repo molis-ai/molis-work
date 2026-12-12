@@ -6,6 +6,7 @@ import type { StateMachineDeclaration } from "./plugin-state-machines.js";
 import type { STATE_VOCABULARIES } from "./state-vocabulary.js";
 export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "./plugin-background.js";
 export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-interaction.js";
+import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
 import type { UiContribution } from "./ui.js";
@@ -81,7 +82,9 @@ export interface PluginInstanceRecord {
 }
 
 /** Bind a source to the current connection and settings without restarting the plugin. */
-export type PluginSource = (binding: import("./plugin-integrations.js").IntegrationBinding) => {
+export type PluginSource = (binding: IntegrationBinding) => BoundSource | Promise<BoundSource>;
+
+export interface BoundSource {
   connector_driver: ConnectorDriver;
   signal_adapter: RawEventAdapter;
   /**
@@ -89,11 +92,11 @@ export type PluginSource = (binding: import("./plugin-integrations.js").Integrat
    * Without it the source's account label and configuration stay as they are.
    */
   account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
-};
+}
 
 /** Implementations delivered at start, checked against the Manifest before use. */
 export interface PluginContribution {
-  /** One implementation per source integration_id. */
+  /** Binding a source may first load its worker. */
   sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
   web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
@@ -211,8 +214,14 @@ export interface PluginInstallationCleanup {
   readonly owner_files: boolean;
 }
 
+export interface PluginStartControl {
+  assertCurrent?: () => void;
+  /** Only a partition opening or waking in the background may defer loading code. */
+  openingPartition?: boolean;
+}
+
 export interface PluginExecutor {
-  start(definition: PluginDefinition, context: PluginStartContext): Promise<PluginExecutorHandle>;
+  start(definition: PluginDefinition, context: PluginStartContext, openingPartition?: boolean): Promise<PluginExecutorHandle>;
   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
   /** The installation is uninstalled and its row saved: remove what the Host kept for it (PG-051 Q1 b). Must be idempotent: uninstall retries call this again, including after a cleanup failure or a completed uninstall. */
   uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
@@ -251,7 +260,7 @@ export interface PluginRuntimeApi {
    */
   holds(installId: string, permission: string): boolean;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
-  start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  start(installId: string, control?: PluginStartControl & { beforeEffect?: () => Promise<void> }): Promise<PluginLifecycleReceipt>;
   /**
    * Stop an installation without uninstalling it; restart goes back through `start`. A running one is stopped. A crashed or never-started
    * one is switched off (disabled) without calling its stop hook, and keeps its crash code. An already disabled one answers as it is.

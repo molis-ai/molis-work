@@ -64,7 +64,8 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
   `/api/plugins/<plugin_id>/` 下，未声明的路径到不了插件。对外 MCP 就是插件声明的
   `actions`，Host 按客户端授权列入唯一 `molis-work-mcp` 目录；插件不自己开 MCP 进程。`agent.mcp` 是插件内 Agent 调外部 MCP，不是对外贡献。作者步骤见 [Plugin 开发 · 对外 MCP](PLUGIN-DEVELOPMENT.md#对外-mcp)。
 - **隔离与重启**：一个插件启动失败只影响自己；显式 `stop` 不消耗崩溃恢复额度；
-  启动后必须**兑现** Manifest 声明的视图与路由，否则判为启动失败并撤权。
+  代码加载后必须**兑现** Manifest 声明，启动时不匹配则启动失败并撤权，按需加载时不匹配则卸载 worker 并向调用方报错。
+- **代码加载**：安装、升级、启用、重启或在创作台试运行插件时，宿主立即执行代码并报告启动结果。打开或后台唤醒分区时，实例照常登记动作、持有 Agent 声明并标为运行中，声明了视图、事件订阅、后台任务、输入端口、动作场景、分区数据库、同步或总览投影的插件立即加载，其他插件在首次调用时加载，单独声明路由也一样。允许按需加载的 worker 即使由人工操作启动，空闲 10 分钟后也会由分区清扫回收，进行中的调用、流和仍被持有的返回函数会保留 worker。
 
 装配顺序是真约束：事件总线与输入图需要生命周期，生命周期需要 Plugin Runtime，Runtime 需要 executor。
 `apps/local-host` 的 `createPluginPlatform` 拥有这个顺序，并用 executor 的 `attach` 接缝收口；
@@ -84,7 +85,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 ### 状态机声明
 
-`state_machines` 与其他 Manifest 数据一起解析和计算摘要。内置与本地开发代码可用 SDK 定义状态转换；安装包按相同语法校验静态声明。解析拒绝越界 ID、字段、家族和数量。启动时 Plugin Runtime 把代码交出的状态机（贡献里的 `state_machines`）和 Manifest 逐台核对：交出的才核对（不分代码是谁写的，决定 70），多一台、重复或不一致都不启动，报错指到 `machine_id`，其他插件不受影响；Manifest 声明了却一台不交出的照常启动，Runtime 经 `notice` 选项报一条 `plugin.state_machines_undelivered`（只有台数），Host 记成工作记录 `home.plugin_start_notice`（D-07，不挡启动）；沙箱里的生成插件没有代码声明，不做这项核对。登记是投影、不建表：`system.state-machines` 的 `state_machines.list`、`state_machines.get` 按调用方所在范围，从内置定义和安装记录对应的已存发行物现读，停用或没启动的也读得到，读不到或声明不合法的标为未知并给出原因；只返回编号、版本、状态与家族、起始与终止状态，不执行插件入口、不新增权限。平台自己的样板是插件生命周期 `platform.plugin-runtime.lifecycle`：安装记录只按这台机器列出的步子写入。安装预演读取和展示见[第 114 批](../../specs/post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-3)（原第 48 批）。持久状态仍由插件自己的写动作与库管理。
+`state_machines` 与其他 Manifest 数据一起解析和计算摘要。内置与本地开发代码可用 SDK 定义状态转换；安装包按相同语法校验静态声明。解析拒绝越界 ID、字段、家族和数量。加载代码时，平台把代码交出的状态机（贡献里的 `state_machines`）和 Manifest 逐台核对：交出的才核对（不分代码是谁写的，决定 70），多一台、重复或不一致都拒绝这次加载，报错指到 `machine_id`，其他插件不受影响；Manifest 声明了却一台不交出的照常启动，Runtime 经 `notice` 选项报一条 `plugin.state_machines_undelivered`（只有台数），Host 记成工作记录 `home.plugin_start_notice`（D-07，不挡启动）；沙箱里的生成插件没有代码声明，不做这项核对。登记是投影、不建表：`system.state-machines` 的 `state_machines.list`、`state_machines.get` 按调用方所在范围，从内置定义和安装记录对应的已存发行物现读，停用或没启动的也读得到，读不到或声明不合法的标为未知并给出原因；只返回编号、版本、状态与家族、起始与终止状态，不执行插件入口、不新增权限。平台自己的样板是插件生命周期 `platform.plugin-runtime.lifecycle`：安装记录只按这台机器列出的步子写入。安装预演读取和展示见[第 114 批](../../specs/post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-3)（原第 48 批）。持久状态仍由插件自己的写动作与库管理。
 
 ## 6. 安全边界
 
@@ -97,7 +98,7 @@ v2 已在全部 20 个内置插件的正式宿主装配中运行（名单见 `ap
 
 Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有数据。安装与替换只按插件 UUID 加内容摘要认：装好的包看整包摘要 `package_digest`，没有包的定义看 Manifest 摘要 `manifest_digest`；内容相同就是同一份安装（重复安装原样返回），内容不同就是替换，只能经本人确认的替换进行，启动和重复安装都不会静默换上别的内容。插件没有版本号（Manifest 没有 `version`），也没有版本号顺序：替换不分升级、降级，没有升级兼容声明，也没有升级预检或回滚引擎。替换时执行边界不能变（S-75 ⑥），已有授权必须被目标 Manifest 保留；同 UUID 换包平台不校验 `databases.partition` 表结构变化（决定 88 / 口径二十八 D11），由插件在打开时自行补字段；确需另起新库时作为新插件（新 UUID）装，并在 Manifest 声明 `supersedes` 经本人同意通过只读 `services.predecessor` 迁移（见第 9 节台账）。卸载时保留的数据属于插件 UUID，**卸载与重装绝不清理统一权限服务中的长期授权**；重装同一 UUID（不论内容）平滑续用既有长期授权与保留数据；想从头开始，卸载时选删除数据。内置插件随 Host 构建同步更新清单，保留 `install_id` 与私有数据，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。
 
-官方内置插件、本机自造插件、插件创作台（`horizontal/plugin-studio`）生成的标准代码包以及外部第三方代码包，全部通过同一条 `PartitionPluginHost` + 按 `local_access` 分档的 `ExtensionHost` 扩展进程（至多 4 个，A9）（`execution: "sandbox"`，每个插件一个 worker）与按需 `srcdoc` iframe 运行，不再保留历史 `plugin_runtime_release_artifacts` 表、原地版本回滚引擎或旧封闭 JSON-DSL 创作台。带代码的外部包同样支持装入个人空间（`projects/personal/`，首次安装确认单明确提示「会在你所有项目里运行」）。
+官方内置插件、本机自造插件、插件创作台（`horizontal/plugin-studio`）生成的标准代码包以及外部第三方代码包，全部通过同一条 `PartitionPluginHost` + 按 `local_access` 分档的 `ExtensionHost` 扩展进程（至多 4 个，A9）（`execution: "sandbox"`，每个加载了代码的实例一个 worker）与按需 `srcdoc` iframe 运行，不再保留历史 `plugin_runtime_release_artifacts` 表、原地版本回滚引擎或旧封闭 JSON-DSL 创作台。带代码的外部包同样支持装入个人空间（`projects/personal/`，首次安装确认单明确提示「会在你所有项目里运行」）。
 
 ## 8. 历史实现边界（FD3 与扩展进程演进）
 
@@ -107,7 +108,7 @@ Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有
 - 按 UUID 加内容摘要认安装：同一 UUID 内容不同由本人确认替换，不会静默变化。
 - Runtime 不理解 GitHub/Gmail payload，也不拥有 Source、Signal、Feed 或 Attention 数据。
 - Plugin crash 会撤销当前 contribution，可在上限内恢复；uninstall 撤销代码 contribution，但不删除已经形成的 Signal，也不清除长期授权。
-- 所有插件（含官方内置、创作台生成与外部安装包）均在按 `local_access` 分档的 `ExtensionHost` 扩展进程（至多 4 个，A9）里以 `execution: "sandbox"` 运行（每个插件一个 worker，`apps/local-host/src/extension-host/`，macOS 叠 Seatbelt、Linux 走 Node `--permission`，S-extension-host-isolation）；仅 `molis-work plugin dev` 临时开发加载与测试夹具经宿主显式放行例外。Server entrypoint 仍是后续实现。
+- 所有插件（含官方内置、创作台生成与外部安装包）均在按 `local_access` 分档的 `ExtensionHost` 扩展进程（至多 4 个，A9）里以 `execution: "sandbox"` 运行（每个加载了代码的实例一个 worker，`apps/local-host/src/extension-host/`，macOS 叠 Seatbelt、Linux 走 Node `--permission`，S-extension-host-isolation）；仅 `molis-work plugin dev` 临时开发加载与测试夹具经宿主显式放行例外。Server entrypoint 仍是后续实现。
 
 当前项目目录通过按项声明的 [项目设置能力](PROJECT-SETTINGS.md) 读取；Workspace 已退出产品导航和运行图。设置槽、项目说明和私有存储保持各自边界。
 
@@ -129,7 +130,7 @@ Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有
 
 1. **定义**：在 `packages/contracts/src/platform/` 里是 `ActionMetadata` 的一个可选字段，或一对 `input_type` / `output_type` 加规范 schema，以及 `define*` 辅助函数。
 2. **声明与校验**：插件把动作写进 Manifest 的 `actions`，`parsePluginManifest` 调 `inspectActionDeclarations` 检查形状（两者都在 plugin-sdk，`src/action-declarations.ts`，内核注册动作时用的是同一个函数）；搜索、片段动作、文件、放置四种协议各自更细的约束由 `src/source-declarations.ts` 里的 `*DeclarationProblems` 检查，协议本身的类型与 Schema 仍在各合同。
-3. **注册**：Runtime 插件启动时 `PluginRuntime` 兑现 Manifest（`pluginActionProvider`），构建期插件由 Host 注册；`ActionService.registerProvider` 再检查一次声明。
+3. **注册**：Runtime 插件启动时 `PluginRuntime` 按 Manifest 注册动作（`pluginActionProvider`），构建期插件由 Host 注册；`ActionService.registerProvider` 再检查一次声明。
 4. **发现**：消费方向动作目录按 `input_type` / `output_type` 或字段筛选，不另写名单。
 5. **调用与授权**：消费方经 `ActionClient.invoke`，权限按它自己的调用上下文核对。
 6. **执行与返回**：处理器执行，结果按输出 schema 校验。

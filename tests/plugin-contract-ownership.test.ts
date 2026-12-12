@@ -202,7 +202,7 @@ function typeErrors(source: string): string[] {
     .map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }
 
-test("RAC-1752: an integration's adapter and the platform's pull receipt are the platform's: the draft is exactly the six fields an adapter fills", () => {
+test("RAC-1752: an integration's adapter and the platform's pull receipt are the platform's: the draft is exactly the six fields an adapter fills", async () => {
   assert.deepEqual(typeErrors(`
     import type { ConnectorSignalDraft, RawEventAdapter, RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
     import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -212,7 +212,7 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
     export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
-    export const bound: Exact<ReturnType<PluginSource>["signal_adapter"], RawEventAdapter> = true;
+    export const bound: Exact<Awaited<ReturnType<PluginSource>>["signal_adapter"], RawEventAdapter> = true;
     export const receipt: Exact<RssFetchReceipt, Receipt> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
@@ -221,7 +221,7 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
     async health() { return { ok: true, status: "connected", message: "ok" }; },
     async sync() { return { ok: true, mode: "live", items: [], cursor: null }; },
   }) });
-  const binding = source({ source_id: "s", config: {}, has_account: false, connection_id: null, credential_ref: null });
+  const binding = await source({ source_id: "s", config: {}, has_account: false, connection_id: null, credential_ref: null });
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
     payload: { kind: "mail", title: "t" } } as unknown as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);

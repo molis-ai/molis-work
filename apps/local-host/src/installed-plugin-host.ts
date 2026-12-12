@@ -7,7 +7,7 @@ import { installedDefinitions } from './installed-code-definition.js';
 import { installedLocalAccess } from './installed-local-access.js';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pluginErrors, type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginManifest, type PluginStartControl } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { hasIntegrationDeclarations } from './integration-declarations.js';
@@ -538,7 +538,8 @@ function installedPackageRecovery(ctx: {
   expose(release: InstalledRelease): Promise<void>;
   heldOffHere?(record: PluginInstanceRecord): boolean;
 }) {
-  async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
+  async function restore(record: PluginInstanceRecord, control: PluginStartControl): Promise<void> {
+    const { assertCurrent } = control;
     const restoreKey = JSON.stringify([ctx.homeKey, ctx.projectId, record.plugin_id]);
     const run = async (): Promise<void> => {
       assertCurrent?.();
@@ -553,7 +554,7 @@ function installedPackageRecovery(ctx: {
       if (heldOff(record) || switchedOffHere) {
         const restored = ctx.definition(release);
         platform.runtime.register(restored);
-        await platform.start([{ definition: restored, grants: record.grants, enabled: false }], { assertCurrent });
+        await platform.start([{ definition: restored, grants: record.grants, enabled: false }], control);
         if (switchedOffHere) await platform.runtime.stop(record.install_id).catch((error: unknown) => {
           if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
         });
@@ -573,7 +574,7 @@ function installedPackageRecovery(ctx: {
         throw new ActionError(liveRow.last_error_code ?? liveState.code ?? 'actions.plugin_unavailable', liveState.message ?? '安装插件未能恢复');
       }
       const definition = ctx.definition(release);
-      const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });
+      const report = await platform.start([{ definition, grants: record.grants }], control);
       assertCurrent?.();
       const revoked = !report.running.includes(record.plugin_id) && platform.supervisor.state(record.plugin_id)?.code === 'plugin.revoked';
       if (revoked) platform.runtime.register(definition);
@@ -596,10 +597,10 @@ function installedPackageRecovery(ctx: {
   }
 
   return {
-    restoreOne: (record: PluginInstanceRecord, assertCurrent?: () => void) => restore(record, assertCurrent),
+    restoreOne: (record: PluginInstanceRecord, assertCurrent?: () => void) => restore(record, { assertCurrent }),
     async open() {
       for (const record of ctx.records()) {
-        try { await restore(record); }
+        try { await restore(record, { openingPartition: true }); }
         catch (error) { ctx.recoveryErrors.set(record.plugin_id, error); }
       }
     },
@@ -621,7 +622,7 @@ function installedPackageRecovery(ctx: {
         throw pluginErrors.state_invalid('这个安装当前无需装回');
       ctx.packages.repair(record, bundle);
       try {
-        await restore(record, check);
+        await restore(record, { assertCurrent: check });
         check();
         if (!ctx.releaseFor(plugin_id)) throw pluginErrors.package_invalid('装回的插件包读不出来');
         ctx.recoveryErrors.delete(plugin_id);

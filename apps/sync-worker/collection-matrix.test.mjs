@@ -66,15 +66,23 @@ test('A1 / X-03 all personal Host collections support two cursors, CAS, branch r
   const discover = async side => {
     await side.sync.refreshCatalog();
     assert.deepEqual(side.sync.policy().selections, []);
-    return side.sync.status().collections.map(({selection, group}) => {
-      const identity = selection.plugin_uuid + '/' + selection.collection_id;
-      assert.equal(group, platform.has(identity) ? 'platform' : 'plugin', identity);
-      return selection;
-    });
+    return side.sync.status().collections;
   };
-  const selections = await discover(source);
-  assert.deepEqual(selections.map(s => s.plugin_uuid + '/' + s.collection_id).sort(), [...platform, ...plugins].sort());
-  assert.deepEqual((await discover(target)).map(syncNamespace).sort(), selections.map(syncNamespace).sort());
+  const sourceRows = await discover(source), targetRows = await discover(target);
+  const selections = sourceRows.map(row => row.selection);
+  await t.test('both Hosts register the expected owners and collection groups', () => {
+    const expected = [...platform, ...plugins].sort();
+    for (const rows of [sourceRows,targetRows]) {
+      const ids = rows.map(({selection}) => selection.plugin_uuid + '/' + selection.collection_id);
+      assert.deepEqual(ids.sort(), expected);
+      for (const {selection,group} of rows) {
+        const identity = selection.plugin_uuid + '/' + selection.collection_id;
+        assert.equal(group, platform.has(identity) ? 'platform' : 'plugin', identity);
+      }
+    }
+    assert.deepEqual(targetRows.map(row=>syncNamespace(row.selection)).sort(), selections.map(syncNamespace).sort());
+  });
+  // An inventory failure must not suppress the independent transport reports below.
   for (const user of ['alice', 'bob']) {
     const policy = {spaceId: cloud.space(user), revision: 0, selections};
     assert.equal((await cloud.call('/v1/policy', user, policy, 'PUT')).status, 200);

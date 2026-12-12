@@ -69,7 +69,7 @@ function probe() {
   const define = (operation: string, title: string): ActionDefinition<{ target: Target; name: string }, boolean> => ({
     capability_id: `${ID}.${operation}`, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
   const writeAction = define("write", "等测试放行后写一项"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
-  const manifest: PluginManifest = { plugin_uuid: ID, name: ID, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: ID, name: ID,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", READ, WRITE, "artifact:read", "artifact:write"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
@@ -94,7 +94,7 @@ function probe() {
   };
   const definition: PluginDefinition = { manifest, event_types: [ANNOUNCED, WRITTEN].map(event_type_id => ({ event_type_id, type_version: 1, validate: (payload: unknown) => payload })), async start(context) {
     services = context.services;
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { ...writeAction, handle: async (caller, input) => {
         alterView(caller);
         const { target, name } = input as { target: Target; name: string };
@@ -133,7 +133,7 @@ function listener(probeServices: () => PluginHostServices) {
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], scheduling: "concurrent", title: "用探针的服务写一项",
       description: "用探针的服务写一项", kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["target", "name"],
         properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: LISTENER, name: LISTENER, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: LISTENER, name: LISTENER,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "artifact:read"].map(permission => ({ permission, reason: "记下听到的" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -144,7 +144,7 @@ function listener(probeServices: () => PluginHostServices) {
   const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
     const hear = async (key: string) => { heard.resolve(); await release.promise; services!.storage!.set(key, "heard"); };
-    return { kind: "app", views: [], onEvent: event => hear((event.payload as { name: string }).name),
+    return { views: [], onEvent: event => hear((event.payload as { name: string }).name),
       onUpstreamReady: () => hear("input"), onUpstreamUnavailable: () => {}, actions: [{ ...borrow, handle: async (_caller, input) => {
         const { target, name } = input as { target: Target; name: string };
         await write(probeServices(), target, name, async () => {});

@@ -10,11 +10,11 @@ const ORIGINS = ["https://api.example-feed.com"];
  * The integration's code (`index.mjs`): it starts once and binds each source to a driver that answers health and one pull, and an adapter that
  * makes the pulled event a signal draft. `tag` marks what it answers (the health message, the pulled item and the cursor).
  */
-export const integrationCode = (pluginId: string, _version: string, tag = "ok") => `globalThis.__feedprobeLoaded = true;
-const PLUGIN = ${JSON.stringify(pluginId)}, TAG = ${JSON.stringify(tag)};
+export const integrationCode = (manifest: PluginManifest, tag = "ok") => `globalThis.__feedprobeLoaded = true;
+const PLUGIN = ${JSON.stringify(manifest.plugin_uuid)}, TAG = ${JSON.stringify(tag)};
 export default {
   start() {
-    return { kind: "integration", bind(binding) {
+    function source(binding) {
       return {
         connector_driver: {
           driver_id: PLUGIN + ":connector",
@@ -33,16 +33,18 @@ export default {
           },
         },
       };
-    } };
+    }
+    const ids = ${JSON.stringify(manifest.integrations?.filter(i => i.kind === "source").map(i => i.integration_id) ?? [])};
+    return { sources: Object.fromEntries(ids.map(id => [id, source])) };
   },
 };
 `;
 
 /** A signed integration code package declaring one connection service and its source integration; `code` replaces its `index.mjs`. */
 export function integrationPackage(publisher = packageAuthor(), options: { pluginId?: string; serviceId?: string; integrationId?: string; version?: string; origins?: string[]; tenant?: ConnectorRequestTenant; title?: string; code?: string; connectionsUse?: boolean } = {}): PluginPackageBundle {
-  const pluginId = options.pluginId ?? PLUGIN_ID, serviceId = options.serviceId ?? "example-feed", version = options.version ?? "1.0.0";
+  const pluginId = options.pluginId ?? PLUGIN_ID, serviceId = options.serviceId ?? "example-feed";
   const manifest: PluginManifest = {
-    plugin_uuid: pluginId, name: "Feed probe", kind: "integration",
+    plugin_uuid: pluginId, name: "Feed probe",
     publisher: { publisher_id: publisher.label },
     entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" },
@@ -55,6 +57,6 @@ export function integrationPackage(publisher = packageAuthor(), options: { plugi
       ...(options.tenant ? { tenant: options.tenant } : serviceId === "github" ? {} : { origins: options.origins ?? ORIGINS }) }],
     integrations: [{ integration_id: options.integrationId ?? serviceId, kind: "source", service_id: serviceId }],
   };
-  const payload = payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: options.code ?? integrationCode(pluginId, version) });
+  const payload = payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: options.code ?? integrationCode(manifest) });
   return { payload };
 }

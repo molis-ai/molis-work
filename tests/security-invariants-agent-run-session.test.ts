@@ -48,12 +48,12 @@ type Proposals = { proposals: Array<{ proposal_id: string }> };
 function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]), plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685",
-    name: "Round sessions", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    name: "Round sessions", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     agent: { roles: [{ role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }] } },
     prompt_bodies: bodiesOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]),
-    async start(context) { contexts.push(context); return { kind: "app" }; } };
+    async start(context) { contexts.push(context); return {}; } };
   return { definition, contexts };
 }
 

@@ -19,7 +19,7 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', operati
 function futurePlugin(): HostSurfaceRegistration {
   const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
   return { project_plugin_id: 'future',
-    manifest: { plugin_uuid: id, name: 'Future', kind: 'native',
+    manifest: { plugin_uuid: id, name: 'Future',
       publisher: { publisher_id: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -149,7 +149,6 @@ test('113-B1 installed and studio plugins declaring manifest.ui search_row, reco
   const manifest = parsePluginManifest({
     plugin_uuid: '3f59907d-56b0-42b7-b84c-8f052c44d38c',
     name: 'Vendor Tracker',
-    kind: 'app',
     entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
     permissions: [],
     capabilities: { provides: [] },
@@ -190,7 +189,6 @@ test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selector
     const parsed = parsePluginManifest({
       plugin_uuid: '3f59907d-56b0-42b7-b84c-8f052c44d38c',
       name: 'Vendor Tracker',
-      kind: 'app',
       entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [],
       capabilities: { provides: [] },

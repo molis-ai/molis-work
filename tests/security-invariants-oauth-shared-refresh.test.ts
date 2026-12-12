@@ -487,7 +487,7 @@ const codeOf = (reason: unknown) => reason instanceof ActionError ? reason.code 
  */
 function pageRequest(t: TestContext, home: string) {
   let lost = false;
-  const manifest = { plugin_uuid: target.plugin_id, name: "Shared refresh", kind: "app",
+  const manifest = { plugin_uuid: target.plugin_id, name: "Shared refresh",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } } as PluginManifest;
   const pages = pluginPagesFor(home);

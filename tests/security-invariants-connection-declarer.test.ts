@@ -30,7 +30,7 @@ interface Package { readonly manifest: PluginManifest; readonly install_id: stri
 /** A signed integration package: its installation is the plugin id and its publisher's signature, as the Home derives it. */
 function pack(plugin_id: string, name: string, publisher = packageAuthor()): Package {
   const manifest: PluginManifest = {
-    plugin_uuid: plugin_id, name, kind: "integration",
+    plugin_uuid: plugin_id, name,
     publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],

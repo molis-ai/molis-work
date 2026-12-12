@@ -170,7 +170,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
     title: suffix, description: "Owned read", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
     input_schema: { type: "object", properties: object ? { object_id: { type: "string", minLength: 1 } } : {}, required: object ? ["object_id"] : [] }, output_schema: {} } });
   const stage = action("stage"), object = action("object", true), other = action("other");
-  const manifest: PluginManifest = { plugin_uuid: id, name: "Owner probe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: "Owner probe",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission, reason: "Read this owner" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: [stage, object, other],
     ui: { contributions: [contribution, foreign], views: [{ view_id: "main", slot: "stage", title: "Owner", contribution_id: contribution,
@@ -180,7 +180,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   const reads = { stage: 0, object: 0, other: 0 }, draws: UiRenderRequest[] = [], seen: Array<{ caller: ActionExecutionContext; input: unknown }> = [];
   let held: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   const owner = (half: "home" | "project"): PluginDefinition => ({ manifest, async start() {
-    return { kind: "app", actions: half === selected ? [...[stage, object].map(definition => ({ ...definition, async handle(caller: ActionExecutionContext, input: unknown) {
+    return { actions: half === selected ? [...[stage, object].map(definition => ({ ...definition, async handle(caller: ActionExecutionContext, input: unknown) {
       reads[definition === stage ? "stage" : "object"]++; seen.push({ caller, input });
       const wait = held; held = undefined;
       if (wait && definition === object) { wait.entered.resolve(); await wait.release.promise; }
@@ -273,10 +273,10 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   let executions = 0;
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {
     plugin_uuid: "db21bd8e-31ab-45c3-8c43-2a02c9dbf5fe", name: "判断元数据",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "metadata-fixture:judge", reason: "执行独立判断" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rule],
-  }, async start() { return { kind: "app", actions: [{ ...rule, availability(caller: ActionCallContext) { views.push(caller); return { available: true }; },
+  }, async start() { return { actions: [{ ...rule, availability(caller: ActionCallContext) { views.push(caller); return { available: true }; },
     async handle(caller: ActionExecutionContext) { views.push(caller); executions++; return { status: "ok", suggested_behavior_ids: ["inbox.verify"] }; } }] }; } };
   const { host, home, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin] } });
   const one = await project("Inbox metadata"), base = `/projects/${one.project_id}`;

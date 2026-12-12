@@ -52,7 +52,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
     scope: "project", commands: [], decisions: [], held_reviews: { session_id: agentSession, ids }, open: null,
   }] };
   const bundle = codeBundle(undefined, (files, manifest) => {
-    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { kind: "app", views: [], actions: [{
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { views: [], actions: [{
       capability_id: ${JSON.stringify(tasks.capability_id)}, version: 1, handle: () => (${JSON.stringify(collection)})
     }] }; } };`;
     return { ...manifest, permissions: [], actions: [{ ...tasks, action: { ...tasks.action, local_id: "quotes" } }] };

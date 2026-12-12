@@ -481,7 +481,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
   const contexts: PluginStartContext[] = [];
   const handled: Array<{ capability_id: string; actor_id: string; audit_actor_id: string | undefined }> = [];
   const reached = [roundNotes, roundReport, ...Object.values(roundReach)];
-  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("brief", "Read what the project offers.", { layer: "role" })]), plugin_uuid: ROUND_PLUGIN, name: "Round reader", kind: "app",
+  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("brief", "Read what the project offers.", { layer: "role" })]), plugin_uuid: ROUND_PLUGIN, name: "Round reader",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "agent:run", reason: "Run its background tasks" }, { permission: "materials:fetch", reason: "Fetch for a separate command" },
       { permission: "storage:private", reason: "Keep its own report" }, ...extraPermissions.map(permission => ({ permission, reason: "Read the requested materials" }))], capabilities: { provides: [] },
@@ -498,7 +498,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
         handled.push({ capability_id: action.capability_id, actor_id: caller.actor_id, audit_actor_id: caller.audit_actor_id });
         return action === roundReport && onReport ? onReport(context, caller) : {};
       } }));
-      return { kind: "app", actions: [...handlers, { ...roundBrief, async handle(_caller, input) {
+      return { actions: [...handlers, { ...roundBrief, async handle(_caller, input) {
         assert.ok(context.services?.agents, "the plugin declares agent:run");
         return context.services.agents.run(input as PluginAgentRunInput);
       } }] };

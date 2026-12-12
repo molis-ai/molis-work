@@ -38,7 +38,7 @@ function relaying(name: string) {
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay] }, async start(context) {
     await base.definition.start(context);
-    return { kind: "app", views: [], actions: [{ ...relay, handle: (_caller, input) => {
+    return { views: [], actions: [{ ...relay, handle: (_caller, input) => {
       const call = context.services!.actions!.invoke(note, input as { text: string });
       nested.push(call.catch(() => undefined));
       return call;
@@ -61,7 +61,7 @@ function selfRelaying(name: string) {
   const relay = own("relay", "转存", READ), keep = own("keep", "存下", WRITE);
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay, keep] }, async start(context) {
     await base.definition.start(context);
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { ...relay, handle: (_caller, input) => {
         const call = context.services!.actions!.invoke(keep, input as { text: string });
         nested.push(call.catch(() => undefined));
@@ -528,7 +528,7 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
   const base = receiver.definition;
   receiver.definition = { ...base, manifest: { ...base.manifest, actions: [accept], action_scenes: [scene] }, async start(context) {
     await base.start(context);
-    return { kind: "app", actions: [{ ...accept,
+    return { actions: [{ ...accept,
       availability: caller => { check("action availability", caller); return { available: true }; },
       async handle(caller) {
         check("action", caller); await caller.beforeEffect();
@@ -595,7 +595,7 @@ test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Hos
   const base = receiver.definition;
   receiver.definition = { ...base, manifest: { ...base.manifest, actions: [who] }, async start(context) {
     await base.start(context);
-    return { kind: "app", actions: [{ ...who, handle: caller => caller.calling_plugin_uuid ?? null }] };
+    return { actions: [{ ...who, handle: caller => caller.calling_plugin_uuid ?? null }] };
   } };
   const { space, client } = await homeSetup(t, [sender, receiver]);
   assert.equal(await sender.actions(space.project_id).invoke(who, {}), sender.id, "the plugin that called is named by the Host");
@@ -749,7 +749,7 @@ function relayPlugin(name: string, extra: readonly string[], act: (context: Plug
       permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...metadata } };
   const definition: PluginDefinition = { ...base.definition, manifest: { ...base.definition.manifest, ...manifest, actions: [relay] }, async start(context) {
     await base.definition.start(context);
-    return { kind: "app", views: [], actions: [{ ...relay, handle: (caller: ActionExecutionContext) => act(context, caller) }] };
+    return { views: [], actions: [{ ...relay, handle: (caller: ActionExecutionContext) => act(context, caller) }] };
   } };
   return { ...base, definition, relay };
 }
@@ -848,7 +848,7 @@ test("113 P3 C-11 C-06 S-15 a plugin's own action run inside another plugin's ca
   const relay: ActionDefinition<Record<string, never>, unknown> = { ...reader, capability_id: `${base.id}.relay`, action: { ...reader.action, audiences: ["user", "plugin"] } };
   const b = { ...base, relay, definition: { ...base.definition, manifest: { ...base.definition.manifest, actions: [relay, reader] }, async start(context: PluginStartContext) {
     await base.definition.start(context);
-    return { kind: "app" as const, views: [], actions: [
+    return { views: [], actions: [
       { ...relay, handle: () => context.services!.actions!.invoke(reader, {}) },
       { ...reader, handle: async () => { reads++; return context.services!.actions!.invoke(gitActions.state, {}); } },
     ] };
@@ -884,7 +884,7 @@ function sceneGitReader(name: string) {
       permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
   const definition = { ...base.definition, manifest: { ...base.definition.manifest, actions: [relay], action_scenes: [scene] }, async start(context: PluginStartContext) {
     await base.definition.start(context);
-    return { kind: "app" as const, views: [], actions: [{ ...relay, handle: async () => { await context.services!.scenes!.runScene(scene, binding.binding_id, {}); return null; } }],
+    return { views: [], actions: [{ ...relay, handle: async () => { await context.services!.scenes!.runScene(scene, binding.binding_id, {}); return null; } }],
       action_scenes: [{ ...scene, bindings: () => [binding], targets: () => [{ binding_id: binding.binding_id, title: binding.title, revision: "1" }],
         prepare: (_caller: ActionCallContext, event: unknown) => ({ input: event }), bind: async () => {},
         consume: async (caller: ActionExecutionContext) => { await caller.beforeEffect(); outcomes.push(await reached(context.services!.actions!.invoke(gitActions.state, {}))); return null; } }] };
@@ -980,7 +980,7 @@ test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call d
   let reached = 0;
   const relaying = { ...relayer, definition: { ...relayer.definition, manifest: { ...relayer.definition.manifest, actions: [relay] }, async start(context: PluginStartContext) {
     await relayer.definition.start(context);
-    return { kind: "app" as const, views: [], actions: [{ ...relay, handle: async () => { reached++; return context.services!.actions!.invoke(gitActions.state, {}); } }] };
+    return { views: [], actions: [{ ...relay, handle: async () => { reached++; return context.services!.actions!.invoke(gitActions.state, {}); } }] };
   } } as PluginDefinition };
   const { space, client, probe } = await homeSetup(t, [relaying, bare, holder], ["git"]);
   const views = await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ, "vcs:run"]));

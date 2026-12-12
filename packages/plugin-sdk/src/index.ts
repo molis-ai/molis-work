@@ -7,7 +7,6 @@ declare global {
   var molisWorkRequest: import("@molis-ai/molis-work-contracts/platform/ui").UiRequest;
 }
 
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createHash } from "node:crypto";
 export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
@@ -21,7 +20,7 @@ export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-dec
 export { pageCaller, pageCursor } from "./page-cursor.js";
 export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
-export { inspectContentPlugin } from "./content-plugin.js";
+export { inspectDeclarationsOnly } from "./declarations-only.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
 export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";
 export { promptBodyPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
@@ -118,7 +117,7 @@ export type { ActionSubject, ActionSubjectContext } from "@molis-ai/molis-work-c
 export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, ActionResultPresentation, ActionDefinition, ActionCallContext, ActionHandlerBinding, ActionSceneDefinition, ActionSceneHandlerBinding,
   ActionSceneReference, ActionSceneBinding, ActionSceneTargetDefinition, ActionSceneTarget, ActionSceneConfigureOptions, ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
-  PluginManifest, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
+  PluginManifest, PluginContribution, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
@@ -135,134 +134,98 @@ import type {
   IntegrationProviderPort,
   PluginDefinition,
   PluginManifest,
-  PluginIntegrationContribution,
-  PluginStartContext,
+  PluginSource,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { IntegrationAccountPresentation, IntegrationBinding, SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationAccountPresentation, IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 export { checkedSourcePresentation, checkedSourcePresentationInput } from "./source-presentation.js";
-
-
 
 export function definePlugin(definition: PluginDefinition): PluginDefinition {
   assertManifest(definition.manifest);
   return Object.freeze(definition);
 }
 
-/**
- * An integration plugin that polls a provider. It starts once; `createProvider` is asked again for every source's binding, so what
- * differs between sources (the connection they hold, their settings) arrives as references and a change needs no restart.
- */
-export function definePollingIntegrationPlugin(input: {
+/** Create a provider for each binding so a change of account or settings needs no restart. */
+export function pollingSource({ manifest, createProvider, presentAccount, now }: {
   manifest: PluginManifest;
-  createProvider(context: PluginStartContext, binding: IntegrationBinding): IntegrationProviderPort;
-  web_search?: import("@molis-ai/molis-work-contracts/platform/plugin").PluginIntegrationContribution["web_search"];
-  /** How a source's account reads after a pull (the cursor it left); `null` keeps the source's label and configuration as they are. */
+  createProvider(binding: IntegrationBinding): IntegrationProviderPort;
   presentAccount?(cursor: unknown, currentAccountLabel: string | null, binding: IntegrationBinding): IntegrationAccountPresentation | null;
-  presentSource?(id: string, input: SourcePresentationInput): SourcePresentation | Promise<SourcePresentation>;
   now?: () => Date;
-}): PluginDefinition {
-  if (input.manifest.kind !== "integration") {
-    throw pluginErrors.manifest_invalid("Polling Provider 必须声明为 Integration Plugin");
-  }
-  return definePlugin({
-    manifest: input.manifest,
-    async start(context) {
-      return {
-        kind: "integration",
-        ...(input.web_search ? { web_search: input.web_search } : {}),
-        ...(input.presentSource ? { presentSource: input.presentSource } : {}),
-        bind(binding) {
-          const provider = input.createProvider(context, binding);
-          return pollingIntegrationBinding({ manifest: input.manifest, provider, ...(input.now ? { now: input.now } : {}),
-            ...(input.presentAccount ? { presentAccount: (cursor: unknown, label: string | null) => input.presentAccount!(cursor, label, binding) } : {}) });
-        },
-      };
-    },
-  });
-}
-
-/**
- * One source's driver and adapter over a polling provider: what `definePollingIntegrationPlugin` gives each binding, and what the Host
- * gives a code package's integration source, so both read a pull the same way.
- */
-export function pollingIntegrationBinding({ manifest, provider, presentAccount, now }: {
-  manifest: PluginManifest;
-  provider: IntegrationProviderPort;
-  presentAccount?(cursor: unknown, currentAccountLabel: string | null): IntegrationAccountPresentation | null;
-  now?: () => Date;
-}): ReturnType<PluginIntegrationContribution["bind"]> {
-  return {
-    connector_driver: {
-      driver_id: `${manifest.plugin_uuid}:connector`,
-      async health(control) {
-        const health = await provider.health(control);
-        await control.beforeEffect(); control.current();
-        return {
-          ok: health.ok,
-          status: health.status === "mock" ? "error" : health.status,
-          message: health.message,
-          ...(health.action ? { action: health.action } : {}),
-        };
-      },
-      async poll(request, control) {
-        const mode = request.intent?.sync_mode === "rebuild_cursor"
-          ? "rebuild_cursor"
-          : "normal";
-        const result = await provider.sync({ cursor: request.cursor, mode }, control);
-        await control.beforeEffect(); control.current();
-        if (!result.ok) {
+}): PluginSource {
+  return binding => {
+    const provider = createProvider(binding);
+    return {
+      connector_driver: {
+        driver_id: `${manifest.plugin_uuid}:connector`,
+        async health(control) {
+          const health = await provider.health(control);
+          await control.beforeEffect(); control.current();
           return {
-            ok: false,
-            mode: "live",
-            failure: result.failure,
-            message: result.message,
-            ...(result.action ? { action: result.action } : {}),
-            ...(result.httpStatus == null ? {} : { http_status: result.httpStatus }),
-            ...(result.retryAfterAt ? { retry_after_at: result.retryAfterAt } : {}),
+            ok: health.ok,
+            status: health.status === "mock" ? "error" : health.status,
+            message: health.message,
+            ...(health.action ? { action: health.action } : {}),
           };
-        }
-        const observedAt = (now ?? (() => new Date()))().toISOString();
-        return {
-          ok: true,
-          mode: result.mode,
-          cursor_after: structuredClone(result.cursor),
-          events: result.items.map((item, index) => ({
-            raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
-            provider_dedupe_id: item.externalId,
-            occurred_at: normalizeDate(item.occurredAt, observedAt),
-            observed_at: observedAt,
-            payload: structuredClone(item) as unknown as Record<string, unknown>,
-            ...(index === result.items.length - 1
-              ? { cursor_after: structuredClone(result.cursor) }
-              : {}),
-          })),
-        };
+        },
+        async poll(request, control) {
+          const mode = request.intent?.sync_mode === "rebuild_cursor"
+            ? "rebuild_cursor"
+            : "normal";
+          const result = await provider.sync({ cursor: request.cursor, mode }, control);
+          await control.beforeEffect(); control.current();
+          if (!result.ok) {
+            return {
+              ok: false,
+              mode: "live",
+              failure: result.failure,
+              message: result.message,
+              ...(result.action ? { action: result.action } : {}),
+              ...(result.httpStatus == null ? {} : { http_status: result.httpStatus }),
+              ...(result.retryAfterAt ? { retry_after_at: result.retryAfterAt } : {}),
+            };
+          }
+          const observedAt = (now ?? (() => new Date()))().toISOString();
+          return {
+            ok: true,
+            mode: result.mode,
+            cursor_after: structuredClone(result.cursor),
+            events: result.items.map((item, index) => ({
+              raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
+              provider_dedupe_id: item.externalId,
+              occurred_at: normalizeDate(item.occurredAt, observedAt),
+              observed_at: observedAt,
+              payload: structuredClone(item) as unknown as Record<string, unknown>,
+              ...(index === result.items.length - 1
+                ? { cursor_after: structuredClone(result.cursor) }
+                : {}),
+            })),
+          };
+        },
       },
-    },
-    signal_adapter: {
-      adapter: {
-        plugin_id: manifest.plugin_uuid,
+      signal_adapter: {
+        adapter: {
+          plugin_id: manifest.plugin_uuid,
+        },
+        toSignalDraft(event, source) {
+          const payload = structuredClone(event.payload);
+          const kind = typeof payload.kind === "string" && payload.kind.trim()
+            ? payload.kind
+            : "update";
+          return {
+            kind,
+            occurred_at: event.occurred_at,
+            observed_at: event.observed_at,
+            payload,
+            content_refs: [],
+            provenance: {
+              provider_plugin_id: manifest.plugin_uuid,
+              project_id: source.project_id,
+              source_id: source.source_id,
+            },
+          };
+        },
       },
-      toSignalDraft(event, source) {
-        const payload = structuredClone(event.payload);
-        const kind = typeof payload.kind === "string" && payload.kind.trim()
-          ? payload.kind
-          : "update";
-        return {
-          kind,
-          occurred_at: event.occurred_at,
-          observed_at: event.observed_at,
-          payload,
-          content_refs: [],
-          provenance: {
-            provider_plugin_id: manifest.plugin_uuid,
-            project_id: source.project_id,
-            source_id: source.source_id,
-          },
-        };
-      },
-    },
-    ...(presentAccount ? { account: presentAccount } : {}),
+      ...(presentAccount ? { account: (cursor, label) => presentAccount(cursor, label, binding) } : {}),
+    };
   };
 }
 

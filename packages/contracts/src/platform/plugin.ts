@@ -39,7 +39,8 @@ export type { PluginProjectsClient } from "./plugin-projects.js";
 // The services, the Manifest and the route types are declared beside this file (W5-09); this subpath exports all of them.
 export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginPredecessorClient, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
 import type { PluginHostServices } from "./plugin-host-services.js";
-export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginKind, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
+export { declaresOnly } from "./plugin-manifest.js";
+export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
 export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-manifest.js";
 import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
@@ -78,37 +79,24 @@ export interface PluginInstanceRecord {
   holds_owner_files?: boolean;
 }
 
-export interface PluginIntegrationContribution {
-  kind: "integration";
+/** Bind a source to the current connection and settings without restarting the plugin. */
+export type PluginSource = (binding: import("./plugin-integrations.js").IntegrationBinding) => {
+  connector_driver: ConnectorDriver;
+  signal_adapter: RawEventAdapter;
+  /**
+   * How the source's account reads after a pull, from the pull's cursor and the label it has now; `null` keeps both as they are.
+   * Without it the source's account label and configuration stay as they are.
+   */
+  account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
+};
+
+/** Implementations delivered at start, checked against the Manifest before use. */
+export interface PluginContribution {
+  /** One implementation per source integration_id. */
+  sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
   web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
   presentSource?(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): import("./plugin-integrations.js").SourcePresentation | Promise<import("./plugin-integrations.js").SourcePresentation>;
-  /**
-   * The driver and the adapter for one source. The plugin is started once and serves every source of its integrations; what
-   * differs between sources arrives here as references (`IntegrationBinding`), so a source's change needs no restart.
-   */
-  bind(binding: import("./plugin-integrations.js").IntegrationBinding): {
-    connector_driver: ConnectorDriver;
-    signal_adapter: RawEventAdapter;
-    /**
-     * How the source's account reads after a pull, from the pull's cursor and the label it has now; `null` keeps both as they are.
-     * Without it the source's account label and configuration stay as they are.
-     */
-    account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
-  };
-  actions?: readonly import("./actions.js").ActionHandlerBinding[];
-  action_scenes?: readonly import("./actions.js").ActionSceneHandlerBinding[];
-  /** The machines the code runs (`machine.describe()`); checked both ways against the Manifest's `state_machines`. */
-  state_machines?: readonly StateMachineDeclaration[];
-}
-
-/**
- * A v2 application Plugin. Every member is optional except `kind`: the Host
- * calls only what the Manifest declared, and an undeclared handler is refused
- * before the Plugin runs.
- */
-export interface PluginAppContribution {
-  kind: "app";
   /** Resolved by the executor. Partition libraries always use the Host's declared adapter. */
   sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];
   /** Owner projections captured by this activation, including its current derived-data hooks. */
@@ -138,8 +126,6 @@ export interface PluginAppContribution {
   onDue?(entry: import("./plugin-due.js").PluginDueDelivery, context: import("./plugin-due.js").PluginDueContext):
     void | import("./plugin-due.js").PluginDueOutcome | Promise<void | import("./plugin-due.js").PluginDueOutcome>;
 }
-
-export type PluginContribution = PluginIntegrationContribution | PluginAppContribution;
 
 export interface PluginStartContext {
   install_id: string;

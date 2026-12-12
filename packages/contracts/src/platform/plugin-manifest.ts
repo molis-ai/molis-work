@@ -35,16 +35,10 @@ export interface PluginLocalAccessDeclaration {
 }
 
 export type PluginDeployment = "local" | "server";
-/**
- * `app` is a v2 Plugin that contributes views, commands, routes, ports and
- * events. `native` stays the v1 first-party entry; `integration` stays the
- * Provider shape. `content` is a plugin with only declarations (「只有声明的插件」,
- * specs/skill-packs/contract-design.md §3): no entrypoint, permission, capability,
- * 成果 type or UI contribution, only the keys the SDK's `inspectContentPlugin`
- * allows; it is installed from a content package and never started.
- * The kind selects the contribution, never the trust level.
- */
-export type PluginKind = "native" | "integration" | "app" | "content";
+/** Without a code entrypoint the Host reads the package's declarations and never starts an instance. */
+export function declaresOnly(manifest: { readonly entrypoints?: readonly unknown[] }): boolean {
+  return manifest.entrypoints?.length === 0;
+}
 
 /**
  * One permission a Plugin declares. Install means grant (user decision 2026-11-28): the person's one consent when adding the Plugin
@@ -194,7 +188,6 @@ export interface PluginManifest {
   name: string;
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
   name_text?: TextRef;
-  kind: PluginKind;
   /** Optional display-only author label (SLIM-08 / Decision 70: identity is `plugin_uuid` alone). */
   publisher?: {
     publisher_id: string;
@@ -336,9 +329,9 @@ export interface PluginManifest {
   connections?: import("./plugin-connections.js").PluginConnectionsDeclaration;
   /** the services whose accounts this plugin works with and the cards shown for them (PG-046). Declaring one gives no right to any connection. */
   connection_services?: readonly import("./plugin-integrations.js").PluginConnectionServiceDeclaration[];
-  /** what this plugin does with those services: pull a Feed source, or import a document (PG-046). */
+  /** what this plugin does with those services: pull a Feed source, import a document or search the web. */
   integrations?: readonly import("./plugin-integrations.js").PluginIntegrationDeclaration[];
-  /** Exclusive ids of pure source presentations supplied by this integration. */
+  /** Exclusive ids of pure source presentations supplied by this plugin. */
   source_presentations?: readonly string[];
   /** kept jobs for this installation (`services.background.keep`). */
   background?: { jobs: readonly import("./plugin-background.js").PluginJobDeclaration[] };

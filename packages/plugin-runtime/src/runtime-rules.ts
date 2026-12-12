@@ -1,5 +1,5 @@
 import { pluginManifestDigest } from "./identity.js";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginDeployment, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ACTION_ERROR_CODE, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,7 +15,6 @@ export const runtimeFailureCodes = {
   "plugin.in_process_denied": true,
   "plugin.install_replaced": true,
   "plugin.executor_failed": true,
-  "plugin.contribution_kind_invalid": true,
   "plugin.contribution_unredeemed": true,
   "plugin.quarantined": true,
   "plugin.upgrade_required": true,
@@ -23,15 +22,6 @@ export const runtimeFailureCodes = {
 
 export function validateManifest(manifest: PluginManifest): void {
   parsePluginManifest(manifest);
-}
-
-/**
- * A plugin with only declarations (`kind: "content"`, specs/skill-packs/contract-design.md §3) is declared, not started: it is installed,
- * enabled, disabled and uninstalled like any other, and has no entrypoint, so nothing of it is ever
- * started: no process, no sandbox instance, no routes, no actions. What it declares (its Skills) the Host reads from its verified package.
- */
-export function declaresOnly(manifest: PluginManifest): boolean {
-  return manifest.kind === "content";
 }
 
 /** The entrypoint an installation runs: the Manifest's for the deployment, none for a plugin with only declarations. */

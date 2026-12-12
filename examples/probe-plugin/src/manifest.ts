@@ -14,7 +14,6 @@ export const probeManifest: PluginManifest = {
   name: "Probe",
   name_text: { key: "probe.name" },
   summary: "在项目里记下、搜索和分享笔记。",
-  kind: "app",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   market: { category: "write" },

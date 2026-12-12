@@ -136,7 +136,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     // SCS-11: a package switched off in this partition is still its member and can offer its exact installation for recovery.
     const switchedOffHere = packaged && record.state === "disabled" && membership.disabled.has(id);
     if (!wanted && !removed && !switchedOffHere) return [];
-    if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
+    if (exact && !exact.ui.views?.length) return [];
     const platform = packaged ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
     const producer = platform?.supervisor.activeInstance(id)?.source?.();
@@ -154,7 +154,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin && !removed;
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
-    const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
+    const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
     const directory: PluginDirectoryEntry = exact
       ? { id: route?.shell ?? key, plugin_id: id, chosen: builtin !== undefined, ...projectDirectoryWords(exact) }
       : { id: route?.shell ?? key, plugin_id: id, name: stage?.manifest.name ?? id, chosen: builtin !== undefined, ui: { views: [] } };

@@ -20,7 +20,6 @@ function assertMaturity(packagePath, maturity) {
 }
 
 const NATIVE_PLUGINS = "plugins/native";
-const NATIVE_PLUGIN_KIND = "native-plugin";
 const NATIVE_PLUGIN_CONTRACT = "@molis-ai/molis-work-contracts/platform/plugin";
 /** The keys a built-in plugin may declare in its own "molis-work" block (W5-15); the registry derives path, name, kind and contract. */
 const NATIVE_PLUGIN_BLOCK_KEYS = ["maturity", "capabilities", "registration", "extraWorkspaceDependencies", "extraDependencies"];
@@ -33,8 +32,7 @@ function kindOfPath(packagePath) {
   if (packagePath.startsWith("packages/")) return "foundation";
   if (packagePath.startsWith("modules/")) return "module";
   if (packagePath.startsWith("horizontal/")) return "horizontal";
-  if (packagePath.startsWith("plugins/native/")) return "native-plugin";
-  if (packagePath.startsWith("plugins/official-integrations/")) return "integration-plugin";
+  if (packagePath.startsWith("plugins/native/") || packagePath.startsWith("plugins/official-integrations/")) return "plugin";
   if (packagePath.startsWith("tooling/")) return "tooling";
   throw new Error(`${packagePath}: no package layer for this path`);
 }
@@ -85,12 +83,13 @@ function nativePluginEntries(root) {
     if (block?.registration !== "./registration") {
       REGISTRY_ERRORS.push(`${packagePath}: molis-work.registration must be "./registration"`);
     }
+    const kind = kindOfPath(packagePath);
     return [{
       path: packagePath,
       name: manifest.name,
-      kind: NATIVE_PLUGIN_KIND,
+      kind,
       contract: NATIVE_PLUGIN_CONTRACT,
-      owner: packageOwner(packagePath, NATIVE_PLUGIN_KIND),
+      owner: packageOwner(packagePath, kind),
       maturity: assertMaturity(packagePath, block?.maturity),
       capabilities: block?.capabilities ?? [],
       extraWorkspaceDependencies: block?.extraWorkspaceDependencies ?? [],

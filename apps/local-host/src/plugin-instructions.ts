@@ -1,3 +1,4 @@
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -188,7 +189,7 @@ export function updatePluginAgentDefinitions(home: PluginPlatformHome, definitio
 }
 
 /**
- * A plugin with only declarations (`kind: "content"`) runs no instance whose start and stop hold its Agent definitions (specs/skill-packs/
+ * A plugin without a code entrypoint runs no instance whose start and stop hold its Agent definitions (specs/skill-packs/
  * contract-design.md §3): while it is enabled on a Host, the Host holds them in the instance's place (`set`), and lets go when it is switched
  * off, taken off (`release`, before `forgetPluginAgentDefinitions`) or the Host closes (`releaseAll`). As with running instances, the
  * last hold let go leaves its Skills not running, so they are offered only while some Host has the plugin enabled and its package verified.
@@ -198,7 +199,7 @@ export function declaredOnlyHolds(home: PluginPlatformHome | null | undefined) {
   const release = (pluginId: string) => { const hold = held.get(pluginId); held.delete(pluginId); hold?.release(); };
   return {
     set(definition: PluginDefinition, installId: string, state: "enabled" | "disabled"): void {
-      const { plugin_uuid: pluginId, kind } = definition.manifest, holds = state === "enabled" && kind === "content";
+      const { plugin_uuid: pluginId } = definition.manifest, holds = state === "enabled" && declaresOnly(definition.manifest);
       const revision = contentOf(definition);
       const current = held.get(pluginId);
       if (holds && current?.revision === revision && current.installId === installId) return;

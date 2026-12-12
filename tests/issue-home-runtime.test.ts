@@ -180,8 +180,8 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     await host.actionClient(a.reference).discover(user("a"));
     const { platform, install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     const contribution = platform.runtime.contribution(install.install_id);
-    assert.equal(contribution?.kind, "app");
-    const oldRoute = contribution?.kind === "app" ? contribution.routes?.find(route => route.route_id === "issues.create") : undefined;
+    assert.ok(contribution);
+    const oldRoute = contribution?.routes?.find(route => route.route_id === "issues.create");
     const pending = host.actionClient(a.reference).invoke({ ...user("a"), validate_authority: async () => { entered.resolve(); await release.promise; } }, issuesActions.create, input);
     const refusal = assert.rejects(pending, { code: "actions.provider_changed" });
     await entered.promise;

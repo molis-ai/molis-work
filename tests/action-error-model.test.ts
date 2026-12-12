@@ -292,13 +292,13 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
-  const failing: PluginDefinition = { manifest: { plugin_uuid: id, name: "failing", kind: "app",
+  const failing: PluginDefinition = { manifest: { plugin_uuid: id, name: "failing",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "failing:write", reason: "探针" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
     async start(context) {
-      return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { const n = (input as { case: number }).case; throw n < cases.length ? cases[n]![1] : words[n - cases.length]![1]; } }],
+      return { actions: [{ ...fail, handle: (_caller, input) => { const n = (input as { case: number }).case; throw n < cases.length ? cases[n]![1] : words[n - cases.length]![1]; } }],
         routes: [bindPluginActionRoute(context, fail, request => request.body as { case: number }, "run")] };
     } };
   // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so its route is asked under that project's path.
@@ -336,7 +336,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, operation: "command",
       action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user", "mcp"], subject_kinds: [],
         input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
-    const manifest = { plugin_uuid: id, name: prefix, kind: "app" as const,
+    const manifest = { plugin_uuid: id, name: prefix,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -344,7 +344,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
       routes: [{ route_id: "run", method: "POST" as const, path: "/run", permission: `${prefix}:write` }] };
     const definition: PluginDefinition = { manifest,
       async start(context) {
-        return { kind: "app", actions: [{ ...run, handle: (_caller, input) => {
+        return { actions: [{ ...run, handle: (_caller, input) => {
           const { key, owner } = input as { key: string; owner?: string };
           // A forged identity rides in the failure itself: an `owner` and a `plugin_uuid` naming the other plugin.
           throw new ActionError("actions.input_invalid", "时间已经过了", { details: { ...(owner ? { owner, plugin_uuid: owner } : {}) },

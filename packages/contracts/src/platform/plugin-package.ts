@@ -57,10 +57,8 @@ export const PLUGIN_PACKAGE_FILES = {
 } as const;
 
 /**
- * The content package format: the package of a plugin with only declarations (Manifest `kind: "content"`,
- * specs/skill-packs/contract-design.md §3). `payload.files` hold exactly `manifest.json` and the bodies and resources the Manifest's
- * `methods` declare, no more and no fewer, each at a relative path without `..`; there is no code, contract, interface or prompts
- * file. The Host picks the content or the code package reading by the Manifest's `kind`.
+ * The content package format for a plugin without code entrypoints. Files are the manifest, declared method bodies
+ * and resources, Blueprint and language files. Paths are relative and never contain '..'.
  */
 export const CONTENT_PACKAGE_FILES = {
   /** The Manifest, the same object as `payload.manifest`. */

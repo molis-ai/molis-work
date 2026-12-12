@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, CONTENT_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { blueprintFilePath, inspectBlueprintLocales } from "./blueprints.js";
 import { refuseDeclarations } from "./declaration-problems.js";
@@ -15,7 +15,6 @@ import { pluginTextOwner } from "./ui/text-owner.js";
 import { inspectPluginLocales, pluginLocaleFilePaths } from "./ui/plugin-locales.js";
 
 // The package a plugin with only declarations is installed from (`CONTENT_PACKAGE_FILES`, specs/skill-packs/contract-design.md §3).
-// The Host picks this reading or the code package's by the Manifest's `kind`, after the same signature check.
 
 /** The checked Manifest and declared content. Skill resources stay in the package files. */
 export interface ContentPackage {
@@ -55,7 +54,7 @@ export function parseContentPackage(payload: unknown): ContentPackage {
   // fills in later cannot turn a well-formed package into one that differs.
   const written = payload.manifest;
   const manifest = parsePluginManifest(written);
-  if (manifest.kind !== "content") refuseDeclarations([{ reason: "内容包只装只有声明的插件（kind: \"content\"）" }]);
+  if (!declaresOnly(manifest)) refuseDeclarations([{ reason: "内容包只接受没有代码入口的插件" }]);
   const { files, problems } = decodedFiles(payload.files as unknown[]);
   const manifestBytes = files.get(CONTENT_PACKAGE_FILES.manifest);
   if (!manifestBytes) problems.push({ path: CONTENT_PACKAGE_FILES.manifest, reason: "包里找不到" });

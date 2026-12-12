@@ -107,7 +107,7 @@ test('P0-1 host-01: installed external package declaring sync.collections is dis
     aggregates: [{kind: 'item', table: 'ext_items', columns: ['id', 'body'], children: []}]}],
   };
   files[PLUGIN_PACKAGE_FILES.entry] = `export default {
-   start() { return { kind: 'app', views: [], actions: [] }; },
+   start() { return { views: [], actions: [] }; },
   };\n`;
  }, {pluginId, name: 'External sync package'});
 
@@ -171,7 +171,7 @@ test('closed partition discovery isolates a preparation failure, continues with 
    return {manifest:{...manifest,actions:[],databases:{partition:{version:1,schema:'CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, body TEXT);',
      read_permission:'storage:private',write_permission:'storage:private'}},sync:{protocol_version:1,collections:[{id:'notes',title:'Notes',schema_version:1,requires:[],
        aggregates:[aggregate],adapter:{projection:'owner',conflict:'keep-both'}}]}},
-     start:async()=>({kind:'app'}),syncProjection:()=>({aggregates:[{...aggregate,validate(){}}]})};
+     start:async()=>({}),syncProjection:()=>({aggregates:[{...aggregate,validate(){}}]})};
  });
  const host=new MolisWorkLocalHost({homeDirectory:home,completeText:null,pluginFixtures:{project:definitions}});closeWith(()=>host.close());
  const access=host.ensureWebCatalog(home,openMolisWorkProjectCatalog), withCatalog=host.configurePersonalPlanning(home,access.withCatalog);

@@ -485,10 +485,10 @@ test("APR-11: an empty target needs a label from its own provider before it can 
     },
   } };
   const plugin: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, name: "Note location", kind: "app", 
+    manifest: { plugin_uuid: pluginId, name: "Note location",
       publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
-    async start() { return { kind: "app", actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
+    async start() { return { actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
   };
   // The plugin runs in the project's partition (batch 109-3); the work and its grant are that project's.
   const f = await fixture(t, [plugin]);

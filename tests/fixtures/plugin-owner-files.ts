@@ -31,7 +31,7 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
     start(context: PluginStartContext): void | Promise<void>;
     stop(context: PluginStartContext): void | Promise<void>;
   } = { read: client => client.list("documents"), write: client => client.write(writer => writer.mkdir("documents")), start: () => {}, stop: () => {} };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, summary: "Revision " + version, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, summary: "Revision " + version,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Own files" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [readAction, writeAction, queryWrite, undeclared], owner_files,
@@ -39,7 +39,7 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
     async start(context) {
       contexts.push(context); await behavior.start(context);
       const client = () => context.services?.ownerFiles ?? assert.fail("no owner files service");
-      return { kind: "app", views: [], actions: [
+      return { views: [], actions: [
         { ...readAction, handle: caller => behavior.read(client(), caller) },
         ...[writeAction, queryWrite, undeclared].map(entry => ({ ...entry, handle: (caller: ActionExecutionContext) => behavior.write(client(), caller) })),
       ] };

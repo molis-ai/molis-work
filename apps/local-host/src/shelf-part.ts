@@ -1,5 +1,5 @@
 import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginAppContribution, PluginDefinition, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContribution, PluginDefinition, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import {
   assertContributionMatchesManifest, assertPluginActionCurrent, createActivationContext, currentPluginInvocation, offeredManifest, onPluginActivationRevoked, outsidePluginAction, pluginActivationOpen,
@@ -36,7 +36,7 @@ export const SHELF_INSTALLATION_GENERATION = "platform-part";
 /** What a started Shelf holds while it runs, released together when the Host closes or the start fails. */
 interface ShelfRun {
   readonly context: PluginStartContext;
-  readonly contribution: PluginAppContribution;
+  readonly contribution: PluginContribution;
   readonly instance: PluginActiveInstance;
   release(): void;
 }
@@ -127,7 +127,7 @@ export class ShelfPart {
   records(): readonly PluginInstanceRecord[] { return this.live() ? [this.record] : []; }
 
   /** The running contribution: its views, actions and routes. */
-  contribution(): PluginAppContribution | null { return this.live() ? this.run!.contribution : null; }
+  contribution(): PluginContribution | null { return this.live() ? this.run!.contribution : null; }
 
   /** The route router over Shelf's declared routes. */
   router(): PluginRouteRouter { return new PluginRouteRouter(this.lifecycle, [this.manifest]); }
@@ -208,10 +208,9 @@ export class ShelfPart {
         assertCurrent: permission => permission ? authorize(permission) : assertActive() }));
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const started = await runWithPluginText(context, () => definition.start(given));
-      if (started.kind !== "app") throw new ActionError("actions.execution_failed", "置物架必须提供应用贡献");
       // What it starts with is exactly what its Manifest declares, as for any plugin's start (redemption).
       assertContributionMatchesManifest(manifest, started);
-      const contribution = pluginTextViews(refreshOnDelivery(started, manifest, given, null, pluginPagesFor(homeDirectory)), context) as PluginAppContribution;
+      const contribution = pluginTextViews(refreshOnDelivery(started, manifest, given, null, pluginPagesFor(homeDirectory)), context);
       releases.push(this.options.registry.registerProvider(pluginActionProvider(offeredManifest(manifest, contribution), contribution, context, context.provider_id, undefined, {
         record: () => this.installation(record.install_id), live: () => active && this.live(), checkGrant: authorize, ownerActorId: actorId })));
       const source = Object.freeze({ manifest, activation: context });

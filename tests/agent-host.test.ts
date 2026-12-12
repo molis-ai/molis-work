@@ -169,7 +169,7 @@ test("a round counts only its dispatched role and material instructions, once ev
   assert.equal(checks, 2);
   assert.deepEqual(recorded.sort(), sent);
 });
-const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, name: "Fixture", kind: "app",
+const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, name: "Fixture",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };
 

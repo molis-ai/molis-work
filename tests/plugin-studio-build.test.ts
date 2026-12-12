@@ -108,6 +108,9 @@ test("3b one-click install: the latest build packages as a standard code package
       Promise<{ bundle: { payload: { manifest: { plugin_uuid: string }; files: { path: string; content_base64: string }[] } }; build_ok: boolean }>;
     const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
     await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt" });
+    assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
+    const starter = readCodePackage((await pack(draft.build_uuid)).bundle.payload as never);
+    assert.equal(starter.manifest.entrypoints[0]?.entrypoint, "./index.mjs");
     // A finished Manifest, where the author typed another UUID: the package still carries the draft's, so installing the draft again
     // replaces the same plugin (decision 71).
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...packageManifest("studio-author"), actions: [], plugin_uuid: "00000000-0000-4000-8000-0000000000aa" }));

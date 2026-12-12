@@ -73,8 +73,7 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
   a.definition.manifest.routes!.push({ route_id: "collision", method: "POST", path: "/disable" });
   const start = a.definition.start;
   a.definition.start = async context => {
-    const contribution = await start(context); assert.equal(contribution.kind, "app");
-    if (contribution.kind !== "app") throw new Error("Expected app");
+    const contribution = await start(context);
     return { ...contribution, routes: [...(contribution.routes ?? []), { route_id: "collision", handle: () => ({ status: 200, body: {} }) }] };
   };
   const chosen = mkdtempSync(join(tmpdir(), "page-chosen-")), picks: string[] = [];
@@ -238,8 +237,7 @@ test("SYS-15 S-47 a raw route cannot return buffered private content after its p
   probe.definition.manifest.routes!.push({ route_id: "buffered", method: "GET", path: "/buffered" });
   const start = probe.definition.start;
   probe.definition.start = async context => {
-    const contribution = await start(context); assert.equal(contribution.kind, "app");
-    if (contribution.kind !== "app") throw new Error("Expected app");
+    const contribution = await start(context);
     return { ...contribution, routes: [...(contribution.routes ?? []), { route_id: "buffered", handle: async () => {
       entered.resolve(); await release.promise; return { status: 200, body: { private: "buffered private content" } };
     } }] };
@@ -316,7 +314,7 @@ test("RAC-2516 S-47 own object presentation checks exactly the selected declarat
   let reads = 0;
   const start = probe.definition.start;
   probe.definition.start = async context => {
-    const value = await start(context); if (value.kind !== "app") throw new Error("Expected app");
+    const value = await start(context);
     return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>Object presentation</section>" }] };
   };
   const f = await servePartition(t, [probe.definition], {}, "Object presentation", [builtinPluginUuid("pages")]);
@@ -404,8 +402,7 @@ test("SYS-15-U8 S-47 required actions pass on the space default; one the person 
     const start = target.definition.start;
     let ran = 0;
     target.definition.start = async context => {
-      const contribution = await start(context); assert.equal(contribution.kind, "app");
-      if (contribution.kind !== "app") throw new Error("Expected app");
+      const contribution = await start(context);
       return {...contribution, actions:contribution.actions?.map(action => action.capability_id === target.state.capability_id
         ? {...action,handle:() => { ran++; return context.services!.actions!.invoke(leaf.state,{}); }} : action)};
     };
@@ -486,7 +483,6 @@ async function serveItemPage(t: Parameters<typeof serveHomeRuntime>[0], name: st
   const start = probe.definition.start;
   probe.definition.start = async context => {
     const contribution = await start(context);
-    if (contribution.kind !== "app") throw new Error("Expected app");
     return { ...contribution, routes: [...(contribution.routes ?? []), { route_id: "item", handle: request => { answered.push(request.params.id as string); return { status: 200, body: { id: request.params.id } }; } }] };
   };
   const f = await servePartition(t, [probe.definition]);

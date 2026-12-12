@@ -75,7 +75,7 @@
 
 | 子路径 | 职责与核心导出 |
 | --- | --- |
-| `.`（[src/index.ts](src/index.ts)） | `definePlugin`、`definePollingIntegrationPlugin`、`parsePluginManifest`、`manifestAdvisories`、`defineAction`、`bindActionHandler`、`defineErrorCodes`、`pageByKey`、`redactSecrets`、`SECRET_TOKEN_PATTERNS`、`canonicalJsonText`、`objectLink` 等 |
+| `.`（[src/index.ts](src/index.ts)） | `definePlugin`、`pollingSource`、`parsePluginManifest`、`manifestAdvisories`、`defineAction`、`bindActionHandler`、`defineErrorCodes`、`pageByKey`、`redactSecrets`、`SECRET_TOKEN_PATTERNS`、`canonicalJsonText`、`objectLink` 等 |
 | `/ui` | 纯字符串 HTML 部件（`icon`、`renderPluginStageShell`、`renderButton`、`renderAlert`、`renderComposer`、`renderPresentationForm` 等）与文字/外观工具（`t`、`say`、`format`、`parseLocalePack`、`resolveManifestText`），零 DOM / Node 依赖 |
 | `/browser` | 零 import 浏览器 DOM 工具（`placeFloating`、`followScroll`、`requiredQuery`、`pluginRequest`、`jsonComparisonText`） |
 | `/page-drafts` | `DraftStore`、`formDraft`、`saveOnDraftFlush`：绑定平台 `host.drafts` 与 `molis-work:draft-flush` 离开前保存流程（10 秒确认机制、仅保存文本草稿、不存密码/隐藏项） |
@@ -124,9 +124,13 @@ pnpm --filter @molis-ai/molis-work-plugin-sdk build
 - 改动后必跑：`node scripts/run-tests.mjs tests/plugin-sdk-exports.test.ts tests/plugin-sdk-subpaths.test.ts tests/plugin-manifest.test.ts tests/plugin-declaration-rules.test.ts tests/action-input-types.test.ts tests/action-error-model.test.ts tests/plugin-action-route.test.ts tests/execution-lifetime.test.ts tests/plugin-sdk-page-drafts.test.ts tests/ui-text-manifest-locales.test.ts tests/ui-text-bundle.test.ts tests/security-invariants-state-machine-declarations.test.ts tests/skill-pack-declarations.test.ts tests/presentation-surface-contracts.test.ts tests/action-cards.test.ts tests/plugin-sample.e2e.test.ts`
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../skills/molis-plugin-dev/SKILL.md)、[docs/platform/PLUGIN-DEVELOPMENT.md](../../docs/platform/PLUGIN-DEVELOPMENT.md)、[skills/molis-plugin-dev/text-and-appearance.md](../../skills/molis-plugin-dev/text-and-appearance.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
+### One plugin with several capabilities
+
+Use `definePlugin({ manifest, start })`. In the same Manifest, declare a service in `connection_services`, a `source` in `integrations` referring to its `service_id`, and the actions in `actions`. Return `{ sources: { [integration_id]: pollingSource({ manifest, createProvider }) }, actions }`. Each source gets its own provider for each binding. See [the local sample](../../examples/plugin-sample/). Omit unused contributions. An empty `entrypoints` list is for methods with packaged bodies or a blueprint.
+
 ### Web search integrations
 
-Declare one `web_search` integration per searchable service in the Manifest. Each account is selectable as one search source. Supply a `web_search` entry keyed by that integration's `integration_id` on the running contribution or in `definePollingIntegrationPlugin`. Its `search({ query, count }, control)` returns `{ ok: true, results }` or a structured provider refusal. A connected provider declares `connections:use`, its service's public origins and, for a POST search, `read_methods: ["POST"]`. It sends the request through `control.account.request`. The Host attaches the selected account's credential.
+Declare one `web_search` integration per searchable service in the Manifest. Each account is selectable as one search source. Supply a `web_search` entry keyed by that integration's `integration_id` on the running contribution. Its `search({ query, count }, control)` returns `{ ok: true, results }` or a structured provider refusal. A connected provider declares `connections:use`, its service's public origins and, for a POST search, `read_methods: ["POST"]`. It sends the request through `control.account.request`. The Host attaches the selected account's credential.
 
 ## Team realtime rooms
 

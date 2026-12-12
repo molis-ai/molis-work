@@ -102,10 +102,10 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     const draft = await drafts.create("Probe");
     const folders = drafts.folders(draft.build_uuid);
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({
-      plugin_uuid: draft.plugin_uuid, name: "Probe", kind: "app", publisher: { publisher_id: "studio", signature: "studio-draft" },
+      plugin_uuid: draft.plugin_uuid, name: "Probe", publisher: { publisher_id: "studio", signature: "studio-draft" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: "ui:register", reason: "views" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } }));
-    writeFileSync(join(folders.draft, "src/index.ts"), `export default { start(context: any) { return { kind: "app", views: [], actions: [
+    writeFileSync(join(folders.draft, "src/index.ts"), `export default { start(context: any) { return { views: [], actions: [
       { capability_id: "probe.services", version: 1, handle() { return Object.keys(context.services ?? {}).sort(); } },
       { capability_id: "probe.network", version: 1, handle() { context.requireGrant("network:fetch"); return "reached"; } },
       { capability_id: "probe.storage", version: 1, handle() { context.requireGrant("storage:private"); return "reached"; } },
@@ -143,12 +143,12 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     const draft = await drafts.create("Preview Probe");
     const folders = drafts.folders(draft.build_uuid);
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({
-      plugin_uuid: draft.plugin_uuid, name: "Preview Probe", kind: "app", publisher: { publisher_id: "studio" },
+      plugin_uuid: draft.plugin_uuid, name: "Preview Probe", publisher: { publisher_id: "studio" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [{ permission: "ui:register", reason: "preview" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     }));
-    writeFileSync(join(folders.draft, "src/index.ts"), `export default { start() { return { kind: "app", views: [], actions: [
+    writeFileSync(join(folders.draft, "src/index.ts"), `export default { start() { return { views: [], actions: [
       { capability_id: "probe.echo", version: 1, handle(_caller: any, input: any) { return { echoed: input.text ?? "ok" }; } },
     ] }; } };\n`);
     writeFileSync(join(folders.draft, "src/client.ts"), `export default function mount(host: any) { host.root.textContent = "sandbox-mounted"; }\n`);

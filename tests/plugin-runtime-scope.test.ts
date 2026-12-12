@@ -18,13 +18,13 @@ import { catalogProblems } from "@molis-ai/molis-work-app-local-host";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const manifest = (runtime: unknown, extra: Partial<PluginManifest> = {}): PluginManifest => ({
-  plugin_uuid: "c31b50fa-ea2f-488e-83f9-dc50b38ab9bc", name: "Scope fixture", kind: "app",
+  plugin_uuid: "c31b50fa-ea2f-488e-83f9-dc50b38ab9bc", name: "Scope fixture",
   publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(runtime === undefined ? {} : { runtime }), ...extra,
 } as PluginManifest);
 const definition = (value: PluginManifest): PluginDefinition =>
-  ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} }) as PluginDefinition;
+  ({ manifest: value, async start() { return { views: [] }; }, async stop() {} }) as PluginDefinition;
 const sandboxed = (value: PluginManifest): PluginDefinition => ({ ...definition(value), execution: "sandbox" }) as PluginDefinition;
 const runtimeOf = () => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
 

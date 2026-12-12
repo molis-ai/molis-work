@@ -38,7 +38,7 @@ export function createProbePlugin(): PluginDefinition {
         updated_at: note.updated_at, open: { surface: PROBE_PROJECT_PLUGIN_ID, id: note.id } });
       let delivered: string | null = null, received: string | null = null;
       const notebook = notebookSettings(storage, context.install_id);
-      return { kind: "app", views: [page],
+      return { views: [page],
         onEvent(event) { delivered = String(event.payload); },
         onUpstreamReady(inputs) { received = inputs.received.version_uuid; },
         onDue() { return { reminder: null }; },

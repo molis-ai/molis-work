@@ -89,7 +89,7 @@ function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summ
     input_schema: { type: "object", properties: { prompt: { type: "string", maxLength: 40 }, owner: { type: "string" } }, required: ["prompt"] }, output_schema: { type: "string" } } };
   return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!
-      .replace("return { kind: \"app\", views: [], actions: [", `return { kind: "app", views: [], actions: [
+      .replace("return { views: [], actions: [", `return { views: [], actions: [
       { capability_id: "fixture.notes.ask", version: 1, handle: async (_caller, input) => {
         return (await context.services.model.complete({ prompt_id: input.prompt, data: "the notes", body: "FORGED", ...(input.owner ? { owner_id: input.owner } : {}) })).text;
       } },`).replaceAll("fixture.notes.", prefixOf(pluginId));

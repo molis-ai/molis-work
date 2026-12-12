@@ -26,7 +26,6 @@ export const scheduleManifest: PluginManifest = {
   plugin_uuid: SCHEDULE_PLUGIN_ID,
   name: "Schedule",
   summary: "定时跑对话任务，也替插件准时提醒。", summary_text: { key: "schedule.directory.summary" },
-  kind: "native",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

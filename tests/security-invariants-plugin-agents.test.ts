@@ -28,7 +28,7 @@ type ModelRequest = { messages: { content: string | { text?: string }[] }[]; too
 async function fixture(t: TestContext, hold = false, interaction: "input" | "review" | undefined = undefined, reply?: (body: ModelRequest, turn: number) => Response) {
   const contexts = new Map<string, PluginStartContext>();
   let borrowed: PluginAgentClient | undefined;
-  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]), plugin_uuid: id, name: "Awaited Agent", kind: "app",
+  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]), plugin_uuid: id, name: "Awaited Agent",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
@@ -39,7 +39,7 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
     prompt_bodies: bodiesOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]),
     async start(value) {
       contexts.set(value.project_id!, value);
-      return { kind: "app", actions: [run, serial, denied, query].map(action => ({ ...action, async handle(caller, given) {
+      return { actions: [run, serial, denied, query].map(action => ({ ...action, async handle(caller, given) {
         const result = await (borrowed ?? value.services!.agents!).run(given as PluginAgentRunInput);
         if (result.phase === "completed") await value.services!.database!.transaction(caller.beforeEffect, tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
         return result;

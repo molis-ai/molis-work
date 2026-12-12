@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryWordProblems } from "./ui/directory-words.js";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { knownPluginSyncFields, parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -10,7 +10,7 @@ import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
 import { readManifestRefreshFields } from "./manifest-refresh.js";
 import { inspectAgentDeclaration } from "./agent-declarations.js";
-import { inspectContentPlugin } from "./content-plugin.js";
+import { inspectDeclarationsOnly } from "./declarations-only.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
 import { validateSettingsDeclaration } from "./settings-declaration.js";
@@ -48,7 +48,7 @@ const MANIFEST_FIELDS = {
   action_scenes: true, actions: true, agent: true, artifacts: true, attention: true, background: true,
   badges: true, blueprint: true, capabilities: true, connection_services: true, connections: true, databases: true,
   dependencies: true, entrypoints: true, events: true, file_handlers: true, home: true, image_generation: true,
-  integrations: true, kind: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
+  integrations: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
   memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
   owner_files: true, permissions: true, person_settings: true, plugin_uuid: true, ports: true, presentation: true,
   process_items: true, prompts: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
@@ -73,13 +73,12 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   const publisher = manifest.publisher === undefined ? undefined : record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
-    || !text(manifest.name) || (publisher !== undefined && !text(publisher.publisher_id))
-    || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
-    throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称或类型不合法");
+    || !text(manifest.name) || (publisher !== undefined && !text(publisher.publisher_id))) {
+    throw pluginErrors.manifest_invalid("Plugin Manifest 身份或名称不合法");
   }
-  // A text reference names its owner by this id and refuses a longer one, so a longer id would fail every page that draws the plugin's words.
+  if (!Array.isArray(manifest.entrypoints)) throw pluginErrors.entrypoint_missing("Plugin entrypoints 必须为数组");
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.
-  if (manifest.kind === "content") { const problems = inspectContentPlugin(manifest); if (problems.length) refuseDeclarations(problems); }
+  if (declaresOnly(manifest)) { const problems = inspectDeclarationsOnly(manifest); if (problems.length) refuseDeclarations(problems); }
   inspectOptionalDeclarations(manifest);
   inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid);
   inspectPresentation(manifest);
@@ -90,9 +89,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     if (!text(manifest.supersedes) || !isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid) {
       invalid("supersedes 必须是另一个插件的 UUID");
     }
-  }
-  if (!Array.isArray(manifest.entrypoints) || (manifest.entrypoints.length === 0 && manifest.kind !== "content")) {
-    throw pluginErrors.entrypoint_missing("Plugin 至少需要一个 entrypoint");
   }
   const deployments = new Set<string>();
   for (const value of manifest.entrypoints) {
@@ -206,7 +202,7 @@ function inspectPresentation(manifest: Record<string, unknown>): void {
 function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<string, unknown>): PluginDeclarationProblem[] {
   const blueprint: unknown = manifest.blueprint;
   if (blueprint === undefined) return [];
-  if (manifest.kind !== "content") return [{ path: "blueprint", reason: "只有 kind: content 的包可以声明场景包" }];
+  if (!declaresOnly(manifest)) return [{ path: "blueprint", reason: "只有没有代码入口的插件可以声明场景包" }];
   if (!isRecord(blueprint) || Object.keys(blueprint).some(key => key !== "locales") || !Array.isArray(blueprint.locales)) {
     return [{ path: "blueprint", reason: "场景包必须只声明 locales 译文列表，单语言写空列表" }];
   }

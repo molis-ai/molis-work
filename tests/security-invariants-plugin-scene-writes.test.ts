@@ -40,7 +40,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
     retained: undefined as (() => unknown) | undefined, bindings: new Map<string, ActionSceneBinding>(), entryId: "" };
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);\n${ATTENTION_TABLE_SQL}` };
-  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, A_WRITE, L_WRITE, "attention:read"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene],
@@ -48,7 +48,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
   };
   const definition: PluginDefinition = { manifest, async start(context) {
     state.services = context.services;
-    return { kind: "app", views: [], actions: [], action_scenes: [{ scene_id: scene.scene_id, version: 1,
+    return { views: [], actions: [], action_scenes: [{ scene_id: scene.scene_id, version: 1,
       bindings: () => [...state.bindings.values()],
       bind: (_caller, value) => { state.bindings.set(value.binding_id, value); },
       // A read-only callback that tries to write: it is handed no way to.

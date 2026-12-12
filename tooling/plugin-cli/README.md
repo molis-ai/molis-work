@@ -4,7 +4,7 @@
 
 包名：`@molis-ai/molis-work-plugin-cli`。工作区内部包，通过仓库构建和 Host 装配使用。
 
-`create` 默认生成 Integration 插件。Manifest 注册健康查询、个人结果读取和保存动作；生成代码从这份定义绑定 handler，轮询调用同一个注册保存动作。健康查询可单独授权给 MCP，个人成果入口保留本地 owner 限制。原私人计数、Artifact 版本和 UI 仍由原服务持有；生成模板不会给未知消费者伪造场景或业务触发。需要判断场景时按 [SDK 合同](../../packages/plugin-sdk/README.md#动作与判断消费场景)声明真实 targets、绑定和消费。
+`create` 使用同一个插件模板。`--source local-results` 给模板加上本地服务和轮询来源。Manifest 注册健康查询、个人结果读取和保存动作；生成代码从这份定义绑定 handler，轮询调用同一个注册保存动作。健康查询可单独授权给 MCP，个人成果入口保留本地 owner 限制。原私人计数、Artifact 版本和 UI 仍由原服务持有；生成模板不会给未知消费者伪造场景或业务触发。需要判断场景时按 [SDK 合同](../../packages/plugin-sdk/README.md#动作与判断消费场景)声明真实 targets、绑定和消费。
 
 ## 一次典型调用
 
@@ -57,7 +57,7 @@ A successful pack exits with status 0 and reports the plugin UUID and output fil
 
 ## 打包与安装
 
-`create <directory> [--name <name>]` creates a plugin with a new UUID in a new or empty directory. `pack <directory> [<output.json>]` checks and assembles its manifest, entry point, client and language files; without an output it writes `<directory-name>.json` in the current directory. It refuses links and existing output files.
+`create <directory> [--name <name>] [--source <id>]` creates a plugin with a new UUID in a new or empty directory. `pack <directory> [<output.json>]` checks and assembles its manifest, entry point, client and language files; without an output it writes `<directory-name>.json` in the current directory. It refuses links and existing output files.
 
 A directory with `pack-content.json` (`plugin_uuid`, `name`, `publisher_id`, optional `summary`, `locales`, `scope`) and `skills/` packs into a content package. Each Skill folder provides a `SKILL.md`, declared resources and translations.
 

@@ -28,7 +28,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function manifest(service_id: string): PluginManifest {
   return {
-    plugin_uuid: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", name: "Connection services", kind: "app",
+    plugin_uuid: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", name: "Connection services",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -80,7 +80,7 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins (app
 
 test("S-69 C-04 a Manifest-declared service names public hosts only: its origins, a tenant's domain and git hosts refuse this machine and local-only names", () => {
   const declared = (service: Record<string, unknown>): PluginManifest => ({
-    plugin_uuid: "7d0c5f4e-2f8e-4b8a-9a43-4c1f2b6d9e10", name: "Local names", kind: "integration",
+    plugin_uuid: "7d0c5f4e-2f8e-4b8a-9a43-4c1f2b6d9e10", name: "Local names",
     publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "connections:use", reason: "local names" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -113,7 +113,7 @@ test("S-69 Wave B2: a custom Manifest-declared connection service works through 
   const registry = await homeIntegrationRegistry(home);
   const pluginId = randomUUID();
   const customManifest: PluginManifest = {
-    plugin_uuid: pluginId, name: "Custom CRM", kind: "integration",
+    plugin_uuid: pluginId, name: "Custom CRM",
     publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "connections:use", reason: "custom CRM" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -148,7 +148,7 @@ test("C-02 S-57 S-69: a custom Manifest request_credential { header } cannot be 
   const registry = await homeIntegrationRegistry(home);
   const pluginId = randomUUID();
   const customManifest: PluginManifest = {
-    plugin_uuid: pluginId, name: "Custom Header API", kind: "integration",
+    plugin_uuid: pluginId, name: "Custom Header API",
     publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "connections:use", reason: "custom header" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

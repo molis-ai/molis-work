@@ -525,9 +525,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       : undefined;
     target.assertCurrent();
     const liveContribution = target.platform.supervisor.contribution(target.plugin_id);
-    const liveView = liveContribution?.kind === "app"
-      ? liveContribution.views?.find(item => item.descriptor.contribution_id === target.view.contribution_id)
-      : undefined;
+    const liveView = liveContribution?.views?.find(item => item.descriptor.contribution_id === target.view.contribution_id);
     const matchedSurface = liveView?.descriptor.surfaces?.find(surface => surface.target_slot_id === "workbench.settings")?.surface_id
       ?? target.view.view_id;
     const model: SettingsPageModel = { context, data, primitives: { escape: escapeHtml, text: readText } };

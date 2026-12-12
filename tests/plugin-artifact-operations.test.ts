@@ -20,7 +20,7 @@ const ACTOR = "installed-person";
 
 function manifest(): PluginManifest {
   const preview = artifactPreview(PLUGIN, TYPE);
-  return { plugin_uuid: PLUGIN, name: "Operations test", kind: "app",
+  return { plugin_uuid: PLUGIN, name: "Operations test",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["artifact:read", "artifact:write"].map(permission => ({ permission, reason: "Fixed versions" })),
     capabilities: { provides: [] }, ui: { contributions: [] }, actions: [preview.definition],

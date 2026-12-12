@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginHostServices,
   PluginManifest,
@@ -71,7 +71,6 @@ function manifestFor(input: {
   return {
     plugin_uuid: input.id,
     name: input.id,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
@@ -199,7 +198,7 @@ function harness(definitions: (register: Harness) => PluginDefinition[], partial
   return rig;
 }
 
-function definitionFor(rig: Harness, manifest: PluginManifest, actions: PluginAppContribution["actions"] = []): PluginDefinition {
+function definitionFor(rig: Harness, manifest: PluginManifest, actions: PluginContribution["actions"] = []): PluginDefinition {
   return {
     manifest,
     ...((manifest.events?.publishes ?? []).length > 0
@@ -213,8 +212,7 @@ function definitionFor(rig: Harness, manifest: PluginManifest, actions: PluginAp
       : {}),
     async start(context) {
       rig.services[manifest.plugin_uuid] = context.services;
-      const contribution: PluginAppContribution = {
-        kind: "app",
+      const contribution: PluginContribution = {
         views: [view(manifest.plugin_uuid)],
         ...(actions.length > 0 ? { actions } : {}),
         ...((manifest.events?.subscribes ?? []).length > 0
@@ -547,7 +545,7 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
     } };
     producer.actions = [preview.definition, record];
     producer.artifacts.produces = [preview.type];
-    const handlers: NonNullable<PluginAppContribution["actions"]> = [preview.handler, { ...record, execution: "sync", handle() {
+    const handlers: NonNullable<PluginContribution["actions"]> = [preview.handler, { ...record, execution: "sync", handle() {
       const services = rig.services[PRODUCER]!;
       services.artifacts!.publish({ artifact_id: "host-authored-report", version: 1, artifact_type_id: "example.note", schema_version: 1,
         ...pinnedArtifact("Action report"), content: { kind: "inline", payload: {} } });

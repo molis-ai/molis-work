@@ -36,13 +36,13 @@ const body = (skill_id: string, text = `${skill_id} 第 1 版的做法`): Plugin
 
 function probe(options: { pluginId?: string; version?: string; methods?: PluginMethodDeclaration[]; bodies?: PluginMethodDefinition[]; execution?: "sandbox"; author?: string } = {}) {
   const { pluginId = PLUGIN_ID, version = "1.0.0", methods = [declared("triage")], bodies = [body("triage")], execution, author = "probe-methods" } = options;
-  const manifest: PluginManifest = { plugin_uuid: pluginId, name: "方法探针", summary: "Revision " + version, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: "方法探针", summary: "Revision " + version,
     publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
 };
   let started = 0;
   const definition: PluginDefinition = { manifest, methods: bodies, ...(execution ? { execution } : {}),
-    async start() { started += 1; return { kind: "app", views: [] }; } };
+    async start() { started += 1; return { views: [] }; } };
   return { definition, started: () => started };
 }
 

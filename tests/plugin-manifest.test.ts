@@ -40,7 +40,6 @@ function currentManifest(): Record<string, unknown> {
   return {
     plugin_uuid: PLUGIN_ID,
     name: "Coding",
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
@@ -271,7 +270,6 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
   const manifest = {
     plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
     name: "Notes",
-    kind: "integration",
     publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "share notes" }],
@@ -300,7 +298,6 @@ test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and u
   const manifest = {
     plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
     name: "Notes",
-    kind: "app",
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "store notes" }],
     capabilities: { provides: [] },
@@ -326,7 +323,7 @@ test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and u
     (error: unknown) => (error as { code?: string }).code === "plugin.permission_invalid",
   );
   const valid = parsePluginManifest(manifest);
-  for (const field of ["future_platform_hint", "constructor", "__proto__"]) {
+  for (const field of ["kind", "future_platform_hint", "constructor", "__proto__"]) {
     const extra = { ...valid, [field]: true };
     for (const validate of [parsePluginManifest, assertManifest]) {
       assert.throws(() => validate(extra), { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field } });

@@ -28,7 +28,7 @@ export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-c
   const start = probe.definition.start!;
   const definition = { ...probe.definition, async start(context: Parameters<typeof start>[0]) {
     const contribution = await start(context);
-    assert.equal(contribution.kind, "app");
+    assert.ok(contribution);
     return { ...contribution, actions: contribution.actions?.map(action => action.capability_id === probe.ask.capability_id
       ? { ...action, handle: (caller: ActionExecutionContext) => run(context.services!.model!, caller) } : action) };
   } };

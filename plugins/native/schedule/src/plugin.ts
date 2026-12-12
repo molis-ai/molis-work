@@ -34,7 +34,6 @@ export function createSchedulePlugin(): PluginDefinition {
         () => services.ui.invalidate({ topics: ["self", "search", "overview"] })));
       const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
       return {
-        kind: "app",
 
         views: [scheduleUiContribution],
         onDue: async (entry, delivery) => {

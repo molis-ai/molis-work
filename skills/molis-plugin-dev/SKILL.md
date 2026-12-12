@@ -7,6 +7,8 @@ description: Build or change a Molis Work plugin, including Studio and external 
 
 Start from **what the person is looking at** and **what they can do right now**, then declare the Manifest (`packages/contracts/src/platform/plugin-manifest.ts`) and build against `@molis-ai/molis-work-plugin-sdk`. All plugins (built-in, Studio, installed) run identically in independent per-partition WAL SQLite DBs, `ExtensionHost` processes tiered by `local_access` (up to 4 processes, A9), and lazy `srcdoc` iframes.
 
+Use one Manifest without a top-level `kind`. A plugin can combine actions, pages, settings and [sources for external services](integrations.md) in one `definePlugin`. Return only what it implements from `start`, including `{}` when it has no handlers.
+
 For a view, start with [ui.md](ui.md). Identify what the person is doing before choosing controls. A data schema describes what can be stored. It does not prescribe the screen. For action-only work, go straight to the relevant contract.
 
 ## Read by Topic

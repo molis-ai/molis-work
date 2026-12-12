@@ -32,7 +32,7 @@ const machineOf = (pluginId: string, states: StateMachineDeclaration["states"] =
 
 function manifestOf(pluginId: string, machines?: readonly unknown[]): PluginManifest {
   return {
-    plugin_uuid: pluginId, name: pluginId, kind: "app",
+    plugin_uuid: pluginId, name: pluginId,
     publisher: { publisher_id: "state-registry" },
     entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -46,7 +46,7 @@ function definitionOf(manifest: PluginManifest, delivered: (() => unknown) | und
     manifest,
     async start() {
       starts.push(manifest.plugin_uuid);
-      return { kind: "app", views: [], ...(delivered ? { state_machines: delivered() } : {}) } as PluginContribution;
+      return { views: [], ...(delivered ? { state_machines: delivered() } : {}) } as PluginContribution;
     },
     async stop() {},
   };

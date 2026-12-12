@@ -277,7 +277,6 @@ export function createFeedPlugin(): PluginDefinition {
         query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
     } }));
     return {
-      kind: "app",
       syncProjections: liveFeedProjections({
         ...(services?.background && evidence
           ? { holdSyncedBodies: (groups) => watch.enqueueHold(groups) }

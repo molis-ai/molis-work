@@ -1,5 +1,5 @@
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
-// Skill pack declarations (specs/skill-packs/contract-design.md §3, §4, C-1): a plugin with only declarations (`kind: "content"`), the
+// Skill pack declarations (specs/skill-packs/contract-design.md §3, §4, C-1): a plugin with only declarations, the
 // Skill declaration's new fields, the content package and SKILL.md frontmatter. Every refusal here is asserted as a refusal: the
 // error is `plugin.declaration_invalid`, and `details.problems` points at the key, Skill and file that caused it.
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MAX_SKILL_BODY_CHARS, SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { inspectContentPlugin, parseContentPackage, parsePluginManifest, skillDeclarationFromFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectDeclarationsOnly, parseContentPackage, parsePluginManifest, skillDeclarationFromFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 type Json = Record<string, unknown>;
@@ -33,7 +33,7 @@ function skill(over: Json = {}): Json {
 /** The smallest plugin with only declarations that parses, with `over` laid over its top-level keys. */
 function contentManifest(over: Json = {}): Json {
   return {
-    plugin_uuid: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", name: "会议技能", kind: "content",
+    plugin_uuid: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", name: "会议技能",
     publisher: { publisher_id: "example" },
     entrypoints: [], permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     methods: [skill()],
@@ -66,13 +66,12 @@ function refused(run: () => unknown): PluginDeclarationProblem[] {
 
 const reasons = (problems: readonly PluginDeclarationProblem[]) => problems.map(problem => problem.reason);
 
-// ---- SKC-01: the content plugin's whitelist -----------------------------------------------------------------------------------
+// ---- SKC-01: allowed declarations without a code entrypoint -----------------------------------------------------------------------------------
 
 test("SKC-01: a plugin with only declarations parses, without entrypoints, and the package reads back its body", () => {
   const manifest = parsePluginManifest(contentManifest());
-  assert.equal(manifest.kind, "content");
   assert.deepEqual(manifest.entrypoints, []);
-  assert.deepEqual(inspectContentPlugin(contentManifest()), []);
+  assert.deepEqual(inspectDeclarationsOnly(contentManifest()), []);
   // Identity, words in both languages, the Home scope and upgrade sources are all on the list.
   parsePluginManifest(contentManifest({ name_text: { literal: "Meeting skills" }, summary: "会议用的技能", runtime: { scope: "home" },
     ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "meeting-skills" } } }));
@@ -97,56 +96,56 @@ test("FSS-53 SKC-03 content language files must match the signed package declara
   for (const name of ["messages", "translations"]) assert.ok(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], [name]: {} } })))).some(reason => reason.includes(name)));
 });
 
-test("SKC-01: a key outside the content plugin's list is refused by name, whatever else is right", () => {
+test("SKC-01: a key outside the list allowed without an entrypoint is refused by name, whatever else is right", () => {
   for (const [key, value] of [["actions", []], ["routes", []], ["agent", { roles: [] }], ["databases", {}], ["sync", {}], ["read_groups", []]] as const) {
     const problems = refused(() => parsePluginManifest(contentManifest({ [key]: value })));
-    assert.deepEqual(reasons(problems), [`只有声明的插件不能写 "${key}"`], key);
+    assert.deepEqual(reasons(problems), [`没有代码入口的插件不能写 "${key}"`], key);
   }
   assert.throws(() => parsePluginManifest(contentManifest({ always_on: true })), {
     code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "always_on" },
   });
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], views: [] } })))), ["只有声明的插件不能写 ui 下的 \"views\""]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ artifacts: { produces: [], consumes: [], links: [] } })))), ["只有声明的插件不能写 artifacts 下的 \"links\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], views: [] } })))), ["没有代码入口的插件不能写 ui 下的 \"views\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ artifacts: { produces: [], consumes: [], links: [] } })))), ["没有代码入口的插件不能写 artifacts 下的 \"links\""]);
 });
 
 test("SKC-01: a key the author wrote is quoted and cut short in the reason, and a long list ends with how many more there are", () => {
   // A control character reads as written, and a key past 200 units is cut, so the preview never shows unbounded outside text.
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], "a\nb": 1 } })))), ["只有声明的插件不能写 ui 下的 \"a\\nb\""]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ["k".repeat(300)]: 1 } })))), [`只有声明的插件不能写 ui 下的 "${"k".repeat(200)}…"`]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], "a\nb": 1 } })))), ["没有代码入口的插件不能写 ui 下的 \"a\\nb\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ["k".repeat(300)]: 1 } })))), [`没有代码入口的插件不能写 ui 下的 "${"k".repeat(200)}…"`]);
   const many = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`extra_${index}`, 1]));
   const problems = refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ...many } })));
   assert.equal(problems.length, 31);
-  assert.deepEqual(problems[0], { reason: "只有声明的插件不能写 ui 下的 \"extra_0\"" });
+  assert.deepEqual(problems[0], { reason: "没有代码入口的插件不能写 ui 下的 \"extra_0\"" });
   assert.deepEqual(problems[30], { reason: "另有 10 项" });
 });
 
-test("SKC-01: what a content plugin must leave empty is refused when it is not", () => {
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }] })))),
-    ["只有声明的插件的 entrypoints 必须是空列表"]);
+test("SKC-01: what a plugin without entrypoints must leave empty is refused when it is not", () => {
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ permissions: [{ permission: "storage:private", reason: "x" }] })))),
-    ["只有声明的插件的 permissions 必须是空列表"]);
+    ["没有代码入口的插件的 permissions 必须是空列表"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ capabilities: { provides: ["example.read"] } })))),
-    ["只有声明的插件的 capabilities.provides 必须是空列表"]);
+    ["没有代码入口的插件的 capabilities.provides 必须是空列表"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: ["b45c6ecd-d01c-48c9-aca9-56ddef7c3945.main"] } })))),
-    ["只有声明的插件的 ui.contributions 必须是空列表"]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ methods: [] })))), ["只有声明的插件至少要声明一个方法（methods）或场景包（blueprint）"]);
+    ["没有代码入口的插件的 ui.contributions 必须是空列表"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ methods: [] })))), ["没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）"]);
   const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ body: undefined })] })));
-  assert.deepEqual(problems, [{ skill_id: SKILL, reason: `方法 ${SKILL} 要写 body：只有声明的插件的正文随包发布` }]);
+  assert.deepEqual(problems, [{ skill_id: SKILL, reason: `方法 ${SKILL} 要写 body：没有代码入口的插件的正文随包发布` }]);
 });
 
-test("SKC-01: requires need no second list, for a content plugin or any other (batch 113 P 0b deleted capabilities.consumes)", () => {
+test("SKC-01: requires need no second list, with or without a code entrypoint (batch 113 P 0b deleted capabilities.consumes)", () => {
   const requires = [{ capability_id: "todo.items.list", reason: "列出会后待办", optional: true }];
   const manifest = parsePluginManifest(contentManifest({ requires }));
   assert.deepEqual(manifest.requires, requires);
   // The other checks of requires still hold for it.
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ requires: [{ capability_id: "todo.items.list", reason: "" }] })))),
     ["依赖 todo.items.list 必须说明用途"]);
-  // Any other kind is the same: what the plugin calls is the permission service's to answer, not a Manifest list.
+  // A plugin with code follows the same rule: what the plugin calls is the permission service's to answer, not a Manifest list.
   assert.deepEqual(parsePluginManifest(declarationManifest({ requires })).requires, requires);
 });
 
-test("SKC-01: every other kind still needs an entrypoint", () => {
-  assert.throws(() => parsePluginManifest(declarationManifest({ entrypoints: [] })), (error: unknown) => error instanceof ActionError && error.code === "plugin.entrypoint_missing");
+test("SKC-01: an empty entrypoint list requires methods or a blueprint", () => {
+  assert.ok(reasons(refused(() => parsePluginManifest(declarationManifest({ entrypoints: [] })))).some(reason => reason.includes("methods")));
+  assert.throws(() => parsePluginManifest(declarationManifest({ entrypoints: undefined })), { code: "plugin.entrypoint_missing" });
+  assert.ok(refused(() => parsePluginManifest(declarationManifest({ blueprint: { locales: [] } }))).some(problem => problem.path === "blueprint"));
 });
 
 // ---- SKC-03: a bad Skill declaration or package is refused whole --------------------------------------------------------------
@@ -316,7 +315,7 @@ test("SKC-03: a resource outside its role's folder, or with a bad digest declara
 
 test("SKC-03: a sandbox or other package is not read as a content package", () => {
   const problems = refused(() => parseContentPackage(contentPackage(declarationManifest() as Json)));
-  assert.deepEqual(problems, [{ reason: "内容包只装只有声明的插件（kind: \"content\"）" }]);
+  assert.deepEqual(problems, [{ reason: "内容包只接受没有代码入口的插件" }]);
 });
 
 // ---- methods and agent.skills differ only in what they may write ---------------------------------------------------------------

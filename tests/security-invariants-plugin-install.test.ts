@@ -186,7 +186,7 @@ test("RAC-383 S-84 a package that passes structural parsing but is not in the ex
     } finally { await h.done(); }
   }
   // A content package that carries code does not read as a Manifest at all: signing it (and verifying it) refuses it.
-  await assert.rejects(h.service.preview({ bundle: codeBundle(packageAuthor(), (_files, manifest) => { Object.assign(manifest, { kind: "content" }); }) }, who), refused("plugin.declaration_invalid"),
+  await assert.rejects(h.service.preview({ bundle: codeBundle(packageAuthor(), (_files, manifest) => { manifest.entrypoints = []; }) }, who), refused("plugin.declaration_invalid"),
     "a content package that carries code");
   // A package without its entry is not a package at all: reading it (to sign, and again to verify) refuses it.
   await assert.rejects(h.service.preview({ bundle: codeBundle(packageAuthor(), files => { files[PLUGIN_PACKAGE_FILES.entry] = undefined; }) }, who), refused("plugin.package_invalid"), "no index.mjs");

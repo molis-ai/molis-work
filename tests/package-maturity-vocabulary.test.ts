@@ -84,8 +84,7 @@ test("W5-15-04 W5-15-05 a built-in plugin declares a narrow block; every other p
       : item.path.startsWith("packages/") ? "foundation"
       : item.path.startsWith("modules/") ? "module"
       : item.path.startsWith("horizontal/") ? "horizontal"
-      : item.path.startsWith("plugins/native/") ? "native-plugin"
-      : item.path.startsWith("plugins/official-integrations/") ? "integration-plugin" : "tooling";
+      : item.path.startsWith("plugins/native/") || item.path.startsWith("plugins/official-integrations/") ? "plugin" : "tooling";
     assert.equal(item.kind, expectedKind, `${item.path}: layer from the path`);
   }
 });

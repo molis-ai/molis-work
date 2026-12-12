@@ -153,7 +153,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context" | "audience" | "principal">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(promptCall(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
-  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([instruction]), plugin_uuid: id, name, summary: "Revision " + version, kind: "app",
+  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([instruction]), plugin_uuid: id, name, summary: "Revision " + version,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -164,7 +164,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
     async start(context) {
       contexts.push(context);
       const stateRoute = bindPluginActionRoute(context, state, () => ({}), "state");
-      return { kind: "app", actions: [
+      return { actions: [
         { ...state, handle(caller) { seen.push({ project_id: caller.project_id, page_context: caller.page_context, audience: caller.audience, principal: caller.principal }); return { value: context.services!.storage!.get("note"), project_id: caller.project_id }; } },
         { ...save, async handle(caller, input) { await caller.beforeEffect(); context.services!.storage!.set("note", (input as { text: string }).text); return "stored"; } },
         { ...project, handle: caller => caller.project_id },

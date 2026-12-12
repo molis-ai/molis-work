@@ -66,13 +66,13 @@ export function callerPlugin(name: string, permissions: Readonly<Record<string, 
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
   const held = Object.entries(declared).filter(([, holds]) => holds).map(([permission]) => permission);
-  const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block, prompts: declarationsOf(agent.prompts ?? []) } : {}) },
     ...(agent?.prompts ? { prompt_bodies: bodiesOf(agent.prompts) } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
-  async start(context) { contexts.push(context); return { kind: "app" }; } };
+  async start(context) { contexts.push(context); return {}; } };
   const context = (projectId?: string) => {
     const found = contexts.filter(item => (item.project_id ?? undefined) === projectId).at(-1);
     assert.ok(found, `${name} has started${projectId ? ` in ${projectId}` : ""}`);

@@ -145,10 +145,10 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   const home = await mkdtemp(join(tmpdir(), "rule-edit-supervisor-"));
   const id = "8a3f6c21-5e4d-4b7a-9c18-2f0e7d6b5a43";
   const definition = (permissions: readonly string[]): PluginDefinition => ({
-    manifest: { plugin_uuid: id, name: "Manager", kind: "app", publisher: { publisher_id: "example" },
+    manifest: { plugin_uuid: id, name: "Manager", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "rules" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-    async start() { return { kind: "app" }; }, async stop() {},
+    async start() { return {}; }, async stop() {},
   }) as PluginDefinition;
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
   assert.deepEqual((await supervisor.start([{ definition: definition(["functions:manage"]) }])).running, [id]);

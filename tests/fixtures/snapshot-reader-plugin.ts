@@ -21,11 +21,11 @@ export const snapshotReaderState = {
 /**
  * The smallest app the platform's port wiring needs, and nothing else (no UI, no storage, no Host Capability): one **required**
  * file-snapshot input whose default source is the platform's materials (`system.materials.before`), and a state action that says
- * what it was handed. Tests of startup (`kind: "app"`), required inputs, default bindings and the companions worked out from the
+ * what it was handed. Tests of startup, required inputs, default bindings and the companions worked out from the
  * Manifests use it in place of a built-in plugin. It is a test fixture: it is never registered in the built-in catalog.
  */
 export const snapshotReaderManifest: PluginManifest = {
-  plugin_uuid: SNAPSHOT_READER.plugin_id, name: "快照读取", kind: "app",
+  plugin_uuid: SNAPSHOT_READER.plugin_id, name: "快照读取",
   publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "artifact:read", reason: "读取已固定的文本版本" }], capabilities: { provides: [] },
   actions: [snapshotReaderState], artifacts: { produces: [], consumes: [] },
@@ -56,7 +56,7 @@ export function snapshotReaderPlugin(): PluginDefinition {
     async start(context) {
       context.requireGrant("artifact:read");
       // The state is read when asked for, so a delivery or a withdrawal needs no work here; an app with an input still redeems both.
-      return { kind: "app", views: [], actions: [{ ...snapshotReaderState, handle: () => ({ view: readView(context) }) }],
+      return { views: [], actions: [{ ...snapshotReaderState, handle: () => ({ view: readView(context) }) }],
         routes: [bindPluginActionRoute(context, snapshotReaderState, () => ({}))], onUpstreamReady: () => {}, onUpstreamUnavailable: () => {} };
     },
   };

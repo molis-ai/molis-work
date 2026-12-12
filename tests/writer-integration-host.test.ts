@@ -49,7 +49,7 @@ async function settleRound(composition:AgentHostComposition,project:string,ref:{
  * with prompts the Home has registered.
  */
 function registerCodingAgent(home:string,install_id:string){
- const registration=pluginAgentRegistration({manifest:{ prompts: declarationsOf(codingPrompts),...codingManifest,agent:codingAgentManifest},prompt_bodies: bodiesOf(codingPrompts),async start(){return{kind:"app"};}});
+ const registration=pluginAgentRegistration({manifest:{ prompts: declarationsOf(codingPrompts),...codingManifest,agent:codingAgentManifest},prompt_bodies: bodiesOf(codingPrompts),async start(){return{};}});
  assert.ok(registration);homeAgentDefinitions(home).register(registration,install_id);
 }
 /**

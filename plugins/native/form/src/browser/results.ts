@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
+import { answerColumn, DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
 import { pagePath } from "./directory.js";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
@@ -20,7 +20,8 @@ const sourceLabel = (_L: Translate, source: string) => source === "preview" ? ui
   : source === "agent" ? uiText.text("form.source.agent") : source === "mcp" ? uiText.text("form.source.mcp") : source === "workflow" ? uiText.text("form.source.workflow") : source === "plugin" ? uiText.text("form.source.plugin") : source;
 
 /** One question's counts for choices and ratings (with the average), or its recent answers for text. */
-const questionStat = (question: FormQuestion, index: number, groups: Statistics["answers"], submissions: readonly FormSubmissionRecord[]) => {
+type ResultQuestion = Pick<FormQuestion, "id" | "title" | "type" | "options">;
+const questionStat = (question: ResultQuestion, index: number, groups: Statistics["answers"], texts: string[]) => {
   const card = make("article", "form-stat");
   const head = make("strong", "", (index + 1) + ". " + (question.title || uiText.text("form.result.untitled-question")));
   card.append(head);
@@ -49,11 +50,9 @@ const questionStat = (question: FormQuestion, index: number, groups: Statistics[
       meta.textContent += " · " + uiText.text("form.result.average", { score: average.toFixed(1) });
     }
   } else if (answered) {
-    const texts = make("ul", "form-stat-texts");
-    for (const { answers } of submissions) {
-      if (Object.hasOwn(answers, question.id) && answers[question.id]) texts.append(make("li", "", answers[question.id]));
-    }
-    card.append(texts);
+    const list = make("ul", "form-stat-texts");
+    for (const text of texts) list.append(make("li", "", text));
+    card.append(list);
   }
   return card;
 };
@@ -67,13 +66,19 @@ const renderStats = (page: FormPage, questions: readonly FormQuestion[]) => {
   const origin = make("p", "form-stats-origin");
   origin.textContent = stats.sources.map(({ source, count }) => sourceLabel(readText, source) + " " + count).join(" · ");
   statsEl.append(origin);
-  const byQuestion = new Map<string, Statistics["answers"]>();
+  const columns = new Map<string, { question: ResultQuestion; groups: Statistics["answers"]; texts: string[] }>();
+  for (const question of questions) columns.set(answerColumn(question), { question, groups: [], texts: [] });
   for (const group of stats.answers) {
-    const existing = byQuestion.get(group.question_id);
-    if (existing) existing.push(group);
-    else byQuestion.set(group.question_id, [group]);
+    const question = { id: group.question_id, type: group.type, title: group.title };
+    const key = answerColumn(question);
+    if (!columns.has(key)) columns.set(key, { question, groups: [], texts: [] });
+    columns.get(key)!.groups.push(group);
   }
-  questions.forEach((question, index) => statsEl.append(questionStat(question, index, byQuestion.get(question.id) ?? [], page.submissions)));
+  for (const submission of page.submissions) for (const question of submission.questions) {
+    const text = submission.answers[question.id];
+    if (text && (question.type === "text" || question.type === "date")) columns.get(answerColumn(question))?.texts.push(text);
+  }
+  [...columns.values()].forEach(({ question, groups, texts }, index) => statsEl.append(questionStat(question, index, groups, texts)));
 };
 
 const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: number) => {

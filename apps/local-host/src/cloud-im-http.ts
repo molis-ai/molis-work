@@ -129,10 +129,8 @@ async function roomAction(
   if (!body && (sub === "/messages" || parts?.[2] === "/messages")) {
     const before = Number(url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER);
     if (!Number.isSafeInteger(before) || before < 1) throw cloudImFailure(400);
-    if (
-      url.searchParams.has("before") ||
-      (thread && !client.cache((c) => c.messages(link.room, thread, before).length))
-    ) {
+    // A search hit can be the only cached message in a thread.
+    if (thread || url.searchParams.has("before")) {
       try {
         await client.history(link, thread, before);
       } catch (err) {

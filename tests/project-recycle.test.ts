@@ -82,7 +82,12 @@ test('PCSYNC-20 the unique Host service retains project bytes, refuses active te
     assert.equal(existsSync(p.database_path), true);assert.deepEqual(await readFile(p.database_path), bytes);
     assert.equal(catalog.listProjects().length, 0);assert.equal(catalog.listProjectDeletions().length, 0);
     const before = releases;
+    const duplicate = { ...input, operation_id: 'second' };
+    const unchanged = await service.changeRecycled(home, duplicate, () => {});
+    assert.equal(unchanged.generation, 1);
     await service.changeRecycled(home, { ...input, operation_id: 'restore', recycled: false }, () => {});
+    assert.deepEqual(await service.changeRecycled(home, duplicate, () => {}), unchanged);
+    assert.equal(catalog.recycle.inspect(p.project_id).generation, 2);
     assert.equal(releases, before);assert.equal(catalog.getProject(p.project_id).display_name, '等待期间改名');
     assert.deepEqual(catalog.terminalPanels.listIds(p.project_id),[panel.panel_id]);
   }));

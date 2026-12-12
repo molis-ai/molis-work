@@ -261,7 +261,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     });
     addEventListener("pagehide", saveUiState);
     addEventListener("keydown", (event) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (globalSearchPalette?.handleKeyboard(event)) return;
     });
     addEventListener("resize", () => {

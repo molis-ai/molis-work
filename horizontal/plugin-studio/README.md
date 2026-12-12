@@ -8,7 +8,7 @@
 - **草稿存储（`src/drafts.ts`）**：草稿归本人、不属于项目，`plugin_uuid` 建稿即定（无插件版本号）。元数据落盘 `home/home.db` 的 `plugin_studio_drafts` 表（`PLUGIN_STUDIO_HOME_TABLES`），经 `@molis-ai/molis-work-storage` 的 `withHomeDatabase` 读写。源码位于个人分区主人文件目录 `<Home>/projects/personal/plugin-files/plugin-studio/drafts/<build_uuid>/`，构建产物位于旁侧 `builds/<build_uuid>/`；草稿 ID 严格校验为 UUID 且拒绝符号链接逃逸（`C-03`，[S-studio-build-contained](../../docs/system/security-invariants/S-studio-build-contained.md)），删稿连同源码与构建一并清理。
 - **公开动作（`src/actions.ts`，提供方 `system.plugin-studio`，作用域 `home`）**：
   - 草稿管理：`plugin_builder.drafts.create`、`plugin_builder.drafts.list`、`plugin_builder.drafts.get`、`plugin_builder.drafts.delete`（删除仅本人）；
-  - 构建与打包：`plugin_builder.build`（`scheduling: "concurrent"`，响应 `signal` 与 `beforeEffect`，取消或撤权不换入产物）、`plugin_builder.package`（将最近构建打成标准 `PluginPackageBundle`，`plugin_uuid` 固定为草稿 UUID，构建带警告或错误也允许打包并以 `build_ok` 标明，未构建或缺 `manifest.json`/`index.mjs` 时报 `plugin_builder.package_unbuilt`）；
+  - 构建与打包：`plugin_builder.build`（`scheduling: "concurrent"`，响应 `signal` 与 `beforeEffect`，取消或撤权不换入产物）、`plugin_builder.package`（从最近构建中选取入口和清单声明的资源，打成标准 `PluginPackageBundle`，`plugin_uuid` 固定为草稿 UUID，构建带警告或错误也允许打包并以 `build_ok` 标明，未构建或缺 `manifest.json`/`index.mjs` 时报 `plugin_builder.package_unbuilt`）；
   - 高级设置：`plugin_builder.settings.get`、`plugin_builder.settings.save`、`plugin_builder.settings.reset`（写操作仅本人，`C-05`）；
   - 创作会话：`plugin_builder.session.send`、`plugin_builder.session.get`、`plugin_builder.session.control`；
   - 隔离沙箱：`plugin_builder.sandbox.test`、`plugin_builder.sandbox.invoke`、`plugin_builder.sandbox.preview`、`plugin_builder.sandbox.reset`。

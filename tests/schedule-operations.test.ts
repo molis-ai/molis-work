@@ -304,3 +304,13 @@ test('a timed operation whose result has no text keeps the first 2000 characters
   assert.deepEqual(h.occurrences(id)[0]?.detail, { code: 'result', result: text }, 'the occurrence keeps the first 2000 characters of the JSON');
   assert.deepEqual(h.inbox().map(item => item.summary), [text], 'the delivered text is the same');
 });
+
+test('the notification preview cannot trim a stored operation result with Inbox off', async t => {
+  const h = await harness(t), id = h.operations.add(identity, { at, operation: 'summarize', inbox: false }).scheduleId;
+  const text = '🟢'.repeat(50_000) + '结尾。';
+  t.after(h.bind({ describe: () => descriptor(), async call() { return { state: 'succeeded', value: text }; } }));
+  await h.schedule.tick();
+  assert.deepEqual(h.occurrences(id)[0]?.detail, { code: 'result', result: text });
+  assert.deepEqual(h.get(id).detail, { code: 'result', result: text });
+  assert.equal(h.inbox().length, 0);
+});

@@ -74,7 +74,7 @@ function accessToStore(change: DirectoryChange, before: ProjectDirectories, afte
   if (change.kind === "set_access") return { workspace_id: change.workspace_id, access: change.access };
   if (change.kind !== "add" || !change.access) return undefined;
   const had = new Set(before.directories.map(item => item.workspace_id));
-  let resolved = change.workspace_path.trim();
+  let resolved = change.workspace_path;
   try { resolved = realpathSync.native(resolved); } catch { /* the catalog already refused a path it could not verify */ }
   const linked = after.directories.find(item => !had.has(item.workspace_id)) ?? after.directories.find(item => item.canonical_path === resolved);
   return linked && linked.access !== change.access ? { workspace_id: linked.workspace_id, access: change.access } : undefined;

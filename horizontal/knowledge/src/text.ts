@@ -24,7 +24,8 @@ function headings(content: string): Array<{ start: number; level: number; title:
   for (const raw of content.split("\n")) {
     const line = raw.replace(/\r$/u, "");
     const opens = FENCE.exec(line.trimStart())?.[1];
-    if (opens && (!fence || opens.startsWith(fence))) fence = fence ? null : cutHead(opens, 3);
+    if (opens && !fence) fence = opens;
+    else if (opens && fence && opens.startsWith(fence) && line.trim() === opens) fence = null;
     const heading = fence ? null : HEADING.exec(line);
     if (heading) found.push({ start: offset, level: heading[1]!.length, title: heading[2]! });
     // A short line of its own that starts with a Chinese section number, and is not a sentence, heads a section too.

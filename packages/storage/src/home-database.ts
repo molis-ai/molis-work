@@ -1,3 +1,4 @@
+import { sqliteCreations } from "./sqlite-statement-shape.js";
 import { existsSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -56,56 +57,15 @@ let generation = 0;
 
 const sameTables = (known: HomeTables, tables: HomeTables) => known.block === tables.block && known.owner === tables.owner && known.schema === tables.schema;
 
-const CREATE_OBJECT_PATTERN = /\bCREATE\s+(?:(VIRTUAL)\s+)?(TABLE|(?:UNIQUE\s+)?INDEX|TRIGGER|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))\s*\.\s*)?(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))/giu;
-
-/** Strips SQL comments (`--` and `/* ... *\/`) while preserving string/identifier literals. */
-function stripSqlComments(sql: string): string {
-  let out = "";
-  let quote: "'" | '"' | "`" | null = null;
-  for (let i = 0; i < sql.length; i += 1) {
-    const ch = sql[i]!;
-    const next = sql[i + 1];
-    if (quote !== null) {
-      out += ch;
-      if (ch === quote) {
-        if (next === quote) { out += next; i += 1; }
-        else quote = null;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === "`") { quote = ch; out += ch; continue; }
-    if (ch === "-" && next === "-") {
-      while (i < sql.length && sql[i] !== "\n") i += 1;
-      if (i < sql.length) out += "\n";
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      i += 2;
-      while (i < sql.length && !(sql[i] === "*" && sql[i + 1] === "/")) i += 1;
-      i += 1;
-      out += " ";
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
 /**
  * Extracts declared SQLite objects (tables, indexes, triggers, views) from `tables.schema` purely syntactically without
  * opening a `:memory:` database (Decision 88 / Ruling 28 D7). Every `CREATE` statement must use `IF NOT EXISTS`.
  */
 function declaredObjectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, string>; readonly hasTable: boolean } {
-  const stripped = stripSqlComments(tables.schema);
-  if (idempotentSqliteSchema(stripped) !== stripped) {
+  const { sql: stripped, objects: matches } = sqliteCreations(tables.schema);
+  if (matches.some(match => match.insertAt !== undefined)) {
     throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句要能重复执行（CREATE … IF NOT EXISTS）`);
   }
-  const matches: Array<{ readonly kind: string; readonly name: string; readonly index: number }> = [];
-  for (let match = CREATE_OBJECT_PATTERN.exec(stripped); match; match = CREATE_OBJECT_PATTERN.exec(stripped)) {
-    const name = match[7] ?? match[8] ?? match[9] ?? match[10];
-    if (name) matches.push({ kind: match[2]!.toUpperCase(), name: name.toLowerCase(), index: match.index });
-  }
-  CREATE_OBJECT_PATTERN.lastIndex = 0;
   const created = new Map<string, string>();
   let hasTable = false;
   for (let i = 0; i < matches.length; i += 1) {

@@ -29,20 +29,23 @@ export interface PeriodicTasks {
 }
 
 export function createPeriodicTasks(): PeriodicTasks {
-  const tasks = new Map<string, { task: PeriodicTask; timer: NodeJS.Timeout; controller: AbortController; view: Omit<PeriodicTaskView, "id" | "title" | "owner" | "interval_ms">; current?: Promise<void> }>();
+  const tasks = new Map<string, { task: PeriodicTask; timer: NodeJS.Timeout; controller: AbortController; view: Omit<PeriodicTaskView, "id" | "title" | "owner" | "interval_ms"> }>();
+  // An unregistered task can still be unwinding after its signal was aborted.
+  const runs = new Set<Promise<void>>();
   let stopped = false;
   let stopping: Promise<void> | undefined;
   const tick = (id: string) => {
     const entry = tasks.get(id);
-    if (!entry || entry.current || stopped || entry.controller.signal.aborted) return;
+    if (!entry || entry.view.running || stopped || entry.controller.signal.aborted) return;
     entry.view = { ...entry.view, running: true };
-    entry.current = (async () => {
+    const run = (async () => {
       let failure: unknown, failed = false;
       try { await entry.task.run(entry.controller.signal); } catch (error) { failure = error; failed = true; }
       entry.view = { runs: entry.view.runs + 1, running: false, last_finished_at: new Date().toISOString(),
         last_error: failed ? (failure instanceof Error ? failure.message : String(failure)) : null };
       if (failed && !entry.controller.signal.aborted) entry.task.onError?.(failure);
-    })().finally(() => { entry.current = undefined; });
+    })().finally(() => { runs.delete(run); });
+    runs.add(run);
   };
   const remove = (id: string, reason: Error) => {
     const entry = tasks.get(id);
@@ -59,8 +62,9 @@ export function createPeriodicTasks(): PeriodicTasks {
       if (tasks.has(task.id)) throw new Error("Periodic task registered twice: " + task.id);
       const timer = setInterval(() => tick(task.id), task.intervalMs);
       timer.unref();
-      tasks.set(task.id, { task, timer, controller: new AbortController(), view: { runs: 0, running: false, last_finished_at: null, last_error: null } });
-      return () => { remove(task.id, new Error("Periodic task removed: " + task.id)); };
+      const entry = { task, timer, controller: new AbortController(), view: { runs: 0, running: false, last_finished_at: null, last_error: null } };
+      tasks.set(task.id, entry);
+      return () => { if (tasks.get(task.id) === entry) remove(task.id, new Error("Periodic task removed: " + task.id)); };
     },
     wake: () => { for (const id of tasks.keys()) tick(id); },
     list: () => [...tasks.values()].map(({ task, view }) => ({ id: task.id, title: task.title, owner: task.owner, interval_ms: task.intervalMs, ...view })),
@@ -69,7 +73,7 @@ export function createPeriodicTasks(): PeriodicTasks {
       return stopping ??= (async () => {
         const reason = new Error("Periodic tasks stopped");
         const removed = [...tasks.keys()].map(id => remove(id, reason));
-        await Promise.all(removed.flatMap(entry => entry ? [entry.current, entry.task.onStop?.()] : []));
+        await Promise.all([...runs, ...removed.map(entry => entry?.task.onStop?.())]);
       })().catch(error => { stopping = undefined; throw error; });
     },
   };

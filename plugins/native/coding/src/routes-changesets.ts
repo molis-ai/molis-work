@@ -162,24 +162,33 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run"), body = bodyOf(request);
       if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-      const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
+      const agents = codingActions(a.context, beforeWrite);
+      const snapshot = await agents.invoke(agent.readSession, [session]);
       const at = snapshot.runs.findIndex(run => run.run_id === runId);
       if (at < 0) throw codingFailure("coding.server.run-elsewhere");
       const rounds: Array<{ number: number; run: AgentRunView; change: ReturnType<typeof createCodingChangeSet> }> = [];
       const integrations = await integrationResults(a, beforeWrite);
+      // A session can move between repositories. Only the selected round's execution directory contributes to its commit.
+      let directory: string | undefined;
       for (let index = at; index >= 0 && rounds.length < COMMIT_DRAFT_ROUNDS; index--) {
-        const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
+        const ref = snapshot.runs[index]!, view = await agents.invoke(agent.readRun, [session, ref]);
+        const place = view.frozen.directories?.execution;
+        const path = place?.kind === "worktree" ? `worktree:${place.worktree_id}` : view.frozen.directory?.canonical_path;
+        if (index === at) directory = path;
+        else if (!directory || path !== directory) continue;
+        const run = withRound(a.context, view);
         if (!isTerminalAgentPhase(run.phase)) continue;
         let change: ReturnType<typeof createCodingChangeSet>;
-        try { change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), integrations); } catch { continue; }
+        try { change = createCodingChangeSet(record.session_id, run, await agents.invoke(agent.readRunReviews, [session, ref]), integrations); } catch { continue; }
         if (change.files.some(file => file.review.execution === "applied")) rounds.unshift({ number: index + 1, run, change });
       }
       if (!rounds.length) throw codingFailure("coding.server.no-saved-edits");
       const plan = execution.sessions.plan(projectId, record.session_id);
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
+      const input = commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds });
       const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: "coding.commit-draft", output: COMMIT_DRAFT_OUTPUT,
-        material: commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds }), ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
-      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: rounds.map(round => round.number) };
+        material: input.material, ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
+      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds };
     });
   },
   (a) => [reportRoute(a, false), reportRoute(a, true), reportOutput(a, false), reportOutput(a, true)],

@@ -75,6 +75,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     assert.deepEqual(store.rounds(sent.work.work_id).map(round => round.written_by ?? "person"), ["person", "host"], "a timed round is marked as the Host's words when it is written");
     const after = service.followUps.list(sent.work.work_id)[0]!;
     assert.equal(after.last?.outcome, "started");
+    assert.equal(after.first_at, due.toISOString());
     assert.equal(after.next_at, new Date(due.getTime() + 86_400_000).toISOString(), "tomorrow at the same time");
     assert.equal(schedule.find(`fu-${after.followup_id}-${due.getTime() + 86_400_000}`)?.state, "queued", "and that time is queued");
     assert.equal(schedule.find(key)?.state, "done");
@@ -149,6 +150,10 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
 });
 
 test("BSH-09 a daily time keeps the person's wall-clock time across a daylight-saving change", () => {
+  // The next Sunday skips 02:30, but Monday must return to the requested hour.
+  const first = Date.parse("2027-03-13T10:30:00.000Z"), zone = "America/Los_Angeles";
+  const sunday = sameLocalTimeLater(first, 1, zone);
+  assert.equal(new Date(sameLocalTimeLater(sunday, 1, zone, first)).toISOString(), "2027-03-15T09:30:00.000Z");
   // 2026-10-31 18:00 PDT; clocks go back on 2026-11-01, so the next six o'clock is 18:00 PST (02:00Z).
   assert.equal(new Date(sameLocalTimeLater(Date.parse("2026-11-01T01:00:00.000Z"), 1, "America/Los_Angeles")).toISOString(), "2026-11-02T02:00:00.000Z");
   assert.equal(new Date(sameLocalTimeLater(Date.parse("2026-11-01T01:23:45.678Z"), 1, "America/Los_Angeles")).toISOString(), "2026-11-02T02:23:45.678Z");
@@ -199,7 +204,8 @@ test("archiving a work puts its timed rounds away: queued times are cancelled, a
     await assert.rejects(service.followUps.save({ work_id: workId, text: "x", at: new Date(Date.now() + 60_000).toISOString(), label: "归档后" }), (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.kind === "conflict");
 
     // A time that still reaches a work archived since (it was queued before the Host last started) starts nothing and is not repeated.
-    const straggler: AssistantFollowUp = { followup_id: "fu-straggler-1", work_id: workId, label: "漏网的一次", text: "不该运行", repeat: "daily", next_at: new Date(Date.now() + 300).toISOString(),
+    const first = new Date(Date.now() + 300).toISOString();
+    const straggler: AssistantFollowUp = { followup_id: "fu-straggler-1", work_id: workId, label: "漏网的一次", text: "不该运行", repeat: "daily", first_at: first, next_at: first,
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() };
     store.followUps.save("web-user", straggler);
     const stragglerKey = `fu-${straggler.followup_id}-${Date.parse(straggler.next_at!)}`;

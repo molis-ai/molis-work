@@ -226,7 +226,7 @@ export class ObservationWriter {
     tallies.set(keyId(record.coverage), tally);
     if (resolved.unavailable) this.gaps.push({ key: record.coverage, state: "unavailable", reason: "evidence_key", started: now, ended: now, count: resolved.unavailable });
     // Missing content has no equality proof: two unknown reads must remain independent metadata records.
-    if (record.coalesce_key && resolved.digests.length === record.evidence.length) {
+    if (record.coalesce_key && !resolved.unavailable && resolved.digests.length === record.evidence.length) {
       const fold = createHash("sha256").update(record.coalesce_key).update(resolved.digests.join(",")).digest("hex");
       const at = Date.parse(record.row.occurred_at), held = this.folds.get(fold);
       if (held && at - held.at <= COALESCE_MS) {
@@ -378,9 +378,11 @@ export class ObservationWriter {
   /** Write what waits and mark the run as ended cleanly. */
   close(): void {
     if (this.closed) return;
-    this.flush();
     this.closed = true;
-    if (!this.started) return;
+    this.flush();
+    // A failed last batch leaves a gap. If even the gap cannot be written, keep the unclean-exit marker.
+    if (this.gaps.length) this.flush();
+    if (!this.started || this.gaps.length) return;
     try { this.borrow(db => { db.prepare("UPDATE writer_state SET value = '0' WHERE key = 'open'").run(); }, true); } catch { /* a closing Home: the next start reports the stretch */ }
   }
 }

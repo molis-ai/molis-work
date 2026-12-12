@@ -8,6 +8,8 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectories } from "./fixtures/plugin-actions.js";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { codingFixtureRoutes as codingRoutes } from "./fixtures/coding-surface.js";
+import { codingGoalTitles } from "../plugins/native/coding/dist/goal-titles.js";
+import { codingInputPatch } from "../plugins/native/coding/dist/inputs.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
@@ -181,4 +183,29 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
     assert.equal(started[0]!.actor_id,undefined,'the start names no actor of its own');
     assert.doesNotMatch(JSON.stringify(started[0]),/who-started/,'nothing of the parked round\'s starter is carried over');
   }finally{db.close();}
+});
+
+test("two windows saving different parts of a Coding draft keep both changes", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  await sessions.create(noEffect, { project_id: "board", session_id: "one", title: "one", runtime_id: "prologue", at: "2026-09-20T00:00:00Z" });
+  const { inputs } = sessions, paused = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const edit = codingInputPatch({ draft: "任务" })!;
+  const first = inputs.write(async () => { paused.resolve(); await release.promise; }, "one", edit.expected, edit.value);
+  await paused.promise;
+  await inputs.write(noEffect, "one", 0, { question_drafts: { q: "我的回答" } });
+  release.resolve();
+  const saved = await first;
+  assert.deepEqual(inputs.read("one"), { draft: "任务", question_drafts: { q: "我的回答" }, revision: 2 });
+  assert.deepEqual(saved.previous?.question_drafts, { q: "我的回答" });
+});
+
+test("a cached Goal renamed on the next page refreshes without a fallback request", async () => {
+  const actions = { invoke: async (_action: unknown, input: { after_cursor?: string }) => input.after_cursor
+    ? { goals: [{ goal_id: "target", title: "改名后" }] } : { goals: [], next_cursor: "page-two" } };
+  const titles = codingGoalTitles({ services: { actions, storage: { get: () => "旧名" } } } as unknown as PluginStartContext);
+  assert.equal(titles.known("target"), "旧名");
+  await titles.read(["target"], Object.assign(async () => {}, { assert_current() {} }));
+  assert.equal(titles.known("target"), "改名后");
 });

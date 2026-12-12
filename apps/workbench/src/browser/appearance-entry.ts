@@ -28,10 +28,11 @@ function mount(initial: WorkbenchAppearance): void {
   const settings = document.querySelector<HTMLElement>("[data-appearance-settings]");
   const signal = staleSignal("appearance"), top = window === window.top;
   let current = initial, lifetime = new AbortController(), refused = false;
-  let readError = "", renderError = "", saveError = "";
+  let readError = "", renderError = "";
+  let unconfirmed: UiAppearanceChoice | undefined;
 
   function drawNotice(): void {
-    message.textContent = renderError || readError || saveError;
+    message.textContent = renderError || readError || (unconfirmed ? uiText.text("workbench.appearance-entry.save-failed") : "");
     notice.hidden = !message.textContent;
     notice.classList.toggle("is-visible", !notice.hidden);
     reread.hidden = refused || !(readError || renderError);
@@ -39,6 +40,8 @@ function mount(initial: WorkbenchAppearance): void {
 
   function present(next: WorkbenchAppearance): void {
     current = next;
+    if (unconfirmed && (unconfirmed.kind === "selection" ? sameSelection(next.selection, unconfirmed.selection)
+      : next.stylesheet === null && next.selection.font.policy === "follow-skin" && next.selection.mono === null)) unconfirmed = undefined;
     readError = "";
     picker?.present(next);
     page.present(next);
@@ -52,15 +55,18 @@ function mount(initial: WorkbenchAppearance): void {
     drawNotice();
   }
 
-  async function read(): Promise<void> {
+  let readSeq = 0, rereadAfterWrite = false;
+  async function reading(): Promise<void> {
     if (refused) return;
-    const { signal: aborted } = lifetime;
-    const reply = await request<{ current: WorkbenchAppearance }>(path, { control: true, signal: aborted });
-    aborted.throwIfAborted();
-    // A write in flight answers with what it wrote; a read that started before it must not draw over it.
-    if (!writing) present(reply.current);
+    if (writing) { rereadAfterWrite = true; return; }
+    const seq = ++readSeq, { signal } = lifetime;
+    try {
+      const reply = await request<{ current: WorkbenchAppearance }>(path, { control: true, signal });
+      if (seq === readSeq && !signal.aborted) present(reply.current);
+    } catch (error) {
+      if (seq === readSeq && !signal.aborted) failed(error);
+    }
   }
-  const reading = () => read().catch(failed);
 
   // Writes go one at a time and the last one asked for wins: a click while a write is out replaces what follows it.
   let writing = false, queued: { choice: UiAppearanceChoice; undoTo?: UiAppearanceSelection } | undefined;
@@ -73,9 +79,10 @@ function mount(initial: WorkbenchAppearance): void {
     while (queued && !refused) {
       const { choice, undoTo } = queued, before = current.selection;
       queued = undefined;
+      ++readSeq;
       try {
         const reply = await request<{ current: WorkbenchAppearance }>(path, { body: { choice }, signal: lifetime.signal });
-        saveError = "";
+        unconfirmed = undefined;
         present(reply.current);
         signal.notify();
         if (queued) continue;
@@ -85,15 +92,14 @@ function mount(initial: WorkbenchAppearance): void {
       } catch (error) {
         if (lifetime.signal.aborted) break;
         if (ended(error)) { failed(error); break; }
-        saveError = uiText.text("workbench.appearance-entry.save-failed");
+        // The reply can be lost even after the Home committed. Reconcile it with the next authorized read.
+        unconfirmed = choice;
         drawNotice();
-        // A reply can be lost after the Home wrote: the reread says what it holds, and if that is what was asked for there is nothing to retry.
-        void reading().then(() => {
-          if (choice.kind === "selection" && !writing && sameSelection(current.selection, choice.selection)) { saveError = ""; drawNotice(); }
-        });
+        rereadAfterWrite = true;
       }
     }
     writing = false;
+    if (rereadAfterWrite) { rereadAfterWrite = false; void reading().then(() => signal.notify()); }
   }
 
   const picker = settings ? mountAppearancePicker(settings, initial, selection => apply({ kind: "selection", selection })) : undefined;
@@ -143,7 +149,7 @@ function mount(initial: WorkbenchAppearance): void {
   });
   reread.addEventListener("click", () => { void reading(); });
   notice.querySelector("[data-appearance-dismiss]")?.addEventListener("click", () => {
-    readError = ""; saveError = ""; page.dismissProblem();
+    readError = ""; unconfirmed = undefined; page.dismissProblem();
     drawNotice();
   });
   drawNotice();

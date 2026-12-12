@@ -205,6 +205,7 @@ export const TAB_WORKSPACE_MENUS_PART = `  const svg = (name) => '<svg aria-hidd
     input.focus();
   };
   plusMenu.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closePlus(true); return; }
     const field = event.target.matches("input"), items = [...plusMenu.querySelectorAll("[role^=menuitem]")].filter((item) => !item.closest("[hidden]"));
     if (field && event.key === "ArrowDown") { event.preventDefault(); items[0]?.focus(); return; }

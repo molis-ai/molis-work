@@ -70,3 +70,45 @@ export function readSqlStatementShape(sql: string): { readonly parameters: numbe
   if (!started) throw new RangeError("The supplied SQL string contains no statements");
   return { parameters };
 }
+
+// Keep offsets into the original SQL. Only unquoted CREATE tokens can introduce a declaration.
+export function sqliteCreations(schema: string) {
+  const starts: number[] = [];
+  let sql = "", copied = 0;
+  for (let at = 0; at < schema.length;) {
+    const end = afterComment(schema, at);
+    if (end !== at) {
+      sql += schema.slice(copied, at) + " ".repeat(end - at);
+      at = copied = end;
+    } else if (schema[at]! in QUOTE_END) {
+      at = afterQuoted(schema, at);
+    } else if (isWordCharacter(schema[at]!)) {
+      const start = at++;
+      while (at < schema.length && isWordCharacter(schema[at]!)) at++;
+      if (at - start === 6 && schema.slice(start, at).toUpperCase() === "CREATE") starts.push(start);
+    } else at++;
+  }
+  sql += schema.slice(copied);
+
+  const header = /CREATE\s+(?:VIRTUAL\s+)?(TABLE|(?:UNIQUE\s+)?INDEX|TRIGGER|VIEW)(\s+IF\s+NOT\s+EXISTS\b)?\s+/iy;
+  const identifier = /"((?:""|[^"])+)"|`((?:``|[^`])+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*)/y;
+  const qualified = /\s*\.\s*/y;
+  const objects = [];
+  for (const index of starts) {
+    header.lastIndex = index;
+    const match = header.exec(sql);
+    if (!match) continue;
+    identifier.lastIndex = header.lastIndex;
+    let id = identifier.exec(sql);
+    if (!id) continue;
+    qualified.lastIndex = identifier.lastIndex;
+    if (qualified.test(sql)) {
+      identifier.lastIndex = qualified.lastIndex;
+      id = identifier.exec(sql);
+      if (!id) continue;
+    }
+    const name = (id[1]?.replaceAll('""', '"') ?? id[2]?.replaceAll("``", "`") ?? id[3] ?? id[4]!).toLowerCase();
+    objects.push({ index, name, kind: match[1]!.toUpperCase(), insertAt: match[2] ? undefined : header.lastIndex });
+  }
+  return { sql, objects };
+}

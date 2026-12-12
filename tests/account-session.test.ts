@@ -556,3 +556,26 @@ test("T3 concurrent and delayed 401s rotate only the rejected credential", async
     assert.deepEqual(h.calls.map(call => call.path), ["/api/v1/auth/token"]);
   } finally { await h.manager.close(); }
 });
+
+test("a late session read returns the same newer profile that remains stored", async t => {
+  const h = harness();
+  t.after(() => h.manager.close());
+  await h.login();
+  const entered = deferred<void>(), release = deferred<void>();
+  let held = false;
+  h.setHook(async call => {
+    if (call.path !== "/api/v1/users/me") return;
+    const version = held ? 2 : 1;
+    if (!held) { held = true; entered.resolve(); await release.promise; }
+    return json({ user: { ...h.user, version }, session: h.tokens.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] });
+  });
+  const first = h.manager.readSession(control());
+  await entered.promise;
+  const second = await h.manager.readSession(control());
+  release.resolve();
+  const late = await first;
+  assert.ok(second.state === "AUTHENTICATED" && late.state === "AUTHENTICATED");
+  assert.equal(second.user.version, 2);
+  assert.equal(late.user.version, 2);
+  assert.equal(h.manager.localOwner()?.version, 2);
+});

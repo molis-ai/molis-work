@@ -16,54 +16,72 @@ test("Memory panel reload checks the original publication after a lost response 
   const executable=locateTestChrome();
   if (!executable) { t.skip("Requires isolated test browser"); return; }
   const dir=await realpath(await mkdtemp(join(tmpdir(),"team-memory-browser-")));
-  const home=join(dir,"replica");
+  const home=join(dir,"replica"), guest=join(dir,"second-replica");
   const lease={userId:"alice", applicationId:"work",authOrigin:"https://auth.invalid", signal:new AbortController().signal,
-    assertCurrent(){},async accessToken(){return "test";}};
+    assertCurrent(){},async accessToken(){return this.userId;}};
   const authority={home,lease,teamId:"team",assertCurrent(){}};
+  const receiver={...authority,home:guest,lease:{...lease,userId:"bob"}};
+  let current=authority, locale="zh", readOnly=false;
   const prev=process.env.MOLIS_WORK_SYNC_ORIGIN;
   t.after(async()=>{
     if(prev===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=prev;
     releaseHeldHomeSqlite(home);
+    releaseHeldHomeSqlite(guest);
     await rm(dir,{recursive:true,force:true});
   });
-  ensureStorageSpace(home,teamStorageSpace(lease.authOrigin,lease.applicationId,"team"));
+  for(const replica of [home,guest])ensureStorageSpace(replica,teamStorageSpace(lease.authOrigin,lease.applicationId,"team"));
   process.env.MOLIS_WORK_SYNC_ORIGIN="https://sync.invalid";
-  const entries=new Map<string,string>(), sent:string[]=[];
+  const entries=new Map<string,string>(), sent:string[]=[], removed:string[]=[];
   const fetchReal=globalThis.fetch;
   t.mock.method(globalThis,"fetch",async(url:URL|string,init:RequestInit)=>{
     if(new URL(url).origin!=="https://sync.invalid")return fetchReal(url,init);
-    if(!init.body)return Response.json({teamId:"team",viewerUserId:"alice",entries:Array.from(entries,([id,text])=>
-      ({id,text,publisherUserId:"alice",reviewedBy:null})),removed:[],cursor:entries.size,hasMore:false,canManage:false});
-    const {clientId,text,confirmed}=JSON.parse(String(init.body));
+    const viewerUserId=new Headers(init.headers).get("authorization")?.slice(7);
+    if(!init.body)return Response.json({teamId:"team",viewerUserId,entries:Array.from(entries,([id,text])=>
+      ({id,text,publisherUserId:"alice",reviewedBy:null})),removed,cursor:entries.size+removed.length*2,hasMore:false,canManage:false});
+    const body=JSON.parse(String(init.body));
+    if(new URL(url).pathname.endsWith("/retract")){
+      assert.equal(viewerUserId,"alice");
+      assert.ok(entries.delete(body.id));
+      removed.push(body.id);
+      return Response.json({id:body.id});
+    }
+    const {clientId,text,confirmed}=body;
     assert.equal(confirmed,true);
     sent.push(clientId);
-    entries.set(clientId,text);
+    const id=clientId.replaceAll("-","").repeat(2);
+    entries.set(id,text);
     if(sent.length===1)throw new Error("receipt lost");
-    return Response.json({id:"a".repeat(64)});
+    return Response.json({id});
   });
   const source=new URL("../apps/workbench/src/browser/team-memory.ts",import.meta.url);
   const bundled=await build({stdin:{resolveDir:dirname(fileURLToPath(source)),contents:`
     export {teamMemoryPanel} from "./team-memory.ts";
     export {installTextForTest,t} from "@molis-ai/molis-work-plugin-sdk/ui";
   `},bundle:true,write:false,format:"iife",globalName:"Memory"});
-  const {messages}=JSON.parse(await readFile(new URL("../../resources/locales/zh.json",source),"utf8"));
+  const packs=new Map<string,Record<string,string>>();
+  for(const language of ["zh","en","ja"]){
+    const file=new URL("../../resources/locales/"+language+".json",source);
+    const messages: Record<string,string>=JSON.parse(await readFile(file,"utf8")).messages;
+    packs.set(language,Object.fromEntries(Object.entries(messages).filter(([key])=>
+      key.startsWith("workbench.team-memory.")||key==="common.control.cancel")));
+  }
   const server=createServer((req,res)=>{
     const url=new URL(req.url!,"http://localhost");
-    if(url.pathname.startsWith("/api/team-memory")){void handleTeamMemoryHttp(req,res,url,authority);return;}
+    if(url.pathname.startsWith("/api/team-memory")){void handleTeamMemoryHttp(req,res,url,current);return;}
     if(url.pathname==="/panel.js"){res.writeHead(200,{"content-type":"text/javascript"});res.end(bundled.outputFiles[0]!.text);return;}
     if(url.pathname!=="/"){res.writeHead(204);res.end();return;}
     res.writeHead(200,{"content-type":"text/html; charset=utf-8"});
     res.end(`<!doctype html><body><script>
-      const words=${JSON.stringify(Object.fromEntries(Object.entries(messages).filter(([key])=>key.startsWith("workbench.team-memory.")||key==="common.control.cancel")))};
+      const words=${JSON.stringify(packs.get(locale))}, locale=${JSON.stringify(locale)};
       globalThis.molisWorkRequest=async(url,opts)=>{
         const reply=await fetch(url,{...opts,body:JSON.stringify(opts.body)});
         const data=await reply.json();if(!reply.ok)throw data;return data;
       };
       molisWorkRequest.text=()=>"unavailable";
     </script><script src="/panel.js"></script><script>
-      Memory.installTextForTest({locale:"zh",packs:[{format_version:1,owner:"workbench",locale:"zh",messages:words}]});
+      Memory.installTextForTest({locale,packs:[{format_version:1,owner:"workbench",locale,messages:words}]});
       globalThis.t=Memory.t;
-      const panel=Memory.teamMemoryPanel("team","测试团队",false,new AbortController().signal);
+      const panel=Memory.teamMemoryPanel("team","测试团队",${readOnly},new AbortController().signal);
       document.body.append(panel);panel.open=true;
     </script>`);
   }).listen(0,"127.0.0.1");
@@ -74,8 +92,10 @@ test("Memory panel reload checks the original publication after a lost response 
   try {
     const page=await browser.page();
     const open=async()=>{
+      await page.command("Page.navigate",{url:"about:blank"});
+      await page.wait("location.href==='about:blank'");
       await page.command("Page.navigate",{url:"http://127.0.0.1:"+address.port+"/"});
-      await page.wait("!!document.querySelector('details>button:not([hidden])')");
+      await page.wait(readOnly ? "!!document.querySelector('details li')" : "!!document.querySelector('details>button:not([hidden])')");
     };
     const publish=async()=>{
       await page.fill("details>textarea","只发布一次");
@@ -102,5 +122,25 @@ test("Memory panel reload checks the original publication after a lost response 
     await page.wait("document.querySelectorAll('li').length===2 && !document.body.innerText.includes('核对发布结果')");
     assert.notEqual(sent[1],sent[2]);
     assert.deepEqual([...entries.values()],["只发布一次","只发布一次"]);
+
+    readOnly=true;
+    for (const [language,words] of packs) {
+      locale=language;
+      current=receiver;
+      await open();
+      assert.equal(await page.evaluate("document.querySelectorAll('li').length"),2);
+      assert.equal(await page.evaluate("document.querySelectorAll('details button').length"),0);
+      current=authority;
+      await open();
+      assert.equal(await page.evaluate("document.querySelector('li button')?.textContent"),words["workbench.team-memory.retract"]);
+      assert.equal(await page.evaluate("document.querySelector('details>textarea')===null"),true);
+    }
+    await page.click("li:first-child button");
+    await page.wait("document.querySelectorAll('li').length===1");
+    assert.equal(removed.length,1);
+    current=receiver;
+    await open();
+    assert.equal(await page.evaluate("document.querySelectorAll('li').length"),1);
+    assert.equal(sent.length,3);
   } finally { await browser.close(); }
 });

@@ -1,3 +1,4 @@
+import type { PagesImportFile } from "../action-schema.js";
 import { readDocuments } from "./library.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { openDocument, save } from "./document.js";
@@ -26,7 +27,7 @@ function appendImportWarnings(container: HTMLElement, warnings: readonly string[
   container.hidden = !container.childElementCount;
 }
 
-const readImportFile = (_page: PagesPage, file: File) => new Promise<{ name: string; data: string }>((resolve, reject) => {
+const readImportFile = (_page: PagesPage, file: File) => new Promise<PagesImportFile>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(",")[1] || "" });
   reader.onerror = () => reject(new Error(uiText.text("pages.import.read-failed")));

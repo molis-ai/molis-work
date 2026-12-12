@@ -1,3 +1,4 @@
+export type { RecoverScheduledOperationInput, ReminderInput, RescheduleScheduleReminderInput, ScheduledOperationInput, ScheduleTaskInput } from "./action-schema.js";
 export {
   REMINDERS_PER_INSTALLATION,
   SCHEDULE_REMINDER_WAKEUP,
@@ -5,7 +6,6 @@ export {
   deliverScheduleReminder,
   getScheduleReminder,
   type ReminderIdentity,
-  type ReminderInput,
   type ReminderRepeat,
   type ReminderScheduler,
   type ScheduleReminder,
@@ -28,7 +28,6 @@ export {
   createScheduleActionHandlers,
   scheduleActions,
   type ScheduleActionPorts,
-  type ScheduleTaskInput,
   type ScheduleTaskReadiness,
 } from "./actions.js";
 export { SCHEDULE_CLIENT_FACTORY_SCRIPT } from "./client.js";

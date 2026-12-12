@@ -10,6 +10,7 @@
 | BL-goals-concern-cite-picker | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
 | BL-remove-standalone-worktree | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
 | BL-skill-import-project-directory | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-actions-definition-casts | 已实现并删除 | 2026-12-12，第 56-3 批：把定义强转或标成手写类型的写法清零，`tooling/gates/lint/no-handwritten-action-input.grit` 连同处理器输入上的强转一起拦，挡在 `pnpm lint:ci`。[执行方案](../specs/archive/action-input-contracts/spec.md#plan-56-3) |
 | BL-coding-self-text-readback | 已落实并删除 | [#3032](https://github.com/molis-ai/molis-work/pull/3032) 在步骤上记入插入事实。恢复、报告和步骤页都读 `inserted.acceptance`，不解析回报。复核 `prologue-step-amend` 和 `coding-runtime-regressions`。[原两项](https://github.com/molis-ai/molis-work/blob/dc81bfbf434b105064f4d887a1d720c1a7ba608b/specs/backlog/BL-coding-self-text-readback.md) |
 | BL-coding-session-title-structured | 已落实并删除 | [#3013](https://github.com/molis-ai/molis-work/pull/3013) 的后台起名经 `agent.draft-text` 请求结构化结果，读取 `value.title`。复核 `coding-session-title` 的无效结果与重命名交错。与上一项原在同一文件。 |
 | BL-docs-code-divergence-1211 | 逐项核对后移除 | [原 41 项及归属](https://github.com/molis-ai/molis-work/blob/dc81bfbf434b105064f4d887a1d720c1a7ba608b/specs/backlog/BL-docs-code-divergence-1211.md)。原表 35 项已合，A7 已标出省略长度。H3、H6 由 #3018 保留导入全文及网页按需读取，复核 `characters-import`、`browser-observation-text`。本分支 [D6–D8](../specs/bl-next-1212/spec.md) 删除设置空节、概览空回调、无人读取的 WorkspaceRef。资料目录实际用到 FilesCollection，在交接处按合同检查，保留该类型。 |

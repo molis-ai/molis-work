@@ -148,7 +148,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   };
   /** A fixed version, checked with the materials service as the caller before anything is written: it must be its own snapshot, readable now. */
   const bindFixed = async (caller: ActionExecutionContext, value: MaterialBinding) => {
-    const ref = value.ref as MaterialRef;
+    const ref = value.ref;
     if (ref.pin.mode !== "snapshot") throw new ActionError("actions.input_invalid", "这里只收平台资料固定下来的版本；跟着原文的资料请按对象关联");
     ports.read(() => requireGoal(value.goal_id));
     const read = await ports.readMaterial(caller, ref);

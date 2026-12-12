@@ -4,7 +4,6 @@ import type { MaterialDocumentBatch } from "@molis-ai/molis-work-contracts/servi
 import { pagesErrors } from "./error.js";
 import { convertImportContent } from "./import-content.js";
 
-export interface PagesImportFile { name: string; data: string }
 export interface PreparedPagesImportDocument { key: string; name: string; title: string; body: PagesBody; warnings: string[] }
 export interface PreparedPagesImport { documents: PreparedPagesImportDocument[]; warnings: string[] }
 

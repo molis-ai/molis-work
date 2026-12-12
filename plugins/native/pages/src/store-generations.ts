@@ -1,5 +1,6 @@
 import type { PagesBody, PagesRecord, PagesGenerationRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
+import type { NewDocument } from "./action-schema.js";
 import type { PagesSql } from "./store.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPage } from "./pagination.js";
@@ -29,7 +30,7 @@ export abstract class PagesGenerationStore {
     protected readonly changed?: RecordChange) {}
 
   abstract get(id: string): PagesRecord;
-  abstract create(input: { title?: string; body?: PagesBody }): PagesRecord;
+  abstract create(input: Pick<NewDocument, "title" | "body">): PagesRecord;
 
   /** Memory only: a refused call releases only this instance's attempt, including after reopening its Store. */
   releaseGenerationAttempt(record: Pick<PagesGenerationRecord, "request_id" | "updated_at">): void {

@@ -10,7 +10,7 @@ import { onboardingTakers, type OnboardingTaker } from "./onboarding-takers.js";
  * The plugins the project enabled that keep a text the platform hands them as a document (the `documents` material,
  * contract-design §2.5), by their own declaration: the report is saved by whichever one it is, and no plugin is named here.
  */
-export function projectDocumentTakers(catalog: MolisWorkProjectCatalog, projectId: string): OnboardingTaker[] {
+export function projectDocumentTakers(catalog: MolisWorkProjectCatalog, projectId: string): OnboardingTaker<"documents">[] {
   const enabled = new Set(catalog.projectPluginMembership(projectId).plugins);
   for (const id of catalog.disabledPartitionPlugins(projectId)) enabled.delete(id);
   return onboardingTakers("documents", { id: projectId, home: catalog.homeDirectory }).filter(taker => enabled.has(taker.plugin_id));

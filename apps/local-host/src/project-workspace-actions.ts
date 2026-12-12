@@ -5,10 +5,10 @@ import { attentionChanged } from "./attention-changes.js";
 import { writeDirectoryAccess } from "./directory-access.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type DirectoryAccess, type DirectoryChange, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { MaterialOriginQuery, MaterialPin, MaterialRef, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { MaterialOriginQuery, MaterialPin, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { MaterialRecentUses, type MaterialRecentCaller } from "@molis-ai/molis-work-module-projects";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -104,11 +104,9 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
    * One change: offered to the local user alone, the audience that stands for the person's confirmation. A change that sets a folder's
    * access stores it once the catalog committed, and answers the folders read again.
    */
-  const change = (definition: ActionDefinition<unknown, ProjectDirectories>, read: (input: Record<string, unknown>) => DirectoryChange): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, availability: needsCatalog,
-    handle: async (caller, value) => {
-      const { expected_revision: expectedRevision, ...rest } = value as Record<string, unknown> & { expected_revision?: string };
-      const asked = read(rest);
+  const change = <I extends Pick<ChangeDirectoriesInput, "expected_revision">>(definition: ActionDefinition<I, ProjectDirectories>, read: (input: I) => DirectoryChange) =>
+    bindActionHandler(definition, async (input, caller) => {
+      const expectedRevision = input.expected_revision, asked = read(input);
       await caller.beforeEffect();
       const committed = await withCatalog(caller, catalog => catalog.commit(() => {
         const current = catalog.projectDirectories(projectId);
@@ -124,26 +122,20 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
       }
       for (const workspaceId of touched(committed.before, after)) await announce(workspaceId);
       return after;
-    },
-  });
-  const target = (input: Record<string, unknown>) => "workspace_id" in input ? { workspace_id: String(input.workspace_id) }
-    : "workspace_path" in input ? { workspace_path: String(input.workspace_path) } : { default_output: true as const };
+    }, { availability: needsCatalog });
+  const target = (input: DirectoryTarget): DirectoryTarget => "workspace_id" in input ? { workspace_id: input.workspace_id }
+    : "workspace_path" in input ? { workspace_path: input.workspace_path } : { default_output: input.default_output };
   const handlers: ActionHandlerBinding[] = [
-    { ...a.get, handle: caller => !catalogOwner() && readOnly && caller.project_id === projectId ? readOnly(projectId)
-      : withCatalog(caller, catalog => catalog.projectDirectories(projectId)) },
-    change(a.add as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "add", workspace_path: String(input.workspace_path),
-      ...(input.access === "read" || input.access === "read_write" ? { access: input.access } : {}) })),
-    change(a.remove as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "remove", workspace_id: String(input.workspace_id) })),
-    change(a.setAccess as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_access", workspace_id: String(input.workspace_id),
-      access: input.access === "read" ? "read" : "read_write" })),
-    change(a.setDefault as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_default", target: target(input) })),
-    change(a.repair as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "repair", workspace_id: String(input.workspace_id), workspace_path: String(input.workspace_path) })),
-    change(a.mapSource as ActionDefinition<unknown, ProjectDirectories>, input => {
-      const { source_workspace_id: source, ...rest } = input;
-      return { kind: "map_source", source_workspace_id: String(source), target: target(rest) };
-    }),
-    change(a.unmapSource as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "unmap_source", source_workspace_id: String(input.source_workspace_id) })),
-    change(a.setInstructions as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_instructions", off: input.off === true })),
+    bindActionHandler(a.get, (_input, caller) => !catalogOwner() && readOnly && caller.project_id === projectId ? readOnly(projectId)
+      : withCatalog(caller, catalog => catalog.projectDirectories(projectId))),
+    change(a.add, input => ({ kind: "add", workspace_path: input.workspace_path, ...(input.access !== undefined ? { access: input.access } : {}) })),
+    change(a.remove, input => ({ kind: "remove", workspace_id: input.workspace_id })),
+    change(a.setAccess, input => ({ kind: "set_access", workspace_id: input.workspace_id, access: input.access })),
+    change(a.setDefault, input => ({ kind: "set_default", target: target(input) })),
+    change(a.repair, input => ({ kind: "repair", workspace_id: input.workspace_id, workspace_path: input.workspace_path })),
+    change(a.mapSource, input => ({ kind: "map_source", source_workspace_id: input.source_workspace_id, target: target(input) })),
+    change(a.unmapSource, input => ({ kind: "unmap_source", source_workspace_id: input.source_workspace_id })),
+    change(a.setInstructions, input => ({ kind: "set_instructions", off: input.off })),
     ...materialHandlers(projectId, materials, withCatalog, checkWorkspacePath).map(handler => ({ ...handler, availability: needsCatalog })),
   ];
   return { provider: { ...workspaceProvider, project_id: projectId },
@@ -261,12 +253,6 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
       }),
       versionKept: materials.versionKept, imported: materials.imported,
     });
-  const refs = (value: unknown): MaterialRef[] => {
-    const list = (value as { refs?: unknown } | null)?.refs;
-    if (!Array.isArray(list)) throw new ActionError("actions.input_invalid", "引用无效");
-    for (const ref of list) assertMaterialRef(ref);
-    return list as MaterialRef[];
-  };
   return [
     bindActionHandler(materialRecentActions.read, async (request, caller) => {
       const targetSize = pageSize(request.page_size, 50);
@@ -302,21 +288,21 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
       }
       return { items, next_cursor };
     }),
-    { ...materialRecentActions.record, handle: async (caller, input) => {
-      const given = refs(input), who = recentCaller(caller);
+    bindActionHandler(materialRecentActions.record, async (input, caller) => {
+      const given = input.refs;
+      for (const ref of given) assertMaterialRef(ref);
+      const who = recentCaller(caller);
       // Read without comparing: what the caller cannot read now is dropped without saying so, so a call here cannot probe for an object.
       const answers = await origins(caller, materialRecentActions.record, given.map(ref => ({ ref })), false);
       const keep = given.filter((_, index) => readable(answers[index]!.origin));
       await caller.beforeEffect();
       if (keep.length) recent.record(who, keep, materials.now().toISOString());
       return {};
-    } },
-    { ...materialOriginActions.read, handle: async (caller, input) => {
-      const items = (input as { items?: unknown } | null)?.items;
-      if (!Array.isArray(items)) throw new ActionError("actions.input_invalid", "要读出处的引用无效");
-      for (const item of items) if (item && typeof item === "object" && "ref" in item) assertMaterialRef((item as { ref: unknown }).ref);
-      return { items: await origins(caller, materialOriginActions.read, items as MaterialOriginQuery[], true) };
-    } },
+    }),
+    bindActionHandler(materialOriginActions.read, async (input, caller) => {
+      for (const item of input.items) if ("ref" in item) assertMaterialRef(item.ref);
+      return { items: await origins(caller, materialOriginActions.read, input.items, true) };
+    }),
   ];
 }
 

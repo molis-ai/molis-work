@@ -1,22 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { PagesCommentAnchor, PagesCommentMessage, PagesCommentThread, PagesRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
+import type { AppendPagesComment } from "./action-schema.js";
 import type { PagesSql } from "./store.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPage } from "./pagination.js";
 import type { RecordChange } from "./refresh.js";
 
 type StoredThread = Omit<PagesCommentThread, "detached">;
-export interface AppendPagesComment {
-  page_id: string;
-  thread_id: string;
-  request_id: string;
-  body: string;
-  reply_to?: string;
-  /** `excerpt`: the words the person picked, kept as the quote when the paragraph is gone by the time the comment lands. */
-  anchor?: { kind: "document" | "text"; mark_id?: string; excerpt?: string };
-}
-
 
 /** Reads the current document's marks; there is no text-search reattachment. */
 export function pageAnnotations(body: PagesRecord["body"]): Map<string, { text: string; excerpt: string }> {

@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { isPagesAiCommand, pagesAiCommandLabel, type PagesAiRequest, type PagesAiResult } from "./ai.js";
+import type { PagesAiRequest } from "./action-schema.js";
+import { pagesAiCommandLabel, type PagesAiResult } from "./ai.js";
 import { pagesErrors } from "./error.js";
 
 /**
@@ -12,11 +13,7 @@ export async function runPagesAi(
   request: PagesAiRequest,
   completeText?: (prompt: PromptCall) => Promise<string>,
 ): Promise<PagesAiResult> {
-  if (!isPagesAiCommand(request.command)) {
-    throw pagesErrors.invalid("不认识这个写作命令");
-  }
   const text = request.text.trim();
-  if (!text) throw pagesErrors.invalid("没有可处理的文字");
   const label = pagesAiCommandLabel(request.command, request.style);
   if (completeText) {
     const output = (await completeText({ prompt_id: "pages.writing-assistant", data: `命令：${label}\n\n${fencedMaterials({ text }, randomBytes(8).toString("hex"))}` })).trim();

@@ -1,13 +1,14 @@
 import { workPartition } from "./assistant-service-shared.js";
 import { withinWorkEventWindow, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous,
+import { bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous,
   type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget,
-  type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+  type TaskServesResult, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { decideInput, type ReviewDecision } from "./assistant-action-schema.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -32,22 +33,20 @@ export const ASSISTANT_WORK_KIND = "assistant_work";
 /** Who registered the Assistant's events and tasks, named in the reader's language. */
 const sourceNamed = () => ({ surface: "assistant", title: uiText.text("workbench.assistant-line.assistant"), icon: "assistant" }) as const;
 const own = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, provider_id: PROVIDER });
-interface AssistantStopInput { work_id: string }
-interface AssistantDecideInput { work_id: string; review_id: string; version: string; decision: "approve" | "reject"; note?: string }
+const stopInput = { type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["work_id"] } as const;
 
 export const ASSISTANT_LINE_ACTIONS = {
   events: own(defineWorkEventsAction("assistant.events", [ASSISTANT_WORK_KIND], "助理事件", [], ["work-finished"])),
   tasks: own(defineBackgroundTasksAction("assistant.background.tasks", [ASSISTANT_WORK_KIND], "助理后台任务", [])),
-  stop: own({ capability_id: "assistant.background.stop", operation: "command", action: { title: "停止助理的后台任务",
+  stop: own<InferActionInput<typeof stopInput>, { stopped: boolean }>({ capability_id: "assistant.background.stop", operation: "command", action: { title: "停止助理的后台任务",
     description: "停止一项在办的助理工作：它正在跑的一轮停下，已做出的保留。", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
-    input_schema: inputSchemaFor<AssistantStopInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["work_id"] } as const),
-    output_schema: { type: "object", properties: { stopped: { type: "boolean" } }, required: ["stopped"] } } } as ActionDefinition<AssistantStopInput, { stopped: boolean }>),
-  decide: own({ capability_id: "assistant.background.decide", operation: "command", action: { title: "回答助理任务要你确认的操作",
+    input_schema: stopInput,
+    output_schema: { type: "object", properties: { stopped: { type: "boolean" } }, required: ["stopped"] } } }),
+  decide: own<InferActionInput<typeof decideInput>, { decided: "approve" | "reject" }>({ capability_id: "assistant.background.decide", operation: "command", action: { title: "回答助理任务要你确认的操作",
     description: "同意或拒绝一项助理工作里等你确认的那一步操作；拒绝时可以带上怎么改，这项工作按你说的接着办。只作用于这一条待确认的操作。", kind: "operation", effect: "local_write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
-    input_schema: inputSchemaFor<AssistantDecideInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 }, review_id: { type: "string", minLength: 1, maxLength: 200 },
-      version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1 } }, required: ["work_id", "review_id", "version", "decision"] } as const),
-    output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"] } } } as ActionDefinition<AssistantDecideInput, { decided: "approve" | "reject" }>),
+    input_schema: decideInput,
+    output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"] } } }),
   servesList: own(defineTaskServesAction("list", "assistant.serves.list", [ASSISTANT_WORK_KIND], "助理任务为哪个事件办", [])),
   servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", [ASSISTANT_WORK_KIND], "把助理任务挂到事件", [])),
   servesRelease: own(defineTaskServesAction("release", "assistant.serves.release", [ASSISTANT_WORK_KIND], "把助理任务从事件移开", [])),
@@ -64,14 +63,15 @@ export const ASSISTANT_LINE_ACTIONS = {
 export interface AssistantTaskTableRow { subject: ActionSubject; title: string; state: StateRingState; step?: string; waiting: boolean; who: string; from: string; serves: ActionSubject[]; asks: string[]; updated_at: string }
 export interface AssistantTaskTable { tasks: AssistantTaskTableRow[]; unreadable: string[] }
 const SUBJECT = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" } }, required: ["kind", "id"] } as const;
-export const ASSISTANT_TASK_TABLE_ACTION = own({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
+const taskTableInput = { type: "object", properties: {} } as const;
+export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
   description: "读取这个项目里此刻正在办、或等着用户处理的后台任务：各是什么、办到哪一步、谁在办、为线上的哪个事件办、在等用户定什么。只读：不能停止任务，也不能替用户回答它问的事。用户问「现在后台有哪些在办」「那件事办得怎样了」时用。",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
-  input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+  input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
     waiting: { type: "boolean" }, who: { type: "string" }, from: { type: "string" }, serves: { type: "array", items: SUBJECT }, asks: { type: "array", items: { type: "string" } }, updated_at: { type: "string" } },
     required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } }, unreadable: { type: "array", items: { type: "string" } } },
-    required: ["tasks", "unreadable"] } } } as ActionDefinition<Record<string, never>, AssistantTaskTable>);
+    required: ["tasks", "unreadable"] } } });
 /** The reading copy of the table: what a row says, never what can be done to it. */
 export function assistantTaskTable(table: BackgroundTasksReadResult): AssistantTaskTable {
   return { tasks: table.tasks.map(task => ({ subject: { kind: task.subject.kind, id: task.subject.id }, title: task.title, state: task.state,
@@ -94,7 +94,7 @@ export interface AssistantLineSource {
   /** The project's task table, read as the person (every provider the person can read there). */
   table(projectId: string): Promise<BackgroundTasksReadResult>;
   /** Record the person's answer to one held effect or acceptance request of a work; the work goes on as that answer says. */
-  decide(workId: string, input: { review_id: string; version: string; decision: "approve" | "reject"; note?: string },
+  decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(): void },
     caller?: { user_action?: { source: string; conversation_ref: string; message_ref: string }; signal?: AbortSignal }): Promise<void>;
   /** Keep which events a background task is done for; `line_event` makes it an event of its own. */
@@ -202,7 +202,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
   };
   const answer = (work: StoredWork): TaskServesResult => ({ serves: servesOf(work) });
   const A = ASSISTANT_LINE_ACTIONS;
-  const definitions: ActionDefinition[] = [A.events, A.tasks, ASSISTANT_TASK_TABLE_ACTION as ActionDefinition, A.stop, A.decide, A.servesList, A.servesBind, A.servesRelease, A.servesCreate];
+  const definitions: ActionDefinition[] = [A.events, A.tasks, ASSISTANT_TASK_TABLE_ACTION, A.stop, A.decide, A.servesList, A.servesBind, A.servesRelease, A.servesCreate];
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
@@ -232,21 +232,21 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
         { ...(caller.user_action ? { user_action: caller.user_action } : {}), ...(caller.signal ? { signal: caller.signal } : {}) });
       return { decided: input.decision };
     }),
-    bindActionHandler(A.servesList, async (input: TaskServesInput, caller) => answer(await task(caller, input.task))),
-    bindActionHandler(A.servesBind, async (input: TaskServesBindInput, caller) => {
+    bindActionHandler(A.servesList, async (input, caller) => answer(await task(caller, input.task))),
+    bindActionHandler(A.servesBind, async (input, caller) => {
       const work = await task(caller, input.task);
       if (input.event.kind === ASSISTANT_WORK_KIND && input.event.id === work.work_id) throw assistantErrors.invalid("任务不能挂到它自己上");
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
       return answer(source().place(work.work_id, { serves: [{ kind: input.event.kind, id: input.event.id }], line_event: false }));
     }),
-    bindActionHandler(A.servesRelease, async (input: TaskServesInput, caller) => {
+    bindActionHandler(A.servesRelease, async (input, caller) => {
       const work = movable(await task(caller, input.task));
       // Only a task the Assistant sent out can belong to no event: a work the person started, off its event, is an event itself.
       if (!work.delegated_by) throw assistantErrors.invalid("这项工作是你单独交办的，不挂在别的事件上时它自己就是线上的事件：请改选「登记成新事件」");
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
       return answer(source().place(work.work_id, { serves: [], line_event: false }));
     }),
-    bindActionHandler(A.servesCreate, async (input: TaskServesInput, caller) => {
+    bindActionHandler(A.servesCreate, async (input, caller) => {
       const work = movable(await task(caller, input.task));
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
       return answer(source().place(work.work_id, { serves: [], line_event: Boolean(work.delegated_by) }));
@@ -256,7 +256,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
 
 export interface AssistantLineAcceptance {
   read(projectId: string, works: readonly StoredWork[], caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<ReadonlyMap<string, ReviewRequest>>;
-  decide(work: StoredWork, input: { review_id: string; version: string; decision: "approve" | "reject"; note?: string },
+  decide(work: StoredWork, input: ReviewDecision,
     boundary: { beforeEffect?(): void | Promise<void>; assertCurrent?(): void } | undefined,
     caller?: { user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }): Promise<boolean>;
 }
@@ -264,7 +264,7 @@ export interface AssistantLineAcceptance {
 const ENDED_STATES: readonly AssistantWorkState[] = ["idle", "completed", "failed", "stopped"];
 /** The line's source over the Assistant's own store and service: nothing here is a second record of a work. */
 export function assistantLineSource(store: Pick<AssistantStore, "list" | "observed" | "update">, table: AssistantLineSource["table"], service: { reads: { stateSafely(work: StoredWork): Promise<AssistantWorkState> }; control(workId: string, control: { kind: "stop" }): Promise<unknown>;
-  read(workId: string): Promise<{ reviews: AssistantPendingReview[] }>; outcomes: { decide(workId: string, input: { review_id: string; version: string; decision: "approve" | "reject"; note?: string },
+  read(workId: string): Promise<{ reviews: AssistantPendingReview[] }>; outcomes: { decide(workId: string, input: ReviewDecision,
     boundary?: { beforeEffect?(): void | Promise<void>; assertCurrent?(review: { run: { session_id: string } | null }): void }): Promise<unknown> } }, actorId: string,
   assertReviewCurrent?: (review: { run: { session_id: string } | null }) => void,
   acceptance?: AssistantLineAcceptance): AssistantLineSource {

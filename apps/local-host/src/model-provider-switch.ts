@@ -1,5 +1,5 @@
-import { defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineConnectorUsagesSwitchAction, type ConnectorUsagesSwitchInput, type ConnectorUsagesSwitchResult } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineConnectorUsagesSwitchAction, type ConnectorUsagesSwitchResult } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { openConfiguredModels } from "./configured-models.js";
 import { connectionSwitchErrors, lastConnectorCheck, refusalCode, shownState, switchTarget, withConnectorConnections } from "./connectors/store.js";
 
@@ -25,8 +25,7 @@ function usableOrigin(home: string, connectionId: string): string | null {
 }
 
 export function modelProviderSwitchHandler(home: string): ActionHandlerBinding {
-  return { ...modelProviderSwitch, handle: async (caller, value) => {
-    const input = value as ConnectorUsagesSwitchInput;
+  return bindActionHandler(modelProviderSwitch, async (input, caller) => {
     const { from, to } = switchTarget(home, input.from_connection_id, input.to_connection_id);
     const result: ConnectorUsagesSwitchResult = { switched: [], refused: [] };
     if (from.service_id !== "model-api" || !from.credential_ref || !to.credential_ref) {
@@ -62,5 +61,5 @@ export function modelProviderSwitchHandler(home: string): ActionHandlerBinding {
       }
       return result;
     } finally { catalog.storage.close(); }
-  } };
+  });
 }

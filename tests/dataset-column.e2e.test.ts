@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
@@ -77,5 +78,11 @@ test("Dataset names a column in the open table, sharing edits across languages a
     assert.deepEqual(tools.map((item: { name: string }) => item.name), ["submit_answer"]);
     assert.deepEqual(tools[0].input_schema.required, ["name"]);
     assert.ok(!raw.includes("PRIVATE_TABLE") && !raw.includes("PRIVATE_CELL"));
+    const calls = register.uses(key);
+    const notices = register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === DATASET_PLUGIN_ID);
+    assert.equal(calls.length, model!.requests.length);
+    assert.ok(calls[0]?.call_id);
+    assert.deepEqual(notices.map(row => row.call_id), calls.map(row => row.call_id));
+    assert.doesNotMatch(JSON.stringify([calls, notices]), /END_DATASET_fake|PRIVATE_TABLE|PRIVATE_CELL|fixture-local-model-key/u);
   }
 });

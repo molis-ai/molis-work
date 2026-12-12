@@ -2,9 +2,8 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields } from "./pagination.js";
-import { randomUUID } from "node:crypto";
 import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent } from "./contract.js";
@@ -122,7 +121,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
-      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: fencedMaterials({ request: input.prompt }, "DATASET_" + randomUUID().replaceAll("-", "")) }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
+      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: "", materials: { request: input.prompt } }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
       // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
       if (reply.json_invalid) throw datasetErrors.invalid(`模型没有按约定交回列名，未加列。模型的原话：${reply.text}`);

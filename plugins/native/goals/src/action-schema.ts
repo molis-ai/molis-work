@@ -1,12 +1,15 @@
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema as array } from "@molis-ai/molis-work-plugin-sdk";
 import { goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernActions, goalEventDecisionPurposes, goalEventWorkStatuses, goalIntentSourceKinds } from "./contract/goals.js";
+import { pageFields } from "./pagination.js";
 import { goalRelationEndpoints } from "./contract/goal-policy-action-schemas.js";
 import { text, identifier, count, boolean, object, enumeration, eventType, binding, scope, option, change, effect, citedSubjects, artifactSource } from "./contract/goal-event-action-schemas.js";
 
 export const goalIdField = { ...identifier, title: "目标" } as const;
 export const goalInput = object({ goal_id: goalIdField });
 export type GoalReadActionInput = InferActionInput<typeof goalInput>;
+export const goalPage = object({ goal_id: identifier, ...pageFields }, ["goal_id"]);
+export type GoalPageRequest = InferActionInput<typeof goalPage>;
 export const listInput = object({ work_status: { enum: [...goalEventWorkStatuses] }, limit: { type: "integer", minimum: 1, maximum: 100 }, after_cursor: text }, []);
 export type GoalListActionInput = InferActionInput<typeof listInput>;
 

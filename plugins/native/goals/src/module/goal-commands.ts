@@ -1,3 +1,4 @@
+import type { DeactivateGoalRelationInput } from "../action-schema.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
@@ -172,7 +173,7 @@ export class GoalCommands {
 
   deactivateRelation(
     projectId: string,
-    input: { relation_id: string; reason?: string },
+    input: DeactivateGoalRelationInput,
     write: GoalsActorWrite,
   ): { relation: GoalRelationRecord; replayed: boolean; observed_event_cursor: number } {
     // A reason is optional when removing a relation (BP goals relation reason optional).

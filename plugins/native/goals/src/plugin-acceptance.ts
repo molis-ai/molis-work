@@ -67,7 +67,7 @@ export function goalsAcceptanceWiring(deps: {
   // What it read is handed to the handler as its third argument. A command whose reading failed gets none, and is refused only where it
   // stands on the requirements (`goals.event_requirement.unread`); a page shows its requirements as not read.
   const goalOf = (input: unknown): string | null => {
-    const goalId = typeof input === "object" && input !== null ? (input as { goal_id?: unknown }).goal_id : undefined;
+    const goalId = typeof input === "object" && input !== null && "goal_id" in input ? input.goal_id : undefined;
     return typeof goalId === "string" && goalId.trim() ? goalId.trim() : null;
   };
   const readSome = async (caller: ActionExecutionContext, goalIds: () => readonly string[]) => {

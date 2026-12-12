@@ -16,13 +16,14 @@ test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, while 
     assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "Current copy");
     const changedVersion = JSON.parse(current); changedVersion.version = 99;
     const missingDigest=JSON.parse(current);delete missingDigest.items[0].copy_hash;
+    const oldSource = JSON.parse(current); oldSource.items[0].artifact_source = { project_id: "project", reference: { artifact_id: "line", version: 1 } };
     const missingArray = JSON.parse(current); delete missingArray.items[0].source_item_ids;
     const missingVerdict = JSON.parse(current); delete missingVerdict.items[0].status;
     const missingChildren = JSON.parse(current); delete missingChildren.items[0].children;
     const missingJobArray = JSON.parse(current);
     missingJobArray.jobs = [{ job_id: "retained-job", item_id: item.item_id, option_id: null, runtime: "", status: "succeeded" }];
     const priorVersion = { version: 1, items: [{ item_id: "prior-item", kind: "text", title: "Old" }] };
-    for (const input of [priorVersion,changedVersion,missingDigest, missingArray, missingVerdict, missingChildren, missingJobArray]) {
+    for (const input of [priorVersion,changedVersion,missingDigest, oldSource, missingArray, missingVerdict, missingChildren, missingJobArray]) {
       const bytes = JSON.stringify(input); writeFileSync(filename, bytes);
       const reopened = openTestShelfStore(home);
       assert.throws(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");

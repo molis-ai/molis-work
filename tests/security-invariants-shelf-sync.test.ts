@@ -42,12 +42,14 @@ test('S-139 PCSYNC-11/15/22 Shelf transfers full text, binary, nested folders an
   const a=fixture(t),b=fixture(t),source=a.open(),target=b.open();
   assert.equal(source.replica().hasProjectChanges!('unrelated-project'),false,'Home copies remain independent even with provenance');
   (await saveShelfSettings(source, {drop_wheel_enabled:false}));(await saveShelfSettings(target, {drop_wheel_enabled:true}));(await source.addClipboard('private clipboard'));(await target.addClipboard('target clipboard'));
-  const bytes=Buffer.from('beyond preview\n'.repeat(15000)),text=(await source.admit({filename:'long.md',bytes,origin_realpath:join(a.home,'original.md')} as Parameters<typeof source.admit>[0])),binary=(await source.admit({filename:'raw.bin',bytes:Buffer.from([255,0,254,128])}));
+  const reference={version_uuid:'92a08b6f-0e45-43b2-b493-d5701c6d891c'};
+  const bytes=Buffer.from('beyond preview\n'.repeat(15000)),text=(await source.admit({filename:'long.md',bytes,artifact_source:{project_id:'project',project_path:'/projects/project',reference,producer_plugin_id:'producer',content_hash:hashBytes(bytes)},origin_realpath:join(a.home,'original.md')} as Parameters<typeof source.admit>[0])),binary=(await source.admit({filename:'raw.bin',bytes:Buffer.from([255,0,254,128])}));
   const folder=(await source.admitFolder({name:'directory',entries:[{relative:'z.txt',bytes:Buffer.from('last')},{relative:'nested/a.bin',bytes:Buffer.from([0,255])}]}));
   const origin=join(a.home,'original.md');writeFileSync(origin,bytes);
   const jobStore=openShelfStore(testShelfRoot(a.home),openTestShelfFiles(a.home),{},shelfTestAi(),a.options),job=await jobStore.runJob({recipe:'summarize',item_id:text.item_id});
   assert.equal(job.job.status,'succeeded');let rev=transfer(a,b);
   assert.deepEqual(target.readFile(text.item_id).bytes,bytes);assert.deepEqual(target.readFile(binary.item_id).bytes,Buffer.from([255,0,254,128]));
+  assert.deepEqual(target.readFile(text.item_id).item.artifact_source?.reference,reference);
   assert.deepEqual(target.readChild(folder.item_id,'nested/a.bin').bytes,Buffer.from([0,255]));assert.ok(job.result);assert.equal(target.readFile(job.result.item_id).bytes.toString(),source.readFile(job.result.item_id).bytes.toString());
   const received=JSON.parse(readFileSync(b.filename,'utf8'));assert.equal(received.version,1);assert.equal(received.settings.drop_wheel_enabled,true);assert.equal(received.clipboard[0].body,'target clipboard');
   assert.equal(received.jobs[0].runtime,'');assert.equal(received.jobs[0].isolation,'');assert.equal(received.jobs[0].execution,undefined);assert.equal(received.items.find((row:{item_id:string})=>row.item_id===text.item_id).origin_realpath,null);

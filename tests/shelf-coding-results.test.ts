@@ -39,7 +39,7 @@ test("W5-01-CODING-07 the preview of a fixed report is the very copy the host us
     title: "已固定的原报告",
     text: REPORT_BODY,
     source: source(REPORT_REFERENCE, "2903e1e56689b2bf03ed6d8543af273f95834aab8604a2eddf1ad9033af7d617"),
-    fingerprint: "1ad24848b7c77198711f2c231d8643512110724c1c009e157b9597c5ec86372e",
+    fingerprint: "7f8e4accc5427317424c158bc3a886d99c069518c370ea06f93c4002b1b68e78",
   });
   assert.deepEqual(Object.keys((copy as { source: object }).source), ["project_id", "project_path", "reference", "producer_plugin_id", "content_hash"]);
 });
@@ -50,7 +50,7 @@ test("W5-01-CODING-08 the preview of a fixed change set is the very copy the hos
     title: "这一轮的固定变更",
     text: CHANGE_SET_MARKDOWN,
     source: source(CHANGESET_REFERENCE, "e01aae99eb61258f24533f94881b2a368d21aaa7eeca6d7b08a356ffa69115d5"),
-    fingerprint: "c8be2dd24904caf3031d1da1d18069fcc9be66aed297b91947758ede4d583fe4",
+    fingerprint: "46cf88a6ecb249c945555499e94fe3f2837400e0a8804c3eb10782e912508f48",
   });
 });
 
@@ -74,16 +74,16 @@ test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the c
   const second = reportOf("session-b", "run-2");
   const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   const archived = reportOf("session-c", "run-3", { lifecycle_state: "archived" });
-  const plan = changeSetRecord({ artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
+  const plan = changeSetRecord({ version_uuid: "8648f1e7-ad88-4cf8-8b73-f76621a8ab7f", artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
   const platform = fakePlatform({ artifacts: [reportRecord(), second, foreign, archived], processItems: [changeSetRecord(), plan] }, CONSUMED);
   assert.equal(shelfManifest.ports, undefined, "Shelf wires no ports: it lists what the caller's project holds");
   const { handlers, asked } = await startShelf(platform);
   const listed = await handlerOf(handlers, shelfRuntimeActions.results).handle(owner, {});
   // The project's 成果库 versions first, then its process items, each in the order the platform lists them.
   assert.deepEqual(listed, { results: [
-    { reference: REPORT_REFERENCE, title: "已固定的原报告" },
-    { reference: { artifact_id: second.artifact_id, version: second.version }, title: "报告 run-2" },
-    { reference: CHANGESET_REFERENCE, title: "这一轮的固定变更" },
+    { reference: REPORT_REFERENCE, version: 1, title: "已固定的原报告" },
+    { reference: { version_uuid: second.version_uuid }, version: second.version, title: "报告 run-2" },
+    { reference: CHANGESET_REFERENCE, version: 1, title: "这一轮的固定变更" },
   ] });
   // The list opens no body: the plan type is not one Shelf consumes, an archived version is not listed, and a foreign producer with no
   // registered document or preview role is skipped. A version that still will not read says so when it is previewed (W5-01-CODING-11).
@@ -98,8 +98,8 @@ test("W5-01-CODING-11 a refusal of the platform or of Coding reaches the person 
   assert.equal(await code(fakePlatform({ artifacts: [reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CONSUMED), REPORT_REFERENCE), "shelf.unavailable", "another producer without a document/preview role");
   const forged = reportRecord({ payload: { title: "伪造", run_id: "other-run", source: { session_id: "session-a" }, body_markdown: "x" } });
   assert.equal(await code(fakePlatform({ artifacts: [forged] }, CONSUMED), REPORT_REFERENCE), "coding.shelf_material_invalid", "not a Coding report of that session and round");
-  const other = changeSetRecord({ artifact_id: "coding-changeset:session-a:other-run" });
-  assert.equal(await code(fakePlatform({ processItems: [other] }, CONSUMED), { artifact_id: other.artifact_id, version: 1 }), "coding.shelf_material_invalid", "a change set whose round is not the one its identity names");
+  const other = changeSetRecord({ version_uuid: "c8b4b992-afe2-4a58-81c0-e9b665b8fb24", artifact_id: "coding-changeset:session-a:other-run" });
+  assert.equal(await code(fakePlatform({ processItems: [other] }, CONSUMED), { version_uuid: other.version_uuid }), "coding.shelf_material_invalid", "a change set whose round is not the one its identity names");
 });
 
 test("F-modules-server-18 Shelf refuses a producer document whose returned reference does not match the requested artifact record", async () => {
@@ -123,7 +123,7 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
       discoverOne: async (reference: { capability_id: string }) => actionViewFor([view], reference),
       check: async () => {},
       invoke: async () => ({
-        reference: { artifact_id: "forged-other-artifact", version: 99 },
+        reference: { version_uuid: "5d9ca3c1-afed-4001-ac5d-81543cd8996d" },
         title: "伪造身份", saved_at: "2026-10-20T08:30:00.000Z", markdown: "body",
       }) as never,
     },

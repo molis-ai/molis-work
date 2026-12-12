@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import test from "node:test";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
 import { codingManifest, codingOutputReferences, codingOutputs } from "@molis-ai/molis-work-plugin-coding";
@@ -14,7 +16,7 @@ import {
  */
 
 const CODING_TYPES = new Set(["coding.report.v1", "coding.changeset.v1", "coding.plan.v1"]);
-const ask = async (platform: ReturnType<typeof fakePlatform>, reference: { artifact_id: string; version: number }) =>
+const ask = async (platform: ReturnType<typeof fakePlatform>, reference: ArtifactReference) =>
   codingDocumentHandler(platform).handle(callerFor(), { reference });
 const refused = (code: string) => (error: unknown) => { assert.equal((error as { code?: string }).code, code); return true; };
 
@@ -88,25 +90,25 @@ test("W5-01-CODING-06 Coding lists its own outputs by type through the platform,
   const second = reportOf("session-b", "run-2");
   const archived = reportOf("session-c", "run-3", { lifecycle_state: "archived" });
   const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
-  const other = reportRecord({ artifact_id: "other-report:x", artifact_type_id: "other.report.v1" });
-  const plan = changeSetRecord({ artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
+  const other = reportRecord({ version_uuid: randomUUID(), artifact_id: "other-report:x", artifact_type_id: "other.report.v1" });
+  const plan = changeSetRecord({ version_uuid: randomUUID(), artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
   const platform = fakePlatform({ artifacts: [reportRecord(), second, archived, foreign, other], processItems: [changeSetRecord(), plan] }, new Set([...CODING_TYPES, "other.report.v1"]));
   // Only the platform's services: this is all Coding's context carries, so there is no port a host could have been asked for the lists.
   const context = startContext(CODING_PLUGIN, { artifacts: platform.artifacts(CODING_PLUGIN), processItems: platform.processItems(CODING_PLUGIN) });
   assert.equal(context.project_id, PROJECT_ID);
-  assert.deepEqual(codingOutputReferences(context, "coding.report.v1").map(row => row.artifact_id), [REPORT_REFERENCE.artifact_id, "coding-report:session-b:run-2"],
+  assert.deepEqual(codingOutputReferences(context, "coding.report.v1"), [REPORT_REFERENCE, { version_uuid: second.version_uuid }],
     "the archived version and another producer's version of the same type are not Coding's current outputs");
   assert.deepEqual(codingOutputReferences(context, "coding.changeset.v1"), [CHANGESET_REFERENCE]);
-  assert.deepEqual(codingOutputReferences(context, "coding.plan.v1").map(row => row.artifact_id), ["coding-plan:session-a:run-1"]);
+  assert.deepEqual(codingOutputReferences(context, "coding.plan.v1"), [{ version_uuid: plan.version_uuid }]);
   assert.deepEqual(codingOutputReferences(context, "coding.diagram.v1"), [], "a type nothing was pinned under");
   // One listing and one read per listed version, however many kinds are asked for: the page refreshes these while a session is open.
   const calls = { list: 0, read: 0 }, client = platform.artifacts(CODING_PLUGIN);
   const counted = startContext(CODING_PLUGIN, { processItems: platform.processItems(CODING_PLUGIN), artifacts: { ...client,
     listConsumable: filter => { calls.list++; return client.listConsumable(filter); }, read: reference => { calls.read++; return client.read(reference); } } });
   const outputs = codingOutputs(counted, ["coding.report.v1", "coding.changeset.v1", "coding.plan.v1"]);
-  assert.deepEqual(outputs.map(output => output.reference.artifact_id),
-    [REPORT_REFERENCE.artifact_id, "coding-report:session-b:run-2", CHANGESET_REFERENCE.artifact_id, "coding-plan:session-a:run-1"]);
-  assert.equal(outputs[0]?.record.artifact_id, REPORT_REFERENCE.artifact_id, "the version read for the listing comes with it, so a route does not read it again");
+  assert.deepEqual(outputs.map(output => output.reference),
+    [REPORT_REFERENCE, { version_uuid: second.version_uuid }, CHANGESET_REFERENCE, { version_uuid: plan.version_uuid }]);
+  assert.equal(outputs[0]?.record.version_uuid, REPORT_REFERENCE.version_uuid, "the version read for the listing comes with it, so a route does not read it again");
   // BL375-07: the platform lists only what it recorded Coding as producing, so another producer's report is not even read.
   assert.deepEqual(calls, { list: 1, read: 4 }, "another producer's report and the archived one are not listed at all");
 });

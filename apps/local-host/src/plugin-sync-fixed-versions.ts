@@ -5,7 +5,7 @@ import type { PluginFixedVersion } from '@molis-ai/molis-work-contracts/platform
 import { assertOwnerVersionListable } from '@molis-ai/molis-work-module-artifacts';
 import { blobReference } from '@molis-ai/molis-work-module-sync-replication';
 import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, readDatabaseSpace, type FixedVersionsDatabase } from '@molis-ai/molis-work-storage';
-import { createSqliteReplica, queueReplicaChange, syncError, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, syncError, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type { PartitionPluginScope } from './partition-plugin-assembly.js';
 import { FIXED_VERSION_WRITE_PERMISSION } from './plugin-fixed-versions.js';
 import { keptVersionHeld } from './kept-version-index.js';
@@ -86,8 +86,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
     return at === 'here';
   };
   /** This device moved the version out of here and has not said so yet: its departure stands over anything older that still arrives. */
-  const leaving = (key: string) => !rows.get(key)
-    && db.prepare('SELECT 1 FROM replica_changes WHERE key = ? UNION ALL SELECT 1 FROM replica_outbox WHERE key = ?').get(key, key) !== undefined;
+  const leaving = (key: string) => !rows.get(key) && hasUnsentReplicaChange(db, key);
   /**
    * The object moved here on another device and its version came along. Its bytes are taken over once the project it left no longer records
    * the version, or will not hear of the move (the plugin is off there, or the project is gone). One that still records it keeps them, and

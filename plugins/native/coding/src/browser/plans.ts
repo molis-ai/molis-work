@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
@@ -9,14 +10,14 @@ export interface PlanDraft {
   readonly revision: number;
   readonly content: CodingPlanContent;
   readonly source: { readonly run_id: string; readonly task: string };
-  readonly confirmed: { readonly artifact_id: string; readonly version: number } | null;
+  readonly confirmed: ArtifactReference | null;
 }
 
 /** A round, as far as the plan reads it. */
 export interface PlanRun {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
-  readonly frozen: { readonly role_id: string; readonly text_materials: readonly { readonly material_id: string; readonly title?: string; readonly source_artifact_id?: string; readonly source_version?: number }[] };
+  readonly frozen: { readonly role_id: string; readonly text_materials: readonly { readonly material_id: string; readonly title?: string; readonly source_version_uuid?: string; readonly subject?: { readonly kind: string; readonly id: string }; readonly read_revision?: string }[] };
   readonly submitted_result?: Record<string, unknown>;
   readonly has_plan_proposal?: true;
 }
@@ -270,9 +271,9 @@ function edit(state: Plans) {
 }
 
 /** Shows a revision as it was fixed, read-only. */
-async function fixed(state: Plans, revision: number) {
+async function fixed(state: Plans, revision: number, versionUuid?: string) {
   const { ports, dialog } = state, { q, api, current } = ports;
-  const id = state.owner, data = await api<{ plan: PlanDraft }>(path(state) + "?revision=" + revision);
+  const id = state.owner, data = await api<{ plan: PlanDraft }>(path(state) + "?revision=" + revision + (versionUuid ? "&version_uuid=" + encodeURIComponent(versionUuid) : ""));
   if (id !== current()) return;
   state.editor = null;
   const heading = dialog.querySelector("h2");
@@ -311,7 +312,7 @@ async function action(state: Plans, job: (id: string) => Promise<unknown>) {
 function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
   const { ports, region, runs } = state, { q, api, current, status, execute } = ports;
   const confirmed = plan.confirmed;
-  const execution = confirmed ? runs.find(run => run.frozen.text_materials.some(item => item.source_artifact_id === confirmed.artifact_id && item.source_version === confirmed.version)) : null;
+  const execution = confirmed ? runs.find(run => run.frozen.text_materials.some(item => item.source_version_uuid === confirmed.version_uuid)) : null;
   if (execution) {
     const names: Readonly<Record<string, string>> = { completed: uiText.text("coding.plan.run.completed"), failed: uiText.text("coding.plan.run.failed"), stopped: uiText.text("coding.plan.run.stopped"), cancelled: uiText.text("coding.state.cancelled"), "awaiting-review": uiText.text("coding.plan.run.awaiting-review"), "awaiting-input": uiText.text("coding.phase.awaiting-input"), "reconcile-required": uiText.text("coding.plan.run.reconcile") };
     region.append(el("p", names[execution.phase] || uiText.text("coding.plan.run.running")));
@@ -354,11 +355,10 @@ function drawRevisions(state: Plans) {
   const { region, plan, runs, owner } = state;
   for (const [index, run] of runs.entries()) {
     for (const material of run.frozen.text_materials) {
-      const prefix = "coding-plan:" + owner + ":";
-      if (!material.source_artifact_id?.startsWith(prefix)) continue;
-      const revision = Number(material.source_artifact_id.slice(prefix.length));
+      if (material.subject?.kind !== "coding_plan" || material.subject.id !== owner || !material.source_version_uuid) continue;
+      const revision = Number(material.read_revision);
       if (!Number.isSafeInteger(revision) || revision < 1) continue;
-      region.append(button(state, uiText.text("coding.plan.turn-plan", { number: index + 1, revision }), () => action(state, () => fixed(state, revision)), state.busy));
+      region.append(button(state, uiText.text("coding.plan.turn-plan", { number: index + 1, revision }), () => action(state, () => fixed(state, revision, material.source_version_uuid)), state.busy));
       if (plan && revision !== plan.revision) region.append(el("p", uiText.text("coding.plan.turn-uses", { number: index + 1, revision })));
     }
   }

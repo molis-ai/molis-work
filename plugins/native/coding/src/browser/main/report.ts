@@ -66,7 +66,7 @@ function drawReport(page: Page, result: ReportRead, save: boolean, id: string, r
   const { q } = page;
   setContentHtml(q("[data-coding-report-body]"), result.html);
   enrichCode(page, q("[data-coding-report-body]"));
-  q("[data-coding-report-status]").textContent = result.reference ? uiText.text("coding.report.saved", { version: result.reference.version, at: result.saved_at ?? "" }) : uiText.text("coding.report.unsaved");
+  q("[data-coding-report-status]").textContent = result.reference ? uiText.text("coding.report.saved", { version: result.version!, at: result.saved_at ?? "" }) : uiText.text("coding.report.unsaved");
   q<HTMLButtonElement>("[data-coding-report-save]").disabled = Boolean(result.reference);
   q("[data-coding-report-save]").hidden = Boolean(result.reference);
   q("[data-coding-report-progress]").hidden = !(result.reference && result.report.goal && !result.report.goal_source_error);
@@ -87,7 +87,7 @@ export async function showReport(page: Page, runId: string, save = false) {
   s.reportRun = runId;
   s.reportSaving = save;
   try {
-    const result = await api<ReportRead>(page, sessionPath(id, runId) + "/report" + (s.reportItem && !save ? "?fixed=1" : ""), save ? "POST" : "GET");
+    const result = await api<ReportRead>(page, sessionPath(id, runId) + "/report" + (s.reportItem && !save ? "?version_uuid=" + encodeURIComponent(s.reportItem) : ""), save ? "POST" : "GET");
     if (s.current !== id || s.generation !== generationAtStart || ticket !== s.reportTicket) return;
     drawReport(page, result, save, id, runId, ticket);
   } catch (error) {

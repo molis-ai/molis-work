@@ -17,8 +17,7 @@ export function codingReportSteps(context: PluginStartContext, sessionId: string
   const unavailable = (reason: string): CodingReportSteps => ({ verdicts: {}, unavailable_reason: reason });
   if (!plan) return unavailable(codingText("coding.report.doc.steps-plan-only"));
   const entry = entries.length === 1 ? entries[0] : undefined;
-  if (!entry?.plan || entry.plan.confirmed?.artifact_id !== plan.source.artifact_id
-    || entry.plan.confirmed.version !== plan.source.version) {
+  if (!entry?.plan || entry.plan.confirmed?.version_uuid !== plan.source.version_uuid) {
     return unavailable(entry?.error || codingText("coding.report.doc.steps-plan-unverifiable"));
   }
   if (entry.board_error || !entry.board) return unavailable(entry.board_error || codingText("coding.report.doc.steps-board-unreadable"));
@@ -39,7 +38,7 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
   const plan = run.frozen.execution_plan;
   const board = evidence.board;
   const sections = [`## ${codingText("coding.report.doc.steps-heading")}`, codingText("coding.report.doc.steps-note")];
-  if (plan) sections.push(literal(`${plan.title}\n${codingText("coding.report.doc.steps-plan", { plan: `${plan.source.artifact_id} v${plan.source.version}` })}`));
+  if (plan) sections.push(literal(`${plan.title}\n${codingText("coding.report.doc.steps-plan", { plan: plan.source.version_uuid })}`));
   if (evidence.unavailable_reason) sections.push(literal(evidence.unavailable_reason));
   if (board) sections.push(literal(`${codingText("coding.report.doc.steps-board", { board: board.taskboard_id, plan: `${board.plan} v${board.version}` })}\n${codingText(board.terminal ? "coding.report.doc.steps-board-ended" : "coding.report.doc.steps-board-open")}`));
   const steps = board ? board.nodes.map(node => plan?.steps.find(step => step.id === node.id) ?? {

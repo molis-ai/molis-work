@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { t, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
@@ -9,7 +10,7 @@ import {
   type DiffViewLabels,
   type DiffViewPrimitives,
 } from "@molis-ai/molis-work-plugin-sdk/diff-view";
-import { codingChangedLines, codingChangeSetReference, codingNetChange } from "./changeset.js";
+import { codingChangedLines, codingNetChange } from "./changeset.js";
 import { CODING_PLUGIN_ID } from "./manifest.js";
 
 /**
@@ -21,7 +22,7 @@ import { CODING_PLUGIN_ID } from "./manifest.js";
 /** The reader shows a round's change set, the group Diff gives the same input (`data-group`). */
 const GROUP = "change-set";
 
-type ChangeBody = { change?: CodingChangeSet; reference?: { version: number }; html?: string };
+type ChangeBody = { change?: CodingChangeSet; reference?: ArtifactReference; version?: number; html?: string };
 type IntegrationBody = { files?: Array<{ path: string[]; before_text?: string | null; after_text?: string | null; diff_html?: string }> };
 
 /** Which of Coding's keys (change-messages.ts) each label of the comparison is. The reader names the file above it, so no header. */
@@ -58,9 +59,8 @@ function drawChange(body: ChangeBody & { change: CodingChangeSet }, query: Reado
     const kind = last.kind === "deleted" ? "deleted" as const : net.before_text === null ? "added" as const : "modified" as const;
     return [{ ...last, kind, review: { ...last.review, before_text: net.before_text } }];
   })() : null;
-  const reference = body.reference ?? codingChangeSetReference(change.origin.session_id, change.run_id);
   const view = compareCodingChangeSet(netFiles ? { ...change, files: netFiles } : change,
-    { source_plugin_id: CODING_PLUGIN_ID, content_version: reference.version }, netFiles ? 0 : index, {
+    { source_plugin_id: CODING_PLUGIN_ID, content_version: body.version ?? 1 }, netFiles ? 0 : index, {
       empty: t.text("coding.change.reader.no-text-review"),
       missing: t.text("coding.change.reader.no-such-change"),
       recovery: t.text("coding.change.reader.run-again"),

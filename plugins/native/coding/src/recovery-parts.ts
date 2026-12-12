@@ -56,8 +56,7 @@ export interface CodingRoundMaterialsRunInput {
       readonly title?: string;
       readonly subject?: { readonly kind: string; readonly id: string };
       readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } };
-      readonly source_artifact_id?: string;
-      readonly source_version?: number;
+      readonly source_version_uuid?: string;
       readonly read_revision?: string;
       readonly delivery?: AgentMaterialDeliveryMode;
       readonly total_chars?: number;
@@ -317,7 +316,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
   const pinned = uiText.text("coding.material.pinned-note");
   const items: MwCodingRoundMaterialItem[] = [];
   for (const item of inline) {
-    const ver = item.read_revision ? " · #" + item.read_revision : item.source_version !== undefined ? " · v" + item.source_version : "";
+    const ver = item.read_revision ? " · #" + item.read_revision : item.source_version_uuid ? " · " + item.source_version_uuid : "";
     const name = (item.title || item.material_id) + ver;
     const clipped = item.delivery === "clipped";
     if ((clipped || item.delivery === "on-demand") && wasMaterialContinuedRead(run.activity, item)) {
@@ -355,7 +354,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
     }
   }
   for (const item of overflow) {
-    const ver = item.read_revision ? " · #" + item.read_revision : item.source_version !== undefined ? " · v" + item.source_version : "";
+    const ver = item.read_revision ? " · #" + item.read_revision : item.source_version_uuid ? " · " + item.source_version_uuid : "";
     const name = (item.title || item.material_id || "") + ver;
     items.push(wasMaterialContinuedRead(run.activity, item)
       ? {

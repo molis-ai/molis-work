@@ -20,7 +20,7 @@ function digestNote(page: Page, started: StartedRound | null) {
 interface FailedMaterialItem {
   readonly index?: number;
   readonly key?: string;
-  readonly artifact_id?: string;
+  readonly version_uuid?: string;
   readonly version?: number;
   readonly title?: string;
   readonly reason: string;
@@ -75,7 +75,7 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
         : item.reason;
     return {
       state: "failed",
-      name: item.title || item.artifact_id || "",
+      name: item.title || item.version_uuid || "",
       how: why,
       statusLabel: uiText.text("coding.material.status.unreadable"),
       statusTone: "blocked",

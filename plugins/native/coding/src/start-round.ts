@@ -223,7 +223,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (continueOf !== undefined && (typeof body.plan_revision !== "number" || !Number.isSafeInteger(body.plan_revision) || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.continue-plan");
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   if (continueOf === undefined && body.plan_revision !== undefined && (!draft?.confirmed || draft.revision !== body.plan_revision || !["execute", "parallel"].includes(String(body.intent)))) throw codingFailure("coding.server.plan-confirm-first");
-  const plan = continueOf !== undefined ? confirmedPlan(context, record.session_id, body.plan_revision as number) : draft ? confirmedPlan(context, record.session_id, draft.revision) : null;
+  const plan = continueOf !== undefined ? confirmedPlan(context, record.session_id, body.plan_revision as number) : draft ? confirmedPlan(context, record.session_id, draft.revision, draft.confirmed!) : null;
   // 「请 AI 重新问」: the Host writes the round's words; the page names only the question.
   let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
   // What this round is asked, before the digest of earlier rounds or the files named with @ are put around it (rounds.ts).
@@ -234,7 +234,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
     for (const ref of snapshot.runs) {
       const existing = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
-      if (existing.frozen.text_materials.some(item => item.source_artifact_id === plan.confirmed!.artifact_id && item.source_version === plan.confirmed!.version)) return { run: { ref: existing.ref, frozen: existing.frozen }, existing: true };
+      if (existing.frozen.text_materials.some(item => item.source_version_uuid === plan.confirmed!.version_uuid)) return { run: { ref: existing.ref, frozen: existing.frozen }, existing: true };
     }
     if (snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-before-plan");
   }

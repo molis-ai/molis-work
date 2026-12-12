@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
   AgentMaterialChecklistItem,
@@ -49,12 +50,15 @@ export interface GoalChoice {
     /** The Goal's requirements in the platform's words. */
     readonly requirements?: readonly GoalRequirementWords[];
   };
-  readonly reference: { readonly artifact_id: string; readonly version?: number };
+  readonly digest: string;
   readonly material: { readonly text: string };
 }
 
 export interface ArtifactRow {
-  readonly reference: { readonly artifact_id: string; readonly version: number };
+  readonly session_id: string;
+  readonly run_id: string;
+  readonly reference: ArtifactReference;
+  readonly version: number;
   readonly title: string;
   readonly kind: string;
   readonly saved_at: string;
@@ -140,9 +144,9 @@ export interface FrozenSetup {
   readonly text_materials: readonly {
     readonly material_id: string;
     readonly title?: string;
+    readonly subject?: { readonly kind: string; readonly id: string };
     readonly material_ref?: { readonly subject?: { readonly kind: string; readonly id: string } };
-    readonly source_artifact_id?: string;
-    readonly source_version?: number;
+    readonly source_version_uuid?: string;
     readonly read_revision?: string;
     readonly delivery?: AgentMaterialDeliveryMode;
     readonly total_chars?: number;
@@ -397,7 +401,8 @@ export interface GoalRequirementWords { readonly statement: string; readonly req
 
 export interface ProgressPreview {
   readonly title: string;
-  readonly reference: { readonly artifact_id: string; readonly version: number };
+  readonly reference: ArtifactReference;
+  readonly version: number;
   readonly report_goal: { readonly goal_id: string; readonly title: string; readonly goal_event_cursor: number | string; readonly agreement_version: number };
   current?: {
     readonly goal: GoalFacts;
@@ -417,7 +422,8 @@ export interface ProgressView { readonly id: string; readonly runId: string; pre
 /** `GET …/report`: the report's text, and its saved version when there is one. */
 export interface ReportRead {
   readonly html: string;
-  readonly reference?: { readonly version: number } | null;
+  readonly reference?: ArtifactReference | null;
+  readonly version?: number;
   readonly saved_at?: string;
   readonly report: { readonly goal?: unknown; readonly goal_source_error?: unknown };
 }

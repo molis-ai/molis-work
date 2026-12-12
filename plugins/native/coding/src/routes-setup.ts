@@ -1,10 +1,11 @@
-import { codingArtifacts, CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
+import { artifactReferenceOf } from "./materials.js";
+import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { workspaceFileIndex, workspaceFileReader } from "./mentions.js";
 import { withRound } from "./rounds.js";
 import { parseCodingPlan } from "./plan-content.js";
-import { confirmedPlan, planFromRun, planMaterial, planReference, portableCodingPlan } from "./plans.js";
+import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf, savedActions } from "./route-selections.js";
 import { codingActions, codingActionControl } from "./route-entry.js";
@@ -77,7 +78,8 @@ const ROUTES: RouteMaker[] = [
       if (request.query?.revision !== undefined) {
         const revision = Number(request.query.revision);
         if (!Number.isSafeInteger(revision) || revision < 1) throw codingFailure("coding.server.plan-revision");
-        return { plan: confirmedPlan(context, record.session_id, revision), fixed: true };
+        const version = request.query.version_uuid;
+        return { plan: confirmedPlan(context, record.session_id, revision, version === undefined ? undefined : artifactReferenceOf({ version_uuid: version })), fixed: true };
       }
       return { plan: execution.sessions.plan(projectId, record.session_id),plan_revision:execution.sessions.planRevision(projectId,record.session_id) };
     });
@@ -126,14 +128,15 @@ const ROUTES: RouteMaker[] = [
       if (!draft || draft.revision !== bodyOf(request).expected_revision) throw codingFailure("coding.server.plan-changed-view");
       if (draft.content.blockers) throw codingFailure("coding.server.plan-blocked");
       if (draft.confirmed) return { plan: draft };
-      const reference = planReference(record.session_id, draft.revision), fixed = { ...draft, confirmed: reference };
-      planMaterial(fixed);
-      const artifacts = codingArtifacts(context);
-      if (!artifacts.read(reference)) context.services!.processItems!.record({ ...reference, artifact_type_id: CODING_PLAN_TYPE, schema_version: CODING_PLAN_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify(portableCodingPlan(fixed))) },
-        metadata: { title: fixed.content.title, session_id: record.session_id, run_id: fixed.source.run_id } });
-      const saved = confirmedPlan(context, record.session_id, draft.revision);
-      if (!isDeepStrictEqual(saved, portableCodingPlan(fixed))) throw codingFailure("coding.server.plan-mismatch");
+      const line = planLine(record.session_id, draft.revision), items = context.services!.processItems!;
+      const payload = portableCodingPlan(draft);
+      const { version_uuid } = items.head(line) ?? items.record({ artifact_id: line, version: 1, artifact_type_id: CODING_PLAN_TYPE, schema_version: CODING_PLAN_SCHEMA_VERSION,
+        content: { kind: "inline", payload: JSON.parse(JSON.stringify(payload)) },
+        metadata: { title: draft.content.title, session_id: record.session_id, run_id: draft.source.run_id } }).artifact;
+      const fixed = { ...draft, confirmed: { version_uuid } };
+      const saved = confirmedPlan(context, record.session_id, draft.revision, fixed.confirmed);
+      if (!isDeepStrictEqual(saved, { ...payload, confirmed: fixed.confirmed })) throw codingFailure("coding.server.plan-mismatch");
+      planMaterial(saved);
       // Checked inside the write: a round started while the write waited on `beforeWrite` is still refused.
       return { plan: await execution.sessions.confirmPlan(beforeWrite, projectId, record.session_id, fixed, notStarting) };
     });

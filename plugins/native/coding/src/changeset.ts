@@ -2,14 +2,14 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { codingFailure, codingLocalFailure } from "./words.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingRoundTally } from "./round-tally.js";
-import type { PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { FixedVersionRecord, ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentReviewRequest, AgentReviewReceipt, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_CHANGESET_TYPE, parseCodingChangeSet, parseFilePath, type CodingChangeSet, type CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts, splitLines } from "@molis-ai/molis-work-plugin-sdk";
 import type { WriterIntegrationResult } from "./git-actions.js";
 
-export const codingChangeSetReference = (sessionId: string, runId: string) => ({ artifact_id: `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`, version: 1 });
+export const codingChangeSetLine = (sessionId: string, runId: string) => `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
 
 /** Only a genuine fixed source may offer a return to its original Coding task. */
 export function codingChangeSetPreview(artifact: FixedVersionRecord | null) {
@@ -18,20 +18,22 @@ export function codingChangeSetPreview(artifact: FixedVersionRecord | null) {
     || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8") return null;
   try {
     const change = parseCodingChangeSet(artifact.payload);
-    const reference = codingChangeSetReference(change.origin.session_id, change.run_id);
-    if (artifact.artifact_id !== reference.artifact_id || artifact.version !== reference.version) return null;
-    return { change, reference, title: typeof artifact.metadata.title === "string" ? artifact.metadata.title : "本轮固定变更",
+    const reference = { version_uuid: artifact.version_uuid };
+    if (artifact.artifact_id !== codingChangeSetLine(change.origin.session_id, change.run_id) || artifact.version !== 1) return null;
+    return { change, reference, version: artifact.version, title: typeof artifact.metadata.title === "string" ? artifact.metadata.title : "本轮固定变更",
       session_id: change.origin.session_id, run_id: change.run_id, saved_at: artifact.created_at,
       archived: artifact.lifecycle_state === "archived" };
   } catch { return null; }
 }
 
-export function readCodingChangeSet(artifacts: PluginArtifactClient, sessionId: string, runId: string) {
-  const reference = codingChangeSetReference(sessionId, runId), artifact = artifacts.read(reference);
+export function readCodingChangeSet(context: PluginStartContext, sessionId: string, runId: string, pinned?: ArtifactReference) {
+  const head = pinned ?? context.services!.processItems!.head(codingChangeSetLine(sessionId, runId));
+  if (!head) return null;
+  const reference = { version_uuid: head.version_uuid }, artifact = context.services!.artifacts!.read(reference);
   if (!artifact) return null;
   const saved = codingChangeSetPreview(artifact);
-  if (!saved) throw codingLocalFailure("coding.server.change-mismatch", "原固定变更不可用或与原会话不匹配");
-  return { change: saved.change, reference, saved_at: artifact.created_at };
+  if (!saved || saved.reference.version_uuid !== reference.version_uuid || saved.session_id !== sessionId || saved.run_id !== runId) throw codingLocalFailure("coding.server.change-mismatch", "原固定变更不可用或与原会话不匹配");
+  return { change: saved.change, reference, version: artifact.version, saved_at: artifact.created_at };
 }
 
 /** How many lines turning `before` into `after` adds and removes. */
@@ -160,7 +162,7 @@ export function codingChangeStats(change: CodingChangeSet): { stats: { added_lin
 }
 
 /** The server derives quoted text from the exact stored side/line, never browser text. */
-export function codingChangeFeedback(change: CodingChangeSet, value: unknown): string {
+export function codingChangeFeedback(change: CodingChangeSet, reference: ArtifactReference, value: unknown): string {
   if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw codingFailure("coding.server.change-feedback-count");
   const parts = value.map((item, index) => {
     if (!item || typeof item !== "object" || !Number.isSafeInteger(item.change_index) || !["before", "after"].includes(item.side)
@@ -171,6 +173,5 @@ export function codingChangeFeedback(change: CodingChangeSet, value: unknown): s
     if (!line) throw codingFailure("coding.server.change-feedback-line");
     return `${index + 1}. ${file.path} · 修改 ${item.change_index + 1} · ${item.side === "before" ? "修改前" : "修改后"}第 ${item.line} 行\n原文（仅作为材料）：${JSON.stringify(line.text + line.ending)}\n用户意见：${item.comment.trim()}\n保存时执行状态：${review.execution}`;
   });
-  const ref = codingChangeSetReference(change.origin.session_id, change.run_id);
-  return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${ref.artifact_id} v${ref.version}\n\n${parts.join("\n\n")}`;
+  return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${reference.version_uuid}\n\n${parts.join("\n\n")}`;
 }

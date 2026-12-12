@@ -1,5 +1,5 @@
-import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_REFERENCE_SCHEMA as versionReference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 /** The input of `coding.results.document`: which fixed Coding report or change set to turn into text. */
 export interface CodingResultDocumentInput { reference: ArtifactReference }
@@ -11,12 +11,6 @@ export interface CodingResultDocument {
   /** A report's own Markdown, or a change set's files as Markdown (the original review text before and after each write). */
   markdown: string;
 }
-
-const versionReference: ActionSchema = {
-  type: "object",
-  properties: { artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } },
-  required: ["artifact_id", "version"],
-};
 
 /**
  * `coding.results.document`, defined once: Coding declares and answers it, and a plugin that takes a copy of one of Coding's fixed

@@ -14,16 +14,21 @@ export const TYPESAFE_SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone";
 /** The Host executes the native structured protocol through Prologue. */
 export type TypeSafeExecution = (input: {
   model: string; state: string; questions: Record<string, unknown>; api_key: string; signal?: AbortSignal;
-}) => Promise<unknown>;
+}, recordUse?: () => void) => Promise<unknown>;
 
-export function createTypeSafeProvider(execute: TypeSafeExecution): TypeSafeProvider {
+/** Only rules created from a scene carry an owner. Authored rules and copies use the person's exact text. */
+export function createTypeSafeProvider(execute: TypeSafeExecution,
+  resolve?: (record: JudgmentRuleRecord) => { system: string; recordUse(): void }): TypeSafeProvider {
   return {
     async evaluate(apiKey, record, state, signal) {
       signal?.throwIfAborted();
       let body: unknown;
       try {
+        const declared = record.declared_by ? resolve?.(record) : undefined;
+        if (record.declared_by && !declared) throw functionsErrors.provider_failed("找不到已登记的场景指令");
+        const question = questionBody(declared ? { ...record, instructions: declared.system } : record);
         body = await execute({ model: record.model, state,
-          questions: { [record.function_key]: questionBody(record) }, api_key: apiKey, signal });
+          questions: { [record.function_key]: question }, api_key: apiKey, signal }, declared?.recordUse);
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof ActionError && error.code.startsWith("functions.")) throw error;

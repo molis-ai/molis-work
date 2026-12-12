@@ -1,3 +1,4 @@
+import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { CharacterImportSnapshot, CharacterImportSelection, CharacterRecord, CharacterMemberSaveInput, CharacterRoleContent, CharacterState, CharactersCommand, CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -6,6 +7,9 @@ import type { CharacterCreateInput, CharacterUpdateInput } from "./action-schema
 import type { CharactersRepository } from "./repository.js";
 import { normalizeMemberSections, type CharacterRoles } from "./roles.js";
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
+
+export const IMPORT_CHARACTER_INSTRUCTIONS = internalPrompt("system:characters", "import.initial-instructions",
+  "Apply imported rules only within their stated scope. Use the selected skills for their intended tasks. Respect the person's instructions and existing permissions.");
 
 export class CharactersService implements CharactersQuery, CharactersCommand {
   constructor(private readonly repository: CharactersRepository, private readonly actorId: string, readonly roles: CharacterRoles,
@@ -51,7 +55,7 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
       if (previous) return { character: previous, replayed: true };
       const at = this.now();
       const draft: CharacterRecord = { character_id: crypto.randomUUID(), owner_actor_id: this.actorId, state: "active",
-        title: `${externalTool(selected.runtime_id).display_name} 角色`, instructions: "遵循已导入规则的适用范围，按选定技能的方法完成任务。可在这里补充个人要求。",
+        title: `${externalTool(selected.runtime_id).display_name} 角色`, instructions: IMPORT_CHARACTER_INSTRUCTIONS.body,
         host_tools: null, created_at: at, updated_at: at, import_snapshot: selected };
       this.repository.insert(draft);
       return { character: draft, replayed: false };

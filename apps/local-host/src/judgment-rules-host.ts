@@ -1,3 +1,5 @@
+import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { preparePrompt } from "./agent-definitions/instructions.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
 import { typeSafeSource } from "./typesafe-connection.js";
@@ -7,6 +9,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { HOME_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
+  HOME_DOCK_INSTRUCTIONS,
   admitDeclaredRulesIn,
   completeDeclaredRuleTargetsIn,
   createFunctionsService,
@@ -80,7 +83,7 @@ function homeDockDefaultRule(manifests: readonly PluginManifest[]): ActionSceneD
     }
   }
   return { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY, name: "首页事项处理建议",
-    instructions: "Use the original event text and currently available actions to recommend completing or dismissing it. Leave execution to the person.",
+    instructions: HOME_DOCK_INSTRUCTIONS.body,
     subject_kinds: [...kinds], options: [...options.values()] };
 }
 
@@ -170,6 +173,13 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
     home: homeDirectory,
     credential, projectRule,
     provider: options.provider ?? createPrologueTypeSafeProvider(homeDirectory, {
+      resolveRule(record) {
+        const joined = isJoinedHomeDock(record);
+        const prompt = joined ? HOME_DOCK_INSTRUCTIONS : sceneRulePrompt(record.function_key, record.instructions);
+        // The declaration chooses a registered installation, never a fallback for a missing registration.
+        return preparePrompt(homeDirectory, { owner_id: joined ? HOME_DOCK_INSTRUCTIONS.owner_id : record.declared_by!,
+          prompt_id: prompt.prompt_id, declared: [prompt], caller: "judgment.evaluate", data: "" });
+      },
       resolveCredential: () => credential()?.trim() ?? null,
       configuration: () => options.credential ? "custom" : selected().configuration,
       endpoint: () => selected().endpoint,

@@ -425,6 +425,12 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 技能 `scripts/` 里的脚本今天不执行（[BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)）。
 - 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由统一权限服务按实际操作决定授权或确认。
 
+### 场景声明的判断规则
+
+`action_scenes[].default_rule` 已经声明了选项、条件和正文。宿主用 `sceneRulePrompt` 把指令登记为本插件的内部指令，键为 `judgment.` 加 `function_key`（下划线换为短横线）。请不要另放同名 `prompts/*.md`。例如 `choose_one` 对应 `judgment.choose-one`。给用户的选项名称放在 `recommendation_labels`，选项含义由 `options[].description` 提供。官方预置的指令和选项含义用英文，TypeSafe 仍按原有结构化协议求值，没有回复语言段。
+
+宿主在派发前核对已登记的来源和正文，发出后按本次调用登记使用。设置中另存的副本由用户维护，沿用判断规则自己的编辑与执行路径。导入外部角色时，角色的初始说明来自 `system:characters/import.initial-instructions`。保存后由该角色独立持有，外部规则和用户自行修改的说明保留原文。
+
 <a id="skill-frontmatter"></a>
 ### SKILL.md 文件头（127-2 与 70-10 的交接）
 

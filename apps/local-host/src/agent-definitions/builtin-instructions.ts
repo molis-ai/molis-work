@@ -1,3 +1,5 @@
+import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
+import { IMPORT_CHARACTER_INSTRUCTIONS } from "@molis-ai/molis-work-module-characters";
 import { ASSISTANT_ROUND_PROMPTS } from "../assistant/assistant-round-prompts.js";
 import { PROJECT_GUIDANCE } from "@molis-ai/molis-work-module-projects";
 import { DRAFT_RESULT } from "../draft-instructions.js";
@@ -14,11 +16,13 @@ import { TASKBOARD_PROMPT, COORDINATION_PROMPTS, SURFACE_PROMPTS, RUN_PROMPTS, W
 export const PLATFORM_PROMPTS: readonly OwnedPrompt[] = [
   ONBOARDING_NOTES, ONBOARDING_PROPOSAL, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY,
   ...CONTEXTUAL_RULES, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, SKILL_REVISE, SESSIONS_SUGGEST, AUTOMATION_FIT, COMPUTER_ACTION_RISK, ASSISTANT_WORK_TITLE, TEAM_AI_REPLY,
-  PROJECT_GUIDANCE, DRAFT_RESULT, TASKBOARD_PROMPT, ...ASSISTANT_ROUND_PROMPTS, ...COORDINATION_PROMPTS, ...SURFACE_PROMPTS, ...RUN_PROMPTS, ...WORK_POLICIES, REPLY_LANGUAGE, MATERIALS_NOTICE,
+  IMPORT_CHARACTER_INSTRUCTIONS, HOME_DOCK_INSTRUCTIONS, PROJECT_GUIDANCE, DRAFT_RESULT, TASKBOARD_PROMPT, ...ASSISTANT_ROUND_PROMPTS, ...COORDINATION_PROMPTS, ...SURFACE_PROMPTS, ...RUN_PROMPTS, ...WORK_POLICIES, REPLY_LANGUAGE, MATERIALS_NOTICE,
 ];
 
 /** The platform's own owners of instructions and Agents, by owner id: the Host's modules. */
 export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: string; title: string }>> = {
+  "system:judgment-rules": { module: "judgment-rules", title: "判断规则" },
+  "system:characters": { module: "characters", title: "角色" },
   "system:projects": { module: "projects", title: "项目长期说明" },
   "system:team-ai": { module: "team-ai", title: "团队 AI" },
   "system:onboarding": { module: "onboarding", title: "项目上手" },

@@ -1,3 +1,4 @@
+import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -125,7 +126,7 @@ const TYPESAFE_FACTORIES = new Set([
  * cannot see, each with where its questions come from. A new file that does is listed with its reason or the test fails.
  */
 const TYPESAFE_CALLERS: Readonly<Record<string, string>> = {
-  "apps/local-host/src/judgment-rules-host.ts": "判断规则的题面是用户自己写的规则正文（数据），不是固定文字",
+  "apps/local-host/src/judgment-rules-host.ts": "用户规则原文由本人维护，场景预置指令来自登记的所有者，由 TypeSafe 派发时记录",
 };
 
 function unwrapExpression(node: ts.Expression): ts.Expression {
@@ -208,6 +209,13 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
         const source = readFileSync(join(path, `${id}.md`), "utf8").trim();
         assert.ok(source, `${owner}/${id} is empty`);
         assert.equal(definitions.prompts.inForce(owner, id).body.trim(), source, `${owner}/${id}: shipped body differs from the registered one`);
+      }
+      for (const scene of manifest.action_scenes ?? []) {
+        const rule = scene.default_rule;
+        if (!rule) continue;
+        const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
+        assert.ok(!ids.includes(prompt_id), "a scene already declares its own instruction");
+        assert.equal(definitions.prompts.inForce(owner, prompt_id).body, rule.instructions);
       }
       const methods = [...(manifest.agent?.skills ?? []), ...(manifest.methods ?? [])];
       const bodies = [...(definition.agent_skills ?? []), ...(definition.methods ?? [])];

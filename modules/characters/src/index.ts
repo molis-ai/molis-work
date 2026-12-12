@@ -1,4 +1,4 @@
-export { CharactersService } from "./service.js";
+export { CharactersService, IMPORT_CHARACTER_INSTRUCTIONS } from "./service.js";
 export { CHARACTERS_STORE_BASELINE, createCharactersStore, type CharactersStore } from "./open.js";
 export { createCharactersActionHandlers } from "./action-handlers.js";
 export { bindCharactersActions, characterCallGuard, type CharacterCallGuard } from "./action-bindings.js";

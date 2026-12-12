@@ -2,7 +2,7 @@ import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { sceneRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
@@ -162,6 +162,9 @@ export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "p
 export function pluginAgentRegistration(definition: PluginDefinition, source: AgentDefinitionSource = pluginDefinitionSource(definition)): AgentDefinitionRegistration | null {
   const { plugin_uuid: owner, agent } = definition.manifest;
   const bodies = definition.methods ?? [], prompts = pluginPrompts(definition);
+  for (const { default_rule: rule } of definition.manifest.action_scenes ?? []) {
+    if (rule) prompts.push(sceneRulePrompt(rule.function_key, rule.instructions));
+  }
   if (!agent && !prompts.length && !bodies.length) return null;
   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);
   const registration: AgentDefinitionRegistration = { ...agentRegistration(owner, source, agent, prompts),

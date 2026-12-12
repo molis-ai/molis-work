@@ -1,7 +1,9 @@
+import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import { createTypeSafeProvider, TYPESAFE_SYSTEMONE_URL } from "@molis-ai/molis-work-module-judgment-rules";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 
 interface TypeSafeInferenceAuthority {
+  resolveRule: NonNullable<Parameters<typeof createTypeSafeProvider>[1]>;
   resolveCredential(): string | null | Promise<string | null>;
   /** Current selected connection identity/revision, without a plaintext secret. */
   configuration?(): unknown;
@@ -12,8 +14,8 @@ interface TypeSafeInferenceAuthority {
  * Native questions and probability outputs pass through unchanged; no prompt emulation. No platform clock (Decision 88 D8): the judgment
  * call waits until its caller's `signal` ends it, the connection changes or the runtime closes.
  */
-export function createPrologueTypeSafeProvider(homeDirectory: string | undefined, authority: TypeSafeInferenceAuthority, resolveInference = resolvePrologueInference) {
-  return createTypeSafeProvider(async ({ api_key, signal, ...request }) => {
+export function createPrologueTypeSafeProvider(homeDirectory: string, authority: TypeSafeInferenceAuthority, resolveInference = resolvePrologueInference) {
+  return createTypeSafeProvider(async ({ api_key, signal, ...request }, recordUse) => {
     const configuration = JSON.stringify(authority.configuration?.());
     const current = async () => {
       signal?.throwIfAborted();
@@ -27,8 +29,8 @@ export function createPrologueTypeSafeProvider(homeDirectory: string | undefined
     const credential_ref = "typesafe:inference";
     const result = await inference.evaluateTypeSafe({ ...request, endpoint: authority.endpoint?.() || TYPESAFE_SYSTEMONE_URL,
       credential_ref, resolveCredential: ref => ref === credential_ref ? current() : null,
-      signal });
+      signal, ...(recordUse ? { beforeDispatch: modelDispatch(async () => { await current(); }, recordUse) } : {}) });
     await current();
     return result;
-  });
+  }, authority.resolveRule);
 }

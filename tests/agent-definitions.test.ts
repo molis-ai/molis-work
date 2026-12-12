@@ -1,3 +1,11 @@
+import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
+import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
+import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
+import { inboxManifest, inboxNextScene } from "@molis-ai/molis-work-plugin-inbox";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { agentPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
@@ -550,4 +558,63 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
   definitions.register(structuredClone(registration));
   assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["置物架 · 总结文件"]);
   assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [`置物架 · ${SHELF_SHORTCUT_RECIPE.label}`]);
+});
+
+test("Declared TypeSafe rules use the registered owner in all three locales. Personal rules keep their text and have no platform charge", { timeout: 120_000 }, async t => {
+  const h = await installedPackageHost();
+  const asked: Array<{ key: string; instructions: string; criteria: Record<string, string> }> = [];
+  t.after(() => h.close());
+  let failAfterDispatch = false;
+  const inference = await resolvePrologueInference(h.home);
+  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
+    await input.resolveCredential(input.credential_ref);
+    await input.beforeDispatch?.();
+    await input.beforeDispatch?.();
+    const [key, question] = Object.entries(input.questions)[0]! as [string, { instructions: string; criteria: Record<string, string> }];
+    asked.push({ key, instructions: question.instructions, criteria: question.criteria });
+    if (failAfterDispatch) throw new Error("failed after dispatch");
+    const choice = Object.keys(question.criteria)[0]!;
+    return { answers: { [key]: { choice, probabilities: { [choice]: 1 }, confidence: 1 } } };
+  });
+  const resource = openFunctionsService(h.home, { credential: () => "test-credential" });
+  const { service } = resource;
+  try {
+    await h.client.discover(h.person);
+    const definitions = agentDefinitionsFor(h.home, builtinRegistrations);
+    const rule = inboxNextScene.default_rule!;
+    const owner = inboxManifest.plugin_uuid;
+    const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
+    const key = `${owner}/${prompt_id}`;
+    const homeKey = `${HOME_DOCK_INSTRUCTIONS.owner_id}/${HOME_DOCK_INSTRUCTIONS.prompt_id}`;
+    const registered = service.getByKey(rule.function_key)!;
+    assert.equal(registered.declared_by, owner);
+    assert.equal(definitions.prompts.inForce(owner, prompt_id).body, rule.instructions);
+    assert.deepEqual(definitions.prompts.uses(key), [], "opening the directory or reading the rule cannot be billed");
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(service.preview(registered.id, "not sent", aborted.signal), { name: "AbortError" });
+    assert.equal(asked.length, 0);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      await runWithLocale(locale, () => service.preview(registered.id, "状态 · 状態 · state"));
+      assert.deepEqual(asked.at(-1), { key: rule.function_key, instructions: rule.instructions,
+        criteria: Object.fromEntries(rule.options.map(option => [option.key, option.description])) });
+    }
+    assert.equal(definitions.prompts.uses(key).length, 3);
+    const joined = service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!;
+    await service.preview(joined.id, "an item in this project");
+    assert.equal(asked.at(-1)?.instructions, HOME_DOCK_INSTRUCTIONS.body);
+    assert.equal(definitions.prompts.uses(homeKey).length, 1);
+    const own = service.create({ primitive: "choice" });
+    const text = "私の条件です。\n保持这条、带占位符 {{mine}}";
+    service.update(own.id, { instructions: text, criteria: rule.options.map(item => ({ ...item })) });
+    await service.preview(own.id, "original input");
+    assert.equal(asked.at(-1)?.instructions, text);
+    assert.equal(definitions.prompts.uses(key).length, 3, "a personal copy carries no publisher attribution");
+    failAfterDispatch = true;
+    await assert.rejects(service.preview(registered.id, "never store this material in prompt usage"));
+    const uses = definitions.prompts.uses(key);
+    assert.equal(uses.length, 4);
+    assert.equal(new Set(uses.map(use => use.call_id)).size, 4);
+    assert.ok(!JSON.stringify(uses).includes("never store this material"));
+  } finally { resource.close(); }
 });

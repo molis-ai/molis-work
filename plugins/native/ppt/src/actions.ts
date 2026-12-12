@@ -63,7 +63,7 @@ export const pptActions = {
     "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes and colors. Images and charts are excluded.", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
   outline: define<{ presentation: PptRecord; slide_count: number }>()("outline", "按文字生成大纲",
-    "Make slides locally from either text or a document the caller can read by page_id. A top-level Markdown heading names the deck, second-level headings start slides, lists become bullets and quotes become speaker notes. Without headings, group six points per slide. Append by default. A requested replacement appends instead if the deck changed since read_version.", "local_write",
+    "Make slides locally from either text or a document the caller can read by page_id. A leading # heading supplies a title only for an untitled deck. Other #, ## and ### headings start slides. Lists become bullets and quotes become speaker notes. Without headings, group six points per slide. Append by default. A requested replacement appends instead if the deck changed since read_version.", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
   outlineAi: define<{ presentation: PptRecord; slide_count: number }>()("outline_ai", "AI 整理成大纲",
     "Send either pasted text or one document the caller can read by page_id to the configured text model. Append the new slides unless replacement was requested and the deck is still current. Pass read_version to protect concurrent edits. An invalid outline returns the full reply and leaves the deck unchanged.", "local_write",

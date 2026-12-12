@@ -170,7 +170,7 @@
     "ppt.cap.outline-ai.title": "Organize outline with AI",
     "ppt.cap.outline-pages.description": "Read a page of documents you can use for an outline. An unavailable document provider or missing access returns a reason. Set page_size to choose the page length and pass next_cursor as cursor to continue.",
     "ppt.cap.outline-pages.title": "List documents for outline",
-    "ppt.cap.outline.description": "Make slides locally from text or a document you can read. Headings name the deck and split slides. Lists become bullets and quotes become speaker notes. With no headings, each slide gets up to six points. If the deck changed after you opened it, new slides are appended even when you chose to replace.",
+    "ppt.cap.outline.description": "Make slides locally from text or a document you can read. A leading # heading names an untitled deck. Other #, ## and ### headings start slides. Lists become bullets and quotes become speaker notes. With no headings, each slide gets up to six points. If the deck changed after you opened it, new slides are appended even when you chose to replace.",
     "ppt.cap.outline.title": "Build slides from text",
     "ppt.cap.placement-export.title": "Read a presentation to carry",
     "ppt.cap.placement-export.description": "Reads one presentation so it can be carried to another place (the personal space or a project).",

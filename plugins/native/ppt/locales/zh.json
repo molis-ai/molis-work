@@ -152,7 +152,7 @@
     "ppt.cap.outline-ai.title": "AI 整理成大纲",
     "ppt.cap.outline-pages.description": "按当前权限分页读取可生成大纲的文档。没有可用文档站或无权读取时会附上原因。可用 page_size 指定条数，将 next_cursor 作为下一次的 cursor。",
     "ppt.cap.outline-pages.title": "查看可用作大纲的文档",
-    "ppt.cap.outline.description": "在本机把文字或有权读取的文档整理成幻灯片。一级标题给演示稿命名，二级标题分页，列表变成要点，引用变成讲者备注。没有标题时每 6 条要点一页。选择替换时，若演示稿在读取后有改动，会改为追加。",
+    "ppt.cap.outline.description": "在本机把文字或有权读取的文档整理成幻灯片。开头的一级标题只给未命名的演示稿取名。其余一至三级标题另起一页，列表变成要点，引用变成讲者备注。没有标题时每 6 条要点一页。选择替换时，若演示稿在读取后有改动，会改为追加。",
     "ppt.cap.outline.title": "按文字生成大纲",
     "ppt.cap.placement-export.title": "读出要搬的演示稿",
     "ppt.cap.placement-export.description": "读出一份演示稿，好带到另一个位置（个人空间或项目）。",

@@ -263,6 +263,11 @@ test("PPT outline: only a deck the store left unnamed takes the outline's title,
   // A title the person typed, even one that reads like the default, is theirs.
   const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: "無題のプレゼンテーション" });
   assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, lookalike.title);
+  const { presentation: replaced } = await f.bound.invoke(actions.outline, {
+    id: lookalike.id, text: "# 別の題名\n## 一頁目\n# 二頁目\n### 三頁目", replace: true,
+  });
+  assert.equal(replaced.title, lookalike.title);
+  assert.deepEqual(replaced.slides.map(slide => slide.title), ["一頁目", "二頁目", "三頁目"]);
   // Clearing the title makes a deck unnamed again.
   const cleared = await f.bound.invoke(actions.update, { id: lookalike.id, title: "  " });
   assert.equal(cleared.presentation.title, "");

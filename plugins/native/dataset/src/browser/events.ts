@@ -15,7 +15,7 @@ export function installEvents(page: DatasetPage): void {
     try {
       const { dataset } = await page.request<{ dataset: Dataset }>("GET", `${page.api}/${encodeURIComponent(selected.id)}`, undefined, signal);
       if (!clean()) return;
-      if (s.read?.version !== dataset.version || s.read.artifact_version !== dataset.artifact_version) {
+      if (s.read?.version !== dataset.version) {
         s.read = dataset;
         page.remember(dataset, false);
         redrawKeepingFocus(page, dataset);

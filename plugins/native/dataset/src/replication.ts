@@ -1,31 +1,41 @@
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
-import { syncError } from './sync-errors.js';
+import { DATASET_PLUGIN_ID } from "./contract.js";
+import { syncError } from "./sync-errors.js";
 import type { SyncAggregateDefinition, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 
 export const datasetAggregates:readonly SyncAggregateDefinition[]=[{
-  kind:'dataset',copy:{kind:'2c190cf4-acdf-4090-b805-ddfbc6327da3:dataset',references(value,projectId){const ids=new Set<string>();if(value.record.artifact_id)ids.add(String(value.record.artifact_id));for(const saved of value.children.dataset_versions!){const snapshot=JSON.parse(String(saved.snapshot_json));if(snapshot.artifact_id)ids.add(snapshot.artifact_id);}return [...ids].map(id=>({kind:'system.artifacts:artifact',id,projectId}));},rebase(value,identity){if(value.record.artifact_id)value.record.artifact_id=identity.id('system.artifacts:artifact',String(value.record.artifact_id));for(const saved of value.children.dataset_versions!){const snapshot=JSON.parse(String(saved.snapshot_json));snapshot.id=value.record.id;snapshot.project_id=identity.targetProjectId;if(snapshot.artifact_id)snapshot.artifact_id=identity.id('system.artifacts:artifact',snapshot.artifact_id);saved.snapshot_json=JSON.stringify(snapshot);}}},table:'datasets',columns:['id','title','description','status','columns_json','rows_json','created_at','updated_at','artifact_id','artifact_version'],
-  children:[{table:'dataset_versions',parent:'dataset_id',columns:['id','dataset_id','note','snapshot_json','created_at'],orderBy:'created_at,id'}],versionColumn:'version',busyColumn:'publication_pending_json',
+  kind: "dataset",
+  copy: {
+    kind: `${DATASET_PLUGIN_ID}:dataset`,
+    rebase(value, identity) {
+      for (const saved of value.children.dataset_versions!) {
+        const snapshot = JSON.parse(String(saved.snapshot_json));
+        snapshot.id = value.record.id;
+        snapshot.project_id = identity.targetProjectId;
+        saved.snapshot_json = JSON.stringify(snapshot);
+      }
+    },
+  },
+  table: "datasets",
+  columns: ["id", "title", "description", "status", "columns_json", "rows_json", "created_at", "updated_at"],
+  children: [{ table: "dataset_versions", parent: "dataset_id", columns: ["id", "dataset_id", "note", "snapshot_json", "created_at"], orderBy: "created_at,id" }],
+  versionColumn: "version",
   validate({record:r,children}){
     base(r);table(JSON.parse(String(r.columns_json)),JSON.parse(String(r.rows_json)));
     for(const v of children.dataset_versions!){
       check(typeof v.note==='string'&&typeof v.created_at==='string'&&Number.isFinite(Date.parse(v.created_at))&&typeof v.snapshot_json==='string');
       const s=JSON.parse(v.snapshot_json);check(s&&typeof s==='object'&&!Array.isArray(s));
-      check(Object.keys(s).filter(k=>k!=='publication_pending').sort().join(',')==='artifact_id,artifact_version,columns,created_at,description,id,project_id,rows,status,title,updated_at,version');
-      // A historical snapshot can describe a pending publication. It is not an executable intent;
-      // rollback consumes only its content fields and must preserve the historical description.
-      if(s.publication_pending!==undefined){const p=s.publication_pending;check(p&&Object.keys(p).sort().join(',')==='source_version,version'&&Number.isSafeInteger(p.version)&&p.version>0&&Number.isSafeInteger(p.source_version)&&p.source_version>0);}
+      check(Object.keys(s).sort().join(",") === "columns,created_at,description,id,project_id,rows,status,title,updated_at,version");
       check(s.id===r.id&&typeof s.project_id==='string'&&Number.isSafeInteger(s.version)&&s.version>0);base(s);table(s.columns,s.rows);
     }
   },
-  dependencies({record:r},context,projectId){if(r.artifact_id&&!context.hasArtifact(projectId,String(r.artifact_id),Number(r.artifact_version)))throw syncError("dependencies",'dataset.error.sync_artifact_pending');},
 }];
 function base(r:SyncPortableRow){
-  for(const k of ['id','title','description','artifact_id'])check(typeof r[k]==='string');
+  for(const k of ['id','title','description'])check(typeof r[k]==='string');
   check(String(r.id).trim().length>0&&['draft','ready'].includes(String(r.status)));
   for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
-  check(Number.isSafeInteger(r.artifact_version)&&Number(r.artifact_version)>=0&&Boolean(r.artifact_id)===(Number(r.artifact_version)>0));
 }
 function table(columns:unknown,rows:unknown){
   check(Array.isArray(columns)&&Array.isArray(rows));const ids=new Set<string>(),rowIds=new Set<string>();

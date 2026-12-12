@@ -46,14 +46,15 @@ test("RAC-2341 resolved registrations cannot take the platform key or replace it
   assert.deepEqual(host.list(), before);
 });
 
-test("a published form, presentation or dataset carries its version UUID alongside the display fields", () => {
+test("a published form, presentation or dataset requires a valid version UUID", () => {
   const display = { artifact_id: "example", version: 1 };
   for (const { promote } of [formActions, pptActions, datasetActions]) {
     const { artifact } = promote.action.output_schema!.properties as Record<string, Record<string, unknown>>;
     const valid = compileActionSchema(artifact!);
-    assert.equal(valid({ ...display, version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
+    const fields = promote === datasetActions.promote ? {} : display;
+    assert.equal(valid({ ...fields, version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
     assert.equal(valid(display), false, promote.capability_id);
-    assert.equal(valid({ ...display, version_uuid: "example" }), false, promote.capability_id);
+    assert.equal(valid({ ...fields, version_uuid: "example" }), false, promote.capability_id);
   }
 });
 

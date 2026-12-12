@@ -1,4 +1,6 @@
-import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields } from "./pagination.js";
 import { randomUUID } from "node:crypto";
@@ -6,12 +8,10 @@ import { workflowStartPage, objectSchema as object, arraySchema as array, create
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
-import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent, type DatasetColumn, type DatasetRow } from "./contract.js";
-import type { promoteDataset } from "./promote.js";
-import { toCsv, type DatasetStores } from "./store.js";
+import { bindActionHandler as bind, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent } from "./contract.js";
+import { fixedDatasetContent, fixedDatasetCsv, readFixedDataset, toCsv, type DatasetStores } from "./store.js";
 import { createDatasetSearchHandlers, datasetSearchActions } from "./search.js";
-import { datasetArtifactPreview, datasetArtifactPreviewHandler } from "./artifact-preview.js";
 import { datasetDisplayTitle } from "./display-title.js";
 import { datasetErrors } from "./error.js";
 
@@ -20,11 +20,11 @@ const stampFields = { added_at_version: { type: "integer", minimum: 0 }, changed
 const columnFields = { id: text, name: text, type: { enum: ["text", "number", "date"] }, order: { type: "integer" } };
 const rowFields = { id: text, cells: { type: "object", additionalProperties: text } };
 const column = object({ ...columnFields, ...stampFields }, Object.keys(columnFields)), row = object({ ...rowFields, ...stampFields }, Object.keys(rowFields));
-const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "ready"] }, columns: array(column), rows: array(row), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
-const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
+const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "ready"] }, columns: array(column), rows: array(row), created_at: text, updated_at: text, version };
+const record = object(recordFields);
 const { columns: _columns, rows: _rows, ...summaryFields } = recordFields;
-const counted = { ...summaryFields, column_count: { type: "integer", minimum: 0 }, row_count: { type: "integer", minimum: 0 } };
-const summary = object({ ...counted, publication_pending: object({ version, source_version: version }) }, Object.keys(counted));
+const summary = object({ ...summaryFields, column_count: { type: "integer", minimum: 0 }, row_count: { type: "integer", minimum: 0 },
+  fixed_ordinal: { type: "integer", minimum: 0 } });
 const snapshot = object({ id, dataset_id: id, note: text, snapshot: record, created_at: text });
 const changed = object({ dataset: record });
 const identity = { id };
@@ -47,7 +47,7 @@ const artifactPin = defineArtifactPinAction("dataset.artifacts.pin", "dataset", 
 
 export const datasetActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
-  artifactPreview: datasetArtifactPreview,
+  artifactPreview: defineArtifactPreviewAction("dataset.artifacts.preview", "数据表", read),
   /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
   artifactPin: { ...artifactPin, action: { ...artifactPin.action, invalidates: tableTopics, scheduling: "concurrent" as const } },
   /** Whether a pinned version still matches the dataset object it came from (A4b, 「原文已改」); compares content, not revisions. */
@@ -55,18 +55,20 @@ export const datasetActions = {
   /** 「从这一版继续」 (A4b): a new 数据表 with the content of a pinned version; the version itself is unchanged. */
   artifactContinue: tableChange(defineArtifactContinueAction("dataset.artifacts.continue", "数据表", write, { item_kind: "dataset", artifact_types: [{ artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION }] })),
   list: define<PageRequest, Page<DatasetSummary> & { ai_available: boolean; ai_unavailable_reason: string | null }>("list", "数据表列表", "读取当前项目数据表的摘要（标题、说明、列数与行数、版本与固定状态）及当前 AI 加列可用性；表的列与行用「读取数据表」逐张读", "query", object(pageFields, []), object({ items: array(summary), next_cursor: pageFields.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
-  get: define<{ id: string }, { dataset: DatasetRecord }>("get", "读取数据表", "读取当前项目表格的完整列、行、版本及发布状态", "query", object({ id }), changed),
+  get: define<{ id: string }, { dataset: DatasetRecord }>("get", "读取数据表", "读取当前项目表格的完整列、行和编辑版本", "query", object({ id }), changed),
   create: define<{ title?: string }, { dataset: DatasetRecord }>("create", "新建数据表", "在当前项目新建一张草稿数据表（可带标题）并返回它；只创建草稿，不会固定成成果版本。填内容用「修改数据表」", "local_write", object({ title: text }, []), changed),
   update: define<Edit, { dataset: DatasetRecord }>("update", "修改数据表", "替换指定字段或整张表的列与行。先读后改时带上读到的版本（read_version）、改过的列与行（edited）和改过的格子（edited_cells）：别处在那之后加的列与行、改的格子会留下，同一格两边都改了以这次为准；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), edited_cells: array(object({ row_id: id, column_id: id })), title: text, description: text, columns: array(object({ ...columnFields, ...stampFields }, [])), rows: array(object({ ...rowFields, ...stampFields }, [])) }, ["id"]), changed),
-  delete: define<Identity, { ok: true }>("delete", "删除数据表", "删除表及全部本机版本；未完成的发布需先恢复", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  delete: define<Identity, { ok: true }>("delete", "删除数据表", "删除表和回滚快照，已固定的版本仍保留", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   generate: define<Identity & { prompt: string }, { dataset: DatasetRecord }>("columns.add", "按列名加列", "本地追加文本列，以输入作为列名；不调用模型", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   generateAi: define<Identity & { prompt: string }, { dataset: DatasetRecord }>("columns.ai", "AI 拟列名并加列", "根据明确提示拟定一个列名并追加文本列；调用当前文字模型，失败时不写入；表在生成期间被改动时，仍按最新表加入这一列", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
   import: define<Identity & { csv: string }, { dataset: DatasetRecord }>("import", "导入 CSV", "以 CSV 表头和数据替换当前列与行", "local_write", object({ ...identity, csv: text }, ["id", "csv"]), changed),
   export: define<{ id: string }, { dataset: DatasetRecord; csv: string }>("export", "导出 CSV", "导出完整当前表和正确转义的 CSV 文本", "query", object({ id }), object({ dataset: record, csv: text })),
   versions: define<Identity & PageRequest, Page<DatasetVersionRecord>>("versions", "版本列表", "读取当前表的本机快照；保留稳定版本 ID", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })),
   snapshot: define<Identity & { note?: string }, { version: DatasetVersionRecord }>("snapshot", "保存版本", "把当前表保存为可回滚的本机快照", "local_write", object({ ...identity, note: text }, ["id"]), object({ version: snapshot })),
-  rollback: define<Identity & { version_id: string }, { dataset: DatasetRecord }>("rollback", "回滚版本", "从当前表的指定快照恢复内容；保留发布引用与其他快照", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), changed),
-  promote: define<Identity, { dataset: DatasetRecord; artifact: { artifact_id: string; version: number; version_uuid: string }; recovered: boolean }>("promote", "发布数据表", "把当前表内容固定为成果，本机快照不进入发布内容", "local_write", object(identity, ["id"]), object({ dataset: record, artifact: object({ artifact_id: id, version, ...ARTIFACT_REFERENCE_SCHEMA.properties }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
+  rollback: define<Identity & { version_id: string }, { dataset: DatasetRecord }>("rollback", "回滚版本", "从当前表的指定快照恢复内容；保留固定版本与其他快照", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), changed),
+  promote: define<Identity, { dataset: DatasetRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>("promote",
+    "发布数据表", "把当前表内容固定为成果，内容没变时返回最新的那一版", "local_write", object(identity),
+    object({ dataset: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   searchEntries: datasetSearchActions.entries,
   subject: datasetSearchActions.subject,
   files: datasetSearchActions.files,
@@ -88,25 +90,35 @@ export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
   /** The Host's text model, asked for one structured answer; absent when this Home has no model service. */
   complete?(prompt: InstructedPrompt, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
-  promote?(id: string, caller: ActionExecutionContext): ReturnType<typeof promoteDataset>;
+  fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
-  const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
-  const { read, write } = ports;
-  const promote = (id: string, caller: ActionExecutionContext) => {
-    project(caller);
-    if (!ports.promote) throw datasetErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id, caller);
+  const { read, write, fixed } = ports;
+  const kept = fixed && ((uuid: string) => fixed.readJson(uuid));
+  const promote = async (id: string, caller: ActionExecutionContext) => {
+    if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
+    if (!fixed) throw datasetErrors.unavailable("当前环境不能发出成果");
+    await caller.beforeEffect();
+    const dataset = read(store => store.get(id));
+    const { version, created } = await fixed.fix({ object_kind: "dataset", object_id: id, source_revision: String(dataset.version),
+      artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION,
+      title: datasetDisplayTitle(dataset), content: { json: fixedDatasetContent(dataset) } });
+    return { dataset, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
   };
-  const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
+  const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [
-    datasetArtifactPreviewHandler,
+    bindArtifactPreview(datasetActions.artifactPreview, DATASET_ARTIFACT_TYPE_ID, (artifact, content) => ({
+      title: `${artifact.title}.csv`, media_type: "text/csv", text: fixedDatasetCsv(readFixedDataset(content)),
+    }), kept),
     bind(datasetActions.list, (input, caller) => read(store => {
       const ai = ports.modelAvailability();
       const generate = datasetActions.generateAi;
       const permitted = generate.action.permissions.every(permission => caller.permissions.includes(permission))
         && (!caller.allowed_actions || caller.allowed_actions.some(reference => reference.capability_id === generate.capability_id));
-      return { ...store.listPage(input), ai_available: ai.available && permitted,
+      const page = store.listPage(input);
+      const versions = fixed?.latest("dataset", page.items.map(item => item.id));
+      const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
+      return { ...page, items, ai_available: ai.available && permitted,
         ai_unavailable_reason: !permitted ? "当前调用方未获 AI 加列权限" : !ai.available ? ai.reason : null };
     })),
     bind(datasetActions.get, (input) => read(store => ({ dataset: store.get(input.id) }))),
@@ -134,18 +146,22 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bind(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note) }))),
     bind(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id) }))),
     bind(datasetActions.promote, (input, caller) => promote(input.id, caller), { availability: publishable }),
-    bind(datasetActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact: { version_uuid: artifact.version_uuid }, recovered }; }, { availability: publishable }),
-    bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, caller) => write(caller, store => {
-      const payload = (artifact.payload ?? {}) as Record<string, unknown>;
-      const created = store.create({ title: typeof payload.title === "string" ? payload.title : artifact.title });
-      // A version the editor cannot take leaves no empty 数据表 behind.
-      try { store.update(created.id, Object.fromEntries(["description", "columns", "rows"].filter(field => payload[field] !== undefined).map(field => [field, payload[field]]))); }
-      catch (error) { store.delete(created.id); throw error; }
-      return { surface: DATASET_PROJECT_PLUGIN_ID, id: created.id, title: created.title };
-    })),
-    // A table moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
-    bindArtifactCompare(datasetActions.artifactCompare, DATASET_ARTIFACT_TYPE_ID, id => objectOrMissing(() => read(store => store.get(id))),
-      (payload, object) => sameArtifactFields(pinnedDatasetContent(payload), datasetContent(object as DatasetRecord), ["title", "description", "columns", "rows"])),
+    bind(datasetActions.artifactPin, async (input, caller) => {
+      const { artifact, recovered } = await promote(input.subject_id, caller);
+      return { artifact, recovered };
+    }, { availability: publishable }),
+    bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
+      if (artifact.content_kind !== "reference" || artifact.content_ref !== artifact.version_uuid || !isAssetUuid(artifact.version_uuid))
+        throw datasetErrors.invalid("需要数据表的固定版本");
+      const content = readFixedDataset(value);
+      return write(caller, store => {
+        const copy = store.saveFixed(content, artifact.version_uuid, requestId);
+        return { surface: DATASET_PROJECT_PLUGIN_ID, id: copy.id, title: copy.title };
+      });
+    }, kept),
+    bindArtifactCompare(datasetActions.artifactCompare, DATASET_ARTIFACT_TYPE_ID,
+      id => objectOrMissing(() => read(store => fixedDatasetContent(store.get(id)))),
+      (content, current) => sameArtifactFields(content, current, ["title", "description", "columns", "rows"]), undefined, kept),
     ...createDatasetSearchHandlers(read),
     bind(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bind(datasetActions.placementPut, (input, caller) => {
@@ -173,14 +189,4 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
     }),
     create: ({ title }, caller) => write(caller, store => { const dataset = store.create({ title }); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
   });
-}
-
-/**
- * A pinned version as this plugin's compare reads it (kept inside the plugin: no other package uses it): the store's merge stamps are bookkeeping, not content, so they are left out of
- * the version too (a version holds whatever its writer put there); anything else in it is compared as it is.
- */
-function pinnedDatasetContent(payload: unknown): unknown {
-  const table = payload && typeof payload === "object" ? payload as { columns?: unknown; rows?: unknown } : undefined;
-  const items = (value: unknown) => Array.isArray(value) && value.every(item => item && typeof item === "object");
-  return table && items(table.columns) && items(table.rows) ? datasetContent(table as { columns: DatasetColumn[]; rows: DatasetRow[] }) : payload;
 }

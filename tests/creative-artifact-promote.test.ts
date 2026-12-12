@@ -57,11 +57,14 @@ test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑�
   const { dataset } = await actions.invoke(datasetActions.create, { title: "分数" });
   await actions.invoke(datasetActions.update, { id: dataset.id, columns: [{ id: "c1", name: "姓名", type: "text", order: 1 }], rows: [] });
   assert.equal((await actions.invoke(datasetActions.snapshot, { id: dataset.id, note: "编辑历史" })).version.note, "编辑历史");
-  assert.equal((await actions.invoke(datasetActions.promote, { id: dataset.id })).dataset.artifact_version, 1);
+  const pinnedTable = await actions.invoke(datasetActions.promote, { id: dataset.id });
+  assert.equal(pinnedTable.ordinal, 1);
   const fixedTable = await actions.invoke(datasetActions.artifactPin, { subject_id: dataset.id });
+  assert.deepEqual(fixedTable, { artifact: pinnedTable.artifact, recovered: true });
   const table = await read(fixedTable.artifact);
-  assert.equal(table?.version, 2);
-  assert.equal((table?.payload as unknown as { columns: readonly unknown[] }).columns.length, 1);
+  assert.deepEqual([table?.version, table?.content_kind, table?.content_ref, table?.payload], [1, "reference", fixedTable.artifact.version_uuid, null]);
+  assert.equal((await actions.invoke(datasetActions.artifactPreview, { artifact: table! })).data, "姓名");
+  assert.deepEqual(await actions.invoke(datasetActions.artifactCompare, { artifact: table! }), { state: "same" });
 
   const { presentation } = await actions.invoke(pptActions.create, { title: "发布会" });
   assert.equal((await actions.invoke(pptActions.promote, { id: presentation.id })).artifact.version, 1);

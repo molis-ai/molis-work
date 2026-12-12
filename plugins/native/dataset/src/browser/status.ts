@@ -30,8 +30,6 @@ export function installStatus(page: DatasetPage): void {
     el.statusEl.className = "mw-status mw-status--" + (s.saveError ? "blocked" : ready ? "done" : "quiet");
     el.statusEl.dataset.mwState = stateOf();
     el.statusEl.textContent = wordOf();
-    el.pendingNote.hidden = !record.publication_pending;
-    el.pendingNote.textContent = record.publication_pending ? uiText.text("dataset.fixed.pending-note") : "";
   };
 
   // Keep confirmation dialogs usable while preventing competing editor commands.

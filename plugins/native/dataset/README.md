@@ -2,9 +2,7 @@
 
 表目录与快照历史接受 `cursor` 和 `page_size`，返回 `items` 与 `next_cursor`。目录响应手动刷新与本插件的写入通知。快照只影响本表目录，表内容的变动也通知搜索。刷新保留正在编辑的单元格。
 
-个人空间同步：`replica(context)` 同步表结构、单元格、保存版本与固定成果引用。以一份表及其历史为冲突单元；目标设备编辑版本独立递增，不采用源设备 CAS。待恢复发布不会被覆盖；超出当前 512 KiB 聚合上限会报错并保留原数据。当前仅显式启用的本机联调。回归：`tests/plugin-aggregate-replication.test.ts`。
-
-本机表格：改列改行、粘贴与导出 CSV、保存快照及回滚、发布 Artifact。业务数据在每个分区自己的 `libraries/<plugin_uuid>.db`（由宿主的按分区装配（`apps/local-host/src/partition-plugin-host.ts`）在每个启用它的分区（个人空间与项目）各起一个实例），保留原表、快照和 Artifact 身份。
+每个分区有自己的 `libraries/<plugin_uuid>.db`。表结构、单元格和回滚快照作为一组同步，目标设备独立维护编辑版本。项目复制时，快照里的表编号和分区跟着新表调整。表单来源绑定和操作回执留在本机。
 
 包名：`@molis-ai/molis-work-plugin-dataset`。
 
@@ -12,17 +10,23 @@
 
 “按列名加列”是本地操作，不调用模型。“AI 拟列名加列”明确调用当前文字模型，只拟一个列名，不发送表内数据，额外要求 `model:invoke`。无可用模型时保留本地操作；模型失败或取消时不追加列；等待期间表被改动时，列名照样加到最新的表上（付费结果不丢）。
 
-整表保存（`dataset.update`）仍携带读取版本：工作台串行保存并提交已读取版本，冲突保留本地输入，阻止继续发布或切表，用户可复制内容后明确重新读取（「保存时合并没见过的新增」落地后改掉）。其余命令落在表此刻的内容上，不带读到的版本号（多设备同时写的冲突归同步 C-12）。CSV 支持带逗号、转义引号、多行文本的字段；编辑多行单元格不会丢掉换行。文件导入从确认到提交占用编辑器，使用保存后的目标；期间不能切表，表被移走后未提交的读取作废，迟到结果不再打开编辑器。读取失败保留输入，可继续编辑或重新选择同一文件。
+整表保存（`dataset.update`）携带读取版本和本次改动的列、行与单元格。工作台串行保存，保留同时写入的新行、新列和其他格子的改动，同一格以本次填写的值为准。保存失败时保留本地输入，阻止发布或切表，用户可复制内容后重新读取。其余命令落在表此刻的内容上，不带读到的版本号（多设备同时写的冲突归同步 C-12）。CSV 支持带逗号、转义引号、多行文本的字段；编辑多行单元格不会丢掉换行。文件导入从确认到提交占用编辑器，使用保存后的目标；期间不能切表，表被移走后未提交的读取作废，迟到结果不再打开编辑器。读取失败保留输入，可继续编辑或重新选择同一文件。
 
 标题、列名、说明、快照备注、列数和行数都不设上限，不截断。一次请求只受 Manifest 路由的 `max_body_bytes` 约束（新建、保存整张表与 CSV 导入共用 8 MB，其余动作 1 MB；上限只在 `src/contract.ts` 写一份，Manifest 与页面都读它）。保存时每行、每格都带 id（每行多约 55 字节、每格多约 11 字节），落库后的表是 CSV 的约 1.2 倍（长格）到 5 倍（几个字的短格），所以不到 8 MB、短格多时 2～3 MB 的 CSV 导入后也可能存不回去：导入按落库后的保存请求体积对照同一个上限判断，存不下的当场拒绝（`dataset.too_large`），表保持原样；保存超限时 Host 整份拒绝（`actions.input_too_large`）。两种情况界面都说「这张表太大，现在存不下」并建议拆成几张表再导入，不会只存一部分。分块上传等平台的二进制原语。
 
-固定成果在同一事务中保存当前表内容并更新表的固定引用。固定下来的版本归本机的人，固定它的行为者记在 `created_by`。失败后可编辑草稿，再固定最新内容。数据表移走又移回后，下一次固定接着项目成果库里已有的最高版号。表和本机快照在同一事务删除。
+## 固定版本与发布
+
+`dataset.promote` 和 `dataset.artifacts.pin` 读取当前表，通过 `services.fixedVersions.fix` 保存。两者都返回 `artifact.version_uuid`，内容未变时沿用最新未撤回版本。`promote` 另给显示用的 `ordinal`。固定不改变原表的编辑版本和更新时间。目录从 `fixedVersions.latest` 读取 `fixed_ordinal`，成果库只登记引用。固定版本由平台的「成果及固定版本」单独同步，随原表移动。删除表和回滚快照后仍能打开已保留的固定版本。
+
+`push.kinds` 声明 `dataset`。固定内容含标题、说明和按顺序排列的 `{ columns, rows }`。列保存名称与类型，每行按列顺序保存原始字符串，重名列可以区分。表和行列的编号、编辑标记、回滚快照与来源绑定都不发布。读写边界分别是 `store.ts` 的 `fixedDatasetContent` 和 `saveFixed`。
+
+预览、比较、另存通过 `fixedVersions.readJson` 按 UUID 读取。预览返回 CSV，比较只看表的内容。另存为项目自己的表时，按位置生成表内短列号，行由新表重新编号。这样每格重复携带的列号不会把保存请求撑大。新表和请求回执在一次事务内写入。重试同一请求会返回已建的表，保留后续编辑。相同请求改用另一版会被拒绝。放置服务记录来源并管理跨分区授权与撤回。
 
 开发合同见 [Plugin 开发](../../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。对应验证为 `tests/dataset-actions.test.ts` 和 `tests/dataset-mcp.test.ts`。这项迁移不代表全系统工作流、客户端授权或其他插件已完成迁移。
 
 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/dataset-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂），`src/client.ts` 只读这份包；请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
 
-界面文字用 `dataset.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。
+界面文字用 `dataset.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
 
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
@@ -36,12 +40,8 @@
 - 不变量：
   - 数据按分区分库：一个实例只打开它所在分区的库，表里不再有 `project_id` 列。
   - 冲突保留本地输入，并阻止发布或切表。
-  - 固定事务在更新根行、登记成果及最终提交时复查原调用授权（S-18）。提交前取消、撤权或提供方变化会回滚表引用、成果、事件及复制记录（`tests/creative-promote-authority.test.ts tests/plugin-client-bundles.test.ts tests/creative-tools-plugins.test.ts`）。
+  - 固定和另存都由平台在写入前复核原调用权限。取消、撤权或提供方变化会阻止提交。见 `tests/creative-promote-authority.test.ts` 和 `tests/dataset-fixed-versions.test.ts`。
   - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了数据表与保存的版本，连同创建回执；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/dataset-actions.test.ts tests/dataset-mcp.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/dataset-actions.test.ts tests/dataset-fixed-versions.test.ts tests/dataset-mcp.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts`
 - Owner 列名与跨 Form 转表改动加跑：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
-
-公开 `openDatasetStore(home).copy(context)` 兑现完整保存图的 owner 复制端口，与 `replica()` 的个人同步准入分开。方向、账号/项目范围和最终授权由可信调用上下文固定；源本地读取不记录同步变化，目标新标识稳定重试，不覆盖已编辑副本。跨 owner 只声明具体依赖，只有已选择图中的内部引用由 owner 重映射；不执行源任务或沿正文猜 ID。整项目多选编排尚未完成。
-
-同一集合目录也提供 `openDatasetCopyOwner`：源读取使用现有库的只读连接，缺文件返回未发现且不创建；错版、错误空间和链接拒绝。目标只向当前个人空间导入；关闭接口后旧句柄拒绝。项目复制预览不得用会初始化库的普通写连接代替它。

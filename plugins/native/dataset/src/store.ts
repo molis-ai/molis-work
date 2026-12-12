@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { allPages, cursorParts, pageOf, pageSize } from "./pagination.js";
-import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   DatasetColumn,
@@ -29,9 +29,6 @@ type DatasetRowDb = {
   created_at: string;
   updated_at: string;
   version: number;
-  artifact_id?: string;
-  artifact_version?: number;
-  publication_pending_json?: string | null;
 };
 
 const COLUMN_TYPES: readonly DatasetColumnType[] = ["text", "number", "date"];
@@ -72,7 +69,7 @@ export class DatasetStore {
     const after = page.cursor == null ? null : cursorParts(page.cursor, 3);
     const size = pageSize(page);
     const rows = this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
-      created_at, updated_at, version, artifact_id, artifact_version, publication_pending_json,
+      created_at, updated_at, version,
       json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
       FROM datasets ${after ? "WHERE datetime(updated_at) < datetime(?) OR (datetime(updated_at) = datetime(?) AND (title COLLATE NOCASE, id) > (?, ?))" : ""}
       ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE, id LIMIT ?`,
@@ -102,8 +99,6 @@ export class DatasetStore {
       created_at: now,
       updated_at: now,
       version: 1,
-      artifact_id: "",
-      artifact_version: 0,
     };
     this.write(record, true);
     return record;
@@ -140,13 +135,14 @@ export class DatasetStore {
     return next;
   }
 
-  /** One table as the record placement carries to another partition (`placement.export`), with its saved versions; pinned versions stay here. */
+  /** One table as the record placement carries to another partition (`placement.export`), with its rollback snapshots. The platform handles fixed versions separately. */
   exportRecord(id: string): PlacementExport {
     const current = this.get(id);
-    // A saved version travels without what only means something here (its table's id and partition, the pins): the put gives it the target's.
+    // A saved version travels without what only means something here (its table's id and partition): the put gives it the target's.
     const versions = this.db.all("SELECT id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ? ORDER BY created_at, id", [id]).map(row => {
       const snapshot = JSON.parse(String(row.snapshot_json)) as Record<string, unknown>;
-      for (const local of ["id", "project_id", "artifact_id", "artifact_version", "publication_pending"]) delete snapshot[local];
+      delete snapshot.id;
+      delete snapshot.project_id;
       return JSON.stringify({ ...row, snapshot_json: JSON.stringify(snapshot) });
     });
     const { title, description, columns, rows, created_at, updated_at, version } = current;
@@ -159,7 +155,7 @@ export class DatasetStore {
   /**
    * Writes a carried table here (`placement.put`). With `targetId` (a move) it keeps its id, version and saved versions, replacing what an
    * earlier attempt of the same move put; without (a copy) it is an independent copy of the current table (not its saved versions), and the
-   * same request makes the same one. Pinned versions belonged to where it came from, so the numbering starts again here.
+   * same request makes the same one.
    */
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): DatasetRecord {
     const carried = carriedDataset(record);
@@ -180,11 +176,9 @@ export class DatasetStore {
       }
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [targetId]);
       this.write({ id: targetId, project_id: this.partition, title: carried.title, description: carried.description, status: columns.length > 0 ? "ready" : "draft",
-        columns, rows, created_at: carried.created_at, updated_at: carried.updated_at, version: carried.version, artifact_id: "", artifact_version: 0 }, true);
+        columns, rows, created_at: carried.created_at, updated_at: carried.updated_at, version: carried.version }, true);
       for (const saved of carried.versions) {
-        // A saved version is what the table was; here it is this partition's table, and none of the old place's pins come with it.
-        const snapshot = { ...saved.snapshot, id: targetId, project_id: this.partition, artifact_id: "", artifact_version: 0 };
-        delete (snapshot as { publication_pending?: unknown }).publication_pending;
+        const snapshot = { ...saved.snapshot, id: targetId, project_id: this.partition };
         this.db.run("INSERT INTO dataset_versions (id, dataset_id, note, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?)",
           [saved.id, targetId, saved.note, JSON.stringify(snapshot), saved.created_at]);
       }
@@ -195,9 +189,8 @@ export class DatasetStore {
   /** Lets a table that went to another partition go from here (`placement.remove`), only while it is still the version carried. */
   removeCarried(id: string, revision: string): boolean {
     return this.atomically(() => {
-      const row = this.db.get("SELECT version, publication_pending_json FROM datasets WHERE id = ?", [id]);
+      const row = this.db.get("SELECT version FROM datasets WHERE id = ?", [id]);
       if (!row) return false;
-      if (row.publication_pending_json) throw datasetErrors.publication_pending("上次固定版本还没存完，请先在原位置恢复，再移动");
       if (this.exportRecord(id).revision !== revision) throw datasetErrors.conflict("数据表刚被修改，请重新读取后再移动");
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
       this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
@@ -233,20 +226,34 @@ export class DatasetStore {
     });
   }
 
-  private once(requestId: string, make: () => DatasetRecord): DatasetRecord {
+  /** Start a new editable table. Column positions, including duplicate names, decide where each cell goes. */
+  saveFixed(content: FixedDataset, versionUuid: string, requestId?: string): DatasetRecord {
+    const make = () => {
+      const { id } = this.create({ title: content.title });
+      // Each cell repeats its column key in an edit request. Keep it table-local and short, as for CSV imports.
+      const columns = content.columns.map(({ name, type }, i) => ({ id: "c" + i, name, type }));
+      const rows = content.rows.map(cells => ({ cells: Object.fromEntries(columns.map((column, j) => [column.id, cells[j]!])) }));
+      return this.update(id, { description: content.description, columns, rows });
+    };
+    return requestId ? this.once("continue:" + requestId, make, versionUuid) : this.atomically(make);
+  }
+
+  private once(requestId: string, make: () => DatasetRecord, versionUuid: string | null = null): DatasetRecord {
     return this.atomically(() => {
-      const prior = this.db.get("SELECT dataset_id FROM dataset_receipts WHERE request_id = ?", [requestId]);
-      if (prior) return this.get(String(prior.dataset_id));
+      const prior = this.db.get("SELECT dataset_id, version_uuid FROM dataset_receipts WHERE request_id = ?", [requestId]);
+      if (prior) {
+        if (prior.version_uuid !== versionUuid) throw datasetErrors.conflict("这次另存请求已经用于其他版本");
+        return this.get(String(prior.dataset_id));
+      }
       const made = make();
-      this.db.run("INSERT INTO dataset_receipts (request_id, dataset_id, created_at) VALUES (?, ?, ?)", [requestId, made.id, new Date().toISOString()]);
+      this.db.run("INSERT INTO dataset_receipts (request_id, dataset_id, version_uuid, created_at) VALUES (?, ?, ?, ?)", [requestId, made.id, versionUuid, new Date().toISOString()]);
       return made;
     });
   }
 
   delete(id: string): void {
     this.atomically(() => {
-      const current = this.get(id);
-      if (current.publication_pending) throw datasetErrors.publication_pending("请先恢复上次发布，再删除数据表");
+      this.get(id);
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
       this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
       this.db.run("DELETE FROM datasets WHERE id = ?", [id]);
@@ -415,12 +422,41 @@ function inferColumnType(values: readonly string[]): DatasetColumnType {
   return "text";
 }
 
+interface FixedDataset {
+  title: string;
+  description: string;
+  columns: Pick<DatasetColumn, "name" | "type">[];
+  rows: string[][];
+}
+
+/** Dataset's publication format. Only order and values cross partitions, never row/column IDs, stamps or bindings. */
+export function fixedDatasetContent({ title, description, columns, rows }: DatasetRecord): FixedDataset {
+  return {
+    title, description,
+    columns: columns.map(({ name, type }) => ({ name, type })),
+    rows: rows.map(row => columns.map(column => row.cells[column.id] ?? "")),
+  };
+}
+
+/** A version unreadable as a whole table cannot be previewed or saved as an empty or partial table. */
+export function readFixedDataset(value: unknown): FixedDataset {
+  const invalid = () => datasetErrors.invalid("这一版数据表的内容不完整");
+  if (!isRecord(value) || typeof value.title !== "string" || typeof value.description !== "string"
+    || !Array.isArray(value.columns) || !Array.isArray(value.rows)) throw invalid();
+  const width = value.columns.length;
+  if (!value.columns.every(column => isRecord(column) && typeof column.name === "string" && column.name.trim()
+    && COLUMN_TYPES.some(type => type === column.type))
+    || !value.rows.every(row => Array.isArray(row) && row.length === width && row.every(cell => typeof cell === "string"))) throw invalid();
+  return { title: value.title, description: value.description, columns: value.columns, rows: value.rows };
+}
+
+export function fixedDatasetCsv(content: FixedDataset, newline = "\r\n"): string {
+  const header = content.columns.map(column => csvEscape(column.name)).join(",");
+  return [header, ...content.rows.map(row => row.map(csvEscape).join(","))].join(newline);
+}
+
 export function toCsv(record: DatasetRecord): string {
-  const header = record.columns.map((column) => csvEscape(column.name)).join(",");
-  const lines = record.rows.map((row) =>
-    record.columns.map((column) => csvEscape(row.cells[column.id] ?? "")).join(","),
-  );
-  return [header, ...lines].join("\n");
+  return fixedDatasetCsv(fixedDatasetContent(record), "\n");
 }
 
 function csvEscape(value: string): string {
@@ -453,8 +489,7 @@ function csvRecords(text: string): string[][] {
   return records;
 }
 
-export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
-  const pending = row.publication_pending_json ? JSON.parse(row.publication_pending_json) as NonNullable<DatasetRecord["publication_pending"]> : null;
+function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
   return {
     id: row.id,
     project_id: partition,
@@ -466,9 +501,6 @@ export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
     created_at: row.created_at,
     updated_at: row.updated_at,
     version: row.version,
-    artifact_id: row.artifact_id ?? "",
-    artifact_version: Number(row.artifact_version) || 0,
-    ...(pending ? { publication_pending: { version: pending.version, source_version: pending.source_version } } : {}),
   };
 }
 

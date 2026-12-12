@@ -8,10 +8,10 @@ import { datasetActions, DATASET_PLUGIN_ID, DATASET_ACTION_PERMISSIONS } from "@
 import { pptActions, PPT_PLUGIN_ID, PPT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-ppt";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { artifactsActions, ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
-import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 
 // A document that was pinned in a project, moved away and moved back: its record starts counting fixed versions again
 // (they stay with the old project), but the project's 成果库 still holds the earlier ones. The next pin must be a new
@@ -29,19 +29,18 @@ interface Kind {
   seed: (title: string) => object;
   edit: (title: string) => object;
 }
-/** Pages keeps its versions itself (batch 111), so they move with the document; the others still count on the 成果库 of each project. */
+/** Pages and Dataset keep their own versions, which move with the document (batch 111). */
+const dataset = { pluginId: DATASET_PLUGIN_ID, subject: "dataset", permissions: DATASET_ACTION_PERMISSIONS };
 const pages: Kind = { name: "Pages", pluginId: PAGES_PLUGIN_ID, subject: PAGES_SUBJECT_KIND, prefix: "pages-", permissions: PAGES_ACTION_PERMISSIONS, record: "document", seed: title => ({ title, body: body("first") }),
     edit: title => ({ title, body: body(title) }), create: pagesActions.create, update: pagesActions.update, get: pagesActions.get, promote: pagesActions.promote };
 const kinds: Kind[] = [
   { name: "Form", pluginId: FORM_PLUGIN_ID, subject: "form", prefix: "form-", permissions: FORM_ACTION_PERMISSIONS, record: "form", seed: title => ({ title }),
     edit: title => ({ title }), create: formActions.create, update: formActions.update, get: formActions.get, promote: formActions.promote },
-  { name: "Dataset", pluginId: DATASET_PLUGIN_ID, subject: "dataset", prefix: "dataset-", permissions: DATASET_ACTION_PERMISSIONS, record: "dataset", seed: title => ({ title }),
-    edit: title => ({ title }), create: datasetActions.create, update: datasetActions.update, get: datasetActions.get, promote: datasetActions.promote },
   { name: "PPT", pluginId: PPT_PLUGIN_ID, subject: PPT_SUBJECT_KIND, prefix: "ppt-", permissions: PPT_ACTION_PERMISSIONS, record: "presentation", seed: title => ({ title }),
     edit: title => ({ title }), create: pptActions.create, update: pptActions.update, get: pptActions.get, promote: pptActions.promote },
 ];
 
-async function fixture(t: test.TestContext, kind: Kind) {
+async function fixture(t: test.TestContext, kind: Pick<Kind, "pluginId" | "subject" | "permissions">) {
   const { home, host, createProject } = await openTestHome(t);
   const aProject = await createProject("Project A", [kind.pluginId]);
   const bProject = await createProject("Project B", [kind.pluginId]);
@@ -64,7 +63,7 @@ async function fixture(t: test.TestContext, kind: Kind) {
     permissions: [...new Set([...person.permissions, PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, ...kind.permissions])] }));
   const move = (from: typeof refA, id: string, to: typeof refA) =>
     mover.invoke(placementActions.move, { object: { kind: kind.subject, id, project_id: from.project_id }, to_project_id: to.project_id });
-  return { home, refA, refB, personalRef, a, b, personal, as, versions, move };
+  return { home, host, refA, refB, personalRef, a, b, personal, as, versions, move, mover };
 }
 
 for (const kind of kinds) {
@@ -188,4 +187,71 @@ test("Pages: a document's fixed versions move with it, readable where it is and 
   assert.deepEqual(await listed(f.a), [[1, first.artifact.version_uuid], [2, second.artifact.version_uuid]].sort());
   assert.deepEqual(await listed(f.b), []);
   assert.equal((await f.a.invoke(pagesActions.promote, { id })).recovered, true, "nothing changed on the way, so there is nothing new to fix");
+});
+
+test("Dataset: fixed versions and actor history follow the table, unchanged pins reuse the same UUID", async t => {
+  const f = await fixture(t, dataset);
+  const { id } = (await f.a.invoke(datasetActions.create, { title: "First" })).dataset;
+  const agent = f.as(f.refA, "agent-x", "agent");
+  const first = await agent.invoke(datasetActions.promote, { id });
+  await f.move(f.refA, id, f.refB);
+  assert.equal(openAssetBlobStore(f.home).record(first.artifact.version_uuid)?.partition_id, f.refB.project_id);
+  const here = await f.b.invoke(datasetActions.promote, { id });
+  assert.deepEqual([here.artifact, here.ordinal, here.recovered], [first.artifact, 1, true]);
+  await f.move(f.refB, id, f.personalRef);
+  await f.move(f.personalRef, id, f.refA);
+  const line = ownerLineId(DATASET_PLUGIN_ID, "dataset", id);
+  for (const [actor, audience, title] of [["owner", "user", "Second"], ["client", "mcp", "Third"], ["run", "workflow", "Fourth"]] as const) {
+    await f.a.invoke(datasetActions.update, { id, title });
+    const next = await f.as(f.refA, actor, audience).invoke(datasetActions.promote, { id });
+    assert.equal(next.recovered, false);
+  }
+  await f.a.invoke(artifactsActions.browser, { reference: null, supported_types: [] });
+  assert.deepEqual((await f.versions(f.refA, line)).map(v => [v.version, v.title, v.created_by, v.owner_actor_id]), [
+    [1, "First", "agent-x", LOCAL_PERSON_ACTOR_ID], [2, "Second", "owner", LOCAL_PERSON_ACTOR_ID],
+    [3, "Third", "client", LOCAL_PERSON_ACTOR_ID], [4, "Fourth", "run", LOCAL_PERSON_ACTOR_ID],
+  ]);
+});
+
+test("Dataset: a project can read and save a published table after its original is deleted, and keeps its copy on withdrawal", async t => {
+  const { host, refA, personal, a, mover } = await fixture(t, dataset);
+  const { id } = (await personal.invoke(datasetActions.create, { title: "预算" })).dataset;
+  const note = '跨行\r\n"报价",' + "字".repeat(95_000);
+  const original = (await personal.invoke(datasetActions.update, { id, description: "  不改说明\n",
+    columns: [{ id: "private-name", name: "项目", type: "text" }, { id: "private-amount", name: "金额", type: "number" }],
+    rows: [{ id: "private-row", cells: { "private-name": note, "private-amount": "009" } }] })).dataset;
+  const subject = { kind: "dataset", id };
+  const publish = () => mover.invoke(publishingActions.publish, { subject, to_partition_ids: [refA.project_id] });
+  const first = await publish();
+  assert.equal(first.targets[0]!.error_code, null);
+  const here = { project_id: refA.project_id, reference_id: first.targets[0]!.reference_id! };
+  const version_uuid = first.publication.version.asset_uuid;
+  const replay = await publish();
+  assert.deepEqual([replay.publication.version.asset_uuid, replay.targets[0]!.reference_id], [version_uuid, here.reference_id]);
+  assert.deepEqual((await personal.invoke(datasetActions.get, { id })).dataset, original);
+  assert.equal((await mover.invoke(publishingActions.targets, { subject })).changed, false);
+  await personal.invoke(datasetActions.update, { id, description: "新说明" });
+  assert.equal((await mover.invoke(publishingActions.targets, { subject })).changed, true);
+  await personal.invoke(datasetActions.delete, { id });
+  const opened = await mover.invoke(publishingActions.open, here);
+  assert.equal(opened.generic, false);
+  assert.equal(opened.file.data, '项目,金额\r\n"跨行\r\n""报价"",' + "字".repeat(95_000) + '",009');
+  assert.ok(!JSON.stringify(opened).includes(id));
+  assert.deepEqual((await a.invoke(datasetActions.list, {})).items, []);
+  const save = () => mover.invoke(publishingActions.saveCopy, { ...here, request_id: "save-table" });
+  const copyId = (await save()).object.id;
+  const read = async () => (await a.invoke(datasetActions.get, { id: copyId })).dataset;
+  const copy = await read();
+  assert.notEqual(copyId, id);
+  assert.deepEqual([copy.project_id, copy.title, copy.description], [refA.project_id, "预算", "  不改说明\n"]);
+  assert.deepEqual(copy.columns.map(c => [c.name, c.type, copy.rows[0]!.cells[c.id]]), [["项目", "text", note], ["金额", "number", "009"]]);
+  assert.ok(!JSON.stringify(copy).includes("private-"));
+  await a.invoke(datasetActions.update, { id: copyId, title: "项目里的预算" });
+  await host.closeProject(refA);
+  assert.equal((await save()).object.id, copyId);
+  assert.deepEqual((await a.invoke(datasetActions.list, {})).items.map(item => item.title), ["项目里的预算"]);
+  await mover.invoke(publishingActions.withdraw, { version_uuid });
+  await assert.rejects(mover.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
+  await assert.rejects(save(), { code: "placement.publish_withdrawn" });
+  assert.equal((await read()).title, "项目里的预算");
 });

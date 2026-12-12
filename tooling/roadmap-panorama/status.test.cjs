@@ -217,6 +217,8 @@ test('a copied goal points at its own canonical row and current PR, never a sibl
   const goal = itemGoal(at('91'));
   assert.ok(goal.includes('91-0c') && goal.includes('91.md#item-91') && goal.includes('#14'));
   assert.ok(!goal.includes('#second') && !goal.includes('#15'));
+  const record = goal.split('reference/delivery-status.json').at(1);
+  assert.ok(record?.includes(b.items[0].anchor) && !record.includes(b.items[1].anchor));
   data.progress['item-91'] = {s:'已合入'};
   const after = plan(data);
   assert.equal(after.itemGoal(after.at('91')), '');

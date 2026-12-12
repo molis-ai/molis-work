@@ -147,7 +147,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   fixture.answerModel(planningResponse({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: [] }));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
   body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id, expected_revision: 0 }));
-  const confirmed = body<{ plan: { revision: number } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
+  const confirmed = body<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let turn = 0, execution: AgentRunRef;
   t.after(() => release.resolve());
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
@@ -166,7 +166,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
     }
     return cogniaModelResponse("Both steps are reported.");
   });
-  execution = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Execute the confirmed plan.", intent: "execute", plan_revision: confirmed.plan.revision })).run.ref;
+  execution = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Execute the confirmed plan.", intent: "execute", plan_revision: confirmed.plan.revision, plan_version_uuid: confirmed.plan.confirmed.version_uuid })).run.ref;
   const finished = settle(fixture, execution);
   await Promise.race([entered.promise, finished.then(() => { throw new Error("SDK execution ended before the insertion barrier"); })]);
   const initial = (await fixture.adapter.read(execution)).step_board!;

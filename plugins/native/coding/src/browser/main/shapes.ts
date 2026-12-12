@@ -370,6 +370,7 @@ export interface ContinuationRead {
   readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;
+  readonly plan_version_uuid?: string;
   readonly continue_plan_of?: string;
   readonly continued_from?: { readonly session_id: string; readonly run_id: string };
   /** What the continuation says it picks up, kept with the round it starts (rounds.ts). */

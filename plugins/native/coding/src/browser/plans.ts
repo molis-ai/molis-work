@@ -24,14 +24,12 @@ export interface PlanRun {
 
 export interface PlanPorts extends Pick<PagePorts, "lifetime" | "q" | "api" | "current" | "status"> {
   /** Starts a round that carries out the plan's revision. */
-  readonly execute: (revision: number) => Promise<unknown>;
+  readonly execute: (revision: number, versionUuid: string) => Promise<unknown>;
 }
 
 export interface PlansClient {
   /** Opens the editor on the plan with the reason for reworking a step added. */
   prepareStepRework(reason: string): void;
-  /** Shows a revision as it was fixed. */
-  openFixed(revision: number): Promise<void>;
   update(id: string, value: PlanDraft | null, runs: readonly PlanRun[], revision: number): void;
 }
 
@@ -271,13 +269,13 @@ function edit(state: Plans) {
 }
 
 /** Shows a revision as it was fixed, read-only. */
-async function fixed(state: Plans, revision: number, versionUuid?: string) {
+async function fixed(state: Plans, versionUuid: string) {
   const { ports, dialog } = state, { q, api, current } = ports;
-  const id = state.owner, data = await api<{ plan: PlanDraft }>(path(state) + "?revision=" + revision + (versionUuid ? "&version_uuid=" + encodeURIComponent(versionUuid) : ""));
+  const id = state.owner, data = await api<{ plan: PlanDraft }>(path(state) + "?version_uuid=" + encodeURIComponent(versionUuid));
   if (id !== current()) return;
   state.editor = null;
   const heading = dialog.querySelector("h2");
-  if (heading) heading.textContent = uiText.text("coding.plan.fixed-title", { revision });
+  if (heading) heading.textContent = uiText.text("coding.plan.fixed-title", { revision: data.plan.revision });
   q("[data-coding-plan-save]").hidden = true;
   dialog.setAttribute("aria-label", uiText.text("coding.plan.fixed"));
   q("[data-coding-plan-help]").textContent = uiText.text("coding.plan.fixed-help");
@@ -325,7 +323,7 @@ function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
       }
     }));
   } else if (confirmed) {
-    region.append(button(state, uiText.text("coding.plan.execute"), () => action(state, () => execute(plan.revision)), state.busy || active));
+    region.append(button(state, uiText.text("coding.plan.execute"), () => action(state, () => execute(plan.revision, confirmed.version_uuid)), state.busy || active));
   } else {
     region.append(button(state, uiText.text("coding.plan.confirm"), () => action(state, async id => {
       const data = await api<{ plan: PlanDraft }>(path(state) + "/confirm", "POST", { expected_revision: plan.revision });
@@ -355,10 +353,11 @@ function drawRevisions(state: Plans) {
   const { region, plan, runs, owner } = state;
   for (const [index, run] of runs.entries()) {
     for (const material of run.frozen.text_materials) {
-      if (material.subject?.kind !== "coding_plan" || material.subject.id !== owner || !material.source_version_uuid) continue;
+      const uuid = material.source_version_uuid;
+      if (material.subject?.kind !== "coding_plan" || material.subject.id !== owner || !uuid) continue;
       const revision = Number(material.read_revision);
       if (!Number.isSafeInteger(revision) || revision < 1) continue;
-      region.append(button(state, uiText.text("coding.plan.turn-plan", { number: index + 1, revision }), () => action(state, () => fixed(state, revision, material.source_version_uuid)), state.busy));
+      region.append(button(state, uiText.text("coding.plan.turn-plan", { number: index + 1, revision }), () => action(state, () => fixed(state, uuid)), state.busy));
       if (plan && revision !== plan.revision) region.append(el("p", uiText.text("coding.plan.turn-uses", { number: index + 1, revision })));
     }
   }
@@ -459,7 +458,6 @@ export function plansClient(ports: PlanPorts): PlansClient {
       remember(state);
       q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.rework");
     },
-    openFixed: revision => fixed(state, revision),
     update(id, value, nextRuns, revision) {
       if (state.owner !== id) {
         remember(state);

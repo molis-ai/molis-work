@@ -65,7 +65,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${id}${suffix}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     return { status: result.status, body: await result.json() };
   };
-  const start = (extra = {}) => request("/runs", "POST", { task: "伪造替代任务", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", plan_revision: 1, ...extra });
+  let confirmedUuid: string | undefined;
+  const start = (extra = {}) => request("/runs", "POST", { task: "伪造替代任务", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", plan_revision: 1, plan_version_uuid: confirmedUuid, ...extra });
   try {
     const initial = await request("/plan");
     assert.equal(initial.status, 200, JSON.stringify(initial.body));
@@ -90,6 +91,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await request("/plan/confirm", "POST", { expected_revision: 0 })).status, 400);
     response = await request("/plan/confirm", "POST", { expected_revision: 1 });assert.equal(response.status, 200, JSON.stringify(response.body));
     const localFixed = structuredClone(response.body.plan);
+    confirmedUuid = localFixed.confirmed.version_uuid;
+    assert.equal((await start({ plan_version_uuid: undefined })).status, 400, "the revision alone cannot identify the confirmed plan");
     const { workspace_path: localPath, ...portableSource } = localFixed.source;
     const fixed = { ...localFixed, source: portableSource };
     assert.equal(localPath, home);
@@ -117,7 +120,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       // Devices do not share a running JS plugin activation. Close the source before opening the target in this process.
       await releaseProjectPlugins(originalStore, DEMO_PROJECT_ID);
       store = targetStore; activeHome = targetHome;
-      assert.deepEqual((await request("/plan?revision=1")).body.plan, fixed);
+      assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed);
       const denied = await start({ continue_plan_of: "untrusted-run" });
       assert.equal(denied.status, 503); assert.equal(denied.body.code, "coding.plan_origin_unavailable");
       assert.equal(starts.length, 0, "a synced plan and a guessed continuation cannot start a Run");
@@ -125,10 +128,10 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
     for (const [revision, schema_version] of [[900, 2], [901, 1]] as const) {
       const line = { artifact_id: `coding-plan:app:${revision}`, version: 1 };
-      processItems.commands.registerVersion({ project_id: DEMO_PROJECT_ID, ...line, schema_version,
+      const { artifact } = processItems.commands.registerVersion({ project_id: DEMO_PROJECT_ID, ...line, schema_version,
         artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
-        content: { kind: "inline", payload: { ...localFixed, revision } } });
-      const refused=await request(`/plan?revision=${revision}`);
+        content: { kind: "inline", payload: { source: localFixed.source, content: localFixed.content, revision } } });
+      const refused=await request(`/plan?version_uuid=${artifact.version_uuid}`);
       assert.equal(refused.status,400,JSON.stringify(refused.body));
       if(schema_version===2)assert.equal(refused.body.code,"artifacts.plugin_incompatible");
       else assert.match(refused.body.error,/计划来源与当前会话不一致/);
@@ -155,16 +158,17 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await request("/plan/confirm", "POST", { expected_revision: 2 })).status, 400);
     assert.equal((await start()).status, 400, "an old confirmation cannot authorize a changed draft");
     await request("/plan", "POST", { expected_revision: 2, content: { ...adjusted, blockers: "" } });
-    assert.equal((await request("/plan/confirm", "POST", { expected_revision: 3 })).status, 200);
-    const parallel = { plan_revision:3, intent:"parallel", writer_assignments:[{worktree_id:"writer-a",task:"只核对既定运费边界并补测试"}] };
+    const newer = await request("/plan/confirm", "POST", { expected_revision: 3 });
+    assert.equal(newer.status, 200);
+    const parallel = { plan_revision:3, plan_version_uuid:newer.body.plan.confirmed.version_uuid, intent:"parallel", writer_assignments:[{worktree_id:"writer-a",task:"只核对既定运费边界并补测试"}] };
     assert.equal((await start({...parallel,writer_assignments:[]})).status,400);assert.equal(starts.length,1);
     response = await start(parallel);assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 2);
     assert.equal(starts[1].role_id,"writers");assert.equal(starts[1].subagent_workspaces?.[0]?.directory.canonical_path,home+"-other");
     assert.ok(starts[1].task.startsWith("检查并修复边界"));assert.ok(starts[1].task.includes(parallel.writer_assignments[0].task));
     assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");
-    assert.deepEqual((await request("/plan?revision=1")).body.plan, fixed, "fixed execution plan remains readable after edits");
-    assert.equal((await request("/plan?revision=1", "GET", undefined, "other")).status, 400);
-    assert.equal((await request("/plan?revision=2")).status, 400, "unconfirmed revisions are not fixed plans");
+    assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed, "fixed execution plan remains readable after edits");
+    assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`, "GET", undefined, "other")).status, 400);
+    assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}&revision=2`)).status, 400, "unconfirmed revisions are not fixed plans");
     const board = (await request()).body;
     assert.equal(board.taskboard_plans.length, 2);
     assert.deepEqual(board.taskboard_plans[0].plan, fixed, "TaskBoard resolves the original confirmed plan instead of the new draft");
@@ -269,7 +273,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await request(stepPath,"POST",{...evaluation,expected_revision:2,board_version:4})).status,400,"blocked is not accepted as success");
     firstRun.step_board=originalBoard;
     assert.deepEqual(starts[0].execution_plan?.steps,[{id:"step-1",...content.steps[0]}]);
-    assert.equal((await start({plan_revision:undefined,intent:"discuss"})).status, 200, "ordinary direct work does not require planning");
+    assert.equal((await start({plan_revision:undefined,plan_version_uuid:undefined,intent:"discuss"})).status, 200, "ordinary direct work does not require planning");
     assert.equal(starts[2].text_materials!.length, 0);
     assert.equal((await request("/runs/execute-3/report")).body.report.steps, undefined, "ordinary runs acquire no inferred steps");
     const secondReport = (await request("/runs/execute-2/report")).body.report;

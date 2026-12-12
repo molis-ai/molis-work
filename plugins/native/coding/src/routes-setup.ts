@@ -75,11 +75,11 @@ const ROUTES: RouteMaker[] = [
     const { context, projectId, route } = a;
     return route("coding.read-plan", async (request, _api, execution) => {
       const record = selected(a, request, execution);
-      if (request.query?.revision !== undefined) {
-        const revision = Number(request.query.revision);
-        if (!Number.isSafeInteger(revision) || revision < 1) throw codingFailure("coding.server.plan-revision");
+      if (request.query?.version_uuid !== undefined || request.query?.revision !== undefined) {
+        const revision = request.query.revision === undefined ? undefined : Number(request.query.revision);
+        if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) throw codingFailure("coding.server.plan-revision");
         const version = request.query.version_uuid;
-        return { plan: confirmedPlan(context, record.session_id, revision, version === undefined ? undefined : artifactReferenceOf({ version_uuid: version })), fixed: true };
+        return { plan: confirmedPlan(context, record.session_id, revision, artifactReferenceOf({ version_uuid: version })), fixed: true };
       }
       return { plan: execution.sessions.plan(projectId, record.session_id),plan_revision:execution.sessions.planRevision(projectId,record.session_id) };
     });

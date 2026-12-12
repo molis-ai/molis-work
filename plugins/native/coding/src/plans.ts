@@ -5,7 +5,8 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { parseCodingPlan, parseSubmittedPlan, type CodingPlanContent } from "./plan-content.js";
-import { codingLocalFailure } from "./words.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { codingFailure, codingLocalFailure } from "./words.js";
 
 export interface CodingPlanDraft {
   revision: number;
@@ -42,21 +43,32 @@ export function planFromRun(sessionId: string, run: CodingRunView, earlier: read
 export function planLine(sessionId: string, revision: number): string {
   return `coding-plan:${sessionId}:${revision}`;
 }
-export function confirmedPlan(context: PluginStartContext, sessionId: string, revision: number, pinned?: ArtifactReference) {
-  const head = pinned ?? context.services!.processItems!.head(planLine(sessionId, revision));
-  const record = head && codingArtifacts(context).read({ version_uuid: head.version_uuid });
+export function confirmedPlan(context: PluginStartContext, sessionId: string, revision: number | undefined, pinned: ArtifactReference) {
+  const record = codingArtifacts(context).read(pinned);
   if (!record || record.artifact_type_id !== CODING_PLAN_TYPE || record.schema_version !== CODING_PLAN_SCHEMA_VERSION
-    || record.artifact_id !== planLine(sessionId, revision) || record.version !== 1 || record.producer_plugin_id !== context.plugin_id
+    || record.version_uuid !== pinned.version_uuid || record.version !== 1 || record.producer_plugin_id !== context.plugin_id
     || record.project_id !== context.project_id || record.content_kind !== "inline" || record.availability !== "available"
     || record.lifecycle_state !== "active") throw codingLocalFailure("coding.server.plan-confirmed-unreadable", "确认计划不可读，请重新查看原计划");
   const plan = record.payload as Omit<CodingFixedPlan, "confirmed"> | null;
-  if (plan?.revision !== revision || plan.source?.session_id !== sessionId || typeof plan.source?.run_id !== "string" || !plan.source.run_id
+  if (!plan || !Number.isSafeInteger(plan.revision) || plan.revision < 1 || (revision !== undefined && revision !== plan.revision)
+    || record.artifact_id !== planLine(sessionId, plan.revision) || plan.source?.session_id !== sessionId || typeof plan.source?.run_id !== "string" || !plan.source.run_id
     || typeof plan.source.task !== "string" || Object.keys(plan.source).sort().join() !== "run_id,session_id,task"
     || Object.keys(plan).sort().join() !== "content,revision,source") throw codingLocalFailure("coding.server.plan-source-mismatch", "计划来源与当前会话不一致");
   const content = parseCodingPlan(plan.content);
   if (content.blockers) throw codingLocalFailure("coding.server.plan-blocked", "计划仍有未解决阻塞");
   return { ...plan, content, confirmed: { version_uuid: record.version_uuid } };
 }
+/** The client pins the confirmed plan when starting or queuing work. A draft revision only guards against stale edits. */
+export function planForExecution(context: PluginStartContext, sessionId: string, body: Record<string, unknown>, draft: CodingPlanDraft | null, continuing: boolean) {
+  const revision = body.plan_revision, uuid = body.plan_version_uuid;
+  if (!continuing && revision === undefined && uuid === undefined) return null;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !isUuid(uuid) || !["execute", "parallel"].includes(String(body.intent))) {
+    throw codingFailure(continuing ? "coding.server.continue-plan" : "coding.server.plan-confirm-first");
+  }
+  if (!continuing && (draft?.confirmed?.version_uuid !== uuid || draft.revision !== revision)) throw codingFailure("coding.server.plan-confirm-first");
+  return confirmedPlan(context, sessionId, revision, { version_uuid: uuid });
+}
+
 export function planMaterial(plan: CodingPlanDraft | CodingFixedPlan): AgentTextMaterial {
   if (!plan.confirmed) throw codingLocalFailure("coding.server.plan-confirm-version", "请先确认这个计划版本");
   const ref = plan.confirmed;

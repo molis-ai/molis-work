@@ -75,13 +75,13 @@ function mountWriterDirectories(page: Page) {
 }
 
 /** Starts a round that carries out a revision of the session's plan. */
-async function executePlan(page: Page, revision: number) {
+async function executePlan(page: Page, revision: number, versionUuid: string) {
   const { readText, refs, s } = page;
   if (s.sending || s.recovery || s.checkpointBusy || !s.current) throw new Error(readText("coding.error.busy"));
   const id = s.current, [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string, string];
   const intent = s.intent === "parallel" ? "parallel" : "execute";
   const request = {
-    plan_revision: revision, intent, provider_id, model_id, ...refs.composerModels.effort(), workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}),
+    plan_revision: revision, plan_version_uuid: versionUuid, intent, provider_id, model_id, ...refs.composerModels.effort(), workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}),
     ...(intent === "parallel" ? { writer_assignments: structuredClone(s.configurations.get(id)?.writer_assignments || []) } : {}),
     // The session's Skills, and the same list in the naming envelope: on Coding's own page, resending them is the person naming them (§2.3).
     skills: structuredClone(s.methodSelections.get(id) || []), named_skills: structuredClone(s.methodSelections.get(id) || []), materials: structuredClone(s.materialSelections.get(id) || []), character: structuredClone(s.characterSelections.get(id) ?? null),
@@ -104,7 +104,7 @@ async function executePlan(page: Page, revision: number) {
 /** The plan and the review of a round's changes: each opens in the results panel, and the review's remarks go to the draft. */
 function mountReview(page: Page) {
   const { readText, input, lifetime, q, refs, root, s } = page;
-  refs.plans = plansClient({ ...s.ports, execute: revision => executePlan(page, revision) });
+  refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid) });
   refs.changeReview = changesetClient({
     lifetime, translate: readText, root, q, api: s.ports.api, current: () => s.current, closeReport: () => closeReport(page), returnToTask: () => returnFromChange(page),
     onRunOpen: () => { s.changeItem = ""; s.reportItem = ""; renderArtifacts(page); },

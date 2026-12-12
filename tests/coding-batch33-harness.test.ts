@@ -564,14 +564,14 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
     expected_revision: 0, run_id: planRun.body.run.ref.run_id,
   });
   assert.equal(savedPlan.status, 200, JSON.stringify(savedPlan.body));
-  const confirmed = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
+  const confirmed = await call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
     expected_revision: savedPlan.body.plan.revision,
   });
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
 
   mode = "exec";
   const execRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "按计划执行", intent: "execute", plan_revision: confirmed.body.plan.revision,
+    task: "按计划执行", intent: "execute", plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const execEnded = await ended(execRun.body.run.ref);

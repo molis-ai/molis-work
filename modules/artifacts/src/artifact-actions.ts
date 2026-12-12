@@ -1,4 +1,5 @@
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ArtifactConsumerType, ArtifactReference, ArtifactsApplicationApi, ArtifactsQueryApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ARTIFACT_FILE_IMPORT_ACTION, ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile, parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -15,7 +16,7 @@ import { text, id, version, reference, consumerTypes, record } from "./plugin-ac
 const selection = { selected: nullable(record), requested: nullable(reference), compatibility: nullable(object({ artifact: reference,
   consumable: { type: "boolean" }, reason: { enum: ["compatible_consumer", "consumer_missing", "artifact_unavailable", "artifact_archived"] } })) };
 const browser = object({ versions: array(record), ...selection });
-const imported = object({ artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } },
+const imported = object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } },
   ["artifact_id", "version", "title", "reused", "url", "warnings", "text_available"]);
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
 const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
@@ -27,7 +28,7 @@ const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SU
 export interface ArtifactFileImport { source: "file"; filename: string; content?: string; title?: string;
   source_id?: string; original_file?: { filename: string; mime: string; data_base64?: string } }
 export interface ArtifactExternalImport { source: string; url: string; connection_id?: string }
-export interface ArtifactImportResult { artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
+export interface ArtifactImportResult { version_uuid: string; artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
   /** Whether the saved or reused version contains readable text. Saving an original alone does not imply successful extraction. */
   text_available: boolean }
 function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions = read, scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition<I, O> {

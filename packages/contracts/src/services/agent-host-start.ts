@@ -1,3 +1,4 @@
+import { isUuid } from "../platform/uuid.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
@@ -67,9 +68,10 @@ export type AgentWorkspace =
   /** Business work: no directory; the Host gives it unified actions (by effect) and root-free tools only. */
   | { workspace: "business"; directory?: never };
 
+/** A material read out of one fixed version names it by the version's UUID (batch 111). */
 type AgentMaterialSource =
-  | { source_artifact_id: string; source_version: number }
-  | { source_artifact_id?: never; source_version?: never };
+  | { source_version_uuid: string }
+  | { source_version_uuid?: never };
 
 export type AgentMaterialDeliveryMode = "full" | "clipped" | "on-demand";
 
@@ -78,8 +80,7 @@ export interface AgentMaterialChecklistItem {
   title: string;
   subject?: ActionSubject;
   material_ref?: MaterialRef;
-  source_artifact_id?: string;
-  source_version?: number;
+  source_version_uuid?: string;
   read_revision?: string;
   delivery: AgentMaterialDeliveryMode;
   total_chars?: number;
@@ -142,8 +143,8 @@ export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChar
 export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
 export const AGENT_INLINE_MATERIAL_TITLE_CHARS = 2_000;
 
-const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_artifact_id !== undefined
-  ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version }
+const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_version_uuid !== undefined
+  ? { title: material.title, version_uuid: material.source_version_uuid }
   : { title: material.title, material_id: material.material_id });
 
 /** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
@@ -159,8 +160,7 @@ function checkTextMaterial(material: AgentTextMaterial): void {
   if (!material || typeof material.title !== "string" || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
-  const sourced = "source_artifact_id" in material || "source_version" in material;
-  if (sourced && (!okStr(material.source_artifact_id, 200) || typeof material.source_version !== "number" || !Number.isSafeInteger(material.source_version) || material.source_version < 1)) {
+  if ("source_version_uuid" in material && !isUuid(material.source_version_uuid)) {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const badSubj = material.subject !== undefined && (!material.subject || typeof material.subject !== "object" || !okStr(material.subject.kind, 200) || !okStr(material.subject.id, 16_584));
@@ -439,7 +439,7 @@ export interface AgentDeliveryReport {
   /** From the second delivery on: the requirements this round changed anything for. The rest keep what was found and decided. */
   touched?: string[];
   checks: Array<{ requirement_id: string; verdict: "supports" | "contradicts"; method: string; observed: string; hands_on?: boolean;
-    artifacts?: Array<{ artifact_id: string; version: number }>; command_call_ids?: string[] }>;
+    artifacts?: ArtifactReference[]; command_call_ids?: string[] }>;
 }
 
 /** A delegated work with requirements records its delivery through this, on its own object and as itself; the Host names the object and the round. */

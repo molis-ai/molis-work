@@ -1015,9 +1015,14 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     }
     const binding = await roundBinding(deps, index, session, onBoard);
     const roleParts = { rewinds: materials.rewinds, mode, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
+    // Packing against the real conversation can displace additional documents. The retry for the same
+    // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
+    const stagedRoleMaterials = new Set<string>();
     const prepareRole = async (defer: boolean) => {
       const { character, runTools, pinnedMemory, delivery, tail } = await roundCharacter(deps, input, index, roleParts, defer);
       for (const material of delivery.materials) {
+        if (stagedRoleMaterials.has(material.material_id)) continue;
+        stagedRoleMaterials.add(material.material_id);
         const ref = await stageTextResource(runtime, agentTextMaterialContent(material, deps.options.budgets?.untrustedChars), "agent-material");
         materials.textResources.push({ ref, as: "original" });
         const { material_id, title, delivery: mode } = material;
@@ -1027,7 +1032,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const tools: DynamicTool[] = [];
       if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens, deps.options.budgets));
       if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent));
-      return { character, runTools, pinnedMemory, tail, tools, deferred: delivery.materials.length > 0 };
+      return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
     };
     let prepared = await prepareRole(false);
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
@@ -1060,9 +1065,12 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.
           if ((error as { code?: string }).code !== "CONTEXT_BUDGET_EXCEEDED" || deps.effects.accepted()
-            || prepared.deferred || (!methods.length && !input.character.instructions.some(part => part.on_demand_id))) throw error;
+            || (!methods.length && !input.character.instructions.some(part => part.on_demand_id))) throw error;
           assertDispatchCurrent();
-          prepared = await prepareRole(true);
+          const deferred = await prepareRole(true);
+          if (deferred.paged <= prepared.paged) throw error;
+          prepared = deferred;
+          assertDispatchCurrent();
           await recordMaterials(input.provenance.frozen.text_materials);
           return start();
         }

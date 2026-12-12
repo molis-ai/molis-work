@@ -76,7 +76,7 @@ function envelope(schema: ActionSchema, field: string, action: ActionReference):
 export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolName(view), named?: { readonly qualified: boolean }): McpToolDefinition {
   const metadata = view.action;
   // Tool descriptions are for the model: one English copy, whatever the caller's language.
-  const description = named?.qualified ? `${metadata.description}\n\nProvider: ${view.provider.title}` : metadata.description;
+  const description = named?.qualified ? `${metadata.description}\n\nProvider: ${view.provider.provider_id}` : metadata.description;
   return { name, description,
     inputSchema: objectSchema(metadata.input_schema) ? structuredClone(metadata.input_schema) : envelope(metadata.input_schema, "input", view),
     ...(metadata.output_schema ? { outputSchema: objectSchema(metadata.output_schema)

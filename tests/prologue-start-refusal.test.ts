@@ -64,6 +64,52 @@ test("a round the runtime refuses while packing its context leaves the session u
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("BL-1002: existing history can require paging a second instruction before the SDK accepts a run", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-role-repack-"));
+  const bodies: { system: { text: string }[]; messages: unknown[] }[] = [];
+  const history = "h".repeat(15_000), request = "u".repeat(15_000);
+  const endpoint = await loopbackModel(t, async (input, init) => {
+    bodies.push(await new Request(input, init).json());
+    if (bodies.length === 1) return cogniaModelResponse(history);
+    if (bodies.length < 4) {
+      const [prompt, offset] = bodies.length === 2 ? ["writer", 23_980] : ["base", 74_980];
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt, offset, characters: 256 } });
+    }
+    return cogniaModelResponse("Done.");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.role-repack", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 16_384 }),
+    resolveCredential: () => "test-only" });
+  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  const directory = { canonical_path: root, realpath_verified: true };
+  const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" };
+  const session = await adapter.createSession({ ...owner, directory, title: "Role repack" });
+  const run = async (task: string, prompts: ReturnType<typeof agentPrompt>[]) => {
+    const started = await adapter.start({ ...owner, session, directory, role_id: "reader", task,
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts } });
+    return new Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunView>(resolve => {
+      const off = adapter.observe(started.ref, view => {
+        if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) { queueMicrotask(() => off()); resolve(view); }
+      });
+    });
+  };
+  assert.equal((await run(request, [])).phase, "completed");
+  const second = await run("Continue.", [agentPrompt("base", "a".repeat(75_000) + "BASE-END", { layer: "base" }),
+    agentPrompt("writer", "b".repeat(24_000) + "WRITER-END", { layer: "role" })]);
+  assert.equal(second.phase, "completed", second.stop_reason);
+  assert.equal(bodies.length, 4, "no model dispatch during the packing retry");
+  const data = JSON.stringify(bodies[1]!.messages);
+  assert.ok(data.includes(history) && data.includes(request), "the original history was preserved");
+  assert.ok(!JSON.stringify(bodies[1]).includes("WRITER-END"));
+  assert.ok(JSON.stringify(bodies[2]!.messages).includes("WRITER-END"));
+  assert.ok(JSON.stringify(bodies[3]!.messages).includes("BASE-END"));
+  const pointers = (items: typeof second.frozen.text_materials) => items.filter(item => item.material_id.startsWith("role-prompt:"))
+    .map(item => item.material_id).sort();
+  assert.deepEqual(pointers(second.frozen.text_materials), ["role-prompt:base", "role-prompt:writer"]);
+  assert.equal((await adapter.readSession(session)).runs.length, 2, "only the two accepted runs were recorded");
+});
+
 // prologue#40 (BL-156): a normal shutdown parks a round whose only wait is the person's answer instead of cancelling it. It
 // comes back with its question open and answerable; a new round before the answer is refused by the Host's own check of the
 // restored session, so the runtime's SESSION_RUN_PARKED is not reached. Answered, the round ends with it and the next one

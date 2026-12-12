@@ -178,8 +178,13 @@ test("W1-f: two providers' same-named actions list as two tools named with their
   const qualified = (provider: string) => molisWorkActionToolName({ capability_id: `${provider}.${definition.capability_id}` });
   assert.deepEqual(tools.map(tool => tool.name).sort(), [qualified("words-a"), qualified("words-b"), molisWorkActionToolName(other)].sort());
   assert.ok(!tools.some(tool => tool.name === molisWorkActionToolName(definition)), "the shared plain name goes to neither provider");
-  assert.match(tools.find(tool => tool.name === qualified("words-b"))!.description, /Provider: Words B$/);
+  assert.match(tools.find(tool => tool.name === qualified("words-b"))!.description, /Provider: words-b$/);
   assert.equal(tools.find(tool => tool.name === molisWorkActionToolName(other))!.description, other.action!.description, "a name nobody shares is unchanged");
+  for (const locale of ["zh", "ja"]) {
+    const otherLocale = createActionMcpPorts({ service, context: () => ({ ...context, locale }), serverInfo: { name: "actions", version: "1" }, toolName: molisWorkActionToolName });
+    const page = await handleMcpMessage({ id: 2, method: "tools/list", params: {} }, otherLocale);
+    assert.deepEqual((page!.result as { tools: unknown[] }).tools, tools);
+  }
   for (const provider of ["words-a", "words-b"]) {
     const result = await ports.callTool(qualified(provider), { input: "x" }, { runtimeSessionId: null, runtimeSessionIdSource: null });
     assert.ok(typeof result !== "string");

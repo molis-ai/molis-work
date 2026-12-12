@@ -25,4 +25,4 @@ node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.t
   - 标本复用 `packages/design-system` 与 `packages/plugin-sdk` 的真实生产原语、样式与浏览器辅助函数（`@molis-ai/molis-work-design-system/browser`），不在展板里维护第二套生产样式或颜色值（FSS-67）。
   - 展板浏览器演示脚本由 `src/browser/catalog.ts` 编译为 `dist/catalog-client.js` 并由 `src/board-clients.ts` 读取。
 - 改动后必跑：`node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.test.ts tests/design-language.test.ts tests/appearance-parts.test.ts tests/work-records-board.test.ts tests/capability-pack-board.test.ts`
-- 通用开发要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- 相关手册：[通用开发要求](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

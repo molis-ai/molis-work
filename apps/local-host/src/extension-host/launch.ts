@@ -305,6 +305,10 @@ export function linuxIsolatedLaunch(
     readonly forwarderSocket?: string;
     /** Where every forwarder socket of this Host lives (`forwarderSocketRoot`): masked whole in a tier granted `local:files`. */
     readonly forwarderSocketRoot?: string;
+    /** Where this machine's programs keep their Unix sockets (`linuxSocketDirectories`): masked whole in every tier. */
+    readonly socketDirectories?: readonly string[];
+    /** The person's linked projects: in a tier granted `local:files`, shown again (writable) where a socket directory mask covers them. */
+    readonly workspaces?: readonly string[];
   },
 ): ExtensionHostLaunch {
   const needFsMask = Boolean(localAccess?.files);
@@ -357,6 +361,20 @@ export function linuxIsolatedLaunch(
     // removed nor replaced. The network tier then shows its own forwarder's directory again, read-only: connecting to a socket needs no
     // write to its file system, and a socket on a read-only mount cannot be unlinked or swapped.
     const socketRoot = needFsMask ? options?.forwarderSocketRoot : undefined;
+    // A network namespace keeps no path-named Unix socket out, and Node's permission model does not either: a plugin that could reach
+    // the person's session bus, a container daemon or a key agent could have it act outside the sandbox, network included (C-04,
+    // C-06). Every tier hides where programs keep them; code roots inside those places (a test Home under the temporary directory) come
+    // back read-only.
+    const socketDirs = [...new Set((options?.socketDirectories ?? []).map(canonicalRoot))]
+      .filter(dir => lstatSync(dir, { throwIfNoEntry: false })?.isDirectory());
+    const runtimeMasks = socketDirs.flatMap(dir => ["--tmpfs", dir]);
+    const underMask = (path: string) => existsSync(path) && socketDirs.some(dir => within(path, dir));
+    const workspaceBack = needFsMask
+      ? [...new Set((options?.workspaces ?? []).map(canonicalRoot))].filter(underMask).flatMap(path => ["--bind", path, path])
+      : [];
+    const codeBack = [...new Set([...(options?.roots ?? []), directory].map(canonicalRoot))]
+      .filter(underMask)
+      .flatMap(root => ["--ro-bind", root, root]);
     return {
       command: sandbox.command,
       args: [
@@ -366,6 +384,9 @@ export function linuxIsolatedLaunch(
         ...rootBind,
         "--dev", "/dev",
         "--proc", "/proc",
+        ...runtimeMasks,
+        ...workspaceBack,
+        ...codeBack,
         ...maskArgs,
         ...(socketRoot ? ["--tmpfs", socketRoot] : []),
         ...(forwarderDir ? ["--ro-bind", forwarderDir, forwarderDir] : []),
@@ -380,6 +401,21 @@ export function linuxIsolatedLaunch(
     args: ["-rn", "--", node, ...nodeArgs],
     cwd: directory,
   };
+}
+
+/**
+ * Where programs on this machine keep their path-named Unix sockets: the runtime directories (`/run`, with the person's
+ * `XDG_RUNTIME_DIR` and its session bus, `docker.sock`, key agents) and the temporary ones (`/tmp`, `/var/tmp`, this Host's own, where
+ * key agents and other Molis Work Hosts keep theirs). Existing directories only, each once, an outer one standing for those inside it.
+ * Sockets elsewhere (under the person's home directory) are not covered: see S-extension-host-isolation.
+ */
+export function linuxSocketDirectories(): string[] {
+  const candidates = ["/run", "/var/run", "/tmp", "/var/tmp", tmpdir(), process.env.XDG_RUNTIME_DIR]
+    .filter((path): path is string => typeof path === "string" && isAbsolute(path))
+    .map(canonicalRoot)
+    .filter(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+  const unique = [...new Set(candidates)];
+  return unique.filter(path => !unique.some(other => other !== path && within(path, other)));
 }
 
 let linuxSandboxProbe: Promise<LinuxNetworkSandbox | null> | undefined;
@@ -449,7 +485,7 @@ export async function extensionHostLaunch(
       ? await linuxProtectedPaths([...roots, ...workspaces], protectedLocalRoots(installationRoot))
       : undefined;
     return linuxIsolatedLaunch(node, nodeArgs, cwd, sandbox, localAccess, {
-      roots, protectedPaths, forwarderSocket: options.forwarderSocket,
+      roots, protectedPaths, forwarderSocket: options.forwarderSocket, socketDirectories: linuxSocketDirectories(), workspaces,
       // Every files tier hides the forwarder sockets, whether or not this Home has started a forwarder yet (`forwarderSocketRoot`).
       ...(localAccess?.files ? { forwarderSocketRoot: forwarderSocketRoot() } : {}),
     });

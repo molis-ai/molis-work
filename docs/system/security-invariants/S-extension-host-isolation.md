@@ -6,6 +6,10 @@
 
 macOS 和 Linux 的联网档都经宿主转发口访问网络，目的地址由宿主按 `C-04` 检查。Linux 的 ExtensionHost 主线程在自己的回环端口和宿主套接字之间中转，进程环境仍为空。见 [S-plugin-network-forwarder](S-plugin-network-forwarder.md) 和[第 129 批接线方案](../../../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-step0-4)。
 
+网络命名空间挡不住按路径连的 Unix 套接字，Node 的权限模型也不管。插件要是连到本人的会话总线、容器守护进程或密钥代理，就能让它们在沙箱外替自己做事，联网也在其中。所以 Linux 用 `bwrap` 的每一档都把这台机器放套接字的地方整个遮住：`/run`（含 `XDG_RUNTIME_DIR`）、`/tmp`、`/var/tmp` 和宿主自己的临时目录（含别的 Molis Work 宿主的转发口套接字）。落在这些地方的代码根只读挂回；授了 `local:files` 的档位把本人已关联的项目可写挂回；联网档只把自己转发口的目录只读挂回。
+
+已知缺口（2026-12-12 登记）：① 用户目录下的套接字（例如 `~/.docker/desktop/docker.sock`）没有遮住；不授 `local:files` 的档位读不到它们的路径以外的内容，但能连。② 只有 `unshare -rn`、没有 `bwrap` 的机器上，默认档不能加挂载遮罩，主机上所有套接字都连得上（12-08 裁定默认档可用 `unshare`）。③ 同时授了 `local:files` 与 `local:network` 的档位里，插件能读本进程内存，可能拿到同档别的 worker 的转发口凭证；撤权后它换到没有转发口的档位，所以撤权照样生效。
+
 Linux 的挂载遮罩在文件权限档启动时建立。整个安装数据根（含以后新建的账户空间和凭据）一直被遮住。按名称筛选的遮罩只覆盖当时用户目录顶层、已关联项目与代码根中发现的路径。后续新增或改名的文件、新关联的项目、未扫描目录和指向扫描范围外的其他路径（如硬链接别名）没有全盘按名拦截。项目树中无权列出的目录整体遮住，扫描不沿目录符号链接展开。经 Host 文件服务读取时，每次仍核验真实路径。
 
 Seatbelt 的路径段格式由 [Seatbelt 凭据规则](../../../apps/local-host/src/extension-host/seatbelt-credentials.ts) 生成。运行实例的授权读取和撤销订阅见[已安装插件的本机权限](../../../apps/local-host/src/installed-local-access.ts)。

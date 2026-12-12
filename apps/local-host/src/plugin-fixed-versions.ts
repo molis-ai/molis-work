@@ -5,8 +5,9 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import type { PluginDatabase, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
-import { fixedVersionRows, openAssetBlobStore, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { ensureStorageSpace, fixedVersionRows, openAssetBlobStore, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { portableContent, relatedLineages, restoreLocalSubjects } from "./fixed-local-refs.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { openAssetBlob } from "./asset-reader.js";
 import { gateFor } from "./plugin-attention-service.js";
 import { joinPluginTransaction } from "./plugin-transaction.js";
@@ -44,20 +45,11 @@ export function canonicalJsonBytes(value: unknown): Uint8Array {
   return new TextEncoder().encode(canonicalArtifactJson(payload));
 }
 
-/** The content without the fields that only mean something where the object lives (`push.kinds[].local_refs`); what the plugin read is left as it is. */
-function withoutLocalRefs(content: unknown, paths: readonly string[]): unknown {
-  return paths.reduce((value, path) => without(value, path.slice(1).split("/")), content);
-}
-function without(value: unknown, [field, ...rest]: readonly string[]): unknown {
-  if (!isRecord(value) || !Object.hasOwn(value, field!)) return value;
-  const { [field!]: held, ...others } = value;
-  return rest.length ? { ...value, [field!]: without(held, rest) } : others;
-}
-
 export function assetRefOf(owner: string, version: PluginFixedVersion): AssetRef {
   return { owner: owner as AssetRef["owner"], asset_uuid: version.version_uuid,
     snapshot: { title: version.title, type: version.artifact_type_id, at: version.fixed_at, ordinal: version.ordinal, sha256: version.sha256,
       schema_version: version.schema_version, media_type: version.media_type, size: version.size,
+      ...(version.local_refs_json ? { related_lineages: relatedLineages(version.local_refs_json) } : {}),
       ...(version.source_revision === null ? {} : { revision: version.source_revision }) } };
 }
 
@@ -103,12 +95,17 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "要说明固定的是哪个对象");
       const local = ports.manifest.push?.kinds.find(item => item.kind === input.object_kind)?.local_refs ?? [];
       if (local.length && !("json" in input.content)) throw new ActionError("actions.input_invalid", "声明了 local_refs 的对象要固定 JSON 内容");
-      const bytes = "json" in input.content ? canonicalJsonBytes(withoutLocalRefs(input.content.json, local.map(ref => ref.path))) : input.content.bytes;
+      const portable = "json" in input.content ? portableContent(input.content.json, local, () => ({
+        spaceId: ensureStorageSpace(ports.homeDirectory).spaceId,
+        byKind: new Map(effectivePluginManifests(undefined, ports.homeDirectory).flatMap(manifest =>
+          manifest.push?.kinds.map(({ kind }) => [kind, manifest.plugin_uuid] as const) ?? [])),
+      })) : null;
+      const bytes = "json" in input.content ? canonicalJsonBytes(portable!.json) : input.content.bytes;
       const mediaType = "json" in input.content ? JSON_MEDIA_TYPE : input.content.media_type;
       const sha256 = createHash("sha256").update(bytes).digest("hex");
       const draft = { object_kind: input.object_kind, object_id: input.object_id, source_revision: input.source_revision ?? null,
         artifact_type_id: input.artifact_type_id, schema_version: input.schema_version, title: input.title, media_type: mediaType,
-        sha256, size: bytes.byteLength, fixed_by: caller.audit_actor_id ?? caller.actor_id, withdrawn_at: null };
+        sha256, size: bytes.byteLength, fixed_by: caller.audit_actor_id ?? caller.actor_id, withdrawn_at: null, local_refs_json: portable?.correspondence ?? null };
       const versionUuid = randomUUID();
       // What the 成果库 could not list is refused here, before anything is kept, rather than kept where nobody would find it.
       assertOwnerVersionListable({ ...draft, version_uuid: versionUuid, ordinal: 1, fixed_at: new Date().toISOString() }, owner);
@@ -149,7 +146,9 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
     async readJson(versionUuid) {
       const handle = open(versionUuid);
       if (handle.info.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
-      return JSON.parse(new TextDecoder().decode(await handle.bytes())) as unknown;
+      const value: unknown = JSON.parse(new TextDecoder().decode(await handle.bytes()));
+      const local = reader.get(versionUuid)?.local_refs_json;
+      return local ? restoreLocalSubjects(value, local) : value;
     },
   });
 }

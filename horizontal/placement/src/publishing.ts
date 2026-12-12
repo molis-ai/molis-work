@@ -6,7 +6,7 @@ import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedF
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import type { PlacementScope } from "./index.js";
-import { lineageIdOf, publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
+import { lineageIdOf, referenceIdOf, publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
 
 /** The plugin that publishes a kind, and the three of its actions that do it (`push.kinds` in its Manifest). */
 export interface PublishingPlugin {
@@ -23,6 +23,7 @@ export interface OpenedPublication {
   readonly version: PushReferenceVersion;
   readonly file: FileContent;
   readonly generic: boolean;
+  readonly related?: (PushReference | null)[];
 }
 
 export interface PublishedVersionFacts {
@@ -165,9 +166,18 @@ export class PublishingService {
   async open(caller: ActionExecutionContext, partitionId: string, referenceId: string, versionUuid?: string): Promise<OpenedPublication> {
     const { reference, version, publisher, artifact } = this.offered(partitionId, referenceId, versionUuid);
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.preview_action);
-    if (owner) return { reference, version, generic: false, file: await owner.client.invoke(owner.caller, owner.action, { artifact }) as FileContent };
+    const lineages = version.version.snapshot.related_lineages;
+    const related = lineages?.length ? this.ports.read(partitionId, db => {
+      const references = publishingReferences(db, partitionId);
+      return lineages.map(lineage => {
+        const peer = lineage && references.get(referenceIdOf(lineage, partitionId));
+        return peer && peer.state !== "withdrawn" && this.ports.grants.readable(partitionId, peer.version.asset_uuid) ? peer : null;
+      });
+    }) : undefined;
+    const result = { reference, version, ...(related ? { related } : {}) };
+    if (owner) return { ...result, generic: false, file: await owner.client.invoke(owner.caller, owner.action, { artifact }) as FileContent };
     const bytes = await this.ports.content(caller, version.version.asset_uuid), { title, media_type = "application/octet-stream" } = version.version.snapshot;
-    return { reference, version, generic: true, file: fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
+    return { ...result, generic: true, file: fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
       ...(/^text\/|[/+]json$/u.test(media_type) ? { text: new TextDecoder().decode(bytes) } : { bytes }) }) };
   }
 

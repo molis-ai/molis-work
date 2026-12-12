@@ -15,7 +15,7 @@ const save = `await services.database.transaction(caller.beforeEffect, tx => {
   return { id: input.id };`;
 const pin = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.subject_id]);
   if (!note) throw Object.assign(new Error("gone"), { name: "ActionError", code: "package.not_found", kind: "not_found" });
-  const kept = await services.fixedVersions.fix({ object_kind: kind, object_id: input.subject_id, title: "Note", artifact_type_id: type, schema_version: 1, content: { json: { text: note.text, folder_id: "personal-folder" } } });
+  const kept = await services.fixedVersions.fix({ object_kind: kind, object_id: input.subject_id, title: "Note", artifact_type_id: type, schema_version: 1, content: { json: { text: note.text, folder_id: "personal-folder", ...(input.subject_id === "note-1" ? { links: [{ kind, id: "private-peer" }] } : {}) } } });
   return { artifact: { version_uuid: kept.version.version_uuid }, recovered: !kept.created };`;
 const preview = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid);
   return { subject: { kind: "artifact", id: input.artifact.version_uuid }, revision: String(input.artifact.version), title: input.artifact.title, media_type: "text/plain", encoding: "utf8", data: content.text, truncated: false };`;
@@ -40,7 +40,7 @@ export function publishingBundle() {
     return { ...manifest, permissions: permissions.map(permission => ({ permission, reason: "Keep notes" })),
       databases: { partition: { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, text TEXT NOT NULL);" } },
       artifacts: { produces: [{ ...shown.type, pin: { capability_id: packageNotes.pin }, compare: { capability_id: packageNotes.compare } }], consumes: [] },
-      push: { kinds: [{ kind: PACKAGE_NOTE_KIND, pin_action: packageNotes.pin, preview_action: shown.definition.capability_id, continue_action: packageNotes.resume, local_refs: [{ path: "/folder_id", on_push: "strip" }] }] },
+      push: { kinds: [{ kind: PACKAGE_NOTE_KIND, pin_action: packageNotes.pin, preview_action: shown.definition.capability_id, continue_action: packageNotes.resume, local_refs: [{ path: "/folder_id", on_push: "strip" }, { path: "/links", on_push: "remap" }] }] },
       // Keeping a version and writing a copy both wait: an action that does says so, or its writes are refused.
       actions: actions.map(item => item.operation === "command" ? { ...item, action: { ...item.action, scheduling: "concurrent" } } : item) } as never;
   });

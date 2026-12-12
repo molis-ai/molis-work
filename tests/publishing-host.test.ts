@@ -116,6 +116,15 @@ test("an installed package publishes the same way: large content whole, a new ve
   const here = { project_id: project.project_id, reference_id: first.targets[0]!.reference_id! };
   const opened = await me.invoke(publishingActions.open, here);
   assert.deepEqual([opened.generic, opened.file.data === long], [false, true], "more than 256 KiB is read whole");
+  assert.deepEqual(opened.related, [null]);
+  assert.ok(!JSON.stringify(opened).includes("private-peer"));
+  await notes(personalRef)(packageNotes.save, { id: "private-peer", text: "Related note" });
+  const peer = await me.invoke(publishingActions.publish, { subject: { kind: PACKAGE_NOTE_KIND, id: "private-peer" }, to_partition_ids: [project.project_id] });
+  const linked = (await me.invoke(publishingActions.open, here)).related?.[0];
+  assert.equal(linked?.reference_id, peer.targets[0]!.reference_id);
+  assert.equal((await me.invoke(publishingActions.open, { ...here, reference_id: linked!.reference_id })).file.data, "Related note");
+  await me.invoke(publishingActions.withdraw, { version_uuid: peer.publication.version.asset_uuid });
+  assert.deepEqual((await me.invoke(publishingActions.open, here)).related, [null]);
   await notes(personalRef)(packageNotes.save, { id: "note-1", text: "第二版" });
   const second = await publish();
   assert.equal((await me.invoke(publishingActions.reference, here)).reference.state, "newer_available");
@@ -126,14 +135,16 @@ test("an installed package publishes the same way: large content whole, a new ve
   // Turned off in the project, what was published still opens, as it was kept.
   await project.disable(PACKAGE_PLUGIN_ID);
   const plain = await me.invoke(publishingActions.open, here);
-  assert.deepEqual([plain.generic, plain.file.data], [true, '{"text":"第二版"}']);
+  assert.equal(plain.generic, true);
+  assert.deepEqual(JSON.parse(plain.file.data), { text: "第二版", links: [peer.publication.lineage_id] });
   await assert.rejects(me.invoke(publishingActions.saveCopy, { ...here, request_id: "copy-2" }), { code: "placement.publish_plugin_off" });
   await me.invoke(publishingActions.withdraw, { version_uuid: second.publication.version.asset_uuid });
   await assert.rejects(me.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
   // An object with no revision of its own can be told apart from what was published, and a read under way stops with the withdrawal.
   assert.equal((await me.invoke(publishingActions.targets, { subject: { kind: PACKAGE_NOTE_KIND, id: "note-1" } })).changed, true);
   const reader = openAssetBlob({ homeDirectory: h.home, permissions: () => h.host.permissions!.service }, { ...person, project_id: project.project_id, audience: "agent", principal: { kind: "assistant" } }, first.publication.version.asset_uuid);
-  assert.equal((await me.invoke(publishingActions.open, { ...here, version_uuid: first.publication.version.asset_uuid })).file.data.length, JSON.stringify({ text: long }).length, "the other version stays");
+  const original = await me.invoke(publishingActions.open, { ...here, version_uuid: first.publication.version.asset_uuid });
+  assert.deepEqual(JSON.parse(original.file.data), { text: long, links: [peer.publication.lineage_id] }, "the other version stays");
   await assert.rejects(async () => { for await (const _ of reader.stream()) await me.invoke(publishingActions.withdraw, { version_uuid: first.publication.version.asset_uuid }); }, { code: "actions.forbidden" });
 });
 

@@ -64,19 +64,31 @@ export async function exportPack(project: string, kit: Kit, pack: KitPack, part:
 interface PreviewRow { row_id: string; owner_id: string; prompt_id: string; title: string; status: "applicable" | "default_changed" | "prompt_missing" | "same"; diff: DiffView }
 /** Both can be brought back; one written against another default shows as “default updated” afterwards. */
 const applies = (row: Pick<PreviewRow, "status">) => row.status === "applicable" || row.status === "default_changed";
-export interface Importing { file: KitPackFile; name: string; preview?: { preview_id: string; rows: PreviewRow[] }; picked: Set<string>; done?: number }
+const promptKey = (row: PreviewRow) => `${row.owner_id}/${row.prompt_id}`;
+interface ImportResult { applied: Array<{ key: string }>; skipped: Array<{ row_id: string; reason: string }> }
+export interface Importing { file: KitPackFile; name: string; preview?: { preview_id: string; rows: PreviewRow[] }; picked: Map<string, string>; conflicts: Set<string>; done?: ImportResult }
 
 export async function readKitFile(project: string, chosen: File): Promise<Importing> {
   let file: KitPackFile;
   try { file = JSON.parse(await chosen.text()) as KitPackFile; } catch { throw new Error(readText("workbench.kit.invalid-file")); }
   if (file?.format !== "molis.kit-pack" || !Array.isArray(file.references)) throw new Error(readText("workbench.kit.invalid-file"));
+  return previewKit(project, file, chosen.name);
+}
+
+export async function previewKit(project: string, file: KitPackFile, name: string): Promise<Importing> {
   const preview = file.prompt_overrides?.overrides.length ? await post<Importing["preview"]>(project, "prompt-overrides/preview", { file: file.prompt_overrides }) : undefined;
-  return { file, name: chosen.name, preview, picked: new Set(preview?.rows.filter(applies).map(row => row.row_id)) };
+  const picked = new Map<string, string>(), conflicts = new Set<string>();
+  for (const row of preview?.rows.filter(applies) ?? []) {
+    const key = promptKey(row);
+    if (picked.has(key)) conflicts.add(key);
+    picked.set(key, row.row_id);
+  }
+  for (const key of conflicts) picked.delete(key);
+  return { file, name, preview, picked, conflicts };
 }
 
 export async function applyPicked(project: string, importing: Importing): Promise<void> {
-  const result = await post<{ applied: unknown[] }>(project, "prompt-overrides/confirm", { preview_id: importing.preview!.preview_id, row_ids: [...importing.picked] });
-  importing.done = result.applied.length;
+  importing.done = await post<ImportResult>(project, "prompt-overrides/confirm", { preview_id: importing.preview!.preview_id, row_ids: [...importing.picked.values()] });
 }
 
 /** Hands the carried package to the install review of the plugin settings page; false when this window cannot keep it. */
@@ -93,15 +105,29 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const here = (kit: Kit, ref: KitPackFile["references"][number]) => kit.catalog.entries.some(entry => entry.kind === ref.kind
   && ((entry.kind === "skill" ? same(entry.skill.ref, ref.ref) : "ref" in entry && same(entry.ref, ref.ref)) || entry.name === ref.name));
 
+function importDetails(rows: PreviewRow[], result: ImportResult): string {
+  const byPrompt = new Map(rows.map(row => [promptKey(row), row.title]));
+  const byRow = new Map(rows.map(row => [row.row_id, row.title]));
+  const saved = result.applied.map(({ key }) => note(readText("workbench.kit.import-applied", { n: byPrompt.get(key)! })));
+  const skipped = result.skipped.map(({ row_id, reason }) => {
+    const n = byRow.get(row_id)!;
+    return note(reason === "prompts.not_found" ? readText("workbench.kit.import-missing", { n }) : readText("workbench.kit.import-skipped", { n }));
+  });
+  return [...saved, ...skipped].join("");
+}
+
 /** The import panel: the file, its references, the prompt edits to pick, the carried package; then what was done. */
 export function importPanel(kit: Kit, project: string, importing: Importing): string {
   const { file } = importing;
   const head = (title: string) => `<header class="kit-import__head"><h2 id="kit-import-title" tabindex="-1">${esc(title)}</h2>`;
   if (importing.done !== undefined) {
-    const n = importing.done, applied = (n === 0 ? readText("workbench.kit.no-edits-applied") : readText("workbench.kit.import-edits-applied", { n }));
+    const result = importing.done, partial = result.skipped.length > 0;
+    const n = result.applied.length, applied = (n === 0 ? readText("workbench.kit.no-edits-applied") : readText("workbench.kit.import-edits-applied", { n }));
     const body = file.package ? readText("workbench.kit.applied-with-package", { applied, package: readText("workbench.kit.waiting-review", { p: file.pack.name }) }) : applied;
-    return `<section class="kit-import" aria-labelledby="kit-import-title">${head(readText("workbench.kit.import-done"))}</header>${renderAlert({ title: file.pack.name, body, tone: "success", state: "done", role: "status" })}
-      <footer class="kit-import__foot">${file.package ? button(readText("workbench.kit.open-review"), { icon: "arrow", attrs: act("import-package") }) : ""}${button(readText("workbench.computer-record.completed"), { variant: "primary", size: "md", attrs: act("import-close") })}</footer></section>`;
+    const heading = partial ? readText("workbench.kit.import-incomplete") : readText("workbench.kit.import-done");
+    return `<section class="kit-import" aria-labelledby="kit-import-title">${head(heading)}</header>${renderAlert({ title: file.pack.name, body, tone: partial ? "warning" : "success", role: "status" })}
+      ${partial ? importDetails(importing.preview!.rows, result) : ""}
+      <footer class="kit-import__foot">${partial ? button(readText("workbench.kit.preview-again"), { attrs: act("import-preview") }) : ""}${file.package ? button(readText("workbench.kit.open-review"), { icon: "arrow", attrs: act("import-package") }) : ""}${button(readText("workbench.computer-record.completed"), { variant: "primary", size: "md", attrs: act("import-close") })}</footer></section>`;
   }
   const refs = file.references.map(ref => {
     const found = here(kit, ref), categories = ref.needs?.connector_categories ?? [];
@@ -114,7 +140,9 @@ export function importPanel(kit: Kit, project: string, importing: Importing): st
       : row.status === "same" ? badge(readText("workbench.kit.same-content"))
       : row.status === "prompt_missing" ? badge(readText("workbench.kit.prompt-unavailable"), "warning")
       : badge(readText("workbench.kit.default-changed"), "warning");
-    const pick = applies(row) ? `<label class="mw-check-row"><input type="checkbox" data-kit-pick="${esc(row.row_id)}"${importing.picked.has(row.row_id) ? " checked" : ""}><span>${esc(readText("workbench.kit.apply-prompt", { n: row.title }))}</span></label>` : "";
+    const key = promptKey(row);
+    const label = importing.conflicts.has(key) ? readText("workbench.kit.choose-one-edit", { n: row.title }) : readText("workbench.kit.apply-prompt", { n: row.title });
+    const pick = applies(row) ? `<label class="mw-check-row"><input type="checkbox" data-kit-pick="${esc(key)}" value="${esc(row.row_id)}"${importing.picked.get(key) === row.row_id ? " checked" : ""}><span>${esc(label)}</span></label>` : "";
     const more = applies(row) ? `<details class="mw-collapsible" data-slot="collapsible"><summary>${esc(readText("workbench.kit.show-prompt-diff"))}</summary><div class="mw-collapsible__body">${diff(row.diff)}</div></details>` : "";
     return `<li class="kit-card${applies(row) ? "" : " is-muted"}"><div class="kit-card__head"><span class="mw-mark" aria-hidden="true">${icon("text")}</span><span><strong>${esc(row.title)}</strong><small>${esc(row.owner_id)}</small></span></div>${status}${pick}${more}</li>`;
   }).join("");

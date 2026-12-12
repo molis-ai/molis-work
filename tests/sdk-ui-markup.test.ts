@@ -397,6 +397,7 @@ test("P5 localDate is the calendar day in this computer's zone or a given zone, 
 });
 
 test("P5 addLocalDays steps whole calendar days across month, year and daylight-saving changes", () => {
+  assert.equal(sdkUi.addLocalDays("0099-12-31", 1), "0100-01-01");
   assert.equal(sdkUi.addLocalDays("2026-12-31", 1), "2027-01-01");
   assert.equal(sdkUi.addLocalDays("2026-03-01", -1), "2026-02-28");
   assert.equal(sdkUi.addLocalDays("2026-03-07", 1), "2026-03-08", "US daylight saving starts on 2026-03-08");

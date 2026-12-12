@@ -22,9 +22,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.match(dock, /data-discussion-jump-source/, `${locale}: jump-to-source action present`);
     assert.doesNotMatch(dock, /data-discussion-invite/, `${locale}: project membership is managed by project permissions`);
     assert.match(dock, /data-discussion-search/, `${locale}: discussion search present`);
-    assert.match(dock, /data-discussion-name-form>\s*<input[^>]* maxlength="40"/);
-    assert.match(dock, /<input(?=[^>]*data-discussion-topic-title)[^>]* maxlength="120"/);
-    assert.doesNotMatch(dock, /<textarea[^>]*maxlength/i, "discussion messages accept pasted prose");
+    assert.doesNotMatch(dock, /<(?:input|textarea)[^>]*maxlength/i, "names, topics and messages accept pasted text");
 
     // 2. Right-rail docked View E renders native DOM (no legacy /im iframe, no assistant- classes).
     const side = runWithLocale(locale, () => renderSidePanel(primitives, [], { projectTools: true, tasks: true }));
@@ -33,7 +31,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.match(side, /data-discussion-dock-send/, `${locale}: right rail has compact discussion send button`);
     assert.doesNotMatch(side, /data-side-body="discussion"[^>]*>[\s\S]*?<iframe/, `${locale}: no legacy /im iframe inside side panel`);
     assert.doesNotMatch(side, /assistant-/, `${locale}: side panel stays free of assistant- classes`);
-    assert.match(side, /data-discussion-dock-name-form>\s*<input[^>]* maxlength="40"/);
+    assert.doesNotMatch(side, /data-discussion-dock-name-form>\s*<input[^>]*maxlength/i);
     const searchFailed = runWithLocale(locale, () => t.text("workbench.discussion.object-search-failed"));
     assert.ok(searchFailed && searchFailed !== "workbench.discussion.object-search-failed", `${locale}: object-search-failed localized`);
   }

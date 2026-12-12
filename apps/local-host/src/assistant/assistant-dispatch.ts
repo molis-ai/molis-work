@@ -14,7 +14,7 @@ import { replyLanguage } from "../reply-language.js";
 import { runBackgroundWork } from "../web-locale.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { agentActions } from "./assistant-directory.js";
-import { openSession, setExecutorMode } from "./assistant-executor-session.js";
+import { ExecutorSessions } from "./assistant-executor-session.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
@@ -88,6 +88,7 @@ export class AssistantDispatch {
 
   /** Where the person's words to a round under way go: its open question, or a supplement. */
   private readonly inputs = new AssistantInputs();
+  private readonly sessions = new ExecutorSessions();
 
   /**
    * The plugin that carries a work and its session: the one it is handed to, or, for a work handed back to the Assistant, the one whose
@@ -193,7 +194,13 @@ export class AssistantDispatch {
 
   /** A plugin-carried work's next-round mode, kept on the executor's session so both entries agree. */
   async setExecutorMode(workId: string, mode: string): Promise<AssistantWorkView> {
-    return setExecutorMode(this.store, this.actorId, workId, mode, { executor: work => this.executorOf(work), read: workId => this.link.read(workId) });
+    const work = this.store.get(this.actorId, workId);
+    const input = this.store.permissionTransitions.holdWorkInput(workId);
+    try {
+      const executor = await this.executorOf(work);
+      await this.sessions.ensure(this.store, this.actorId, workId, executor, mode, input.assertCurrent);
+    } finally { input.release(); }
+    return this.link.read(workId);
   }
 
   /** A work carried by a plugin: its round starts, continues or is answered in the plugin's own session. */
@@ -210,15 +217,15 @@ export class AssistantDispatch {
       assert_authority_current: () => { requireSynchronous(assertBeforeStart?.(), "最终授权检查必须同步完成"); assertSendCurrent(stillCurrent); handoff?.assertCurrent(); }, ...(locale ? { locale } : {}) } });
     if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作不由执行方插件承担");
     // The mode chosen before the first Send is saved on the session, where the plugin's page reads it too.
-    if (!work.executor.session_id) work = await openSession(this.store, this.actorId, work, executor, mode, assertBeforeStart);
+    if (!work.executor.session_id) work = await this.sessions.ensure(this.store, this.actorId, work.work_id, executor, mode, assertBeforeStart);
     const sessionId = (work.executor as { session_id: string }).session_id;
     const read = await executor.read(sessionId, 2);
     assertSendCurrent(stillCurrent);
     if (read.recovery) throw assistantErrors.needs_check(read.recovery.message, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
     const latest = read.runs.at(-1);
     if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-    assertRoundToAddress(Boolean(latest), intent?.delivery);
-    if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent?.delivery))) {
+    assertRoundToAddress(Boolean(latest), intent);
+    if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       // A Skill is the start of a round's own: a round already running takes none, and none is dropped on the way.
       if (skills.length) throw assistantErrors.invalid("选定的技能要在新一轮开始时交给执行方：等这一轮结束后再发");
       // The executor's own control carries both: every answer with the revision it answers, every supplement with its receipt and its source, so words a page wrote reach the round as a note (BL-144).
@@ -255,7 +262,7 @@ export class AssistantDispatch {
     if (intent?.report_only && this.store.rounds(work.work_id, 1).length) throw assistantErrors.state("汇报只在为它开、还没有一轮的对话里开始");
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
-    const assertLifetime = intent?.delivery === "after-run" && intent?.target !== "answer" ? undefined : await holdAssistantWorkLifetime(host, work);
+    const assertLifetime = intent?.delivery === "after-run" ? undefined : await holdAssistantWorkLifetime(host, work);
     // Only Skills the person picked by exact reference are named for this round (capability-pack §2.3).
     const namedSkills = [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
       ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
@@ -306,10 +313,10 @@ export class AssistantDispatch {
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;
     if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-    assertRoundToAddress(Boolean(latest), intent?.delivery);
-    if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent?.delivery))) {
+    assertRoundToAddress(Boolean(latest), intent);
+    if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("上一轮有结果未确认的操作，需要先核对", { action: "打开这项工作核对" });
-      const outcome = await this.inputs.deliver(intent?.target === "answer" ? await adapter.read(latest.ref) : latest, text, materials, context, { answer: control => inAssistantWorkEffect(adapter, inputEffect, () => adapter.control(latest.ref, control)), send: async input => {
+      const outcome = await this.inputs.deliver(intent?.answer_to ? await adapter.read(latest.ref) : latest, text, materials, context, { answer: control => inAssistantWorkEffect(adapter, inputEffect, () => adapter.control(latest.ref, control)), send: async input => {
           await authority.beforeStart?.();
           const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };
           assertCurrent();

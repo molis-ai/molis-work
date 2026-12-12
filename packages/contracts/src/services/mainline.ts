@@ -478,9 +478,9 @@ export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
   const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
   const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
-    done: (a, b) => compareCodeUnits(b.occurred_at, a.occurred_at),
-    now: (a, b) => Number(b.waiting) - Number(a.waiting) || compareCodeUnits(b.occurred_at, a.occurred_at),
-    next: (a, b) => compareCodeUnits(ahead(a), ahead(b)),
+    done: (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+    now: (a, b) => Number(b.waiting) - Number(a.waiting) || Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+    next: (a, b) => Date.parse(ahead(a)) - Date.parse(ahead(b)),
   };
   for (const wing of ["done", "now", "next"] as const) {
     events.filter(event => event.wing === wing).sort((a, b) => Number(!!b.suggestion) - Number(!!a.suggestion) || order[wing](a, b) || compareCodeUnits(a.id, b.id)).forEach((event, rank) => { event.rank = rank; });

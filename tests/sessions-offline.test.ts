@@ -32,7 +32,9 @@ function productSources(): string[] {
 
 test("RAC-210 the Work package and every `sessions` plugin entry are gone", () => {
   assert.equal(existsSync(join(root, "plugins/native/work")), false);
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => (entry as { id?: string }).id === "sessions"), false);
+  const shipped = BUILTIN_PLUGIN_CATALOG.map(entry => entry.package_name);
+  assert.ok(shipped.includes("@molis-ai/molis-work-plugin-coding"));
+  assert.equal(shipped.some(name => name.includes("sessions")), false);
   const frozen = text("tests/builtin-plugin-assembly-gate.test.ts");
   assert.doesNotMatch(frozen, /["']sessions["']/u, "the frozen assembly list no longer names sessions");
   assert.doesNotMatch(text("apps/local-host/src/project-plugins.ts"), /molis-work-plugin-work["']/u);
@@ -92,8 +94,8 @@ test("RAC-215 the Sessions routes are gone while workspace settings and Goal ter
   assert.equal(routes["GET <project>/api/sessions"]?.status, 404);
   assert.equal(routes["GET <project>/sessions (page)"]?.status, 302, "the old page address redirects to 'missing'");
   assert.deepEqual(Object.keys(routes).filter(key => /\/api\/session-|workspaces\/[^ ]+\/sessions/u.test(key)), []);
-  assert.ok(routes["GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals"], "Goal terminals keep their route (Goals', T-148)");
-  assert.ok(routes["GET <project>/workspaces (page)"], "workspace pages keep answering (as a missing redirect, they have no management page)");
+  assert.equal(routes["GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals"]?.status, 404);
+  assert.equal(routes["GET <project>/workspaces (page)"]?.status, 302);
 });
 
 const EXTERNAL_SESSIONS_WORKBENCH_FILES = new Set([

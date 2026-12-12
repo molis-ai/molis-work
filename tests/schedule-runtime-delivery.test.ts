@@ -144,3 +144,16 @@ test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its top
     assert.equal(told.length, 1, "a cancelled or revoked wakeup tells no page");
   } finally { db.close(); }
 });
+
+test("the last weekly reminder receipt survives advancing the alarm and reopening", { timeout: 60_000 }, async t => {
+  const f = await scheduleRuntimeFixture(t);
+  const at = new Date(Date.now() + 86_400_000).toISOString();
+  const { reminderId } = await f.sdk.invoke(reminderActions.add, { at, text: "下一章", repeat: "weekly" });
+  const jobId = getScheduleReminder(f.scheduleDb(), reminderId)!.jobId;
+  assert.equal(f.jobs().get(jobId)?.last_wakeup, null);
+  assert.equal((await f.tick(at)).failed, 0);
+  await f.reopen();
+  const job = f.jobs().get(jobId)!;
+  assert.equal(job.next_due_at, new Date(Date.parse(at) + 7 * 86_400_000).toISOString());
+  assert.partialDeepStrictEqual(job.last_wakeup, { job_id: jobId, due_at: at, status: "ok", detail: "delivered_to_inbox" });
+});

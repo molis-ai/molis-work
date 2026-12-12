@@ -271,8 +271,8 @@ export class KnowledgeService {
     await access.beforeEffect?.();
     const round = roundOf(access.caller), left = this.budget.left(round), asked = input.max_chars ?? KNOWLEDGE_READ_DEFAULT_CHARS;
     const until = input.max_lines === undefined ? range.end : Math.min(range.end, afterLines(lines, start, input.max_lines, context.content.length));
-    const end = Math.min(until, start + Math.min(asked, left ?? asked));
-    const text = context.content.slice(start, end);
+    const text = cutHead(context.content.slice(start, until), Math.min(asked, left ?? asked));
+    const end = start + text.length;
     this.receipt(access, [{ context, via: "read", chars: text.length }]);
     this.budget.spend(round, text.length);
     const startLine = lineAt(lines, start);

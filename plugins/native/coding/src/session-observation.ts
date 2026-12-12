@@ -1,4 +1,4 @@
-import { sessionState } from "./projection.js";
+import { stateFromStatus } from "./projection.js";
 import { codingBackgroundState } from "./background-state.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
@@ -51,18 +51,13 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
     if (record.runtime_session_id) {
-      const status = statuses.get(`${record.runtime_id}:${record.runtime_session_id}`);
       if (status && !("error" in status)) {
         checkpointBusy = status.checkpoint_busy;
         const read = status.steps ?? null;
         if (JSON.stringify(read) !== JSON.stringify(steps)) { if (persist) await execution.sessions.setSteps(write, record.session_id, read); steps = read; }
-        const next = status.recovery ? "reconcile-required" : status.latest_phase ? sessionState({ phase: status.latest_phase }) : "idle";
-        if (next !== record.state) record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at, guard) : { ...record, state: next };
-      } else if (record.state !== "reconcile-required") {
-        // One unreadable ledger must not hide other sessions or make the
-        // directory call completed work safe to continue.
-        record = persist ? await execution.sessions.setState(write, projectId, record.session_id, "reconcile-required", record.updated_at, guard) : { ...record, state: "reconcile-required" };
       }
+      const next = stateFromStatus(status);
+      if (next !== record.state) record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at, guard) : { ...record, state: next };
     }
     return { ...record, background_unreadable, checkpoint_busy: checkpointBusy, ...(steps ? { steps } : {}), ...(priorityOf(a, record.session_id) ? { priority: true } : {}), goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
   };

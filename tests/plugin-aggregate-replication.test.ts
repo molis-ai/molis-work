@@ -36,16 +36,16 @@ function fixture(t:TestContext){
 
 test('Form transfers captured questions, idempotent submissions and tombstones; a stale editor save merges into remote writes',t=>{
   const f=fixture(t),a=f.open(openFormStore,0),b=f.open(openFormStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
-  const form=a.create({title:'调查'});
+  const form=a.create({title:'调查'}), extra='q'.repeat(81);
   const edited=a.update(form.id,{questions:[{id:'q',title:'意见',type:'text',required:true}]});
   a.publish(form.id);const answer=a.submit(form.id,{q:'你好'},{requestId:'request-1'});
   f.send(ra,rb);const saved=b.get(form.id);assert.equal(saved.title,'调查');assert.deepEqual(b.listSubmissions(form.id),a.listSubmissions(form.id));
   assert.equal(b.submit(form.id,{q:'你好'},{requestId:'request-1'}).id,answer.id);
-  a.update(form.id,{title:'调查修订',questions:[...edited.questions,{id:'q2',title:'补充',type:'text',required:false}]});f.send(ra,rb);assert.ok(b.get(form.id).version>saved.version);
+  a.update(form.id,{title:'调查修订',questions:[...edited.questions,{id:extra,title:'补充',type:'text',required:false}]});f.send(ra,rb);assert.ok(b.get(form.id).version>saved.version);
   // A save from an editor that read before the synced write lands on it (decision 70): the question added on the other device stays,
   // and the stamped questions pass the other side's sync check.
   const merged=b.update(form.id,{title:'过期写入',questions:saved.questions,read_version:saved.version,edited:[]});
-  assert.deepEqual([merged.title,merged.questions.map(q=>q.id)],['过期写入',['q','q2']]);
+  assert.deepEqual([merged.title,merged.questions.map(q=>q.id)],['过期写入',['q',extra]]);
   f.send(rb,ra);assert.deepEqual(a.get(form.id).questions,merged.questions);
   a.delete(form.id);f.send(ra,rb);assert.throws(()=>b.get(form.id),/找不到/);
   assert.ok(edited.questions.length===1);

@@ -11,7 +11,7 @@
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { manifestSvgIconPaths, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
+import { codePackageFiles, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 
@@ -57,24 +57,13 @@ function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, 
   return pluginLocaleReader(manifest, read);
 }
 
-/** Every file a method or `agent.skills` declaration names: its body, its translations and its resources. */
-function methodFilePaths(manifest: PluginManifest): string[] {
-  return [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])].flatMap(method => [
-    ...(method.body ? [method.body] : []),
-    ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)),
-    ...(method.resources ?? []).map(resource => resource.path),
-  ]);
-}
-
 export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const manifest = validated('清单', () => parsePluginManifest(payload.manifest));
   if (declaresOnly(manifest)) refuse('内容包不带代码');
   const files = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')] as const));
   if (files.size !== payload.files.length) refuse('包内文件路径重复');
   const prompts = readPackagedPrompts(manifest, files);
-  const iconPaths = manifestSvgIconPaths(manifest);
-  const wanted = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client,
-    ...pluginLocaleFilePaths(manifest), ...methodFilePaths(manifest), ...prompts.paths, ...iconPaths]);
+  const { icons: iconPaths, paths: wanted } = codePackageFiles(manifest);
   // A path is the publisher's text: each one is named, quoted and cut short, as every package refusal names a file.
   const outside = [...files.keys()].filter(path => !wanted.has(path));
   if (outside.length) refuseDeclarations(outside.map(path => ({ path, reason: '插件包的格式里没有这个文件' })));

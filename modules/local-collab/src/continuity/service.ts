@@ -44,9 +44,13 @@ export class ContinuityService {
     transaction(this.db, () => {
       const old = this.db.prepare("SELECT owner_id FROM mw_projects WHERE id=?").get(scope.id) as {owner_id:string}|undefined;
       if (old && old.owner_id !== ownerId) throw new ImError("im.continuity.owner_conflict","项目已属于另一位成员",409);
-      this.db.prepare("INSERT INTO mw_projects VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,scope_json=excluded.scope_json").run(scope.id,scope.title,ownerId,JSON.stringify({...scope,artifacts}));
+      this.db.prepare("INSERT INTO mw_projects VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,scope_json=excluded.scope_json").run(scope.id,scope.title,ownerId,JSON.stringify({item_ids:scope.item_ids,artifacts}));
       this.db.prepare("INSERT OR IGNORE INTO mw_access VALUES (?,?,'owner')").run(scope.id,ownerId);
     });
+  }
+  /** Desktop reconnects carry the catalog name only. Membership and shared items stay local. */
+  syncProjectTitle({id, title}: Pick<ProjectScope, "id" | "title">): void {
+    this.db.prepare("UPDATE mw_projects SET title=? WHERE id=? AND title<>?").run(title,id,title);
   }
   /** The member a registered project belongs to, or null when it is not registered. */
   projectOwner(projectId: string): Member | null {
@@ -67,9 +71,9 @@ export class ContinuityService {
     });
   }
   scope(projectId: string): ProjectScope {
-    const row = this.db.prepare("SELECT scope_json FROM mw_projects WHERE id=?").get(projectId) as {scope_json:string}|undefined;
+    const row = this.db.prepare("SELECT title,scope_json FROM mw_projects WHERE id=?").get(projectId) as {title:string;scope_json:string}|undefined;
     if (!row) throw new ImError("im.continuity.not_found","项目不存在",404);
-    return JSON.parse(row.scope_json) as ProjectScope;
+    return { ...JSON.parse(row.scope_json), id: projectId, title: row.title };
   }
   projects(session: Session) {
     const member = this.identity.requireMember(session);

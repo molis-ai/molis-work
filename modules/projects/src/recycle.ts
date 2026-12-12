@@ -84,11 +84,7 @@ export class ProjectRecycle {
       .map(row => this.inspect(row.project_id));
   }
 
-  /**
-   * Checked even before asynchronous runtime release. A retry returns its original receipt without reapplying it, and a
-   * request for the state the project is already in returns the project as it is: recycling and restoring are one click
-   * each way, with no confirmation flag and no single-machine version check (D-16).
-   */
+  /** Validate before runtime release. Only a persisted receipt proves this operation already completed. */
   check(input: ProjectRecycleInput): ProjectRecycleObservation | null {
     if (typeof input.recycled !== 'boolean'
       || ![input.project_id, input.actor_id, input.operation_id].every(value => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 200)) {
@@ -101,8 +97,7 @@ export class ProjectRecycle {
       if (receipt.fingerprint !== this.fingerprint(input)) throw errors.recycle_changed('此操作标识已用于另一次项目操作');
       return JSON.parse(receipt.result_json) as ProjectRecycleObservation;
     }
-    const current = this.inspect(input.project_id);
-    return current.recycled === input.recycled ? current : null;
+    return null;
   }
 
   change(input: ProjectRecycleInput, beforeEffect: () => void): ProjectRecycleObservation {
@@ -111,18 +106,24 @@ export class ProjectRecycle {
       beforeEffect();
       const replay = this.check(input);
       if (replay) return replay;
-      const current = this.inspect(input.project_id), at = this.now();
-      this.db.prepare(`INSERT INTO project_recycle VALUES(?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET
-        recycled=excluded.recycled,generation=excluded.generation,observed_at=excluded.observed_at`)
-        .run(input.project_id, input.recycled ? 1 : 0, current.generation + 1, at);
-      this.db.prepare('INSERT INTO project_events(event_id,project_id,type,actor_id,payload_json,created_at) VALUES(?,?,?,?,?,?)')
-        .run(`event-${randomUUID()}`, input.project_id, input.recycled ? 'project.recycled' : 'project.restored', input.actor_id, '{}', at);
+      const current = this.inspect(input.project_id);
+      if (current.recycled !== input.recycled) this.setRecycled(input, current.generation + 1);
+      // A successful no-op must replay this observation even if the person later reverses it.
       const result = this.inspect(input.project_id);
       this.db.prepare('INSERT INTO project_recycle_receipts VALUES(?,?,?,?)')
         .run(input.actor_id, input.operation_id, this.fingerprint(input), JSON.stringify(result));
       beforeEffect();
       return result;
     }).immediate();
+  }
+
+  private setRecycled(input: ProjectRecycleInput, generation: number): void {
+    const at = this.now();
+    this.db.prepare(`INSERT INTO project_recycle VALUES(?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET
+      recycled=excluded.recycled,generation=excluded.generation,observed_at=excluded.observed_at`)
+      .run(input.project_id, input.recycled ? 1 : 0, generation, at);
+    this.db.prepare('INSERT INTO project_events(event_id,project_id,type,actor_id,payload_json,created_at) VALUES(?,?,?,?,?,?)')
+      .run(`event-${randomUUID()}`, input.project_id, input.recycled ? 'project.recycled' : 'project.restored', input.actor_id, '{}', at);
   }
 
   private fingerprint(input: ProjectRecycleInput): string {

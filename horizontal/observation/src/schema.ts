@@ -1,6 +1,6 @@
 const RECORDS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS records (
-    seq INTEGER PRIMARY KEY,
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
     record_id TEXT NOT NULL UNIQUE,
     owner_kind TEXT NOT NULL,
     owner_id TEXT,

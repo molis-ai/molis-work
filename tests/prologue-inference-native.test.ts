@@ -585,3 +585,47 @@ test("D8 createPrologueInference has no wall-clock kill for text or images, pres
     await inference.close();
   }
 });
+
+test("a first-answer deadline stops a silent call but cannot cancel an active material-reading run", async t => {
+  let clock = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => clock.signal);
+  let cancelled = 0, archived = 0;
+  type Emit = (event: { type: string; text?: string }) => void;
+  let ready = Promise.withResolvers<Emit>();
+  const run = {
+    ref: { kind: "run", id: "reading", revision: 1 },
+    cancel: async () => { cancelled++; },
+    subscribe(emit: Emit) { ready.resolve(emit); return () => {}; },
+  };
+  const runtime = {
+    sessions: { create: async () => ({ startRun: async () => run, archive: async () => { archived++; } }) },
+    startAgentRun: async () => ({ run }),
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  const input = { protocol: "openai-compatible" as const, endpoint: "https://example.com", model: "fixture",
+    credential_ref: "test", resolveCredential: () => "test", prompt: "reply", timeout_ms: 100, max_output_tokens: 64 };
+  try {
+    const silent = inference.completeTextResult(input);
+    await ready.promise;
+    clock.abort(new DOMException("deadline", "TimeoutError"));
+    await assert.rejects(silent, { name: "TimeoutError" });
+    assert.equal(cancelled, 1);
+
+    ready = Promise.withResolvers<Emit>();
+    clock = new AbortController();
+    const reading = inference.completeTextResult({ ...input, text_materials: [{ material_id: "source", title: "Notes", text: "body", delivery: "on-demand" }] });
+    const emit = await ready.promise;
+    emit({ type: "text-delta", text: "先看材料" });
+    clock.abort(new DOMException("deadline", "TimeoutError"));
+    for (let i = 0; i < 15; i++) {
+      emit({ type: "text-delta", text: "进行中".repeat(200) });
+      emit({ type: "tool-result" });
+    }
+    emit({ type: "text-delta", text: "最终结论" });
+    emit({ type: "completed" });
+    const answer = await reading;
+    assert.deepEqual([answer.value, answer.kept], ["最终结论", undefined]);
+    assert.equal(cancelled, 1);
+  } finally { await inference.close(); }
+  assert.equal(archived, 2);
+});

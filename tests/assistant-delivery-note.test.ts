@@ -151,7 +151,9 @@ test("RCPT-371: the results are the work's result edges only, in their place in 
   assert.equal(made.match(/<button/g)?.length, 2);
   assert.deepEqual(deliveryNote(one)?.results.map(item => [item.index, item.open]), objects.flatMap((object, index) => object.relation === "result" ? [[index, isOpenable(object)]] : []), "the same exported test");
   assert.deepEqual(objects.map(isOpenable), [true, true, true, false, false, true], "a place to open it and an owner that still has it");
-  const steps = assistantOutcomeSteps(view("completed", [turn("t0", "整理周报")], { objects }), say);
+  const later = view("completed", [], { objects, rounds: [round("completed"), { ...round("completed", [turn("t2", "解释这个术语")], [], "run-2"), started_at: "2026-10-20T00:00:00.000Z" }] });
+  const steps = assistantOutcomeSteps(later, say);
+  assert.equal(steps[0]?.source, say("workbench.works-client.work-result"), "earlier results belong to the work, without attributing them to the new round");
   assert.deepEqual(steps.map(step => step.id), ["open:page:a", "open:page:d"], "with no note the round outcome opens exactly the results the note would");
 });
 

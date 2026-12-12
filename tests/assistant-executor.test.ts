@@ -193,6 +193,15 @@ test("RCPT-368: words a page wrote reach a round under way as the Host's, and th
   assert.equal(exec.controls().at(-1)!.input.source, "host", "a direct Service call cannot claim personal authorship without the send owner's stamp");
 });
 
+test("two windows choosing the first mode open just one executor session for the work", async () => {
+  const { exec, service, store, project, plugin } = fixture();
+  const work = store.create({ actor_id: "web-user", title: "还没开始", scope: project, origin: null, project_ref: PROJECT_REF, executor: { ...plugin, title: "样例 Agent", session_id: null } });
+  await Promise.all(["discuss", "execute"].map(mode => service.dispatcher.setExecutorMode(work.work_id, mode)));
+  assert.equal(exec.sessions.size, 1);
+  assert.equal(exec.sessions.values().next().value!.mode, "execute");
+  assert.equal(store.relations.forWork({ project_id: project, work_id: work.work_id }).filter(row => row.relation === "session").length, 1);
+});
+
 test("RC-06: words that reach a round as it ends are said to wait for the next round, never to have reached this one", async () => {
   const { exec, service, caller, plugin, project } = fixture();
   const first = await service.send({ executor: plugin, scope: project, text: "加一个 subtract 函数", request_id: randomUUID() }, caller);
@@ -240,12 +249,26 @@ test("RC-06: an answer to a question names the question's own revision, and one 
   const round = exec.sessions.get((first.work.executor as { session_id: string }).session_id)!.runs.at(-1)!;
   round.phase = "awaiting-input";
   round.awaiting_input = [{ pending_id: "q1", pending_revision: 4, kind: "text", prompt: "用哪个名字？", options: [], allows_free_text: true }];
-  assert.equal((await service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer" }, caller)).outcome, "answered");
+  assert.equal((await service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 } }, caller)).outcome, "answered");
   assert.equal(exec.controls().at(-1)!.input.pending_revision, 4);
+  const sent = exec.controls().length;
+  for (const answer_to of [
+    { run_id: round.ref.run_id, pending_id: "previous", pending_revision: 4 },
+    { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 3 },
+    { run_id: "previous-round", pending_id: "q1", pending_revision: 4 },
+  ]) {
+    await assert.rejects(service.send({ work_id: first.work.work_id, text: "星期三", request_id: randomUUID(), target: "answer", answer_to }, caller),
+      { code: "assistant.stale" });
+  }
+  assert.equal(exec.controls().length, sent, "an answer from another window cannot reach the new question");
   round.awaiting_input = [{ pending_id: "q2", kind: "text", prompt: "还要别的吗？", options: [], allows_free_text: true }];
   const before = exec.controls().length;
-  await assert.rejects(service.send({ work_id: first.work.work_id, text: "不用了", request_id: randomUUID(), target: "answer" }, caller), (error: unknown) => (error as { code?: string }).code === "assistant.stale");
+  await assert.rejects(service.send({ work_id: first.work.work_id, text: "不用了", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 } }, caller), (error: unknown) => (error as { code?: string }).code === "assistant.stale");
   assert.equal(exec.controls().length, before, "no default revision is made up");
+  round.phase = "completed";
+  const answer_to = { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 };
+  await assert.rejects(service.send({ work_id: first.work.work_id, text: "星期三", request_id: randomUUID(), target: "answer", answer_to }, caller), { code: "assistant.stale" });
+  assert.equal(exec.started.length, 1, "a late answer never starts a new round");
 });
 
 test("RC-14: while a question waits, the person's choice decides where the words go; the Host never guesses an answer", async () => {
@@ -260,11 +283,11 @@ test("RC-14: while a question waits, the person's choice decides where the words
   // Answering with materials is refused, never quietly sent as a supplement.
   const material = { material_id: "m1", kind: "text", title: "笔记", explicit: true, text: "minus" } as const;
   const before = exec.controls().length;
-  await assert.rejects(service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer", materials: [material] }, caller),
+  await assert.rejects(service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 }, materials: [material] }, caller),
     (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
   // A question no longer waiting is a stale choice: nothing is sent.
   round.phase = "running"; round.awaiting_input = [];
-  await assert.rejects(service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer" }, caller),
+  await assert.rejects(service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 } }, caller),
     (error: unknown) => (error as { code?: string }).code === "assistant.stale");
   assert.equal(exec.controls().length, before, "a refused choice sends nothing");
 });

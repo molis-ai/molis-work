@@ -85,6 +85,7 @@ export const SCHEDULE_JOBS_SCHEMA_SQL = `
     title TEXT NOT NULL,
     recurrence_kind TEXT NOT NULL CHECK (recurrence_kind IN ('once', 'interval')),
     interval_ms INTEGER,
+    last_wakeup_json TEXT,
     next_due_at TEXT NOT NULL,
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
     created_at TEXT NOT NULL,

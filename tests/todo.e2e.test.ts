@@ -66,8 +66,15 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await waitFor("document.querySelector('[data-todo-quick-parts]').textContent.includes('截止 明天')");
   assert.equal(await evaluate("document.querySelector('[data-todo-quick-submit]').disabled"), false);
   await screenshot("quick-dates");
-  await click("[data-todo-quick-submit]");
+  await evaluate(`(() => {
+    document.querySelector('[data-todo-quick-submit]').click();
+    const box = document.querySelector('[data-todo-quick-input]');
+    box.value = '下一件事';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
   await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「明天前给王总回电话」')");
+  assert.equal(await evaluate("document.querySelector('[data-todo-quick-input]').value"), "下一件事");
+  await type("[data-todo-quick-input]", "");
   assert.match(String(await evaluate("document.querySelector('[data-todo-note-text]').textContent")), /即将到期/);
   // V-3: the item landed in another view, so the note offers a way there; it is not offered for an item already in view.
   assert.equal(await evaluate("!document.querySelector('[data-todo-note-view]').hidden && document.querySelector('[data-todo-note-view]').textContent"), "查看");

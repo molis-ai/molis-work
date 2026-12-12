@@ -17,6 +17,38 @@ Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` a
 - **Public web access (`materials:fetch`, `#90`)**: Once the user consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
 - **Read groups & database (D11)**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
 
+## Work records
+
+With work recording active, the Host records ordinary action calls at the gateway. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
+
+Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage` (S22). The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
+
+For example, an external TypeScript plugin can use the following fragment. Supply your existing `PLUGIN_UUID`, include `observation` in the Manifest and run the reporting block inside the authorized command after a successful commit. Here `deliveryId` identifies one delivery across retries, and `revision` is the version the owner actually saved.
+
+```ts
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+
+const fact = `${PLUGIN_UUID}.delivery`;
+const observation = { coverage: [{ fact, entries: ["plugin"], state: "complete" }] } as const;
+
+// Inside the command, after the owner has confirmed this delivery
+try {
+  await context.services?.actions?.invoke(observationActions.report, {
+    facts: [{
+      fact, stage: "completed", outcome: "succeeded",
+      work: { work_ref: deliveryId },
+      subjects: [{ kind: "document", id: documentId, version: revision }],
+    }],
+  });
+} catch {
+  // A reporting failure leaves the committed result intact.
+}
+```
+
+Use the installation's action client directly. Keep business writes and errors outside the reporting block. A failed attempt stays a failure. A later undo refers to the original delivery. Do not send a completion after cancellation or retry a business write when reporting fails. Keep draft text and credentials out of reports. Use `detail` for small codes or counts and `evidence` for an authorized version reference, snapshot input or missing reason.
+
+When checking a new fact, use an isolated Home and a permitted reader. Compare `observation.records.query` with the saved revision. Check `observation.coverage.get` for gaps. For a retry, look for separate attempts and one effective delivery. A declaration or an accepted report alone cannot prove this. See the [platform guide](../../docs/horizontal/observation.md#integration) for shared capture and counting rules.
+
 ## Publishing a fixed version to a project
 
 Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each object `kind` once and name three of your own actions by `capability_id`.

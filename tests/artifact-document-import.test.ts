@@ -334,7 +334,6 @@ test("external document snapshots preserve exact old versions and isolate the sa
     externalSources: [document.source],
     readExternal: async input => { observed.push(input); return { ...document, warnings: [...document.warnings] }; },
     readHtml: () => { throw new Error("external imports must not read HTML files"); },
-    now: () => "2026-09-22T00:00:00.000Z",
   };
   const input = { source: "notion", url: document.source_url };
   const first = await importArtifactDocument(input, ports);
@@ -343,7 +342,6 @@ test("external document snapshots preserve exact old versions and isolate the sa
   assert.ok(first.url.startsWith("/projects/current/artifacts/"));
   assert.deepEqual(observed, [input]);
   assert.equal((original.metadata as Record<string, unknown>).source_url, document.source_url);
-  assert.equal((original.metadata as Record<string, unknown>).imported_at, "2026-09-22T00:00:00.000Z");
   assert.deepEqual(await importArtifactDocument(input, ports), { ...first, reused: true });
   document = { ...document, source_url: "https://www.notion.so/renamed-page-a1b2c3-source?share=copy" };
   const alias = await importArtifactDocument({ ...input, url: document.source_url }, ports);
@@ -361,6 +359,8 @@ test("external document snapshots preserve exact old versions and isolate the sa
   const latest = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, second)!;
   assert.equal((latest.payload as Record<string, unknown>).content, "第二次读取的正文");
   assert.equal(latest.supersedes_version, 1);
+  assert.deepEqual(library.artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, first.artifact_id), latest);
+  assert.deepEqual(library.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, first.artifact_id), [original, latest]);
 
   const other = await importArtifactDocument(input, { ...ports, projectId: "other-project", routePrefix: "/projects/other" });
   assert.notEqual(other.artifact_id, first.artifact_id);

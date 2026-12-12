@@ -73,7 +73,7 @@ test("RAC-1142 BL-810 settling handled notices: a notice of a work that is gone 
 function timedRound(t: { after: (fn: () => void) => void }) {
   const one = assistant(t), kept = one.work();
   const due = new Date(Date.now() + 3_600_000).toISOString();
-  one.store.followUps.save("web-user", { followup_id: "fu-1", work_id: kept.work_id, label: "每天汇总", text: "汇总", repeat: "daily", next_at: due, time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
+  one.store.followUps.save("web-user", { followup_id: "fu-1", work_id: kept.work_id, label: "每天汇总", text: "汇总", repeat: "daily", first_at: due, next_at: due, time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
   let run: ((task: AgentScheduledTask) => Promise<void>) | undefined;
   const schedule: AgentScheduleCapability = { claim: () => ({ survives_window_close: false, why: "测试" }), enqueue: async () => { throw new Error("not queued here"); },
     cancel: async () => null, find: () => null, list: () => [], handle: (_kind, runner) => { run = runner; return () => undefined; } };

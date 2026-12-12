@@ -1,6 +1,7 @@
 import { createPluginSectionsBinding } from './plugin-sync-sections.js';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { withAttentionExtras } from "./attention-sync.js";
+import { ATTENTION_SYNC_COLLECTION_ID, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginSyncLibrary, PluginSyncBusinessDatabase, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -137,7 +138,8 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
   const service = createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
     return adapter(collectionId, (db, context, until) => {
       const owner = definition.create(scopedBusinessDatabase(context.authorize, until), outlivesCall({ ...context, actorId: port.actorId() }, until));
-      return createSqliteReplica(db, { ...owner, authorize: context.authorize, conflictState: context.conflictState });
+      const projection = collectionId === ATTENTION_SYNC_COLLECTION_ID ? withAttentionExtras(db, owner) : owner;
+      return createSqliteReplica(db, { ...projection, authorize: context.authorize, conflictState: context.conflictState });
     }, definition.statusRevision ? () => definition.statusRevision!() : definition.statusScope === 'library' ? () => 'library' : undefined);
   }, collectionCopy(collectionId, definition, direction) {
     const strategy = definition.copy;

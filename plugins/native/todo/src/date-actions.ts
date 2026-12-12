@@ -2,7 +2,7 @@ import { date, text, time } from "./action-schema.js";
 import { TODO_DATES_REPLY_SCHEMA, type TodoDatesReply, type TodoModelCall } from "./model-replies.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { anchorText, resolveTodoDate, todoDateExpression, wallClock } from "./date-reading.js";
 import type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
 
@@ -25,7 +25,7 @@ export const todoDateActions = {
 };
 
 export function quickDatesPrompt(line: string, now: Date): PromptCall {
-  return { prompt_id: "todo.dates.read", data: fencedMaterials({ ...anchorText(now), text: line }, "MATERIALS_" + crypto.randomUUID()) };
+  return { prompt_id: "todo.dates.read", data: "", materials: { source: "todo.quick-entry", ...anchorText(now), text: line } };
 }
 
 /**

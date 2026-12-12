@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
@@ -39,9 +39,10 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
         definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
           ...(model ? { complete: async (prompt, { output, text_materials }) => {
-            prompts.push(prompt); deliveries.push(text_materials);
+            const wire = { prompt_id: prompt.prompt_id, data: promptCallData(prompt) };
+            prompts.push(wire); deliveries.push(text_materials);
             assert.ok(output.name);
-            const raw = model(prompt);
+            const raw = model(wire);
             try {
               const { value } = checkPrologueLocalStructure(raw, output.schema);
               return { value, text: "" };
@@ -158,7 +159,8 @@ test("organizing the spec example: BP todo unverified candidates listed and unse
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.agent.invoke(organize.extract, { materials: [MAIL], request: "帮我整理这些材料里需要我做的事" });
   assert.equal(f.prompts.length, 1);
-  assert.match(f.prompts[0]!.data, /请周五前发新版方案/u, "材料作为数据交给登记的整理方法");
+  assert.deepEqual(JSON.parse(f.prompts[0]!.data.split("\n")[0]!), { request: "帮我整理这些材料里需要我做的事" });
+  assert.deepEqual(givenMaterials(f.prompts[0]!).map(row => row.text), [MAIL.text]);
   assert.equal(f.prompts[0]!.prompt_id, "todo.organize.basic");
   assert.equal(batch.origin, "assistant");
   assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected, candidate.unverified ?? false]), [
@@ -660,7 +662,10 @@ test("an inline request stays outside on-demand evidence", async t => {
   await f.me.invoke(organize.extract, { request, materials: [ofText("Send the draft.", { title })] });
   const [evidence] = f.deliveries[0]!;
   assert.equal(f.deliveries[0]!.length, 1);
-  assert.deepEqual(JSON.parse(f.prompts[0]!.data), { request, material_id: evidence!.material_id });
+  const lines = f.prompts[0]!.data.split("\n");
+  assert.deepEqual(JSON.parse(lines[0]!), { request });
+  assert.deepEqual(JSON.parse(lines[3]!), { source: "todo.organize", material_id: evidence!.material_id });
+  assert.equal(lines[4], lines[2]!.replace("BEGIN_", "END_"));
   assert.ok(evidence!.text.includes(title));
   assert.ok(!evidence!.text.includes("scope-tail"));
   assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: evidence!.text }).map(item => item.text), ["Send the draft."]);

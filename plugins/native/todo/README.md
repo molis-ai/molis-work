@@ -29,7 +29,7 @@ Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/ove
 
 - 普通整理和初次使用的待办草稿读 `todo.organize.basic`。`todo.organize.extract` 选择 `method: "organizer"` 时，把这份基础方法的 ID 传给宿主的 `system`，再用 `todo.organize.organizer` 追加整理师的规则。宿主分别读取两份当前版本，按序组合并登记使用记录。段落和空行由改写者决定。
 - 助理会话里选择待办整理师时，`todo-organizer` 作为本轮角色材料交给助理。它指导助理先读授权材料、调用整理动作并交给本人审阅。整理动作只保存候选，采用仍需确认。
-- 快速输入用 `todo.dates.read`。日期原话与时间基准、整理所读的材料都用 `fencedMaterials` 包成 JSON 数据。整理时，本人这次的要求单列为 `request`。超出单次输入预算时，仍在用户消息中分别标明要求和资料。要求可用 `request_material_id` 单独按需读取，只决定范围和侧重。资料可用 `material_id` 按需读取，围栏内只放证据和上下文。两者都保留全文，不授予权限。
+- 快速输入用 `todo.dates.read`。日期原话与时间基准、整理所读的证据和上下文都通过 `PromptCall.materials` 交给运行时。运行时为这些材料加围栏，按本次调用登记资料规则。整理时，本人这次的要求在 `data` 中单列为 `request`。超出单次输入预算时，仍在用户消息中分别标明要求和资料。要求可用 `request_material_id` 单独按需读取，只决定范围和侧重。超长资料在 `materials` 中带来源和 `material_id`，按需读取的全文同样放在围栏内。两者都保留全文，不授予权限。
 - 工具发现读取固定英文的插件摘要、动作 `description` 和参数说明。划选起草用 `intake.describe` 与 `intake.examples` 判断适用场景。界面仍按词条显示标题、说明和操作名称。
 
 ## 开发要求

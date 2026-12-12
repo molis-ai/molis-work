@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -482,7 +483,8 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
       definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY,
         ...(model ? { complete: async (prompt, { output }) => {
           assert.ok(output.name);
-          asked.push({ prompt_id: prompt.prompt_id, data: prompt.data });
+          assert.equal(prompt.data, "");
+          asked.push({ prompt_id: prompt.prompt_id, data: promptCallData(prompt) });
           return raw === undefined ? { value: datesReply({ phrase: "tomorrow", when: { kind: "days", offset: 1, time: null } }), text: "" } : { text: raw, json_invalid: true as const };
         } } : {}) }) });
     return bindActionClient(value, () => ({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: simulatedPrincipal("user"), permissions: TODO_ACTION_PERMISSIONS }));
@@ -490,7 +492,7 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   const read = await service(true).invoke(todoDateActions.read, { text: "tomorrow send the deck", now: "2026-12-31T23:10" });
   assert.deepEqual([read.parts[0]!.field, read.parts[0]!.date], ["planned_date", "2027-01-01"]);
   assert.equal(asked[0]!.prompt_id, "todo.dates.read");
-  assert.deepEqual(JSON.parse(asked[0]!.data.split("\n")[2]!), { now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
+  assert.deepEqual(JSON.parse(asked[0]!.data.split("\n")[2]!), { source: "todo.quick-entry", now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
   assert.equal(store.list({ actor: "user", actorId: "web-user" }).length, 0);
   const raw = '  Here are the dates.\n{"dates":[]}\nThat is all.  ';
   assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw });

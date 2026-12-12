@@ -2,7 +2,8 @@ import type { PlacementRecord } from "@molis-ai/molis-work-contracts/platform/ac
 import { TODO_STATUSES, type TodoChange, type TodoItem } from "./contract.js";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
-import { changeFromRow, fromRow, isTodoMarks, toRow, type ChangeRow, type ItemRow } from "./store-support.js";
+import { changeFromRow, toRow, type ChangeRow, type ItemRow } from "./store-support.js";
+import { incomingTodo, validTodoPatch } from "./incoming-todo.js";
 
 /**
  * A todo as placement carries it between partitions (specs/archive/work-placement, batch 108): the row as Todo keeps it, without its id
@@ -35,15 +36,8 @@ export function carriedTodo(record: PlacementRecord, id: string | null): { item:
     || !optional(row.due_date, isTodoDate) || !optional(row.planned_date, isTodoDate) || !optional(row.due_time, isTodoTime) || (row.due_time !== null && row.due_date === null)
     || !optional(row.remind_at, isTodoInstant) || !optional(row.reminder_acknowledged_at, isTodoInstant) || !optional(row.archived_at, isTodoInstant)
     || !optional(row.completed_at, isTodoInstant) || !isTodoInstant(row.created_at) || !isTodoInstant(row.updated_at)
-    || !optional(row.other_title, (value: unknown) => typeof value === "string") || typeof row.notes_marks_json !== "string") invalid();
-  let item: TodoItem;
-  try {
-    item = fromRow(row);
-  } catch {
-    return invalid();
-  }
-  if (!Array.isArray(item.sources) || !Array.isArray(item.links) || !Array.isArray(item.edited_fields) || (item.waiting !== null && typeof item.waiting !== "object")
-    || !isTodoMarks(item.notes_marks)) invalid();
+    || !optional(row.other_title, (value: unknown) => typeof value === "string")) invalid();
+  let item = incomingTodo(row, invalid);
   const droppedLinks = new Set(item.links.filter(link => link.kind === "todo").map(link => link.link_id));
   item = { ...item, links: item.links.filter(link => !droppedLinks.has(link.link_id)) };
   let history: unknown;
@@ -55,7 +49,7 @@ export function carriedTodo(record: PlacementRecord, id: string | null): { item:
       || !CHANGE_KINDS.includes(String(change.kind)) || !["user", "assistant", "other"].includes(String(change.actor)) || typeof change.at !== "string"
       || !Number.isSafeInteger(change.revision_after) || Number(change.revision_after) < 1 || Number(change.revision_after) > item.revision
       || (change.batch_id !== null && typeof change.batch_id !== "string") || (change.reverted_by !== null && typeof change.reverted_by !== "string")
-      || !change.after || typeof change.after !== "object") invalid();
+      || (change.before !== null && !validTodoPatch(change.before)) || !validTodoPatch(change.after)) invalid();
     return changeFromRow({ change_id: change.change_id as string, item_id: item.id, batch_id: change.batch_id as string | null, kind: String(change.kind), actor: String(change.actor),
       at: change.at as string, before_json: change.before === null || change.before === undefined ? null : JSON.stringify(change.before), after_json: JSON.stringify(change.after),
       revision_after: Number(change.revision_after), reverted_by: change.reverted_by as string | null } satisfies ChangeRow);

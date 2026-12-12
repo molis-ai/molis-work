@@ -452,8 +452,9 @@ test("W4-04-01 a plugin reads the head of its own line of 成果; another produc
       artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { version } }, supersedes_version: version > 1 ? version - 1 : null,
       ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, revision) });
     assert.equal(own.head("report-a"), null, "a line the project does not hold yet");
-    pin(own, "report-a", 1, "3"); pin(own, "report-a", 2, "7");
-    assert.deepEqual(own.head("report-a"), { version: 2, source_revision: 7 });
+    pin(own, "report-a", 1, "3");
+    const second = pin(own, "report-a", 2, "7");
+    assert.deepEqual(own.head("report-a"), { version_uuid: second.artifact.version_uuid, version: 2, source_revision: 7 });
     pin(other, "report-b", 1, "1");
     assert.throws(() => own.head("report-b"), (error: { code?: string }) => error.code === "artifacts.plugin_denied", "another producer's line");
     assert.throws(() => other.head("report-b"), /未声明/u, "a plugin that does not declare artifact:read");
@@ -511,7 +512,7 @@ test("W5-01-D1-06: a process item port keeps its own version sequence: selecting
     const third = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "第三版" } } }).artifact;
     assert.equal(third.version, 3, "selecting an old version must not rewind generation");
     const process = rig.services[PRODUCER]!.processItems!;
-    assert.deepEqual(process.head(first.artifact_id), { version: 3 });
+    assert.deepEqual(process.head(first.artifact_id), { version_uuid: third.version_uuid, version: 3 });
     assert.deepEqual(process.readOwn(first), first);
     assert.deepEqual(process.readOwn(third), third);
     const unbound = process.record({ artifact_id: "unbound-process", version: 1, artifact_type_id: TYPE, schema_version: 1,

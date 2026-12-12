@@ -55,26 +55,26 @@ test("Artifacts share real records through Host and production MCP, preserving f
         }
         const input = { source: "file" as const, filename: "结果.md", content: "# 固定原文\n跨入口保存" };
         const first = await bound.invoke(a.importFile, input);
-        const record = (await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: first.version } })).selected!;
+        const record = (await bound.invoke(a.read, { reference: { version_uuid: first.version_uuid } })).selected!;
         assert.equal(record.created_by, "owner"); assert.equal(record.scope, "personal");
-        assert.deepEqual(JSON.parse((await bound.invoke(a.export, { reference: { artifact_id: first.artifact_id, version: first.version } })).content), record);
+        assert.deepEqual(JSON.parse((await bound.invoke(a.export, { reference: { version_uuid: first.version_uuid } })).content), record);
         assert.equal((await bound.invoke(a.importFile, input)).reused, true);
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         // W3-02-G1-05: the subject reader accepts only an exact version; the refused input changes no saved artifact.
         await assert.rejects(bound.invoke(a.subject, { subject_id: first.artifact_id }), {
-          code: "actions.input_invalid", message: "成果事项必须包含准确的成果 ID 和版本",
+          code: "actions.input_invalid", message: "成果事项必须提供准确的成果版本编号",
         });
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await assert.rejects(client.invoke({ ...caller, permissions: ["artifacts:read"] }, a.importFile, input), { code: "actions.forbidden" });
-        await assert.rejects(client.invoke({ ...caller, project_id: "other" }, a.read, { reference: first }), { code: "actions.scope_mismatch" });
+        await assert.rejects(client.invoke({ ...caller, project_id: "other" }, a.read, { reference: { version_uuid: first.version_uuid } }), { code: "actions.scope_mismatch" });
         await assert.rejects(client.invoke({ ...caller, permissions: ["artifacts:read", "artifacts:write"] }, a.importExternal,
           { source: "notion", url: "https://www.notion.so/11223344556677889900112233445566" }), { code: "actions.forbidden" });
         // An author, producer or scope named in the input is dropped before the import: the same file is the caller's own, reused as it was.
         for (const authority of [{ actor_id: "intruder" }, { producer: { plugin_id: "other" } }, { scope: "team_project" }]) {
           const again = await bound.invoke(a.importFile, { ...input, ...authority } as never);
-          assert.deepEqual([again.artifact_id, again.version, again.reused], [first.artifact_id, first.version, true], JSON.stringify(authority));
+          assert.deepEqual([again.version_uuid, again.artifact_id, again.version, again.reused], [first.version_uuid, first.artifact_id, first.version, true], JSON.stringify(authority));
         }
-        assert.deepEqual((await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: first.version } })).selected, record);
+        assert.deepEqual((await bound.invoke(a.read, { reference: { version_uuid: first.version_uuid } })).selected, record);
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await writeFile(join(home, "result.txt"), "原始文件字节\n");
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt" })).content_base64, "base64").toString(), "原始文件字节\n");
@@ -82,7 +82,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         // A root named in the input is dropped: the reference still resolves inside the project's own folder.
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt", projectRoot: "/" } as never)).content_base64, "base64").toString(), "原始文件字节\n");
         await host.closeProject(ref);
-        assert.deepEqual((await bound.invoke(a.read, { reference: { artifact_id: first.artifact_id, version: 1 } })).selected, record);
+        assert.deepEqual((await bound.invoke(a.read, { reference: { version_uuid: first.version_uuid } })).selected, record);
 
         const view = (definition: { capability_id: string }) => directory.find(row => row.capability_id === definition.capability_id)!;
         await served.grant("runtime:writer", project.project_id, [a.importFile, a.read, a.browser, a.export].map(view));
@@ -92,7 +92,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
           _meta: { actor_id: "forged", project_id: "other" } });
         assert.equal(result.isError, false, JSON.stringify(result));
         const saved = result.structuredContent as unknown as ArtifactImportResult;
-        const exact = { artifact_id: saved.artifact_id, version: saved.version };
+        const exact = { version_uuid: saved.version_uuid };
         const mcpRecord = (await bound.invoke(a.read, { reference: exact })).selected!;
         assert.equal(mcpRecord.created_by, "runtime:writer");
         assert.equal((mcpRecord.payload as { content: string }).content, "MCP 原文");

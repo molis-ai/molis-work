@@ -74,6 +74,7 @@ import {
   moveSpan,
   nudgeSpan,
   pagesActions,
+  PAGES_SUBJECT_KIND,
   addTableColumn,
   moveTableColumn,
   moveTableEdge,
@@ -5220,14 +5221,15 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
   });
   const { document: linked } = await actions.invoke(pagesActions.update, { id: created.id, goal_id: "GOAL-SHIP" });
   assert.equal(linked.goal_id, "GOAL-SHIP");
-  const { document } = await actions.invoke(pagesActions.promote, { id: created.id, goal_id: "GOAL-SHIP" });
-  assert.equal(document.artifact_id, "pages-" + created.id);
-  assert.equal(document.artifact_version, 1);
+  const { document, artifact } = await actions.invoke(pagesActions.promote, { id: created.id, goal_id: "GOAL-SHIP" });
+  assert.deepEqual(document, { ...linked, fixed_ordinal: 1 });
   const saved = await runtime.host.withProject(project.reference, ({ artifacts }) =>
-    artifacts.query.getArtifactVersion(project.project_id, { artifact_id: document.artifact_id, version: 1 }));
-  assert.deepEqual([saved?.metadata.page_id, saved?.version, saved?.metadata.goal_id], [created.id, 1, "GOAL-SHIP"]);
-  const { document: again } = await actions.invoke(pagesActions.promote, { id: created.id });
-  assert.equal(again.artifact_version, 2);
+    artifacts.query.getArtifactVersion(project.project_id, artifact));
+  assert.deepEqual(saved?.origin, { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: created.id }, revision: String(linked.version) });
+  assert.deepEqual([saved?.version, saved?.content_ref, saved?.payload], [1, artifact.version_uuid, null]);
+  assert.equal((await actions.invoke(pagesActions.get, { id: created.id })).document.goal_id, "GOAL-SHIP");
+  const again = await actions.invoke(pagesActions.promote, { id: created.id });
+  assert.deepEqual([again.artifact, again.document.fixed_ordinal, again.recovered], [artifact, 1, true]);
   const extractBody = await actions.invoke(pagesActions.extract, { id: created.id });
   assert.equal(extractBody.cards, 1);
   assert.equal(extractBody.created.length, 1);

@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
@@ -61,7 +62,7 @@ export const formActions = {
   results: define<Identity & PageRequest, Page<FormSubmissionRecord> & { analysis: ResultAnalysis }>("results", "读取答卷", "按游标读取答卷及其题目快照，首屏附全部答卷的逐题统计", "query",
     object({ id, ...pageFields }, ["id"]), object({ items: array(submission), ...pageResult, analysis: object({ form_id: id, submission_count: count,
       statistics: object({ sources: array(object({ source: text, count })), answers: array(object({ question_id: id, value: text, count })) }) }, ["form_id", "submission_count"]) })),
-  promote: define<Identity, { form: FormRecord; artifact: { artifact_id: string; version: number; version_uuid: string }; recovered: boolean }>("promote", "问卷存为成果", "将当前问卷固定为成果，答卷不纳入，问卷仍可编辑", "local_write", object(identity, ["id"]), object({ form: record, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
+  promote: define<Identity, { form: FormRecord; artifact: { artifact_id: string; version: number; version_uuid: string }; recovered: boolean }>("promote", "问卷存为成果", "将当前问卷固定为成果，答卷不纳入，问卷仍可编辑", "local_write", object(identity, ["id"]), object({ form: record, artifact: object({ artifact_id: id, version, ...ARTIFACT_REFERENCE_SCHEMA.properties }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   close: define<Identity, { form: FormRecord }>("close", "停止收集答卷", "停止收集：本机填写页和助理、MCP、流程、插件的提交与答卷文件导入都不再被接受（本人的试填和导入除外），已有答卷保留；之后可以重新开始收集", "local_write", object(identity, ["id"]), changed),
   importAnswers: define<{ id: string; files: { name: string; content: string }[] }, { imported: number; skipped: number; rejected: { name: string; reason: string }[] }>("answers.import", "导入答卷文件",
     "导入别人用填写页生成的答卷文件；同一份只算一次，属于其他问卷或内容无效的会列出原因、不写入。导入的答卷来源一律记为 file，不论谁导入。问卷在收集中才接受助理、MCP、流程和插件的导入；草稿或已停止收集时，只有本人在本机界面可以导入，其余以 form.closed 拒绝整次调用，不写任何答卷", "local_write",

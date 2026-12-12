@@ -82,7 +82,7 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
     assert.deepEqual([research.artifact.producer_binding_signature, writing.artifact.producer_binding_signature], [RESEARCH, WRITING]);
     assert.deepEqual([research.artifact.project_id, research.artifact.owner_actor_id], [DEMO_PROJECT_ID, ACTOR]);
     // A version another user recorded under the research plugin is personal to that user.
-    p.versions.processItems.commands.registerVersion({ ...excerpt("research:other-person", "别人的摘录"), project_id: DEMO_PROJECT_ID, actor_id: "someone-else",
+    const foreign = p.versions.processItems.commands.registerVersion({ ...excerpt("research:other-person", "别人的摘录"), project_id: DEMO_PROJECT_ID, actor_id: "someone-else",
       producer: { plugin_id: RESEARCH, binding_signature: RESEARCH } });
 
     const reader = started.get(READER)!.artifacts!;
@@ -96,14 +96,14 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
     assert.deepEqual(rows(reader.listConsumable({ artifact_type_id: EXCERPT })), [["research:1", RESEARCH], ["writing:1", WRITING]]);
     // The research plugin reads the writing plugin's excerpt by type, as any consumer of the type does.
     assert.deepEqual(rows(started.get(RESEARCH)!.artifacts!.listConsumable({ producer_plugin_id: WRITING })), [["writing:1", WRITING]]);
-    assert.equal(reader.read({ artifact_id: "writing:1", version: 1 })?.producer_plugin_id, WRITING);
+    assert.equal(reader.read({ version_uuid: writing.artifact.version_uuid })?.producer_plugin_id, WRITING);
 
     // BL375-04: no match is an empty list, not an error.
     assert.deepEqual(reader.listConsumable({ producer_plugin_id: READER }), [], "a producer that recorded nothing");
     assert.deepEqual(reader.listConsumable({ producer_plugin_id: "9b275d28-cb5a-423f-9856-d2f9216be303" }), [], "a producer never installed");
     assert.deepEqual(reader.listConsumable({ artifact_type_id: NOTE }), [], "a type the reader does not declare");
     // BL375-05: a filter never widens what the reader may read: another user's personal version, and an undeclared type, stay out.
-    assert.equal(p.versions.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "research:other-person", version: 1 })?.owner_actor_id, "someone-else",
+    assert.equal(p.versions.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: foreign.artifact.version_uuid })?.owner_actor_id, "someone-else",
       "the other user's version is really there; only its personal owner keeps it out");
     assert.equal(reader.listConsumable({ producer_plugin_id: RESEARCH }).some(row => row.artifact_id === "research:other-person"), false);
     assert.deepEqual(started.get(WRITING)!.artifacts!.listConsumable({ producer_plugin_id: RESEARCH }), [], "the writing plugin does not declare that it reads excerpts");

@@ -97,7 +97,7 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
     assert.deepEqual(rig.snapshot(), before);
     assert.deepEqual(ops.client.read(published.artifact), published.artifact);
     assert.deepEqual(ops.client.readOwn(published.artifact), published.artifact);
-    assert.deepEqual(ops.client.head("note"), { version: 1, source_revision: 1 });
+    assert.deepEqual(ops.client.head("note"), { version_uuid: published.artifact.version_uuid, version: 1, source_revision: 1 });
     assert.deepEqual(ops.process.readOwn(recorded.artifact), recorded.artifact);
     assert.equal(rig.operations(manifest(), ACTOR, "another-project").process.head("step"), null);
   } finally { rig.close(); }
@@ -119,17 +119,17 @@ test("W5-01-D1-02: process recovery uses only its store, producer UUID and perso
     const second = ops.process.record(item("process-only", 2)).artifact;
     assert.equal(ops.client.head(first.artifact_id), null);
     assert.equal(ops.client.readOwn(first), null);
-    assert.equal(ops.process.readOwn({ ...first, version: 3 }), null);
-    assert.deepEqual(ops.process.head(first.artifact_id), { version: 2 });
+    assert.equal(ops.process.readOwn({ artifact_id: first.artifact_id, version: 3 }), null);
+    assert.deepEqual(ops.process.head(first.artifact_id), { version_uuid: second.version_uuid, version: 2 });
     rig.process.commands.archiveVersion({ ...first, actor_id: ACTOR });
     rig.process.commands.markUnavailable({ ...second, actor_id: ACTOR, reason: "Removed source" });
     assert.equal(ops.process.readOwn(first)?.lifecycle_state, "archived");
     assert.equal(ops.process.readOwn(second)?.availability, "unavailable");
-    assert.deepEqual(ops.process.head(first.artifact_id), { version: 2 });
+    assert.deepEqual(ops.process.head(first.artifact_id), { version_uuid: second.version_uuid, version: 2 });
     assert.throws(() => ops.client.read(first), incompatible);
     const upgrade = { ...declaration, version: "2.0.0" };
     assert.deepEqual(rig.operations(upgrade).process.readOwn(first), ops.process.readOwn(first));
-    assert.deepEqual(rig.operations(upgrade).process.head(first.artifact_id), { version: 2 });
+    assert.deepEqual(rig.operations(upgrade).process.head(first.artifact_id), { version_uuid: second.version_uuid, version: 2 });
     for (const foreign of [rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" }),
       rig.operations(declaration, "other-person")]) {
       assert.throws(() => foreign.process.head(first.artifact_id), denied);
@@ -137,11 +137,11 @@ test("W5-01-D1-02: process recovery uses only its store, producer UUID and perso
     }
     const renamed = rig.operations({ ...declaration, publisher: { publisher_id: "Another author" } });
     assert.deepEqual(renamed.client.readOwn(report), report);
-    assert.deepEqual(renamed.client.head(report.artifact_id), { version: 1, source_revision: 1 });
+    assert.deepEqual(renamed.client.head(report.artifact_id), { version_uuid: report.version_uuid, version: 1, source_revision: 1 });
     const foreign = rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" });
     assert.throws(() => foreign.writer(() => {}, () => ACTOR).head(report.artifact_id), denied);
     assert.deepEqual(rig.operations(upgrade).client.readOwn(report), report, "RAC-411: the same ID and signature still reads its own line across upgrades");
-    assert.deepEqual(rig.operations(declaration, "other-person").client.head(report.artifact_id), { version: 1, source_revision: 1 }, "RAC-411: an artifact has no per-actor owner");
+    assert.deepEqual(rig.operations(declaration, "other-person").client.head(report.artifact_id), { version_uuid: report.version_uuid, version: 1, source_revision: 1 }, "RAC-411: an artifact has no per-actor owner");
     assert.throws(() => rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" }).client.readOwn(report), denied);
   } finally { rig.close(); }
 });
@@ -197,7 +197,7 @@ test("W5-01-D1-03: catalogue lists every consumable fixed version in owner order
     assert.equal(result.find(value => value.artifact_id === "unbound-step" && value.version === 2)?.title, null);
     assert.equal(result.find(value => value.artifact_id === "without-title")?.title, null);
     for (const summary of result) {
-      assert.deepEqual(Object.keys(summary).sort(), ["artifact_id", "artifact_type_id", "kind", "producer_plugin_id", "schema_version", "title", "version"]);
+      assert.deepEqual(Object.keys(summary).sort(), ["artifact_id", "artifact_type_id", "kind", "producer_plugin_id", "schema_version", "title", "version", "version_uuid"]);
       const read = ops.client.read(summary);
       assert.ok(read);
       assert.equal(summary.producer_plugin_id, read.producer_plugin_id, "BL375-02 the summary names the producer the platform recorded");
@@ -212,24 +212,33 @@ test("W5-01-D1-03: catalogue lists every consumable fixed version in owner order
   } finally { rig.close(); }
 });
 
-test("W5-01-D1-03: all artifact references shadow process collisions, including rejected artifacts", () => {
+test("W5-01-D1-03: same-line process items have independent UUIDs even when the artifact is archived", () => {
   const rig = harness();
   try {
     const ops = rig.operations();
     const active = ops.client.publish(artifact("collision-active")).artifact;
     const archived = ops.client.publish(artifact("collision-archived")).artifact;
     rig.api.commands.archiveVersion({ ...archived, actor_id: ACTOR });
-    for (const report of [active, archived]) rig.process.commands.registerVersion({ ...item(report.artifact_id), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-      producer: { plugin_id: PLUGIN, binding_signature: PLUGIN } });
-    assert.deepEqual(ops.client.listConsumable(), [{ artifact_id: active.artifact_id, version: 1, artifact_type_id: TYPE, schema_version: 1,
-      title: active.title, kind: "artifact", producer_plugin_id: PLUGIN }]);
+    const steps = [active, archived].map(report => rig.process.commands.registerVersion({ ...item(report.artifact_id), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
+      producer: { plugin_id: PLUGIN, binding_signature: PLUGIN } }).artifact);
+    const listed = ops.client.listConsumable();
+    assert.equal(listed.length, 3);
+    assert.deepEqual(listed, [{ version_uuid: active.version_uuid, artifact_id: active.artifact_id, version: 1, artifact_type_id: TYPE, schema_version: 1,
+      title: active.title, kind: "artifact", producer_plugin_id: PLUGIN },
+      ...rig.process.query.listArtifacts(DEMO_PROJECT_ID).map(({ version_uuid, artifact_id }) => ({ version_uuid, artifact_id, version: 1,
+        artifact_type_id: ITEM, schema_version: 1, title: null, kind: "process_item", producer_plugin_id: PLUGIN }))]);
     assert.deepEqual(ops.client.read(active), active);
     assert.throws(() => ops.client.read(archived), incompatible);
-    assert.ok(ops.process.readOwn(archived), "the hidden process is still recoverable through its own explicit store");
+    assert.equal(ops.process.readOwn(archived), null);
+    for (const step of steps) {
+      assert.ok(listed.some(entry => entry.version_uuid === step.version_uuid && entry.kind === "process_item"));
+      assert.deepEqual(ops.process.readOwn(step), step);
+      assert.deepEqual(ops.client.read(step), step);
+    }
   } finally { rig.close(); }
 });
 
-test("W5-01-D1-03 D0264: catalogue propagates both bounded listings and exact collision metadata query failures", () => {
+test("W5-01-D1-03 D0264: catalogue propagates both bounded listing failures and needs no collision query", () => {
   const rig = harness();
   try {
     const ops = rig.operations();
@@ -242,10 +251,12 @@ test("W5-01-D1-03 D0264: catalogue propagates both bounded listings and exact co
       assert.throws(() => ops.client.listConsumable(), error => error === failure);
       query.listArtifacts = list;
     }
-    // Compatibility now evaluates the already-read metadata; collision ownership still requires this exact read.
+    // Unique version UUIDs eliminate the cross-store lookup, even when it would fail.
     const existing = rig.api.query.existingReferences;
-    rig.api.query.existingReferences = () => { throw failure; };
-    assert.throws(() => ops.client.listConsumable(), error => error === failure);
+    let lookups = 0;
+    rig.api.query.existingReferences = () => { lookups++; throw failure; };
+    assert.deepEqual(ops.client.listConsumable().map(row => row.artifact_id), ["report", "step"]);
+    assert.equal(lookups, 0);
     rig.api.query.existingReferences = existing;
   } finally { rig.close(); }
 });
@@ -263,7 +274,7 @@ test("W5-01-D1-04: projected direct inputs use the Kernel validator and refusals
       () => Reflect.apply(ops.process.record, null, [{ ...item("bad"), content: { kind: "inline" } }]),
       () => ops.process.head(" "),
       () => ops.process.readOwn({ artifact_id: "step", version: -1 }),
-      () => ops.client.read({ artifact_id: "", version: 1 }),
+      () => ops.client.read({ version_uuid: "" }),
       ...[null, PLUGIN, [TYPE], 123].map(bad => () => Reflect.apply(ops.client.listConsumable, null, [bad])),
     ]) assert.throws(operation, inputInvalid);
     // W1-b: a field the filter does not declare is not refused; the projection reads only the declared filter, so the list is the plain one.
@@ -333,7 +344,7 @@ test("W5-01-D1-04: factory options mutation cannot change the bound actor, proje
       assert.deepEqual(ops.client.read(own), own);
       assert.deepEqual(ops.client.listConsumable(), expected);
       assert.deepEqual(ops.process.readOwn(own), own);
-      assert.deepEqual(ops.process.head(own.artifact_id), { version: 1 });
+      assert.deepEqual(ops.process.head(own.artifact_id), { version_uuid: own.version_uuid, version: 1 });
       assert.throws(() => ops.process.readOwn(foreign), denied);
     };
     assertBound();

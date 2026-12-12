@@ -18,8 +18,7 @@ import { text, id, version, reference, consumerTypes, record } from "./plugin-ac
 const selection = { selected: nullable(record), requested: nullable(reference), compatibility: nullable(object({ artifact: reference,
   consumable: { type: "boolean" }, reason: { enum: ["compatible_consumer", "consumer_missing", "artifact_unavailable", "artifact_archived"] } })) };
 const browser = object({ versions: array(record), ...selection });
-const imported = object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } },
-  ["artifact_id", "version", "title", "reused", "url", "warnings", "text_available"]);
+const imported = object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } });
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
 const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
 /**
@@ -217,7 +216,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     bind(artifactsActions.subject, async (input, caller) => {
       const reference = parseArtifactSubjectId(input.subject_id);
-      if (!reference) throw new ActionError("actions.input_invalid", "成果事项必须包含准确的成果 ID 和版本");
+      if (!reference) throw new ActionError("actions.input_invalid", "成果事项必须提供准确的成果版本编号");
       const artifact = requireArtifactAnalysisRecord(ports.artifacts.query.getArtifactVersion(ports.projectId, reference),
         { project_id: ports.projectId, reference });
       // A version its owner keeps is read as the owner shows it (a document as Markdown), else as its content.

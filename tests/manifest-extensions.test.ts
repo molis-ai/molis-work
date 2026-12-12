@@ -706,6 +706,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
           selected: {
             project_id: "p1",
             artifact_id: "art-foo-1",
+            version_uuid: "52cfa146-b9c5-49d7-b2f4-771327f218b7",
             version: 1,
             artifact_type_id: IMPORTED_DOCUMENT_TYPE,
             schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
@@ -848,7 +849,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
       if (url.includes("/api/knowledge/card")) return { card: null };
       if (url.includes("/api/assistant/related")) return { works: [] };
       if (url.includes("/api/plugins/runtime/updates")) return { updates: [] };
-      if (url.includes("/artifacts/art-foo-1/versions/1")) {
+      if (url.includes("/artifacts/versions/52cfa146-b9c5-49d7-b2f4-771327f218b7")) {
         return `<div data-artifact-directory></div><div data-artifact-detail data-artifact-fragment-language="en">${artifactDetailHtml}</div>`;
       }
       return {};
@@ -982,7 +983,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     assert.equal((actionRequests[0]?.body as { input: { content_base64?: string } }).input.content_base64, Buffer.from("side-foo-bytes").toString("base64"));
 
     // --- Scenario B: Artifact preview (`browser-ui.ts` + `plugin-workbench.ts`) opens preview_view, import_action & export_action ---
-    artifactShell.dispatchEvent(new MiniEvent("molis-work:select-item", { detail: { itemId: "/artifacts/art-foo-1/versions/1" } }));
+    artifactShell.dispatchEvent(new MiniEvent("molis-work:select-item", { detail: { itemId: "/artifacts/versions/52cfa146-b9c5-49d7-b2f4-771327f218b7" } }));
     await flush();
     const artPreviewBtn = artifactDetail.querySelector('[data-artifact-file-open][data-handler-mode="preview"]');
     const artImportBtn = artifactDetail.querySelector('[data-artifact-file-open][data-handler-mode="import"]');
@@ -1002,7 +1003,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
 
     artImportBtn.dispatchEvent(new MiniEvent("click", { bubbles: true }));
     await flush();
-    assert.ok(fetchedUrls.includes("/projects/p1/api/artifacts/art-foo-1/versions/1/file"), "artifact import fetches original file bytes");
+    assert.ok(fetchedUrls.includes("/projects/p1/api/artifacts/versions/52cfa146-b9c5-49d7-b2f4-771327f218b7/file"), "artifact import fetches original file bytes");
     assert.equal(actionRequests.length, 2, "clicking artifact import button invokes foo.import");
     assert.equal((actionRequests[1]?.body as { input: { content_base64?: string } }).input.content_base64, Buffer.from("artifact-foo-bytes").toString("base64"));
 

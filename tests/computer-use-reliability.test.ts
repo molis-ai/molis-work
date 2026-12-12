@@ -150,6 +150,7 @@ test("CU-G09: Traditional Chinese Window menu offers only enabled windows by the
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
   assert.deepEqual(calls.find(call => call.op === "observe.menus")?.payload?.path, ["視窗"]);
   assert.match(text, /想法/);
+  assert.doesNotMatch(text, /草稿/);
   assert.doesNotMatch(text, /縮到最小/);
   await performSurface(driver.surface(), { what: "menu", path: ["視窗", "想法"] }, TEST_CONTEXT);
   assert.deepEqual(calls.find(call => call.op === "input.menu")?.payload?.path, ["視窗", "想法"]);

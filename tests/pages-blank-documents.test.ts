@@ -89,7 +89,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
         emptyDoc: () => EMPTY, canShow: () => true,
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), // This fixture tests discard; real comments are covered by the editor/browser regressions.
         mount: (_host: unknown, given: EditorConfig) => { editorBody = given.doc; change = given.onChange; return { id: "editor" }; },
-        setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
+        endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
       },
     },
   });

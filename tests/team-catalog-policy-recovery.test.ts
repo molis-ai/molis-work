@@ -22,7 +22,7 @@ function catalogFixture(t:TestContext,subscribeChanges?:ConstructorParameters<ty
   const read=(key:string)=>JSON.parse(String(db.prepare('SELECT value FROM projects WHERE key=?').get(key)?.value??'null')) as unknown;
   db.exec(replicaSchemaSql());initializeReplica(db);
   db.exec('CREATE TABLE projects (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
-  const selection={plugin_uuid:PROJECTS_CONTRACT_ID,collection_id:'projects',cascade_children:true};
+  const selection:SyncRegistration['selection']={plugin_uuid:PROJECTS_CONTRACT_ID,collection_id:'projects',cascade_children:true};
   const namespace=syncNamespace(selection);
   const protection=createLocalPayloadProtection({secrets:createLazyFileSecretStore(home),scope:JSON.stringify([spaceId,namespace]),
     keyRef:'system:test:team-catalog',authorize,hasProtectedData:()=>hasReplicaBodies(db)});

@@ -35,7 +35,7 @@ export default definePlugin({
     // A version is named by its UUID; the line (`artifactId`) and the number are the sample's own way to find its latest one.
     function resultAt(version_uuid) {
       const result = services.artifacts.read({ version_uuid });
-      // A refusal a person may see names its words; the message is English, for developers and AI only.
+      // A refusal a person may see names its words; the message is English, for developers to debug.
       if (!result) throw noteErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
       return { version_uuid, version: result.version, payload: result.payload };
     }

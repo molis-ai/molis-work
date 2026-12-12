@@ -58,7 +58,7 @@ import manifest from "./manifest.json" with { type: "json" };
 
 /** Where the sample says its results come from. */
 const SAMPLE_SOURCES = ["Tom's R&D notes", "Team digest"];
-/** The sample's own error codes. A refusal a person may see names its words (\`key\`); the message is English, for developers and AI only. */
+/** The sample's own error codes. A refusal a person may see names its words (\`key\`); the message is English, for developers to debug. */
 const sampleErrors = defineErrorCodes("sample", { result_missing: "not_found" });
 const resultType = manifest.artifacts.produces[0];
 const resultMachine = defineStateMachine({

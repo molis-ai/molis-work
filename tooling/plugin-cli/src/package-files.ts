@@ -4,7 +4,7 @@ import { constants } from "node:fs";
 import { lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
-import { manifestAdvisories, manifestSvgIconPaths, parsePluginPackageManifest, promptBodyPath, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, manifestAdvisories, parsePluginPackageManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bundlePluginEntry } from "./bundle-entry.js";
 
@@ -116,30 +116,22 @@ export async function bundlePluginProject(directory: string, report?: (notes: re
   const client = await resolveEntry(PLUGIN_PACKAGE_FILES.client, "src/client.ts", "browser", false);
   if (client) files.push(client);
   const packedPaths = new Set(files.map(item => item.path));
-  const addTextFile = async (path: string, required: boolean): Promise<void> => {
+  const { prompts, methods, icons } = codePackageFiles(manifest);
+  const addTextFile = async (path: string): Promise<void> => {
     if (packedPaths.has(path)) return;
-    const bytes = required ? await read(path) : await readFileOrNull(read, path);
-    if (bytes === null) return;
+    const bytes = await read(path);
     try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
     catch { throw pluginErrors.package_invalid(path + " 不是有效的 UTF-8"); }
     packedPaths.add(path);
     files.push({ path, content_base64: bytes.toString("base64") });
   };
-  // Every declared prompt has its one body at `prompts/<prompt_id>.md`.
-  for (const prompt of manifest.prompts ?? []) await addTextFile(promptBodyPath(prompt.prompt_id), true);
-  // Package declared skill methods (`manifest.methods` & `manifest.agent.skills`: `skills/<skill_id>/SKILL.md`, translations, and resources).
-  for (const skill of [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])]) {
-    for (const path of [...(skill.body ? [skill.body] : []), ...(skill.locales ?? []).map(locale => skillTranslationPath(skill.skill_id, locale)),
-      ...(skill.resources ?? []).map(resource => resource.path)]) {
-      if (packedPaths.has(path)) continue;
-      packedPaths.add(path);
-      files.push(await file(path));
-    }
+  for (const path of prompts) await addTextFile(path);
+  for (const path of methods) {
+    if (packedPaths.has(path)) continue;
+    packedPaths.add(path);
+    files.push(await file(path));
   }
-  // Package declared SVG icons (`ui.icon`, `ui.views[].icon`, `ui.views[].toolbar_actions[].icon`, Decision 87 A3).
-  for (const svgPath of manifestSvgIconPaths(manifest)) {
-    await addTextFile(svgPath, true);
-  }
+  for (const path of icons) await addTextFile(path);
   // The Manifest already says which language files ship; nothing has to repeat them.
   await packDeclaredLocales(manifest, files, read);
   const bundle = parsePluginPackage({ payload: { manifest, files } });

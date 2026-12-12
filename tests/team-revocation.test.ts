@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +12,8 @@ import { AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, LocalPr
 import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { openShelfStore, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
-import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, releaseHeldHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { teamPageDraft } from "../apps/local-host/dist/team-page-drafts.js";
 import { withImCache } from "../apps/local-host/dist/cloud-im-cache.js";
 import { CloudImClient } from "../apps/local-host/dist/cloud-im-client.js";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
@@ -129,4 +131,69 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     return file.slice(separator + 2);
   });
   assert.deepEqual(bodies.sort(), ["  my offline draft\n", "甲乙丙", "my offline title", "+!?",own,"my other draft"].sort());
+});
+
+test("T7 ordinary and form drafts keep only whole edited words on Shelf across two process restarts", async t => {
+  const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-words-")));
+  const issuer = "https://auth.example.test", userId = "alice", app = "work";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, "team-words");
+  const personalHome = join(installation, "spaces", personal.spaceId);
+  const memberRoot = join(installation, "teams", personal.spaceId), teamHome = join(memberRoot, team.spaceId);
+  const close = () => { releaseHeldHomeSqlite(teamHome); releaseHeldHomeSqlite(personalHome); };
+  t.after(() => { close(); rmSync(installation, {recursive: true, force: true}); });
+  ensureStorageSpace(personalHome, personal);
+  ensureStorageSpace(teamHome, team);
+  const owner = {actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "test", install_id: "install", project_id: "project"};
+  const edits = [
+    {name: "ship", base: "Ship Monday at noon", value: "Ship Tuesday at noon", word: "Tuesday"},
+    {name: "meet", base: "Meet Monday", value: "Meet Wednesday", word: "Wednesday"},
+    {name: "paint", base: "color", value: "colour", word: "colour"},
+  ];
+  const fields: Record<string, string> = {shared: "Team only", untouched: "Also team only"};
+  const expected: [string, string][] = [];
+  for (const {name, base, value, word} of edits) {
+    teamPageDraft(teamHome, owner, {key: name, value, typedBase: base});
+    fields[name] = value;
+    expected.push([JSON.stringify(["install", name, null]), word], [JSON.stringify(["install", "form-draft:task", name]), word]);
+  }
+  teamPageDraft(teamHome, owner, {key: "same", value: "Shared title", typedBase: "Shared title"});
+  teamPageDraft(teamHome, owner, {
+    key: "form-draft:task", value: JSON.stringify({fields}),
+    typedFields: [...edits.map(({name, base}) => ({name, base})), {name: "shared", base: fields.shared}],
+  });
+  const authorize = () => {};
+  const input = {personalHome, teamHome, userId, assertCurrent: authorize};
+  markTeamRevoked(input);
+  const root = testShelfRoot(personalHome), catalog = join(root, SHELF_DOCUMENT_PATH);
+  await assert.rejects(resumeTeamEvictions({...input, assertCurrent() {
+    if (existsSync(catalog) && JSON.parse(readFileSync(catalog, "utf8")).items.length) throw new Error("after first copy");
+  }}), /after first copy/);
+  assert.ok(existsSync(teamHome));
+  close();
+
+  const restart = `
+    import { resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
+    await resumeTeamEvictions({personalHome: process.argv[1], userId: process.argv[2], assertCurrent() {}});
+  `;
+  let previous: string[] | undefined;
+  for (let boot = 0; boot < 2; boot++) {
+    execFileSync(process.execPath, ["--input-type=module", "-e", restart, personalHome, userId], {
+      env: {...process.env, MOLIS_WORK_HOME: installation},
+    });
+    assert.deepEqual(readdirSync(memberRoot), [], "no replica, recovery marker or purge directory remains");
+    const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
+      storage: {...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize)}});
+    const items = shelf.snapshot().materials;
+    const recovered = items.map(item => {
+      const file = shelf.readFile(item.item_id).bytes.toString("utf8");
+      const separator = file.indexOf("\n\n"), source = JSON.parse(file.slice(0, separator));
+      assert.deepEqual([source.owner, source.userId, source.spaceId], [owner.plugin_id, userId, team.spaceId]);
+      return [source.key, file.slice(separator + 2)];
+    });
+    assert.deepEqual(recovered.sort(), expected.sort());
+    const ids = items.map(item => item.item_id).sort();
+    if (previous) assert.deepEqual(ids, previous, "a second startup must retain the original Shelf items");
+    previous = ids;
+    close();
+  }
 });

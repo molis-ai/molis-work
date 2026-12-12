@@ -114,6 +114,12 @@
 
 **验收。** 在 [Pages 实时测试](../../tests/pages-realtime.test.ts) 和[浏览器草稿测试](../../tests/team-composer-revocation.e2e.test.ts)覆盖中文输入法组合完成、粘贴、本人撤销、两人同段交错、标题、AI 候选、乱序回执。断网后关窗并重启进程，分别走仍有权和被移除两条路径。核对最终文档、未发队列和个人置物架，逐字比较，不能混入远端或 AI 内容。
 
+### P0 补充　撤权后恢复普通草稿和表单里改过的完整词
+
+2026-12-12 在 `32e2bedb31` 复现。[文本提取](../../apps/local-host/src/team-draft-text.ts)裁掉前后缀再分词，词内插入还绕过了分词。对有本人输入记录的普通草稿和表单字段，差异计算只标记新增位置，始终按**完整新文本**的词边界取回命中的词。原样保留本人新增的标点与空白，不带回未改的共享词、无输入记录的字段或纯删除内容。项目标题和项目指导复用该逻辑。Pages 富文本继续使用操作来源。
+
+在 [草稿测试](../../tests/team-page-drafts.test.ts) 与[清退测试](../../tests/team-revocation.test.ts)逐字检查。将 `Ship Monday at noon` 改成 `Ship Tuesday at noon`、`Meet Monday` 改成 `Meet Wednesday`、`color` 改成 `colour` 后，只恢复 `Tuesday`、`Wednesday`、`colour`。检查置物架的来源与正文、团队副本清理，以及中断后两个独立进程恢复不会重复。
+
 ### P0-5　托管 AI 在结果可保存之前核对撤权
 
 **已复现，限模拟托管环境。** 暂停推理，让同一身份的新请求确认撤权。放开推理后，旧请求返回 403，但 `text:0` 已写入，状态是 `done`。重授后相同请求得到 200 和旧正文。[网关](../../server/src/team-ai/gateway.mjs)的返回前检查晚于[调用对象](../../server/src/team-ai/invocation.mjs)的结果持久化。

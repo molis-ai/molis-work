@@ -72,6 +72,23 @@ test('recovered text keeps a mid-sentence edit whole, in any language, never a f
   assert.equal(insertedText('same', 'same'), '');
 });
 
+test('draft recovery uses whole words in the final text, including internal and edge insertions', () => {
+  for (const [base, next, expected] of [
+    ['Ship Monday at noon', 'Ship Tuesday at noon', 'Tuesday'],
+    ['Meet Monday', 'Meet Wednesday', 'Wednesday'],
+    ['color', 'colour', 'colour'],
+    ['book', 'books', 'books'],
+    ['work', 'rework', 'rework'],
+    ['🌿 Color pending', '🌿 Colour pending', 'Colour'],
+    ['Ship Monday at noon in color.', 'Ship Tuesday at noon in colour.', 'Tuesdaycolour'],
+    ['plan a workshop', 'work a shift', 'workshift'],
+    ['🌿book', '🌱book', '🌱'],
+    ['Shared words', '+Shared words!', '+!'],
+    ['Shared words', 'Shared', ''],
+    ['shared', 'shared', ''],
+  ] as const) assert.equal(insertedText(next, base), expected, next);
+});
+
 test('room drafts isolate opaque operations, update only surviving author spans and acknowledge one id',t=>{
   const home=mkdtempSync(join(tmpdir(),'team-room-drafts-'));
   t.after(()=>{releaseHeldHomeSqlite(home);rmSync(home,{recursive:true,force:true});});

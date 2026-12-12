@@ -1,4 +1,4 @@
-import { assertWorkEventWindow, defineWorkEventsAction, type ActionCallContext, type ActionHandlerBinding, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertWorkEventWindow, bindActionHandler, defineWorkEventsAction, type ActionHandlerBinding, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PROJECT_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
@@ -63,10 +63,9 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date):
 }
 
 export function createTodoWorkEventsHandler(read: <T>(run: (store: TodoStore) => T) => T, now: () => Date = () => new Date()): ActionHandlerBinding {
-  return { ...todoWorkEventsAction, handle: (caller: ActionCallContext, value: unknown): WorkEventCollection => {
-    const window = value as WorkEventWindow;
+  return bindActionHandler(todoWorkEventsAction, (window, caller) => {
     assertWorkEventWindow(window);
     const access: TodoAccess = { actor: "other", actorId: caller.actor_id };
     return { source: { surface: TODO_PROJECT_PLUGIN_ID, title: uiText.text("todo.page.title"), icon: "list" }, events: read(store => todoWorkEvents(store, access, now())) };
-  } };
+  });
 }

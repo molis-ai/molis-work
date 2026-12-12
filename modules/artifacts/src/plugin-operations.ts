@@ -2,7 +2,7 @@ import { versionConsumptionCompatibility } from "./compatibility.js";
 import { isOwnerKeptVersion } from "./owner-versions.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi, ProcessItemRecord, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactLineHeadOf, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginArtifactClient, PluginArtifactWriter, PluginConsumableFilter, PluginProcessItemClient, PluginManifest, PluginConsumableVersion } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginArtifactClient, PluginArtifactWriter, PluginProcessItemClient, PluginManifest, PluginConsumableVersion } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginArtifactErrors } from "./plugin-errors.js";
 import { pluginArtifactContracts, referenceInput, ownInput, processInput, artifactInput, filterInput, normalizeConsumableFilter, type PluginArtifactActionInput } from "./plugin-action-contracts.js";
 
@@ -43,10 +43,9 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (!manifest.permissions.some(item => item.permission === permission)) throw pluginArtifactErrors.plugin_denied("Manifest 未声明该成果权限");
   };
   const requirePermission = (permission: "artifact:read" | "artifact:write") => { declaresPermission(permission); input.authorize(permission); };
-  const checked = <T>(operation: keyof typeof pluginArtifactContracts, value: T): T => {
+  function checkInput<const K extends keyof typeof pluginArtifactContracts>(operation: K, value: unknown): asserts value is PluginArtifactActionInput<K> {
     input.assertInput(pluginArtifactContracts[operation].input, value);
-    return value;
-  };
+  }
   const declares = (list: PluginManifest["artifacts"]["produces"] | undefined, value: Pick<PluginArtifactActionInput<"record">, "artifact_type_id" | "schema_version">) =>
     (list ?? []).some(type => type.artifact_type_id === value.artifact_type_id && type.schema_version === value.schema_version);
   const unused = (other: ArtifactsApplicationApi | ProcessItemsApplicationApi, artifactId: string, what: string) => {
@@ -62,7 +61,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   const issue = (value: ProcessItemRecord, kind: PluginConsumableVersion["kind"]) => consumptionIssue(access, manifest, value, kind);
   /** Pins a version once it is valid, declared and not a process item's id; `current` is asked right before the write. */
   const publish = (value: PluginArtifactActionInput<"publish">, current: () => void, author?: () => string) => {
-    const projected = checked("publish", artifactInput(value));
+    const projected = artifactInput(value);
+    checkInput("publish", projected);
     if (!declares(manifest.artifacts.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明生产此成果 type/schema");
     unused(process, projected.artifact_id, "过程项");
     current();
@@ -73,7 +73,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     return register.call(api.commands, fixed(projected, author?.()), { beforeCommit: current });
   };
   const latestOwnArtifact = (artifactId: string) => {
-    checked("head", { artifact_id: artifactId });
+    checkInput("head", { artifact_id: artifactId });
     const latest = api.query.latestArtifactVersion(project_id, artifactId);
     if (latest && !ownsRecord(latest, manifest, null)) throw pluginArtifactErrors.plugin_denied("这条成果线不是这个插件的");
     return latest;
@@ -98,7 +98,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     read(value) {
       requirePermission("artifact:read");
-      const reference = checked("read", referenceInput(value));
+      const reference = referenceInput(value);
+      checkInput("read", reference);
       // A UUID names a version in one store only. The process items are asked first: the 成果库 asks its owners about one it does not know.
       const item = process.query.getArtifactVersion(project_id, reference);
       const artifact = item ?? api.query.getArtifactVersion(project_id, reference);
@@ -115,14 +116,17 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      const own = checked("own", ownInput(value));
+      const own = ownInput(value);
+      checkInput("own", own);
       const pinned = "version_uuid" in own ? api.query.getArtifactVersion(project_id, own) : api.query.getLineVersion(project_id, own.artifact_id, own.version);
       if (pinned && !ownsRecord(pinned, manifest, null)) throw pluginArtifactErrors.plugin_denied("这条成果线不是这个插件的");
       return pinned;
     },
     listConsumable(value) {
       requirePermission("artifact:read");
-      const filter = filterInput(checked("list", normalizeConsumableFilter(value)) as PluginConsumableFilter);
+      const normalized = normalizeConsumableFilter(value);
+      checkInput("list", normalized);
+      const filter = filterInput(normalized);
       // Filter declarations, availability, lifecycle and the caller's filter in SQL; only one bounded content page is held at a time.
       const listed: PluginConsumableVersion[] = [];
       const walk = (query: ArtifactsApplicationApi["query"] | ProcessItemsApplicationApi["query"], types: PluginManifest["artifacts"]["consumes"], consume: (page: Array<ArtifactVersionRecord | ProcessItemRecord>) => void, personalOwner?: string) => {
@@ -147,7 +151,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   }, process: {
     record(value) {
       requirePermission("artifact:write");
-      const projected = checked("record", processInput(value));
+      const projected = processInput(value);
+      checkInput("record", projected);
       if (!declares(manifest.process_items?.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明记下这种过程项");
       unused(api, projected.artifact_id, "成果");
       input.assertCallerCurrent();
@@ -159,13 +164,14 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     head(artifactId) {
       requirePermission("artifact:read");
-      checked("process-head", { artifact_id: artifactId });
+      checkInput("process-head", { artifact_id: artifactId });
       const latest = ownProcess(process.query.latestArtifactVersion(project_id, artifactId));
       return latest ? { version_uuid: latest.version_uuid, version: latest.version } : null;
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      const own = checked("process-own", ownInput(value));
+      const own = ownInput(value);
+      checkInput("process-own", own);
       return ownProcess("version_uuid" in own ? process.query.getArtifactVersion(project_id, own) : process.query.getLineVersion(project_id, own.artifact_id, own.version));
     },
   } };

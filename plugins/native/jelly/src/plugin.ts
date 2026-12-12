@@ -65,7 +65,6 @@ export function createJellyPlugin(): PluginDefinition {
         },
       };
       return {
-        kind: "app",
 
         views: [jellyUiContribution],
         actions: createJellyActionHandlers(stores, ui),

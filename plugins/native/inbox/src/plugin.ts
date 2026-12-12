@@ -286,6 +286,6 @@ export function createInboxPlugin(): PluginDefinition {
       return handlers[route_id]!({ params: request.params, request: { method: request.method as "GET" | "POST", pathname: request.pathname,
         query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
     } }));
-    return { kind: "app", views: [inboxUiContribution], actions, routes, action_scenes: [sceneRuntime.handler] };
+    return { views: [inboxUiContribution], actions, routes, action_scenes: [sceneRuntime.handler] };
   } };
 }

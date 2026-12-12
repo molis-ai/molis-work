@@ -131,7 +131,7 @@ export function createGoalsPlugin(): PluginDefinition {
     // Only the board this very start made is adopted, and once; a board made in an earlier run or by an earlier call is still refused.
     let madeByCatchUp: { project_id: string; observed_event_cursor: number } | null = null;
     const catchUpActor = context.actor_id ?? "", catchUpKey = `project-catalog-create-${projectId}`;
-    const initializeBoard = (input: { project_id: string; actor_id: string; idempotency_key: string }) => {
+    const initializeBoard: typeof goals.commands.initializeBoard = input => {
       try { return goals.commands.initializeBoard(input); } catch (error) {
         if (!(error instanceof ActionError) || error.code !== "goals.board.exists" || !madeByCatchUp) throw error;
         const outcome = madeByCatchUp;
@@ -224,7 +224,7 @@ export function createGoalsPlugin(): PluginDefinition {
     });
 
     const running = handlers.map(windowed);
-    return { kind: "app", views: [goalsTreeUiContribution, goalsStageUiContribution],
+    return { views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
       actions: [...running, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
         { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),

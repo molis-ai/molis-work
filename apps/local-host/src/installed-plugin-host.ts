@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { pluginErrors, type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { hasIntegrationDeclarations } from './integration-declarations.js';
 import { homeIntegrationRegistry } from './integration-registry.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
@@ -193,12 +194,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     try { return packagedFor(record); } catch (error) { recoveryErrors.set(pluginId, error); return undefined; }
   };
   const recoveryErrors = new RecoveryErrors();
-  // An integration package offers sources, no actions: its instance here joins the installation's sources in the Home's registry while it runs.
   const integrations = integrationAttachments(homeDirectory, projectId, pluginId => platformNow(pluginId).supervisor.contribution(pluginId), recordFor, () => closed,
     options.servicePermits);
   const withdraw = (pluginId: string) => integrations.detach(pluginId);
-  // A package's actions are registered by the Runtime when its instance starts, as any plugin's; an integration package's sources join the Home's registry here.
-  const expose = async (release: InstalledRelease): Promise<void> => { if (release.packaged.manifest.kind === 'integration') await integrations.attach(release); };
+  // The Runtime registers actions at start. The Home registry holds the same instance's services and integrations.
+  const expose = async (release: InstalledRelease): Promise<void> => { if (hasIntegrationDeclarations(release.packaged.manifest)) await integrations.attach(release); };
   const { definition, forget: forgetDefinitions } = installedDefinitions({
     extensionHost: localAccess => homeExtensionHost(homeDirectory, localAccess),
     localAccess: (manifest, _partitionId, revoke) => {
@@ -419,7 +419,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
 }
 
 /**
- * An installed integration package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
+ * An installed package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
  * are the installation's, at the Home level (user decision 2026-11-28): the registry declares them once for the installation
  * and binds each partition's pulls to that partition's instance, which answers only while it runs here as the installation the Home recorded.
  */

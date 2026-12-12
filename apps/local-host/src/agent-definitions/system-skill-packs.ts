@@ -1,3 +1,4 @@
+import { declaresOnly } from '@molis-ai/molis-work-contracts/platform/plugin';
 /**
  * The Skill packs that come with the system (用户 2026-11-14 定): packs under `plugins/content/` whose `pack-content.json`
  * writes `system`, packed by `pnpm build` into `system-skills/` in this package's build output. They are the Host's own content, as a
@@ -47,7 +48,7 @@ export function systemSkillPacks(directory = systemSkillsDirectory()): readonly 
       if (default_state !== 'auto' && default_state !== 'manual') throw new Error('default_state 只能是 auto 或 manual');
       const payload = completeContentPackagePayload({ manifest: declared, files }, { publisher_id: 'molis-work' });
       const kept = readKeptPackage(payload);
-      if (kept.manifest.kind !== 'content' || name !== `${kept.manifest.plugin_uuid}.json`) throw new Error('随系统带的技能包要是只有声明的插件，文件名是它的插件 ID');
+      if (!declaresOnly(kept.manifest) || name !== `${kept.manifest.plugin_uuid}.json`) throw new Error('随系统带的技能包要是没有代码入口的插件，文件名是它的插件 ID');
       const bytes = new Map(files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')]));
       packs.push({ manifest: kept.manifest, digest: pluginPackageDigest(payload), bodies: 'agentBodies' in kept ? kept.agentBodies : [], localePacks: kept.localePacks, default_state, file: at => bytes.get(at) });
     } catch (error) { hostLog.warn('skills', 'system_pack_unreadable', error, { file: name }); }

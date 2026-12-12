@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { FormDraftRequest } from "./action-schema.js";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -16,17 +17,12 @@ import { FORM_DRAFT_QUESTIONS } from "./prompts.js";
  * most a day). The drafted questions are paid for: a form edited meanwhile still gets them, added to its latest version. The
  * model only asks choice questions: that is what every question card draws today.
  */
-export interface FormDraftRequest { id: string; prompt: string; interaction?: { interaction_id: string; values: unknown } }
 export type FormDraftResult = { status: "done"; form: FormRecord; raw_reply?: string } | { status: "needs_input"; interaction: InteractionRequest };
 
 const string = { type: "string" }, bool = { type: "boolean" }, index = { type: "integer", minimum: 0 };
 const askedQuestion = { type: "object", properties: { index, id: string, prompt: string, type: { const: "choice" }, required: bool, multiple: bool, allow_other: bool,
   options: { type: "array", items: { type: "object", properties: { index, label: string, description: string, recommended: bool }, required: ["index", "label"] } } },
   required: ["index", "prompt", "type", "required", "multiple", "allow_other", "options"] };
-/** The action's input: the request, or the answer to what was asked first (the card's field values, read as the card names them). */
-export const FORM_DRAFT_INPUT_SCHEMA = { type: "object", properties: { id: { type: "string", minLength: 1, pattern: "\\S" },
-  prompt: { type: "string" }, interaction: { type: "object", properties: { interaction_id: { type: "string", minLength: 1, maxLength: 200 }, values: { type: "object" } },
-    required: ["interaction_id", "values"] } }, required: ["id", "prompt"] };
 /** Done with the form as it now is (`form`), or the questions to answer first (`interaction`). One object, so an MCP tool returns it as it is. */
 export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record, raw_reply: string,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },

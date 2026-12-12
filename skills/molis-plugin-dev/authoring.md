@@ -1,7 +1,36 @@
 # Authoring, Packaging & Isolated Testing
 
 - **External plugin workflow**: `molis-work plugin create` → `plugin dev` → `plugin pack` → `plugin install`. Authors install only `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`.
+- `create <directory> --source local-results` adds a local service and polling source to the same action template. Packages with `entrypoints: []` declare methods with shipped bodies or a blueprint and run no code. Only these may declare a blueprint.
 - **No versions, no schema lock on replacement (D11)**: Packages have no `version` and no cryptographic signature. Keep the same `plugin_uuid` when updating in place: identical bytes reuse the install; changed bytes ask the person to confirm replacement once. Same-UUID replacement does **not** lock `databases.partition` schema — plugins add incremental columns/tables on open, while breaking upgrades may still ship as a new plugin with a new UUID (`supersedes`).
 - **Three-state install source**: Install cards display strictly **Created by you**, **Built into Molis Work**, or **Installed from package** (package publisher labels stay secondary text, never a trust badge).
 - **Isolated unit testing (preferred)**: Use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (`<5 ms` startup, zero unrelated built-in plugins, stub sibling actions explicitly) instead of booting a full `MolisWorkLocalHost` unless testing full-host HTTP/sync wiring.
 - **Locale & CSS token checks**: Put every action's title/description key pair in `manifest-action-text.ts` and wrap `actions: localizeManifestActions(ACTIONS, ACTION_TEXT)` in `manifest.ts`; keep `locales/{zh,en,ja}.json` in lockstep and verify CSS tokens via `tests/plugin-css-tokens.test.mjs` (`pnpm boundary:test:built`) and copy via `scripts/audit-ui-copy.mjs` ([text-and-appearance.md](text-and-appearance.md)).
+
+## One Schema per Action Input
+
+What an action takes is written once, in its `input_schema`. The platform checks every call against it before the handler runs, and TypeScript reads its types from the same schema. Rename a field there and the build fails wherever the old name is still used.
+
+```ts
+// action-schema.ts: schemas whose type another file needs, such as the store
+import { objectSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+
+const id = { type: "string", minLength: 1, maxLength: 100 } as const;
+const title = { type: "string", minLength: 1, pattern: "\\S" } as const;
+export const updateInput = objectSchema({ id, title, done: { type: "boolean" } }, ["id"]); // the second argument lists what is required; without it, every field
+export type ItemUpdate = InferActionInput<typeof updateInput>;
+
+// store.ts
+update(input: ItemUpdate): Item { /* input.title is string | undefined */ }
+
+// actions.ts
+const updateItem = createActionDefinition<InferActionInput<typeof updateInput>, { item: Item }>("example.items.update", "local_write",
+  { title: "Change an item", description: "…", audiences: ["user", "agent"], permissions: ["example:write"], subject_kinds: ["item"], input_schema: updateInput, output_schema });
+bindActionHandler(updateItem, async (input, caller) => { await caller.beforeEffect(); return { item: store.update(input) }; });
+```
+
+- Do not write a second type for the same input, neither `input as X` in the handler nor an interface beside the store. A record the store owns is a different fact and keeps its own type.
+- Keep the literals: `as const` on every shared fragment, `maxItems` on a tuple, `nullableSchema` for a value that may be null, no conditional spread among the properties. A fragment without `as const` reads as `unknown`, or turns an `enum` into any string.
+- Do not repeat a check the schema makes. Keep what it cannot say: a blank string that has length, two fields that depend on each other, anything that needs the database.
+- With many actions, let a small helper carry the shared parts: `define<Output>()(name, …, input, output)`, as `plugins/native/risk/src/actions.ts` does.
+- An external plugin written in TypeScript keeps its schemas in the `.ts` source and writes `manifest.json` from the plugin definition when it builds. A schema imported from a JSON file has lost its literals, so nothing can be read from it. A plugin written in JavaScript may read its definitions from `manifest.json`; the same check runs before its handlers.

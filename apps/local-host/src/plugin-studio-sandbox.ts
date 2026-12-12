@@ -22,7 +22,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAppContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
@@ -98,7 +98,7 @@ interface Running {
   readonly definition: PluginDefinition;
   readonly context: PluginStartContext;
   /** Undefined while the build is still starting. */
-  readonly contribution: PluginAppContribution | undefined;
+  readonly contribution: PluginContribution | undefined;
   readonly invalidated: unknown[];
   readonly release: () => void;
   active: boolean;
@@ -447,10 +447,9 @@ class StudioSandbox implements StudioSandboxPort {
         this.#discard(current);
         return failed({ code: "reset", text: "The sandbox was reset while the build was starting." });
       }
-      const app = contribution.kind === "app" ? contribution : undefined;
-      Object.assign(current, { contribution: app ?? { kind: "app" } });
-      return { ok: true, problems: [], actions: (app?.actions ?? []).map(({ capability_id }) => ({ capability_id })),
-        views: (app?.views ?? []).map(view => view.descriptor.contribution_id) };
+      Object.assign(current, { contribution });
+      return { ok: true, problems: [], actions: (contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
+        views: (contribution.views ?? []).map(view => view.descriptor.contribution_id) };
     } catch (error) {
       if (this.#running.get(draft.build_uuid) === current) this.#running.delete(draft.build_uuid);
       await this.#stop(current);

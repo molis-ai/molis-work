@@ -5,7 +5,6 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   capability_denied: "invalid",
   consent_required: "invalid",
   consent_unknown: "not_found",
-  contribution_kind_invalid: "invalid",
   contribution_unredeemed: "invalid",
   declaration_invalid: "invalid",
   definition_conflict: "invalid",

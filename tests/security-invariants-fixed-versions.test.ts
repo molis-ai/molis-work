@@ -305,7 +305,7 @@ test('S-fixed-versions FXV-04 removing the plugin during download refuses the la
 test('fixed versions follow the one choice 成果及固定版本, with nothing of their own to choose', async t => {
   const { source, target, run } = await devices(t);
   const chosen = (device: Device) => device.sync.policy().selections.map(row => row.collection_id).sort();
-  assert.deepEqual(chosen(source), ['@fixed_versions', artifactSyncSelection.collection_id].sort());
+  assert.deepEqual(chosen(source), ['@fixed_versions', 'publications', artifactSyncSelection.collection_id].sort(), 'where versions were published follows too');
   await run(target);
   assert.deepEqual(chosen(target), chosen(source));
   const row = source.sync.status().collections.find(item => item.selection.collection_id === selection.collection_id);
@@ -318,9 +318,9 @@ test('fixed versions follow the one choice 成果及固定版本, with nothing o
   const policy = source.sync.policy();
   await fetch('http://127.0.0.1:8788/v1/policy', { method: 'PUT', body: JSON.stringify({ ...policy, selections: [...policy.selections, elsewhere] }) });
   await run(source);
-  assert.equal(source.sync.policy().selections.length, 3);
+  assert.equal(source.sync.policy().selections.length, 4);
   await source.sync.save({ ...source.sync.policy(), selections: [artifactSyncSelection] });
-  assert.equal(source.sync.policy().selections.length, 3);
+  assert.equal(source.sync.policy().selections.length, 4);
 
   // One added after the choice was saved joins on the next run.
   const before = source.sync.policy();

@@ -12,14 +12,23 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  codeClientKey, codeClientRequest, installedCodeClient, PLUGIN_STOP_HOOK_MS, readCodePackage,
+  codeClientKey, codeClientRequest, installedCodeClient, openPartitionPluginDatabase, partitionPluginScope, PLUGIN_STOP_HOOK_MS, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
+import { versionsAction, versionsBundle } from "./fixtures/code-package-fixed-versions.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginFixedVersionsFor } from "../apps/local-host/dist/plugin-fixed-versions.js";
+import { encode } from "../apps/local-host/dist/extension-host/marshal.js";
+import { Peer, type PeerSide } from "../apps/local-host/dist/extension-host/peer.js";
+import type { CallMessage } from "../apps/local-host/dist/extension-host/protocol.js";
+import { person } from "./fixtures/home-sandbox.js";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-03T00:00:00.000Z";
 type Release = Parameters<typeof codePackageDefinition>[0];
 
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
-  return { plugin_uuid: PLUGIN, name: "Counter", kind: "app",
+  return { plugin_uuid: PLUGIN, name: "Counter",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
 }
@@ -81,7 +90,7 @@ const COUNTER = `let starts = 0, calls = 0;
 export default {
   start(context) {
     starts += 1;
-    return { kind: "app", views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
+    return { views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
       { capability_id: "counter.hang", handle() { for (;;) {} } }] };
   },
   stop() { starts = -1; },
@@ -153,7 +162,7 @@ test("a stopped instance of a code package is not started again by a call it han
 const SLOW = `export default {
   async start() {
     await new Promise(resolve => setTimeout(resolve, 300));
-    return { kind: "app", views: [], actions: [{ capability_id: "slow.ok", handle() { return "ok"; } }, { capability_id: "slow.hang", handle() { for (;;) {} } }] };
+    return { views: [], actions: [{ capability_id: "slow.ok", handle() { return "ok"; } }, { capability_id: "slow.hang", handle() { for (;;) {} } }] };
   },
   stop() { return new Promise(() => {}); },
 };\n`;
@@ -218,4 +227,141 @@ test("a code package's page code is answered only to the plugin frame's script l
   assert.equal(codeClientRequest({ origin: "null", "sec-fetch-dest": "empty" }), false, "a fetch from an opaque origin");
   assert.equal(codeClientRequest({ "sec-fetch-dest": "document" }), false, "a navigation");
   assert.equal(codeClientRequest({}), false, "a request that says nothing about itself");
+});
+
+test("an installed code package fixes JSON and bytes, lists versions and reads a large version whole and in pieces", async t => {
+  const h = await openTestHome(t), project = await createPackageProject(h, "Notes");
+  await project.install(versionsBundle());
+  const call = await versionsAction(h, project.project_id);
+  const { first, second, same, ...read } = await call("fix") as { first: PluginFixVersionResult; second: PluginFixVersionResult; same: PluginFixVersionResult };
+  const id = second.version.version_uuid;
+  const bytes = Uint8Array.from({ length: 300_013 }, (_, i) => i % 251);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  assert.equal(first.created, true);
+  assert.equal(second.created, true);
+  assert.equal(second.version.ordinal, 2);
+  assert.deepEqual(same, { ...second, created: false });
+  assert.deepEqual(read, { json: { text: "First" }, got: id, listed: [id, first.version.version_uuid], latest: [["one", second.version]],
+    info: { asset_uuid: id, size: bytes.length, sha256: hash, local: true, media_type: "application/octet-stream" }, hash });
+  const streamed = await call("stream", { id }) as { pieces: number; hash: string };
+  assert.ok(streamed.pieces > 1);
+  assert.equal(streamed.hash, hash);
+});
+
+// Cross the real wire format without starting an OS worker.
+function marshalling(signal?: AbortSignal) {
+  const answers: CallMessage[] = [];
+  const side: Omit<PeerSide<string>, "send"> = {
+    scope: () => ({ token: "call", binding: "read" }), next: () => answers.shift()!,
+    accept(_call, entry) {
+      assert.ok(entry);
+      return { ...entry, run: body => body() };
+    },
+    servesWhileWaiting: () => true, adapt: () => assert.fail("Unexpected adapter"),
+  };
+  const sender: Peer<string> = new Peer({ ...side, send(message) {
+    if (message.t === "answer") answers.push(structuredClone(message));
+    else receiver.dispatch(structuredClone(message));
+  } });
+  const receiver: Peer<string> = new Peer({ ...side, send: message => sender.dispatch(structuredClone(message)) });
+  sender.table.signalOf = () => signal;
+  const cross = <T>(value: T) => receiver.receive(structuredClone(encode(value, sender.table, "read"))) as T;
+  return { cross, end: () => sender.table.drop("read") };
+}
+
+test("marshalling closes an async iterable on break, cancellation or call end, including a pending pull", { timeout: 5_000 }, async () => {
+  for (const how of ["break", "cancel", "end", "pending"]) {
+    const controller = new AbortController();
+    const { cross, end } = marshalling(controller.signal);
+    const closed = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let pulls = 0;
+    const source = cross({
+      async *[Symbol.asyncIterator]() {
+        try {
+          yield ++pulls;
+          pulls++;
+          await resume.promise;
+          yield pulls;
+        } finally { closed.resolve(); }
+      },
+    });
+    if (how === "break") {
+      for await (const item of source) { assert.equal(item, 1); break; }
+    } else {
+      const reader = source[Symbol.asyncIterator]();
+      assert.deepEqual(await reader.next(), { done: false, value: 1 });
+      assert.equal(pulls, 1);
+      const pending = how === "pending" ? reader.next() : undefined;
+      if (how === "cancel") controller.abort();
+      else end();
+      resume.resolve();
+      if (pending) assert.equal((await pending).done, true, "a late piece is not delivered");
+      if (how === "cancel") {
+        await closed.promise;
+        await assert.rejects(reader.next(), { name: "AbortError" });
+      }
+    }
+    await closed.promise;
+    end();
+  }
+});
+
+test("marshalled fixed versions read on demand, stop on cancellation or revocation and check the digest at EOF", async t => {
+  const manifest = readCodePackage(versionsBundle().payload).manifest;
+  const plugin_id = manifest.plugin_uuid, project_id = "notes", grants = manifest.permissions.map(row => row.permission);
+  const record = { plugin_id, install_id: "notes-install", installation_generation: "g1", grants, deployment: "local" as const,
+    state: "running" as const, execution: "sandbox" as const, selected_entrypoint: "./index.mjs", manifest_digest: "notes",
+    publisher_id: manifest.publisher!.publisher_id, recovery_count: 0, last_error_code: null,
+    installed_at: "2026-12-01", updated_at: "2026-12-01", uninstalled_at: null, retain_private_data: true };
+  const requireGrant = (permission: string) => assert.ok(grants.includes(permission));
+  const scope = partitionPluginScope(home, project_id, plugin_id, record.install_id);
+  const library = openPartitionPluginDatabase(scope, home, manifest, requireGrant, record);
+  t.after(() => library.close());
+  let allowed = true;
+  const { cross, end } = marshalling();
+  t.after(end);
+  const versions = cross(pluginFixedVersionsFor({ homeDirectory: home, partitionId: project_id, manifest,
+    context: { ...record, project_id, provider_id: plugin_id, requireGrant },
+    connections: library.fixedVersions!, database: library.client, assertActive() {}, record: () => record,
+    permissions: () => ({ check: () => allowed ? { verdict: "allow", via: "scope_default" }
+      : { verdict: "deny", floorId: "C-11", reasonKey: "revoked" } }),
+  })!);
+  const definition = manifest.actions!.find(row => row.operation === "command")!;
+  const call = <T>(run: () => Promise<T>, signal?: AbortSignal) => runInPluginAction({ ...record, definition,
+    caller: { ...person(project_id), permissions: grants, signal, async beforeEffect() {} } }, run);
+  const bytes = new Uint8Array(300_013).fill(7);
+  const draft = { object_kind: "note", object_id: "one", title: "A note", artifact_type_id: "example.note", schema_version: 1 };
+  const id = await call(async () => {
+    const json = { text: "内容".repeat(50_000) };
+    const first = await versions.fix({ ...draft, content: { json } });
+    assert.ok(first.version.size > 256 * 1024);
+    const { version } = await versions.fix({ ...draft, content: { bytes, media_type: "application/octet-stream" } });
+    assert.deepEqual(await versions.readJson(first.version.version_uuid), json);
+    assert.deepEqual(versions.get(version.version_uuid), version);
+    assert.deepEqual(versions.list("note", "one"), [version, first.version]);
+    assert.deepEqual(versions.latest("note", ["one"]), new Map([["one", version]]));
+    assert.deepEqual(await versions.open(version.version_uuid).bytes(), bytes);
+    return version.version_uuid;
+  });
+  const abort = new AbortController();
+  await call(async () => {
+    const reader = versions.open(id).stream()[Symbol.asyncIterator]();
+    const first = await reader.next();
+    assert.ok(!first.done && first.value.byteLength > 0 && first.value.byteLength < bytes.length);
+    abort.abort();
+    await assert.rejects(reader.next(), { name: "AbortError" });
+  }, abort.signal);
+  await call(async () => {
+    const revoked = versions.open(id).stream()[Symbol.asyncIterator]();
+    assert.equal((await revoked.next()).done, false);
+    allowed = false;
+    await assert.rejects(revoked.next(), { code: "actions.forbidden" });
+  });
+  allowed = true;
+  await writeFile(join(home, "blobs", id.slice(0, 2), id), Buffer.alloc(bytes.length, 8));
+  let read = 0;
+  await assert.rejects(call(async () => {
+    for await (const chunk of versions.open(id).stream()) read += chunk.byteLength;
+  }), { code: "storage.asset.damaged" });
+  assert.equal(read, bytes.length);
 });

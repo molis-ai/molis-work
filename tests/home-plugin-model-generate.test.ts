@@ -91,7 +91,7 @@ function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summ
       .replace("export default {", `const INSTRUCTIONS = ${JSON.stringify(instructions)};
 export default {
   instructions: INSTRUCTIONS,`)
-      .replace("return { kind: \"app\", views: [], actions: [", `return { kind: "app", views: [], actions: [
+      .replace("return { views: [], actions: [", `return { views: [], actions: [
       { capability_id: "fixture.notes.ask", version: 1, handle: async (_caller, input) => {
         const owner = input.owner ?? ${JSON.stringify(pluginId)};
         const instruction = INSTRUCTIONS.find(item => item.owner_id === owner && item.prompt_id === input.prompt)

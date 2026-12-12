@@ -1,4 +1,4 @@
-import { ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalsCommandApi } from "./contract/goals.js";
 import { goalActor } from "./action-contract.js";
 import { goalEntryActions } from "./contract/goal-actions.js";
@@ -18,12 +18,13 @@ export const goalsBoardActions = {
   initialize: goalEntryActions.initialize,
 } as const;
 export function createGoalsBoardActionHandlers(projectId: string, ports: GoalsBoardPorts): ActionHandlerBinding[] {
-  const protect = (binding: ActionHandlerBinding): ActionHandlerBinding => ({ ...binding,
-    availability(caller) { try { requireManagement(caller); return { available: true }; }
-      catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message }; throw error; } },
-    handle(caller, input) { requireManagement(caller); return binding.handle(caller, input); } });
   return [
-    protect({ ...goalsBoardActions.initialize, handle: (caller, input) => ports.initializeBoard({
-      ...input as { idempotency_key: string }, project_id: projectId, actor_id: goalActor(caller).actor_id }) }),
+    bindActionHandler(goalsBoardActions.initialize, (input, caller) => {
+      requireManagement(caller);
+      return ports.initializeBoard({ ...input, project_id: projectId, actor_id: goalActor(caller).actor_id });
+    }, { availability(caller) {
+      try { requireManagement(caller); return { available: true }; }
+      catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message }; throw error; }
+    } }),
   ];
 }

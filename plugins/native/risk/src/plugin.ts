@@ -32,7 +32,7 @@ export function createRiskPlugin(): PluginDefinition {
       schedule: (reference, input) => directory.invoke(reference, input),
       now: () => new Date().toISOString(),
     };
-    return { kind: "app", views: [riskUiContribution],
+    return { views: [riskUiContribution],
       actions: [...createRiskActionHandlers(ports), ...createRiskSearchHandlers(read), ...createRiskPresentationHandlers(read)] };
   } };
 }

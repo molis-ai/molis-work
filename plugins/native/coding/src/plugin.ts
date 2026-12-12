@@ -2,7 +2,7 @@ import { codingSyncProjection } from "./session-replication.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -44,7 +44,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
     agent_prompts: codingPrompts,
     agent_skills: codingSkills,
     instructions: CODING_INSTRUCTIONS,
-    async start(context: PluginStartContext): Promise<PluginAppContribution> {
+    async start(context: PluginStartContext): Promise<PluginContribution> {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       // The session tables are Coding's own library in this partition (`databases.partition`), lent as `services.database`.
       // Without it nothing here can keep a session, so the plugin does not start.
@@ -64,7 +64,6 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       if (!context.host_started_at) throw new Error("宿主没有提供启动时刻（host_started_at），Coding 无法判断后台中断边界");
       const startedAt = context.host_started_at;
       return {
-        kind: "app",
         // The page's session directory is read from this store at render, not by the Host from Coding's tables.
         views: [codingUiView(() => toDirectoryEntries(sessions.list(context.project_id ?? ""), goalTitles.known)), codingSettingsContribution],
         routes: surface.routes,

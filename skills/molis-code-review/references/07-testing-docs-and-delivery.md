@@ -75,7 +75,7 @@
 
 - **T0（定向快验，2-10s，免抢全局槽）**：`pnpm --filter <pkg> run build` + `node --test <test-file>`。
 - **按需专项核验工具（不挡日常 CI，审查对口模块时按需取证）**：
-  - 健康与静态门禁：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`（3 条绝对阻断 Grit 规则）、`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`pnpm secrets:check`、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
+  - 健康与静态门禁：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`（绝对阻断的 Grit 规则，清单见 `tooling/gates/README.md`）、`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`pnpm secrets:check`、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
   - 界面文案与词包：`node scripts/gates/translations.mjs --missing`、`node scripts/audit-ui-copy.mjs --strict`；
   - 包清单、测试分裂、验收映射与类型：`node scripts/gates/package-inventory.mjs --check`、`node scripts/test-imports.mjs --check --chains`、`node scripts/check-spec-coverage.mjs`、`pnpm typecheck:tests`；
   - 首屏与资源体积：`pnpm page-assets:check`、`node scripts/gates/first-screen.mjs`、`pnpm visual:compare`。

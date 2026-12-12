@@ -133,15 +133,110 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 ### 3.8 界面文案侧：不进包，统一规则与工具
 
-- **平台点名插件**：平台词包里写死插件名的词条（en 57、zh 41、ja 68 键，含 `settings-help`、`context-onboarding` 里提到 Todo、Pages、Feed、Coding 的句子）改成读 Manifest 名称插值；`workbench.personal-tasks.*` 随 113-6 删 `personalTaskCaptureRoute` 搬回 Todo；`skills.draft` 的 `applies_to: "coding"` 改成按角色或场景；`apps/workbench/src/browser/knowledge/common.ts:57` 的 `"Coding"` 字面量改读目录。
-- **不走词典的出口**：Rust 桌面壳约 180 处 `tr(zh,en,ja)` 改由词典下发（照托盘的现有做法）；`apps/mcp/src/action-tools.ts`、`server/public/{continuity.html,client.js}`（顺带删掉 `client.js` 里的样例人名）和 SDK 校验消息改成 `ActionError` 加词条。
-- **二元语言分支与写死区域**：`material-source-providers.ts:24`、`gmail/src/recent-mail.ts:11`、`skill-connector-categories.ts:109`、`ui-error-words.ts:175`、`automation-recommender/src/report-document.ts:37`、`assistant-board-text.ts:126-127` 改成按 `languages.json` 走；`form/src/fillpage.ts:66` 的 `"zh-CN"` 回退、`ppt/src/pptx.ts` 导出写死的 9 处 `lang="zh-CN"` 改成跟随文档语言；界面文字里的 `.join("、")`（非测试源码 147 处）改用 SDK 的列表格式化。
-- **报错转译**：`ui-error-words.ts` 用 `ENGLISH_PROSE_WORD` 正则猜「这是不是英文句子」，属于脆正则猜意图；改成只按结构化错误码转译，认不出的统一落到通用词条。旧签名、升级、schema 类错误码随 113-8 删，三语词条同批删。
-- **词包格式**：去掉词包的 `format_version` 必填（和去版本一致）；`apps/workbench/resources/locales/scene/` 只有 2 键，并回主包。
-- **Manifest 多语**：官方插件的名称和能力描述全部补 `name_text` / `description_text`；第三方插件自愿。
-- **巡检工具**：`scripts/audit-ui-copy.mjs` 的禁用术语以 GLOSSARY 为准，放开「子代理」「Character」；插件专名表从 Manifest 生成。另做一个按需的「文案资产盘点」命令，同时覆盖提示词、技能和词包，不进 `health:check`。
-- **翻译门禁与测试**：113-8 清完死键以后，把未引用键从「只报告」改成报错（改门禁，开工前确认）；先查清 Risk（138 键）和 Work Brief（130 键）未引用比例异常高的原因。`ui-text-*` 里锁字面量、扫源码正则的测试按「三不写」收口。
-- **待确认**：场景包（blueprint）机制在、内容空，`horizontal/blueprints` 里的「草稿」是否随 113 去草稿双轨一起改；`BL-b16-language-hardcoding-residual` 举的例子在 main 上已经不存在，核对后关闭或更新。
+**定稿（[决定 97](../post-anticorruption-roadmap/reference/decisions.md#decision-97)，2026-12-12）**　界面文字不进 `horizontal/prompts`。127-4 不只改一批文案，而是把界面文字做成一套平台开发体系：规范与 Skill 写清规矩，开发包与模板提供正确写法，评审与检查在合并前拦住；内置插件、创作台插件和第三方插件用同一套。存量代码再按模块改到符合这套体系。三条原则贯穿全节：
+
+1. **谁的话谁说**：平台写整句，插件名由插件自己提供，只用来显示；给人看的报错只来自词典，代码里的说明写英文，只给开发者、AI 和诊断。
+2. **机器能确认，不靠猜**：完整编号、对照表、类型、编译器和语法树规则让对错一眼可判；删掉猜语言、猜引用的正则（[决定 89](../post-anticorruption-roadmap/reference/decisions.md#decision-89)、[决定 90](../post-anticorruption-roadmap/reference/decisions.md#decision-90)）。
+3. **先清零再上锁**：每条新检查先把存量改完再开启，不设历史豁免、不锁数量。
+
+#### 架构
+
+```mermaid
+flowchart TB
+  subgraph 原文
+    PD[平台词典<br/>工作台整句、common.*、workbench.native-*]
+    PL[插件词典<br/>业务句、name_text、动作标题、报错句]
+    LG[languages.json<br/>语言、默认、方向]
+  end
+  SDK[开发包 plugin-sdk/ui：唯一取词入口<br/>t / say · formatList / 日期 / 数字 · 宿主侧 pluginNameWords]
+  PD --> SDK
+  PL --> SDK
+  LG --> SDK
+  SDK --> WB[工作台页面：平台整句，空位填插件名]
+  SDK --> PP[插件页面：自家词条与 common.*]
+  SDK --> EX[宿主报错出口：编号 → 公共句 → 通用句]
+  PD -->|构建时直接读| DS[桌面壳：build.rs 生成常量]
+  G1[翻译检查（语法树）] -.合并前.-> WB
+  G1 -.合并前.-> PP
+  G2[开发包类型 / lint:ci] -.合并前.-> EX
+  G3[Rust 编译器] -.合并前.-> DS
+```
+
+#### 平台开发体系：八道关
+
+| 关卡 | 现在 | 本批补什么 | 归属 |
+| --- | --- | --- | --- |
+| 1 规范与技能 | 已写「不拼列表、不写二元分支」；[插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md)把「宿主过滤异语言消息」写成了设计 | 规范手册新节「界面文字归属」；`AGENTS.md` 加一行；插件开发、设计两个 Skill 只链接 | 127-4a |
+| 2 起步模板 | 插件 CLI `create` 已生成三语词包、`name_text`、`text_prefix` | CLI 模板加带编号的报错和 `formatList` 示例；创作台草稿骨架改用现行 `ui.locales` 合同 | CLI 归 127-4a，创作台归 [114](../post-anticorruption-roadmap/reference/batches/114.md) |
+| 3 开发包与合同 | `t`、`say`、`defineErrorCodes`（词条参数可选） | 见下表 | 127-4a；报错必填在 104-2 末 |
+| 4 本地自测 | 隔离测试工具、`plugin dev` | 翻译检查拆成公共检查器，本地可跑 | 127-4c |
+| 5 代码评审 | [molis-code-review](../../skills/molis-code-review/SKILL.md) 查二元分支、写死地区、报错出口 | 加一条「界面文字归属」原则；评审只看机器查不了的三件事（见下） | 127-4a |
+| 6 合并前检查 | 缺译、参数、归属已拦 | 未引用词条与拼编号报错；桌面词条交给 Rust 编译器；`lint:ci` 加「界面列表不硬拼」 | 127-4b、127-4c |
+| 7 打包与安装 | `plugin pack` 查声明的词包格式 | 跑同一检查器：缺译、参数不一致拒绝，其余只提示（平台不干涉第三方） | 127-4c |
+| 8 运行时出口 | 七步尝试，最后用正则猜原句语言 | 编号 → 公共句 → 通用句；原句只进诊断 | 127-4a 立规则，104-2 删猜测 |
+
+#### 开发包与合同
+
+| 能力 | 改成 | 合同影响 |
+| --- | --- | --- |
+| 列表格式化 | 开发包 `/ui` 新增 `formatList`，语言取自平台；工作台 [`i18n.ts`](../../apps/workbench/src/i18n.ts) 的同名函数移入后删除；`common.list.separator` 与各插件的 `joiner` 词条删除 | 新增公开函数 |
+| 报错的话 | 104-2 补完存量后，`defineErrorCodes` 抛错函数与 `ActionError` 的词条参数改为必填，没有专门的话就显式写 `common.error.<kind>`；代码里的说明约定写英文 | 收紧参数类型，1.0 前按零迁移一次改完全部调用方 |
+| 去处声明 | `intake`/`attach` 加 `verb_text`、`examples_text`，与 `title_text` 同一写法；给模型判断用的 `describe` 按 §3.3 改英文单份 | 新增可选字段 |
+| 插件名 | 不加新能力：清单 `name_text`/`summary_text`、宿主 `pluginNameWords`、跨进程 `plugin_text` 三样已有；官方插件补齐三语 | 无 |
+| 翻译检查 | [`scripts/gates/translations.mjs`](../../scripts/gates/translations.mjs) 的核心拆成工具层公共检查器 | 工具层新包，不进运行时 |
+
+#### 以后怎么调用
+
+- **普通界面句子**：词条写进自己的词典（平台 `workbench.*`，插件用自家 `text_prefix`），三语同 PR 给齐；调用 `t(完整编号, 参数)`，用户原文、数量、插件名都作参数；列表用 `formatList`，日期数字用 `dateArg`/`numberArg`；平台句子里的插件名由宿主用 `pluginNameWords` 读，跨进程传 `plugin_text`。
+- **报错**：`defineErrorCodes` 定义错误码，抛错时传英文说明和词条（`common.error.*` 优先）；业务代码不翻译、不 `catch` 后改写文字，出口统一转成人话。
+- **桌面原生文字**：平台词典加 `workbench.native-*` 三语词条，代码用 `words::常量`；不再用就删词条，否则 macOS 构建失败。
+- 三条硬要求：名字只用来显示，选目标、判权限只看 `plugin_uuid`；用户原文只作参数、不改不截（决定 91）；删引用就删词条，三语一起删。
+
+#### 评审
+
+评审只看机器查不了的：平台词典句子写死插件名（P2，插件同等地位）；用插件显示名做判断（P1）；104-2 完成前新增「原句直接给人看」或猜语言分支（P1，决定 90）。[批次执行手册](../post-anticorruption-roadmap/reference/batch-runbook.md)第六节硬阻断线 ④ 加「平台词典句子写死插件名」，⑥ 加「删了引用不删词条」。第三方只提供一种语言、措辞风格、给模型的文字与导出正文都不卡。
+
+#### 第三方插件、创作台与对外文档
+
+| 事项 | 内置插件（仓库门禁） | 第三方（CLI 打包） | 创作台（沙箱构建） |
+| --- | --- | --- | --- |
+| 声明的语言缺译、参数不对 | 拦 | 拒绝打包 | 构建失败，AI 按报告修 |
+| 未引用词条、拼编号 | 拦 | 提示 | 提示 |
+| 报错不带编号 | 类型不过 | 类型不过 | 类型不过 |
+| 只提供一种语言 | 官方插件须三语 | 允许 | 允许，默认只写当前语言 |
+
+创作台（归 114）：草稿骨架现在写的是 `ui: { locales: ["en"] }`，改成 `{ default, available, text_prefix }` 并带 `name_text`；高级设置里给 AI 的开发规范加报错编号、`formatList`、原文只作参数三条；沙箱构建跑公共检查器。对外文档按 127-5 三层归类：`ui.locales` 声明、各处 `*_text`、报错必带编号、声明的语言不缺译属对外硬合同；完整编号、`formatList`、整句不拼接属软建议；平台句子不写插件名、未引用词条拦合并、桌面词条交编译器属仓内规范。
+
+#### 127-4a · 平台句子、报错出口与格式化
+
+- **平台句子里的插件名**：平台词典约 47 条句子写死了插件名。除「交给别处继续」以外，改成整句加 `{plugin}` 空位，名字按插件实际身份和当前语言读出；插件没装或已停用时说「当前没有能接手的插件」；说明和空状态里不点具体插件名，要举例就列当前项目实际装了的插件。顺带把入职「可以接收这些资料的插件」改用 `pluginNameWords`（现在 [`onboarding-takers.ts`](../../apps/local-host/src/onboarding-takers.ts) 用的是未翻译的 `manifest.name`）。
+- **交给别处继续不在本项**：角色窗口「到 Coding 继续」写死了 Coding，点击时平台只广播、不指定接手方。这是平台能力，归 [117-2](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2)；本项不先改一遍。
+- **报错出口**：[`ui-error-words.ts`](../../apps/local-host/src/ui-error-words.ts) 按「词条编号（只认公共句或被调用插件自己的词条，不信错误体自称的归属）→ 按错误码找 `common.error.*` → 通用句」给人看的话；代码里的说明只进诊断。猜语言的正则留到 104-2 末删。MCP 与命令行出口清除本机路径属安全底线，保留。[本地协作页](../../modules/local-collab/public)不再直接显示服务器的 `error.message`，预览数据里写死的成员名改成词条。
+- **句子、列表与语言**：半句拼接改整句（如 Todo「状态已改为」）；界面列表拼接（`.join("、")`、分隔词条）改用 `formatList`；技能连接器分类、资料来源、助理任务板里的「非中即英」分支按语言登记取词。场景小词包并回主包，工作台词包删 `format_version`。旧日程对话、旧记忆设置、旧审批界面和旧引导按[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84)留给各自重写。
+- **规范与工具同批**：上面「八道关」里归 127-4a 的规范、Skill、评审 Skill、执行手册与 CLI 模板与本项第一个小 PR 一起合入。
+
+#### 127-4b · 桌面
+
+[#2925](https://github.com/molis-ai/molis-work/pull/2925) 已把桌面壳文字迁入词典。本项做两件事：宿主启动前后实际查看三语的启动失败提示、原生菜单与选目录对话框，只补确认的问题；[`build.rs`](../../apps/desktop/src-tauri/build.rs) 生成的 `words` 模块去掉整体 `#[allow(dead_code)]`（只在非 macOS 构建放行），未引用的桌面词条由 macOS CI 的 clippy 拦下，只在测试里用的词条删掉或改用真实词条。翻译检查因此不再判断 `workbench.native-*` 的引用，这些键交给编译器。
+
+#### 127-4c · 词典检查
+
+翻译检查已用 TypeScript 语法树读取调用、对照表和清单，但未引用词条只报数、不拦合并，且很多在用的词条因写法被误报：Risk、Work Brief 的取词函数自动补前缀，约 386 处调用的编号是拼出来的。先改写法：删掉补前缀的取词函数，调用处写完整编号；按状态选词改成对照表；清单与内容包里的声明由检查器按结构读取。按模块清零后，把未引用词条与拼编号放进 `health:check` 的问题列表。同时把检查器拆成公共工具，插件 CLI 与创作台沙箱接上。文案巡检 [`audit-ui-copy.mjs`](../../scripts/audit-ui-copy.mjs) 继续按需运行，术语以 GLOSSARY 为准、插件专名从清单生成。本项排在界面稳定后，与 127-5、91B-4 协调，不阻塞 127-5。
+
+#### 归其他批次
+
+- **104-2**：按模块给约 1,300 处写死中文的抛错补词条编号与三语词条，说明改英文；最后删猜语言正则与「原句照样显示」，并把抛错的词条参数收紧为必填。
+- **117-2**：通用「在 `<插件>` 中打开／继续」覆盖角色窗口与外部会话条；插件声明能接什么，能接的插件各一个按钮，名字由插件提供。
+- **114**：创作台骨架、给 AI 的开发规范与沙箱检查。
+- **127-5**：本节涉及的开发文档在 127-5 统一改成英文单份；127-4 照各文件当前语言写，不写两遍。
+
+#### PRM-10 的验证与交接
+
+- **4a**：隔离环境里改一个插件的名字，平台句子跟着变；停用它，句子改说没有可接手的插件；第三方没给译名时显示原名；带编号的报错在三种语言下都显示具体的话，没编号的显示公共句、诊断里有英文说明，插件冒用别人的词条不生效；中英日各走一遍，句序、列表、导出语言正确，带引号的用户原文完整；两条场景提示在对应状态出现。4a 第一个小 PR 合入即解除 104-2 的依赖。
+- **4b**：宿主启动前后实际查看三语菜单、对话框与失败提示；故意加一条未引用的桌面词条，macOS 构建失败。
+- **4c**：在[翻译检查用例](../../tests/translation-check.test.ts)中分别故意新增未引用词条、拼编号调用、删一条译文、写错一个参数，各自失败，恢复后通过；`ui-text-*` 测试改验行为，不锁措辞、不用正则扫源码。
+- 各项按独立功能与插件拆小 PR，桌面和检查分开交付；全站切换语言的整体体验由 126-3 本人验收。误删词条时用同一个变更恢复各语言词条与读取路径。
+- **待核对**：保留附录 A 的 T-76、T-83。逐项复查 [BL-b16-language-hardcoding-residual](../backlog/BL-b16-language-hardcoding-residual.md) 后再更新状态；核实 `horizontal/blueprints` 里「草稿」的含义，本项不顺带改变产品行为。
 
 ### 3.9 存量删除与方案对齐：交给 113，本批不重复做
 
@@ -244,7 +339,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | P6 去重与不把关 | 3.5、3.6 | P4 |
 | P7 角色与技能框架 | 开发 Skill 重组成技能包（英文）；复核已于 `113-5` 删除的 `skill.ts` 硬挂载零残留；Character 接口就绪 | P4；与 114-1 衔接 |
 | P7b 场景能力收口 | 按附录 B（对齐决定 76／77／78）把场景知识搬出角色提示词、做成 Skill，并给个人助理、Coding、Todo 的 Character 装配（Schedule 已收口为纯后台定时触发器，不再配人用日程角色）；④ 类指令改为引用 Skill 正文 | P4、P7 |
-| P8 界面文案侧 | 3.8 | 可与 P2～P7 并行 |
+| P8 界面文案侧 | [§3.8](#38-界面文案侧不进包统一规则与工具)（决定 97）：127-4a 规范、开发包、模板与评审，平台句子与报错出口；4b 桌面；4c 词典检查与公共检查器 | 113-8 后 4a、4b 可与 P2～P7 并行；4c 在界面稳定后启用；报错存量与猜语言正则归 104-2，交给别处继续归 117-2，创作台归 114 |
 | P9 开发文档英文化与收尾 | 3.12；`AGENTS.md`、PROLOGUE-AI、三套 Skill、PACKAGE-BOUNDARIES、SSOT、GLOSSARY、包 README 对账 | 各步同批改，最后对账 |
 
 和其他批次的关系：
@@ -267,7 +362,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | PRM-07 | 提示词编辑、项目上手、Cognia 不再拒存或退回，只给提醒 |
 | PRM-08 | 平台代码不再拿译文前缀做逻辑判断；人设句不再出现中文名或机器 id（评审核对，不写源码正则测试） |
 | PRM-09 | 压缩、收尾核对各只有一份基础正文；Shelf 只有一份公共前言 |
-| PRM-10 | 平台词包不点名插件；Rust 桌面壳、`apps/mcp`、`server/public` 的文案走词典；没有新增二元语言分支 |
+| PRM-10 | 平台词典不写死插件名（交给别处继续除外，归 117-2），`apps/mcp`、`modules/local-collab/public` 与 SDK 的界面文案走词典，无新增二元语言分支；报错出口按编号 → 公共句 → 通用句；未引用的桌面词条由编译器拦，未引用词条与拼编号由翻译检查拦；按 §3.8 验收 |
 | PRM-11 | `AGENTS.md`、开发 Skill、开发手册是英文单份，与代码同批改完，没有过渡头注 |
 | PRM-12 | 官方、创作台生成和第三方插件用同一种方式声明提示词，设置页里看起来没有区别 |
 | PRM-13 | 114 能把五个成员和创作助理登记成 Character：指令在新包里、技能引用技能包，设置页按角色可看可改（接口就绪；正文归 114） |

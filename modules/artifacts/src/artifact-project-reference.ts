@@ -1,3 +1,4 @@
+import type { ArtifactProjectReferenceInput } from "./action-schema.js";
 import { artifactsErrors } from "./artifact-errors.js";
 
 export interface ArtifactProjectReferencePorts {
@@ -11,7 +12,7 @@ export interface ArtifactProjectReferencePorts {
 /** Opens a `project://` reference in the project's current workspace; it does not register an Artifact version. */
 export function openArtifactProjectReference(
   ports: ArtifactProjectReferencePorts,
-  input: { readonly reference: string; readonly projectRoot?: string },
+  input: ArtifactProjectReferenceInput & { readonly projectRoot?: string },
 ): { readonly content: Uint8Array; readonly fileName: string } {
   if (!input.projectRoot) throw artifactsErrors.workspace_unconfirmed("项目没有可确认的工作区");
   const opened = ports.readProjectReference(input.projectRoot, input.reference);

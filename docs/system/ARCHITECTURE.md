@@ -13,7 +13,7 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
    Local Host（一个 Home 一个常驻宿主）
    统一动作服务 · Plugin Runtime · Agent Host/Prologue
       ┌───────┼────────┐
-   Modules  Horizontal  Native / Integration Plugins（含各自私有库）
+   Modules  Horizontal  Plugins（含各自私有库）
       ↓         ↓            ↓
    Storage   Adapters     Storage
 （Exchange 尚未实现；Lightweight Server 只有实验实现，没有产品入口）
@@ -49,7 +49,7 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 ### Plugin
 
-回答“用户安装或打开的完整能力是什么”。官方内置插件、本机自造插件、创作台生成包与外部第三方包共享同一套 SDK、独立 WAL 分区库、唯一插件 UUID 身份、按 `local_access` 权限档位隔离的 `ExtensionHost` 扩展进程（至多 4 进程，`execution: "sandbox"`，A9 追认）与 `srcdoc` iframe（零运行期签名与版本号，仅展示层可带官方标签）。Native Plugin 提供产品能力；Integration Plugin 把一个 Provider 的授权、Adapter、设置和 UI 绑成唯一 UUID 身份。Plugin 只消费公开 Contract，不依赖另一个 Plugin 的实现。
+回答“用户安装或打开的完整能力是什么”。官方内置插件、本机自造插件、创作台生成包与外部第三方包共享同一套 SDK、独立 WAL 分区库、唯一插件 UUID 身份、按 `local_access` 权限档位隔离的 `ExtensionHost` 扩展进程（至多 4 进程，`execution: "sandbox"`，A9 追认）与 `srcdoc` iframe（零运行期签名与版本号，仅展示层可带官方标签）。同一插件可在 Manifest 里声明服务、来源、动作、设置和页面。宿主根据声明开放入口，按 `integration_id` 找到对应的来源或搜索实现。Plugin 只消费公开 Contract，不依赖另一个 Plugin 的实现。
 
 ### App
 
@@ -107,7 +107,7 @@ Server Plugin 是 Team 决定安装的能力，可以有自己的私有 Store �
 
 插件把视图声明到工作台的固定位置（slot：`navigator`、`stage`、`settings`、`island`、`side`，即目录、主区、设置、浮层、侧栏），不出自己的整页。Plugin 可以向 UI Host 声明视图、命令、Inspector、Slot 和 Embed；被嵌入的 Plugin 必须显式开放 Slot 和接受的 Contribution Contract。宿主控制位置、生命周期、权限和错误隔离，被嵌入内容不能直接读宿主 Store 或内部组件。
 
-AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和视觉基础迁入 Workbench / UI Host / Design System。Cutover 已将各产品页面迁入对应 Native Plugin，并将跨产品 UI 组合归 Workbench；当前实现与边界见 [`UI-PLATFORM.md`](../platform/UI-PLATFORM.md)。
+AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和视觉基础迁入 Workbench / UI Host / Design System。Cutover 已将各产品页面迁入对应插件，并将跨产品 UI 组合归 Workbench；当前实现与边界见 [`UI-PLATFORM.md`](../platform/UI-PLATFORM.md)。
 
 ## 8. 可靠性原则
 
@@ -126,13 +126,13 @@ AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和�
 以 Gmail 新邮件进入 Feed 为例：
 
 ```text
-Gmail Integration Plugin（`plugins/official-integrations/catalog`）
+Gmail 插件（`plugins/official-integrations/catalog`）
 → Local Host 连接服务（`apps/local-host/src/connectors/`，原 `horizontal/connector-host` 已并入宿主）建立授权连接
 → Feed 插件独立分区库（`databases.partition`）里的监听记录（`ListenerHost.run`）保存 cursor/lease
 → Gmail Adapter 生成 Signal Draft
 → Feed 插件里的信号存储（`SignalsModule`）去重并保存 Signal
 → `FeedApplication.ingestItem` 写入 Feed 存储层、生成 Feed Item
-→ Feed Native Plugin 在 Workbench 显示
+→ Feed 插件 在 Workbench 显示
 → 用户选择后，Feed 自己记下保存或忽略；加入 Inbox、升格为 Goal 等由 Inbox、Goals 等对应 owner 经动作接收 Command
 ```
 

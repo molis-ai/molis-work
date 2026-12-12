@@ -1,3 +1,4 @@
+import { declaresOnly } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { matchLocale, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { activeLocale } from './web-locale.js';
 import { stripSkillFrontmatter } from './agent-definitions/skill-catalog.js';
@@ -13,7 +14,7 @@ import { SKILL_EXCERPT_CHARS, type SkillInstallPreview } from '@molis-ai/molis-w
 
 /** A package's Skills as the Host reads them: the Manifest's declarations and each method's body (`PluginAgentBody` of kind `method`). */
 export interface PackagedSkillSet {
-  readonly manifest: Pick<PluginManifest, 'methods'> & Partial<Pick<PluginManifest, 'kind'>>;
+  readonly manifest: Pick<PluginManifest, 'methods'> & Partial<Pick<PluginManifest, 'entrypoints'>>;
   readonly localePacks?: PluginLocaleReader | null;
   readonly agentBodies?: readonly PluginAgentBody[];
 }
@@ -21,7 +22,7 @@ export interface PackagedSkillSet {
 type Skill = { declaration: PluginMethodDeclaration; body: string; reader: PluginLocaleReader | null };
 
 const skillsOf = (pkg: PackagedSkillSet): Map<string, Skill> => new Map((pkg.manifest.methods ?? []).map(declaration => [declaration.skill_id,
-  { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', reader: pkg.manifest.kind === 'content' ? pkg.localePacks ?? null : null }]));
+  { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', reader: declaresOnly(pkg.manifest) ? pkg.localePacks ?? null : null }]));
 
 const resourceKey = (skill: Skill) => JSON.stringify((skill.declaration.resources ?? []).map(item => [item.path, item.sha256]).sort());
 

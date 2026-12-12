@@ -59,13 +59,12 @@ export function defineObjectCopyAction(capabilityId: string, kinds: readonly str
  * `put` writes such a record in the target partition; `remove` lets the object go from where it was, only while it is still the revision
  * that was exported. A move is export → put (same id) → remove, undone by removing what was put; a copy is export → put (a new id, the
  * same `request_id` always the same copy). The record is the plugin's own shape: whatever only means something in the source partition
- * (a folder, a Goal, a pinned version) is the plugin's `put` to let go. Export and put are the push's own two action types (`push` in the
- * Manifest, §7.1): batch 111 pushes through the same actions, so a plugin declares each once. Remove is a move's alone.
+ * (a folder, a Goal, a pinned version) is the plugin's `put` to let go.
  */
-export const PUSH_EXPORT_INPUT_TYPE = "molis.push.export.input.v1";
-export const PUSH_EXPORT_OUTPUT_TYPE = "molis.push.export.output.v1";
-export const PUSH_PUT_INPUT_TYPE = "molis.push.put.input.v1";
-export const PUSH_PUT_OUTPUT_TYPE = "molis.push.put.output.v1";
+export const PLACEMENT_EXPORT_INPUT_TYPE = "molis.placement.export.input.v1";
+export const PLACEMENT_EXPORT_OUTPUT_TYPE = "molis.placement.export.output.v1";
+export const PLACEMENT_PUT_INPUT_TYPE = "molis.placement.put.input.v1";
+export const PLACEMENT_PUT_OUTPUT_TYPE = "molis.placement.put.output.v1";
 export const PLACEMENT_REMOVE_INPUT_TYPE = "molis.placement.remove.input.v1";
 export const PLACEMENT_REMOVE_OUTPUT_TYPE = "molis.placement.remove.output.v1";
 
@@ -94,14 +93,14 @@ export const PLACEMENT_REMOVED_SCHEMA = { type: "object", properties: { subject:
 export function defineObjectExportAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementExportInput, PlacementExport> {
   return { capability_id: capabilityId, operation: "query", action: { ...metadata(kinds, title, permissions), kind: "query",
     description: `读出一份${title}，好带到另一个位置。`, effect: "read",
-    input_type: PUSH_EXPORT_INPUT_TYPE, output_type: PUSH_EXPORT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementExportInput>()(PLACEMENT_EXPORT_INPUT_SCHEMA), output_schema: PLACEMENT_EXPORT_SCHEMA } };
+    input_type: PLACEMENT_EXPORT_INPUT_TYPE, output_type: PLACEMENT_EXPORT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementExportInput>()(PLACEMENT_EXPORT_INPUT_SCHEMA), output_schema: PLACEMENT_EXPORT_SCHEMA } };
 }
 
 /** Writes a carried record here: under its own id for a move, as a new object for a copy (the same `request_id` makes the same one). */
 export function defineObjectPutAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementPutInput, PlacementResult> {
   return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `把从另一个位置带来的${title}放进这里。`, effect: "local_write",
-    input_type: PUSH_PUT_INPUT_TYPE, output_type: PUSH_PUT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementPutInput>()(PLACEMENT_PUT_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
+    input_type: PLACEMENT_PUT_INPUT_TYPE, output_type: PLACEMENT_PUT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementPutInput>()(PLACEMENT_PUT_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
 /** Lets an object that went elsewhere go from here, only while it is still the revision that was carried. */
@@ -139,10 +138,10 @@ function canonicalRecord(value: unknown, top = false, field = false): string {
 }
 
 export function isObjectExporter(action: { input_type?: string; output_type?: string }): boolean {
-  return action.input_type === PUSH_EXPORT_INPUT_TYPE && action.output_type === PUSH_EXPORT_OUTPUT_TYPE;
+  return action.input_type === PLACEMENT_EXPORT_INPUT_TYPE && action.output_type === PLACEMENT_EXPORT_OUTPUT_TYPE;
 }
 export function isObjectPutter(action: { input_type?: string; output_type?: string }): boolean {
-  return action.input_type === PUSH_PUT_INPUT_TYPE && action.output_type === PUSH_PUT_OUTPUT_TYPE;
+  return action.input_type === PLACEMENT_PUT_INPUT_TYPE && action.output_type === PLACEMENT_PUT_OUTPUT_TYPE;
 }
 export function isObjectRemover(action: { input_type?: string; output_type?: string }): boolean {
   return action.input_type === PLACEMENT_REMOVE_INPUT_TYPE && action.output_type === PLACEMENT_REMOVE_OUTPUT_TYPE;

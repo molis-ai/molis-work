@@ -18,7 +18,7 @@ export function installedStageFrame(input: { pluginId: string; label: string; pr
 /** A damaged install keeps its surface key. If its Manifest cannot be verified, only the Host's recovery card is placed there. */
 export function installedRepairStage({ record, manifest }: { record: PluginInstanceRecord; manifest?: PluginManifest },
   scope: SurfaceInstallationRef["scope"], prefix: string): { directory: PluginDirectoryEntry; unavailable: UnavailablePluginStage } | undefined {
-  if (manifest && (manifest.kind !== "app" || !manifest.ui.views?.some(view => view.slot === "stage"))) return;
+  if (manifest && !manifest.ui.views?.some(view => view.slot === "stage")) return;
   const pluginId = record.plugin_id;
   const surface = pluginId;
   const { install_id, installation_generation, manifest_digest } = record;

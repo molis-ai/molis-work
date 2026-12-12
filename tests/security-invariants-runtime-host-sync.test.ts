@@ -163,7 +163,7 @@ test('S-136 A6 a newly installed declaration replicates between two databases an
       }, required: ['id','text'] } },
     });
     files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ project_id, services: { database } }) {
-      return { kind: 'app', actions: [
+      return { actions: [
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, handle: () => database.all('SELECT id,text FROM notes ORDER BY id') },
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, async handle(caller, {id, text}) {
           await database.transaction(() => caller.beforeEffect(), tx => text === null
@@ -272,7 +272,7 @@ test('S-136 A6 declared sections cannot move a child to another member through a
       adapter: {projection:'declared', conflict:'keep-both'},
       sections: {kind:'notes', journal:false, platform:[], business:[{id:'text', journalTypes:[], receiptOperations:[], sequenceFields:[],
         tables:[{name:'lines', columns:['id','group_id','project_id','detail'], keys:['id'], parent:{table:'note_groups', key:'id', column:'group_id'}}]}]},
-    }] } }, async start() { return {kind:'app'}; },
+    }] } }, async start() { return {}; },
   };
   const open = () => {
     const side = partitionPluginSyncFixture({space, projectId, definition, collectionId:'lines'});

@@ -37,7 +37,7 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
   const original = probe.definition.start;
   probe.definition.start = async context => {
     const contribution = await original(context);
-    assert.equal(contribution.kind, "app");
+    assert.ok(contribution);
     const run = async (caller: ActionExecutionContext, value: unknown) => {
       callers.push(caller); const { id } = value as { id: string };
       await behavior.beforeStart(caller);

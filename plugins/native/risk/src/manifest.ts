@@ -23,7 +23,6 @@ export const riskManifest: PluginManifest = {
   plugin_uuid: RISK_PLUGIN_ID,
   name: "风险", name_text: { key: "risk.directory.name" },
   summary: "记下项目的风险，按状态看全局，到点复查。", summary_text: { key: "risk.directory.summary" },
-  kind: "native",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

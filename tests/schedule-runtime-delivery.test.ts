@@ -130,7 +130,6 @@ test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its top
     ui: { invalidate: (target: unknown) => { told.push(target); } },
     background: { keep: () => ({ done: Promise.resolve(), cancel() {} }) },
   } } as never);
-  if (started.kind !== "app") throw new Error("expected app contribution");
   const wakeup = started.actions!.find(item => item.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY)!;
   const input = { job_id: "job-1", plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_TASK_WAKEUP_CAPABILITY, object_ref: "sct_1", due_at: "2026-12-01T00:00:00.000Z" };
   const caller = (extra: Record<string, unknown> = {}) => ({ actor_id: "scheduler", project_id: "p1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID },

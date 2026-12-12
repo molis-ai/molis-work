@@ -25,7 +25,7 @@ test("installing a new service updates Feed, Inbox, document import and the decl
     ...otherServiceIds.map(service_id => ({ ...base.connection_services![0]!, service_id })),
     { ...base.connection_services![0]!, category: "organization" as const, ui_kind: "models" },
   ], integrations: [...otherServiceIds.map(service_id => ({ kind: "source" as const, service_id, integration_id: service_id })), ...base.integrations!, { integration_id: document, kind: "document_import" as const, document_source: document, service_id: service, connection_methods: ["token" as const] }] };
-  const bundle = { payload: payloadOf(manifest, { "index.mjs": integrationCode(manifest.plugin_uuid, "1.0.0") }) };
+  const bundle = { payload: payloadOf(manifest, { "index.mjs": integrationCode(manifest) }) };
   const owner = person(project.project_id);
   const who = { ...owner, permissions: [...owner.permissions, "sources:pull_connector", "feed:read", "feed:write", "inbox:read", "evidence:read"] };
   const services = async () => (await client.invoke(who, feedQueryActions.connections, {})).others ?? [];

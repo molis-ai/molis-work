@@ -13,7 +13,7 @@ const cachedTextReaders = new Map<string, ReturnType<typeof createTextReader> | 
 function catalogReader(): PluginLocaleReader | null {
   if (cachedReader !== undefined) return cachedReader;
   cachedReader = pluginLocaleReader(
-    { plugin_uuid: CATALOG_TEXT.owner, kind: "integration", ui: { locales: CATALOG_TEXT.locales } },
+    { plugin_uuid: CATALOG_TEXT.owner, ui: { locales: CATALOG_TEXT.locales } },
     readCatalogLocale,
   );
   return cachedReader;

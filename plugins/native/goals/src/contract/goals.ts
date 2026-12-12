@@ -1,3 +1,4 @@
+import type { AddGoalRelationInput, ArchiveGoalInput, DeactivateGoalRelationInput, InitializeBoardInput, SetActiveGoalInput, TrashGoalInput } from "../action-schema.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { GoalEventStateView } from "./goal-events.js";
 
@@ -238,15 +239,8 @@ export interface GoalArchiveResult {
   replayed: boolean;
 }
 
-export interface AddGoalRelationInput {
-  from_goal_id: string;
-  to_goal_id: string;
-  type: GoalRelationType;
-  state?: "proposed" | "active";
-  reason?: string;
-}
+export type { AddGoalRelationInput } from "../action-schema.js";
 
-/** A Goal's rules. Only the user's acceptance at closure is a rule; quality checks belong to Coding (specs/coding-quality-assurance). */
 export interface GoalPolicy {
   human_approval: boolean;
 }
@@ -376,8 +370,8 @@ export interface ConfirmedRelationBatch {
 export interface GoalsCommandApi {
   validateGoalInput(input: CreateGoalInput): void;
   applyConfirmedRelations(input: ConfirmedRelationBatch): Array<{ relation_id: string }>;
-  initializeBoard(input: { project_id: string; actor_id: string; idempotency_key: string }): { project_id: string; replayed: boolean; observed_event_cursor: number };
-  setActiveGoal(projectId: string, input: { goal_id: string; reason?: string }, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number };
+  initializeBoard(input: InitializeBoardInput): { project_id: string; replayed: boolean; observed_event_cursor: number };
+  setActiveGoal(projectId: string, input: SetActiveGoalInput, write: GoalsActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number };
   createGoal(projectId: string, input: CreateGoalInput, write: GoalsActorWrite): {
     goal: GoalRecord;
     observed_event_cursor: number;
@@ -388,7 +382,7 @@ export interface GoalsCommandApi {
     observed_event_cursor: number;
     replayed: boolean;
   };
-  deactivateRelation(projectId: string, input: { relation_id: string; reason?: string }, write: GoalsActorWrite): {
+  deactivateRelation(projectId: string, input: DeactivateGoalRelationInput, write: GoalsActorWrite): {
     relation: GoalRelationRecord;
     observed_event_cursor: number;
     replayed: boolean;
@@ -398,12 +392,12 @@ export interface GoalsCommandApi {
 export interface GoalsLifecycleApi {
   setArchived(
     projectId: string,
-    input: { goal_id: string; archived: boolean; reason?: string },
+    input: ArchiveGoalInput,
     write: GoalsActorWrite,
   ): GoalArchiveResult;
   setTrashed(
     projectId: string,
-    input: { goal_id: string; trashed: boolean; reason?: string },
+    input: TrashGoalInput,
     write: GoalsActorWrite,
   ): GoalTrashResult & { observed_event_cursor: number; replayed: boolean };
   listTrashed(projectId: string): GoalRecord[];

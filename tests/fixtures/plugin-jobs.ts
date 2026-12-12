@@ -38,7 +38,6 @@ export function jobProbe(name = "jobprobe", scope: "home" | "project" = "home") 
   const original = probe.definition.start;
   probe.definition.start = async context => {
     const contribution = await original(context);
-    if (contribution.kind !== "app") throw new Error("the job probe contributes an app");
     const run: Keep = (job, id) => {
       const handle = context.services!.background!.keep(job, async control => { controls.push(control); await behavior.work(context, control, id); });
       kept.push(handle); return handle;

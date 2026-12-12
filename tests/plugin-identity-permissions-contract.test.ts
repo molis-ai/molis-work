@@ -90,7 +90,7 @@ test("platform capabilities fall under the reserved prefixes; permissions plugin
 
 test("a Manifest keeps a well-formed local_access and refuses a malformed one", () => {
   const manifest = {
-    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", name: "Notes", kind: "integration",
+    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", name: "Notes",
     publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

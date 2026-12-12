@@ -1,4 +1,4 @@
-import { bindOwnerPluginAction, openPrivateSyncDocument, createSyncJsonContent, defineErrorCodes, definePlugin, objectSchema, type PluginStartContext, type SyncDocument } from '@molis-ai/molis-work-plugin-sdk';
+import { bindOwnerPluginAction, createActionDefinition, openPrivateSyncDocument, createSyncJsonContent, defineErrorCodes, definePlugin, objectSchema, type InferActionInput, type PluginStartContext, type SyncDocument } from '@molis-ai/molis-work-plugin-sdk';
 
 type Note = { text: string; attachment: string | null };
 type Data = { notes: Record<string, Note> };
@@ -22,17 +22,23 @@ function note(value: unknown): Note {
   return value as Note;
 }
 
-const noteSchema={anyOf:[{type:'null'},{type:'object',properties:{text:{type:'string',maxLength:100000},attachment:{type:['string','null'],maxLength:140000000}},required:['text','attachment']}]};
-const idSchema={type:'string',pattern:'^[a-z0-9-]{1,80}$'};
-const readAction={capability_id:'com.example.personal-notes.read',operation:'query' as const,action:{title:'读取个人笔记',description:'读取当前用户 Home 中的完整笔记与附件。',kind:'query' as const,effect:'read' as const,scope:'home' as const,audiences:['user' as const],permissions:['storage:private'],subject_kinds:[],input_schema:objectSchema({id:idSchema}),output_schema:objectSchema({value:noteSchema})}};
-const changeAction={capability_id:'com.example.personal-notes.change',operation:'command' as const,action:{title:'保存个人笔记',description:'保存或删除笔记（本机后写胜出并回传旧值供一键撤销，不以单人 CAS 阻断本机保存；正文与同步日志原子提交）。',kind:'operation' as const,effect:'local_write' as const,scope:'home' as const,audiences:['user' as const],permissions:['storage:private'],subject_kinds:[],input_schema:objectSchema({id:idSchema,value:noteSchema}),output_schema:objectSchema({saved:{const:true},previous:noteSchema})}};
+// What an action takes is written once, in its schema; the handler's input type is read from it.
+const noteSchema = { anyOf: [{ type: 'null' }, { type: 'object', properties: { text: { type: 'string', maxLength: 100000 }, attachment: { type: ['string', 'null'], maxLength: 140000000 } }, required: ['text', 'attachment'] }] } as const;
+const idSchema = { type: 'string', pattern: '^[a-z0-9-]{1,80}$' } as const;
+const readInput = objectSchema({ id: idSchema }), changeInput = objectSchema({ id: idSchema, value: noteSchema });
+const readAction = createActionDefinition<InferActionInput<typeof readInput>, { value: Note | null }>('com.example.personal-notes.read', 'query', {
+  title: '读取个人笔记', description: '读取当前用户 Home 中的完整笔记与附件。',
+  scope: 'home', audiences: ['user'], permissions: ['storage:private'], subject_kinds: [], input_schema: readInput, output_schema: objectSchema({ value: noteSchema }) });
+const changeAction = createActionDefinition<InferActionInput<typeof changeInput>, { saved: true; previous: Note | null }>('com.example.personal-notes.change', 'local_write', {
+  title: '保存个人笔记', description: '保存或删除笔记（本机后写胜出并回传旧值供一键撤销，不以单人 CAS 阻断本机保存；正文与同步日志原子提交）。',
+  scope: 'home', audiences: ['user'], permissions: ['storage:private'], subject_kinds: [], input_schema: changeInput, output_schema: objectSchema({ saved: { const: true }, previous: noteSchema }) });
 
 /** Author code imports only public contracts/SDK. No Host branch, DB schema or Cloudflare request. */
 export function createPersonalNotesSample() {
   let document: SyncDocument<Data> | undefined;
   const definition = definePlugin({
     manifest: { plugin_uuid: '8d799bc6-28ff-4709-879d-e8b8f6207a51',
-      name: '个人同步笔记样例', kind: 'app', publisher: { publisher_id: 'sample-author' },
+      name: '个人同步笔记样例', publisher: { publisher_id: 'sample-author' },
       entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', reason: '保存笔记和原子同步日志' }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions:[readAction,changeAction],
@@ -44,9 +50,17 @@ export function createPersonalNotesSample() {
       const documentRules = { authorizeKey: noteKey, validateValue: note };
       const current = openPrivateSyncDocument<'notes', Note>(context, notesCollection.private_document, documentRules);
       document = current;
-      return { kind: 'app' as const, actions:[
-        bindOwnerPluginAction(context,readAction,(input:unknown)=>{const {id}=input as {id:string};noteKey(id);const data=current.read();return {value:Object.hasOwn(data.notes,id)?data.notes[id]:null};}),
-        bindOwnerPluginAction(context,changeAction,(input:unknown)=>{const {id,value}=input as {id:string;value:unknown};noteKey(id);const saved=value===null?null:note(value);let previous:Note|null=null;current.update(data=>{previous=Object.hasOwn(data.notes,id)?structuredClone(data.notes[id]):null;if(saved===null)delete data.notes[id];else data.notes[id]=structuredClone(saved);});return {saved:true,previous};}),
+      return { actions:[
+        bindOwnerPluginAction(context, readAction, ({ id }) => { const data = current.read(); return { value: Object.hasOwn(data.notes, id) ? data.notes[id]! : null }; }),
+        bindOwnerPluginAction(context, changeAction, ({ id, value }) => {
+          const saved = value === null ? null : note(value);
+          let previous = null as Note | null;
+          current.update(data => {
+            previous = Object.hasOwn(data.notes, id) ? structuredClone(data.notes[id]!) : null;
+            if (saved === null) delete data.notes[id]; else data.notes[id] = structuredClone(saved);
+          });
+          return { saved: true as const, previous };
+        }),
       ], syncProjections: { [notesCollection.id]: { document: documentRules,
         content: createSyncJsonContent({ spaceId: scope.spaceId, authorize,
           project(_key, value, put) { if (value === null) return null; const item = note(value); return { text: item.text, attachment: item.attachment === null ? null : put(Buffer.from(item.attachment, 'base64')) }; },

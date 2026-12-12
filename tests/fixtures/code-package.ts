@@ -43,7 +43,7 @@ export default {
   start(context) {
     const storage = context.services.storage;
     const read = () => JSON.parse(storage.get("notes") ?? "[]");
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: LIST, version: 1, handle: () => read() },
       { capability_id: ADD, version: 1, handle: (_caller, input) => {
         const notes = read();
@@ -62,7 +62,7 @@ export interface PackageOptions { pluginId?: string; version?: string; name?: st
 
 /** The fixture's Manifest. */
 export function packageManifest(publisher: string, options: PackageOptions = {}): PluginManifest {
-  return { plugin_uuid: options.pluginId ?? PACKAGE_PLUGIN_ID, ...(options.version ? { summary: "Revision " + options.version } : {}), name: options.name ?? "Example notes", kind: "app",
+  return { plugin_uuid: options.pluginId ?? PACKAGE_PLUGIN_ID, ...(options.version ? { summary: "Revision " + options.version } : {}), name: options.name ?? "Example notes",
     publisher: { publisher_id: publisher }, entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
     permissions: [{ permission: "storage:private", reason: "Keep the notes" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: declaredActions(),

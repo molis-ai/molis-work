@@ -44,7 +44,7 @@ function imageProbe(name: string) {
     title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
     input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: id, name, kind: "app",
+    plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
@@ -54,7 +54,7 @@ function imageProbe(name: string) {
       schema: "CREATE TABLE covers (id INTEGER PRIMARY KEY);" } },
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [{ ...rebind, handle: async (_caller, input) => {
+    return { actions: [{ ...rebind, handle: async (_caller, input) => {
       const { base_url, connection_id } = input as { base_url: string; connection_id: string };
       await context.services!.imageGeneration!.bind({ slot_id: "cover", base_url }, connection_id); return { bound: true };
     } }] };
@@ -300,7 +300,7 @@ function imagePackage() {
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] } } };
   return codeBundle(packageAuthor(), (files, manifest) => {
-    files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("return { kind: \"app\", views: [], actions: [", `return { kind: "app", views: [], actions: [
+    files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("return { views: [], actions: [", `return { views: [], actions: [
       { capability_id: "fixture.images.state", version: 1, handle: async () => {
         const state = await context.services.imageGeneration.inspect({ slot_id: "main", base_url: "https://images.example.com/v1" });
         return { available: state.available, has_key: state.has_key };

@@ -30,7 +30,7 @@ export function createTodoPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new TodoStore(transaction))),
     };
     const model = context.services?.model;
-    return { kind: "app", views: [todoUiContribution], routes: todoRoutes(context),
+    return { views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
       actions: createTodoActionHandlers({ ...stores, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
@@ -46,7 +46,7 @@ function todoRoutes(context: PluginStartContext) {
     return value;
   };
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, body(request)) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, body(request)), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });

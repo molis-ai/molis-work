@@ -1,3 +1,4 @@
+import type { DeleteReminderInput, RescheduleScheduleReminderInput } from "./action-schema.js";
 import type { ScheduleJobRecord, ScheduleRegisterInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { scheduleErrors } from "./error.js";
 import { cancelReminderRecord, getScheduleReminder, reminderDueAt, type ScheduleReminder } from "./reminders.js";
@@ -14,9 +15,6 @@ export interface ScheduleReminderView {
   installation: ReminderRecoveryInstallation | null;
 }
 export interface ScheduleJobView extends ScheduleJobRecord { reminder?: ScheduleReminderView }
-/** A new time for a skipped one-time reminder: an instant with its time zone, not past, within a year. */
-export interface RescheduleScheduleReminderInput { job_id: string; at: string }
-
 /** Schedule owns reminder views, rescheduling and deletion; Runtime identity and the same-db wakeup port come from the Host. */
 export function createScheduleReminderManagement(options: {
   db: ScheduleTaskDatabase; projectId: string;
@@ -60,7 +58,7 @@ export function createScheduleReminderManagement(options: {
       }).immediate();
     },
     /** Deletes a skipped reminder from Schedule's list, on the same path as its plugin's own cancel. Only a skipped one: it will not ring again. */
-    remove(input: { job_id: string }): { deleted: true } {
+    remove(input: DeleteReminderInput): { deleted: true } {
       return db.transaction(() => {
         const job = schedule.get(input.job_id), record = job && recordFor(job);
         if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表", undefined, { key: "schedule.error.reminder-missing" });

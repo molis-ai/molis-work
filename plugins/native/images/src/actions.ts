@@ -1,5 +1,5 @@
 import { connectionInput, format, generateInput, id, text } from "./action-schema.js";
-import { objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -52,7 +52,6 @@ export const imagesActions={
 export const IMAGES_ACTION_PERMISSIONS=[...new Set(Object.values(imagesActions).flatMap(d=>d.action.permissions))];
 export interface ImagesActionPorts { service(): ImagesService; directory?: PluginActionDirectory }
 export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandlerBinding[]{
-  const project=(caller:ActionCallContext)=>{if(!caller.project_id)throw new ActionError("actions.project_required","请选择项目");return caller.project_id;};
   return [
     bindActionHandler(imagesActions.connectionUsages,input=>({usages:ports.service().listConnections().filter(connection=>connection.auth_connection_id===input.connection_id).map(connection=>({
       usage_id:connection.id,title:connection.name,detail:connection.unavailable_reason??`生图模型：${connection.model}`,enabled:connection.available??connection.has_key,
@@ -66,19 +65,19 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
     }),
     bindActionHandler(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller,{changesAddress:isDirectHuman(caller)})})),
     bindActionHandler(imagesActions.deleteConnection,async (input,caller)=>{await ports.service().deleteConnection(input.id,caller);return {deleted:true as const};}),
-    bindActionHandler(imagesActions.list,(input,caller)=>ports.service().historyPage(project(caller),input)),
-    bindActionHandler(imagesActions.backgroundTasks,(_,caller)=>imagesBackgroundTasksOf(ports.service().listJobs(project(caller)))),
-    bindActionHandler(imagesActions.get,(input,caller)=>({job:ports.service().getJob(project(caller),input.id)})),
-    bindActionHandler(imagesActions.start,async (input,caller)=>({job:await ports.service().start(project(caller),input,caller)}), {availability:(caller:ActionCallContext):ActionAvailability=> {
+    bindActionHandler(imagesActions.list,(input,caller)=>ports.service().historyPage(callerProject(caller),input)),
+    bindActionHandler(imagesActions.backgroundTasks,(_,caller)=>imagesBackgroundTasksOf(ports.service().listJobs(callerProject(caller)))),
+    bindActionHandler(imagesActions.get,(input,caller)=>({job:ports.service().getJob(callerProject(caller),input.id)})),
+    bindActionHandler(imagesActions.start,async (input,caller)=>({job:await ports.service().start(callerProject(caller),input,caller)}), {availability:(caller:ActionCallContext):ActionAvailability=> {
       if(caller.audience === "user")return {available:true};
       return ports.service().canStartOrReplay(caller.project_id) ? {available:true} :
         {available:false,code:"actions.connection_required",reason:"还没有可用的生图服务：请先在图片页添加。"};
     }}),
-    bindActionHandler(imagesActions.cancel,async (input,caller)=>({job:await ports.service().cancel(project(caller),input.id,caller)})),
-    bindActionHandler(imagesActions.delete,async (input,caller)=>{await ports.service().deleteJob(project(caller),input.id,caller);return {deleted:true as const};}),
-    bindActionHandler(imagesActions.image,(input,caller)=>{const image=ports.service().readImage(project(caller),input.id,input.image_id);return {base64:image.bytes.toString("base64"),mime_type:image.mime,filename:image.filename};}),
+    bindActionHandler(imagesActions.cancel,async (input,caller)=>({job:await ports.service().cancel(callerProject(caller),input.id,caller)})),
+    bindActionHandler(imagesActions.delete,async (input,caller)=>{await ports.service().deleteJob(callerProject(caller),input.id,caller);return {deleted:true as const};}),
+    bindActionHandler(imagesActions.image,(input,caller)=>{const image=ports.service().readImage(callerProject(caller),input.id,input.image_id);return {base64:image.bytes.toString("base64"),mime_type:image.mime,filename:image.filename};}),
     bindActionHandler(imagesActions.saveCopy, async (input, caller) => {
-      const image = ports.service().readImage(project(caller), input.id, input.image_id);
+      const image = ports.service().readImage(callerProject(caller), input.id, input.image_id);
       if (!ports.directory) throw new ActionError("actions.unavailable", "当前没有可用的文件收纳插件");
       const target = (await ports.directory.discover()).find(view => view.availability.available && isFileCopyIntakeAction(view.action));
       if (!target) throw new ActionError("actions.unavailable", "当前没有可用的文件收纳插件");

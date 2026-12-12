@@ -8,6 +8,7 @@ import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow,
   type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AddFollowUpInput } from "./assistant-action-schema.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
@@ -121,7 +122,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    * A standing request on a work: at `at` (and then daily or weekly), start a round of it with these words. The time is
    * kept by Prologue's durable local queue (it survives a restart), not by a timer of the Host's own.
    */
-  async save(input: { work_id: string; text: string; at: string; repeat?: AssistantFollowUp["repeat"]; label: string; time_zone?: string }, control?: AgentActionReviewControl): Promise<AssistantFollowUp> {
+  async save(input: AddFollowUpInput & { work_id: string; time_zone?: string }, control?: AgentActionReviewControl): Promise<AssistantFollowUp> {
     const { ports } = this, work = ports.work(String(input?.work_id ?? ""));
     if (work.reply_target || work.archived) throw assistantErrors.state("评论回复或已归档工作不能添加定时");
     // Kept as written (decision 91). What the round is asked goes as one Send, so it keeps a Send's own length.

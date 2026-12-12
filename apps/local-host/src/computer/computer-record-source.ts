@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { defineFileContentAction, defineFileEntriesAction, fileContentOf, LOCAL_PERSON_ACTOR_ID,
-  type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineFileContentAction, defineFileEntriesAction, fileContentOf,
+  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type BoundActionClient, type FileEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindFileEntriesHandler, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
@@ -91,38 +91,33 @@ export function computerRecordFileSource(homeDirectory: string): { definitions: 
   }));
   const handlers: ActionHandlerBinding[] = [
     bindFileEntriesHandler(computerRecordActions.entries, entries),
-    { capability_id: computerRecordActions.content.capability_id, handle: async (caller, input) => {
-      const subject = (input as FileContentInput).subject;
+    bindActionHandler(computerRecordActions.content, async ({ subject }, caller) => {
       const record = records.get(subject.id);
       if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found(uiText.text("workbench.computer-record.not-found"));
       return fileContentOf({ subject, revision: record.ended_at ?? record.started_at, title: titleOf(record), media_type: "text/markdown", text: renderMarkdown(record) });
-    } },
+    }),
   ];
   return { definitions: Object.values(computerRecordActions), handlers };
 }
 
-/** The project list has no project, so the 文件 tab reads computer records that were never filed under one. */
-export async function handleUnscopedComputerFiles(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string): Promise<boolean> {
+/** The project list has no project, so the 文件 tab reads computer records that were never filed under one, as the person in their Home. */
+export async function handleUnscopedComputerFiles(request: IncomingMessage, response: ServerResponse, url: URL, home: BoundActionClient): Promise<boolean> {
   const route = /^\/api\/side\/files\/(sources|entries|content)$/u.exec(url.pathname)?.[1];
   if (!route) return false;
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
   if (request.method !== "GET") { json(405, { error: uiText.text("workbench.computer-record.method") }); return true; }
-  const source = computerRecordFileSource(homeDirectory);
-  const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const described = { id: COMPUTER_RECORD_SOURCE_ID, plugin_id: "system.assistant.rules", title: uiText.text("workbench.computer-record.title"), kinds: [{ ...kinds[0], title: uiText.text("workbench.computer-record.title") }] };
   try {
     if (route === "sources") { json(200, { sources: [described] }); return true; }
     if (url.searchParams.get("source") !== COMPUTER_RECORD_SOURCE_ID) { json(404, { error: uiText.text("workbench.computer-record.source-missing") }); return true; }
-    const entries = source.handlers.find(handler => handler.capability_id === computerRecordActions.entries.capability_id);
-    const read = source.handlers.find(handler => handler.capability_id === computerRecordActions.content.capability_id);
     if (route === "entries") {
-      const page = await entries!.handle(caller, { cursor: url.searchParams.get("cursor") || null, limit: 500 });
+      const page = await home.invoke(computerRecordActions.entries, { cursor: url.searchParams.get("cursor") || null, limit: 500 });
       json(200, { page });
       return true;
     }
     const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
     if (kind !== COMPUTER_RECORD_KIND || !id) { json(400, { error: uiText.text("workbench.computer-record.file-required") }); return true; }
-    const content = await read!.handle(caller, { subject: { kind, id } });
+    const content = await home.invoke(computerRecordActions.content, { subject: { kind, id } });
     json(200, { content, via: "content" });
     return true;
   } catch (error) {

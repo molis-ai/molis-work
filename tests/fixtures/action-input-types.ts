@@ -1,4 +1,4 @@
-// specs/action-input-contracts AIC-10: compiled by tests/action-input-types.test.ts, never run. Tests are not type-checked otherwise, so a
+// specs/archive/action-input-contracts AIC-10: compiled by tests/action-input-types.test.ts, never run. Tests are not type-checked otherwise, so a
 // bare `@ts-expect-error` here would prove nothing unless something compiles it, and would accept any error at all. Each rejection instead
 // ends with a "rejects" comment naming its words: the test asserts that exact line is refused with those words, and that no other line has an error.
 import { bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionSchema, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,7 +24,7 @@ same<Equal<Infer<{ readonly const: "a" }>, "a">>();
 same<Equal<Infer<{ readonly oneOf: readonly [{ readonly type: "string" }, { readonly type: "integer" }] }>, string | number>>();
 same<Equal<Infer<{ readonly anyOf: readonly [{ readonly type: "string" }, { readonly type: "null" }] }>, string | null>>();
 same<Equal<Infer<{ readonly type: readonly ["string", "null"] }>, string | null>>();
-// Arrays are mutable: most store signatures take mutable arrays (§4.5).
+// Arrays are mutable: most store signatures take mutable arrays.
 same<Equal<Infer<{ readonly type: "array"; readonly items: { readonly type: "string" } }>, string[]>>();
 same<Equal<Infer<{ readonly type: "array"; readonly minItems: 1; readonly maxItems: 3; readonly items: { readonly type: "string" } }>, string[]>>();
 // additionalProperties.
@@ -156,7 +156,7 @@ inputSchemaFor<FlatUnion<Started>>()({ type: "object", properties: flatSchemaFie
 // Flattening is written at the definition: a bare union over a flat schema is refused.
 inputSchemaFor<Started>()({ type: "object", properties: flatSchemaFields, required: ["kind"] }); // rejects: schema 比接口松
 
-/* ---------- `properties` beside a top-level oneOf or anyOf (§4.2) ---------- */
+/* ---------- `properties` beside a top-level oneOf or anyOf ---------- */
 
 // `projects.directories.set_default` is `oneOf` and `goals.tree.submit`'s `payload` is `anyOf`. The union is flattened at the definition, like any flat schema.
 const stringField = { type: "string" } as const;
@@ -181,7 +181,7 @@ inputSchemaFor<{ expected_revision: number; workspace_id: string; workspace_path
 inputSchemaFor<Target>()({ type: "object", properties: targetFields, required: ["expected_revision"], oneOf: onePerTarget }); // rejects: schema 比接口松
 inputSchemaFor<Target>()({ type: "object", properties: targetFields, required: ["expected_revision"], anyOf: onePerTarget }); // rejects: schema 比接口松
 
-/* ---------- A limit that is not a literal (§4.2) ---------- */
+/* ---------- A limit that is not a literal ---------- */
 
 declare const limit: number;
 inputSchemaFor<string[]>()({ type: "array", minItems: 1, maxItems: limit, items: { type: "string" } });
@@ -201,7 +201,7 @@ bindActionHandler(definition, () => ({ ok: "yes" })); // rejects: not assignable
 bindActionHandler(definition, () => ({ ok: true }), { execution: "async" }); // rejects: not assignable
 bindActionHandler(definition, () => ({ ok: true }), { capability_id: "fixture.other" }); // rejects: Object literal may only specify known properties
 
-/* ---------- The writing a package migrates to (§4.5), held here so the pilot starts from something that compiles ---------- */
+/* ---------- The writing a package migrates to, held here so the pilot starts from something that compiles ---------- */
 
 const text = { type: "string" } as const;
 const define = <O>() => <const S extends ActionSchema>(suffix: string, input_schema: S) =>

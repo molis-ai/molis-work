@@ -50,10 +50,10 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
       const source = input.url && !input.body.includes(input.url) ? `\n来源：${input.source ?? ""} ${input.url}`.replace("： ", "：") : "";
       const markdown = [input.body, source].filter(Boolean).join("\n");
       const blocks = blocksFromMarkdown(markdown);
-      const body = { type: "doc", content: blocks ? blocks.map(pagesNodeJSON)
+      const body = { type: "doc" as const, content: blocks ? blocks.map(pagesNodeJSON)
         : markdown.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] })) };
       // One delivery is one document: a retried handoff returns the original page and keeps later edits.
-      const documents = [{ title: input.title.trim(), body: body as never }];
+      const documents = [{ title: input.title.trim(), body }];
       const request_hash = createHash("sha256").update(JSON.stringify(documents)).digest("hex");
       const imported = await invoke(pagesActions.importDocuments, { request_id: input.request_id, request_hash, documents }, caller);
       return ref(imported.documents[0]!);

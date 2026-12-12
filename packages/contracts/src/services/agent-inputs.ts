@@ -1,3 +1,4 @@
+import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
@@ -182,10 +183,10 @@ export const agentInputActions = {
     capability_id: "agent.inputs.send", operation: "command",
     action: { title: "向一轮补充要求", description: "把一段话交给这个项目里一个会话的一轮：下一个边界读进上下文、打断当前回复，或留到下一轮；纠正或改关联时用 about 指向原来那条。回执说这一轮收下了，还是留在会话里等下一轮；同键同文只算一次。只给插件调用。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "text"], properties: {
+      input_schema: inputSchemaFor<AgentInputSendRequest>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "text"], properties: {
         runtime_id: id, session_id: id, run_id: id, text: { type: "string", minLength: 1, pattern: "\\S" },
         source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id,
-        materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: { via: { enum: ["materials.read", "knowledge.read"] }, ref: MATERIAL_REF_SCHEMA, read_revision: id } } } } },
+        materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: { via: { enum: ["materials.read", "knowledge.read"] }, ref: MATERIAL_REF_SCHEMA, read_revision: id } } } } }),
       output_schema: { type: "object", required: ["input_id", "replayed", "delivered"], properties: {
         input_id: { type: "string" }, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } } } },
   } as ActionDefinition<AgentInputSendRequest, AgentSteerReceipt>,
@@ -193,7 +194,7 @@ export const agentInputActions = {
     capability_id: "agent.inputs.withdraw", operation: "command",
     action: { title: "撤回一条补充", description: "撤回这个项目里一个会话还没交给模型的一条补充：这一轮还没放进上下文的，或排在会话里等下一轮的。已经放进上下文的撤不回，要改口就发一条纠正。只给插件调用。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "input_id"], properties: { runtime_id: id, session_id: id, run_id: id, input_id: id } },
+      input_schema: inputSchemaFor<AgentInputWithdrawRequest>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "input_id"], properties: { runtime_id: id, session_id: id, run_id: id, input_id: id } }),
       output_schema: { type: "object", required: ["input_id", "from"], properties: { input_id: { type: "string" }, from: { enum: ["run", "queued"] } } } },
   } as ActionDefinition<AgentInputWithdrawRequest, AgentInputWithdrawal>,
 } as const;

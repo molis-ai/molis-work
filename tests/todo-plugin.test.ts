@@ -1,3 +1,4 @@
+import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
@@ -16,6 +17,7 @@ import {
   TODO_PROJECT_PLUGIN_ID,
   createTodoPlugin,
   todoManifest,
+  todoActions as actions,
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
 import { runWithLocale, homeAgentDefinitions, homeStores, type HostCompleteText, builtinMarketDirectory } from "@molis-ai/molis-work-app-local-host";
@@ -189,3 +191,22 @@ for (const invalidation of ["none", "cancel", "disable"] as const) {
     else { assert.notEqual(settled, "ok", invalidation); assert.deepEqual(batches, [], `${invalidation}: no result is saved`); }
   });
 }
+
+test("publishing a todo leaves its local links, reminder and history behind", async t => {
+  const { personal, project, publish } = await publishingProject(t, todoManifest);
+  const { item } = await personal.invoke(actions.create, { title: "Check proofs", notes: "Keep spacing  here", important: true,
+    due_date: "2030-03-06", remind_at: "2030-03-05T09:00:00Z" });
+  const { item: peer } = await personal.invoke(actions.create, { title: "Private notes" });
+  await personal.invoke(actions.link, { id: item.id, add: { kind: "todo", subject: { kind: "todo_item", id: peer.id },
+    title: peer.title, relation: "blocked_by", open: null, outcome: null } });
+  const { file, save } = await publish("todo_item", item.id);
+  assert.ok(file.data.includes(item.notes));
+  assert.ok(!file.data.includes(peer.title));
+  const copy = (await project.invoke(actions.get, { id: await save() })).item;
+  assert.equal(copy.notes, item.notes);
+  assert.equal(copy.due_date, item.due_date);
+  assert.equal(copy.important, true);
+  assert.deepEqual(copy.links, []);
+  assert.equal(copy.remind_at, null);
+  assert.equal((await personal.invoke(actions.get, { id: item.id })).item.links[0]?.subject.id, peer.id);
+});

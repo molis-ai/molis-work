@@ -42,7 +42,7 @@ return async function createProjectAndBindRuntimeContext(
         );
       }
       const current = ports.bindings.resolveRuntimeContext(input.context);
-      const replayMembership = normalized.workspace
+      const replayMembership = !normalized.stable_work_context_id && normalized.workspace
         ? ports.records.findWorkspaceMembershipAt(normalized.workspace.canonical_path, replay.project_id)
         : null;
       if (
@@ -55,8 +55,6 @@ return async function createProjectAndBindRuntimeContext(
       return boundResolution(normalized, ports.getProject(replay.project_id));
     }
 
-    const bindingScope = input.binding_scope
-      ?? (normalized.stable_work_context_id ? "session" : "workspace_member");
     return ports.provisionCreatedProject({ displayName, actorId }, (record) =>
       ports.transaction(() => {
         const racedReplay = ports.records.findRuntimeContextSetupRequest(normalized, idempotencyKey);
@@ -69,7 +67,7 @@ return async function createProjectAndBindRuntimeContext(
           normalized,
           projectId: record.project_id,
           actorId,
-          bindingScope,
+          bindingScope: input.binding_scope,
         });
         ports.insertSetupRequest({
           runtime_id: normalized.runtime_id,

@@ -71,10 +71,6 @@ test("only step-progress from the current holder changes confirmed-plan progress
         return progress(cell, 100, "All checks passed");
       case 9:
         afterFull = board;
-        // Compaction can remove the earlier report receipt. Read the SDK version before reporting success.
-        return response("", { name: "board-read", input: { board: board.taskboard_id } });
-      case 10:
-        assert.ok(Number.isSafeInteger(seen), "board-read returned the SDK version");
         return report("succeeded", "Verified");
       default: return response("Verified the draft.");
     }
@@ -167,9 +163,9 @@ test("after compaction drops the board version, a report on the held step is ref
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Compacted" });
-    const plan = { source: { artifact_id: "evidence-plan", version: 1 }, title: "Check evidence", steps: [{ id: "step-1", title: "Check", acceptance: "Every source checks out" }] };
+    const plan = { source: { version_uuid: randomUUID() }, title: "Check evidence", steps: [{ id: "step-1", title: "Check", acceptance: "Every source checks out" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check the evidence.", execution_plan: plan,
-      text_materials: [{ material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) }] },
+      text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },
       { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
     run.resolve(started.ref);
     const done = await until(async () => {

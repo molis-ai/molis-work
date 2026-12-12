@@ -18,7 +18,7 @@ import { codingInputPatch } from "./inputs.js";
 import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
 import { configurationIn, nextUpdatedAt, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
-import { sessionState, type CodingSessionState } from "./projection.js";
+import { stateFromStatus, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
 import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -378,13 +378,7 @@ const ROUTES: RouteMaker[] = [
           const status = await codingActions(a.context, beforeWrite)
             .invoke(agent.readSessionStatuses, [record.runtime_id, [record.runtime_session_id]])
             .then(list => list[0], () => undefined);
-          nextState = !status || "error" in status
-            ? "done"
-            : status.recovery
-              ? "reconcile-required"
-              : status.latest_phase
-                ? sessionState({ phase: status.latest_phase })
-                : "idle";
+          nextState = stateFromStatus(status);
         }
         const latest = execution.sessions.get(projectId, record.session_id);
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));

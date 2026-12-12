@@ -198,7 +198,7 @@
     "schedule.actions.reminders-delete.title": "Delete a skipped reminder",
     "schedule.actions.reminders-delete.description": "Removes a one-time reminder that was missed and skipped from the list. It won’t remind again. Reminders that are still set to go off aren’t deleted here.",
     "schedule.actions.operations-recover.title": "Review and recover scheduled operation",
-    "schedule.actions.operations-recover.description": "Choose whether to retry or skip the earliest run with an unknown outcome. A retry may repeat an action. Specify its due time to apply the decision only to that run. This keeps the schedule and history without running the plugin now.",
+    "schedule.actions.operations-recover.description": "Retry or skip the earliest run with an unknown outcome. Retrying can repeat an action. Specify its due time to target only that run. Keep the schedule and history. Future runs use the installation running at confirmation time, which must still provide the original operation. Confirming does not run the plugin.",
     "schedule.actions.search-entries.title": "List searchable scheduled tasks",
     "schedule.actions.search-entries.description": "Lists project scheduled tasks in batches for search indexing. Read-only and doesn’t modify data.",
     "schedule.actions.subject-read.title": "Read task details and links",

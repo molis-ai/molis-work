@@ -103,7 +103,7 @@ export const scheduleActions = {
     deleteReminderInput, object({ deleted: { const: true } }), write, jobChanged),
   // C-08 / C-11: an unknown-outcome operation requires the person to decide retry or skip.
   recoverOperation: define<{ operation: ScheduledOperationView }>()("operations.recover", "核对并恢复定时操作",
-    "Record the person’s choice to retry or skip the earliest run with an unknown outcome. Retrying can repeat side effects. Pass the reviewed occurrence_due_at to leave a different run untouched. Omitting it targets the current earliest unknown run. Keep the schedule and history. This decision does not run plugin code.", "local_write",
+    "Record the person’s choice to retry or skip the earliest run with an unknown outcome. Retrying can repeat side effects. Pass the reviewed occurrence_due_at to leave a different run untouched. Omitting it targets the current earliest unknown run. Keep the schedule and history. Assign subsequent runs to the installation running at confirmation time, which must still provide the original operation. Confirmation itself does not run plugin code.", "local_write",
     recoverOperationInput,
     object({ operation: operationView }), write, { plugin: false, ...jobChanged }),
   searchEntries: scheduleSearchActions.entries,

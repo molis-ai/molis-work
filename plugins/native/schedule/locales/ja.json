@@ -198,7 +198,7 @@
     "schedule.actions.reminders-delete.title": "スキップしたリマインダーを削除する",
     "schedule.actions.reminders-delete.description": "予定を過ぎてスキップした 1 回限りのリマインダーを一覧から削除します。再び通知されることはありません。まだ予定どおり通知されるリマインダーはここでは削除しません。",
     "schedule.actions.operations-recover.title": "定期操作を確認して復旧",
-    "schedule.actions.operations-recover.description": "結果が不明な最初の実行を再試行するかスキップします。再試行で操作が重複することがあります。予定時刻を指定するとその回だけが対象です。予定と履歴を保持し、確認時にはプラグインを実行しません。",
+    "schedule.actions.operations-recover.description": "結果が不明な最初の実行を再試行するかスキップします。再試行で操作が重複することがあります。予定時刻を指定するとその回だけが対象です。予定と履歴を保持し、以降の実行は確認時に稼働しており、元の機能を提供するプラグインに引き継ぎます。確認時には実行しません。",
     "schedule.actions.search-entries.title": "検索対象の定期タスクを一覧表示",
     "schedule.actions.search-entries.description": "検索インデックスの作成・更新のためにプロジェクトの定期タスクを分割して一覧表示します。読み取り専用です。",
     "schedule.actions.subject-read.title": "定期タスクの本文と関連を読み取る",

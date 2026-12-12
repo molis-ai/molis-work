@@ -15,7 +15,7 @@ const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest; mo
 export const readText = globalThis.t.text;
 export const esc = escapeHtml;
 export const skillUi = (): SkillUi | undefined => page.molisSkillUI;
-export const joined = (items: readonly string[]) => items.join(readText("common.list.separator"));
+export { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 export const colon = () => readText("workbench.kit.colon");
 
 /** One of the page's actions (apps/local-host/src/kit-settings-http.ts), as the person, in the page's project or personal space. */

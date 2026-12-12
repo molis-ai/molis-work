@@ -1,6 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-prompts";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SkillSettingsStore } from "./skill-settings.js";
@@ -197,7 +197,6 @@ export class AgentDefinitions {
   /** What each owner registered and what of it is not in effect, for developers; plus calls known to bypass the register. */
   diagnostics(locale?: string): AgentDefinitionsDiagnostics {
     const resolvedLocale = locale ?? activeLocale() ?? undefined;
-    const separator = readWorkbenchText("common.list.separator", resolvedLocale);
     const used = this.prompts.useCounts(), shown = this.prompts.views(resolvedLocale);
     const owners = [...this.owners.values()].map(owner => {
       const views = shown.filter(view => view.owner_id === owner.owner_id);
@@ -212,7 +211,7 @@ export class AgentDefinitions {
           level: "warning",
           text: readWorkbenchText("workbench.agent-definitions.stale-overrides", resolvedLocale, textArgs({
             count: stale.length,
-            titles: stale.map(view => view.title).join(separator),
+            titles: listArg(stale.map(view => view.title)),
           })),
         });
       }
@@ -222,7 +221,7 @@ export class AgentDefinitions {
           level: "info",
           text: readWorkbenchText("workbench.agent-definitions.unused-prompts", resolvedLocale, textArgs({
             count: idle.length,
-            titles: idle.map(view => view.title).join(separator),
+            titles: listArg(idle.map(view => view.title)),
           })),
         });
       }

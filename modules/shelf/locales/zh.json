@@ -79,7 +79,7 @@
     "shelf.panes.choose-my-file": "选择我的文件",
     "shelf.panes.count-expand-on-the-left": "{count} 个文件。点左边展开，选一份看内容。",
     "shelf.panes.editing-a-copy-the-original": "正在编辑副本。原文件保持不变。",
-    "shelf.panes.material-coverage": "材料覆盖说明",
+    "shelf.panes.material-coverage": "材料覆盖说明 · {items}",
     "shelf.panes.preview-here-then-use-the": "在这里预览，使用下方指令处理副本。",
     "shelf.panes.put-materials-in-take-results": "材料放进来，结果拿出去",
     "shelf.panes.reading-this-file": "正在读这份文件…",

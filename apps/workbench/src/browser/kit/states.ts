@@ -1,6 +1,6 @@
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitPack } from "@molis-ai/molis-work-contracts/services/kit";
-import { badge, colon, joined, readText, mark, type Kit } from "./common.js";
+import { badge, colon, listArg, readText, mark, type Kit } from "./common.js";
 
 // What each entry and each pack says about itself, read from the catalog alone (contract-design §4.4): an entry's own state word at
 // the end of its row, and a pack's state from its plugin and what it holds. A pack has no switch of its own.
@@ -46,11 +46,11 @@ export function packState(kit: Kit, pack: KitPack): PackState {
   if (state.kind === "disabled") return make(readText("workbench.kit.disabled"), "quiet", "paused", "off", readText("workbench.kit.disabled-description"));
   if (state.kind === "unknown") {
     const titles = state.issues.map(index => kit.catalog.issues[index]?.title).filter((title): title is string => Boolean(title));
-    return make(readText("workbench.kit.incomplete"), "hold", "unavailable", "na", readText("workbench.kit.unread-reports", { what: joined(titles.map(title => readText("common.punctuation.quoted", { value: title }))) }));
+    return make(readText("workbench.kit.incomplete"), "hold", "unavailable", "na", readText("workbench.kit.unread-reports", { what: listArg(titles.map(title => readText("common.punctuation.quoted", { value: title }))) }));
   }
   if (state.kind === "attention") {
     const items = state.items.map(item => kit.byKey.get(item.entry)).filter((entry): entry is KitEntry => Boolean(entry));
-    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", items.map(entry => entry.name + colon() + reasonWord(entry)).join(readText("workbench.kit.reason-separator")));
+    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", globalThis.format.list.text(items.map(entry => entry.name + colon() + reasonWord(entry))));
   }
   return make(readText("workbench.appearance-picker.use"), "idle", "ready", "on", readText("workbench.kit.all-available"));
 }

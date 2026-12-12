@@ -56,7 +56,6 @@
     "risk.level.high": "High",
     "risk.level.low": "Low",
     "risk.level.medium": "Medium",
-    "risk.list.separator": ", ",
     "risk.overview.clear": "Clear filters",
     "risk.overview.closed": "Closed ({count})",
     "risk.overview.count": "{count} shown",

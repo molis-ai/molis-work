@@ -38,7 +38,7 @@ export function renderResult(page: GitPage): void {
   const row = chosen(page), item = row?.saved?.result || row?.result;
   resultSave.disabled = page.resultSaving || !row || Boolean(row.saved || row.unavailable);
   q("[data-git-result-summary]").textContent = item ? summaryText(item.outcome, item.review.action === "unstage" ? "unstage" : "stage", Boolean(item.review.reconciliation)) : "";
-  q("[data-git-result-paths]").textContent = item?.review.paths.join(uiText.text("git.list.joiner")) || "";
+  q("[data-git-result-paths]").textContent = globalThis.format.list.text(item?.review.paths ?? []);
   const reconciliation = item?.review.reconciliation;
   q("[data-git-result-provenance]").textContent = item
     ? uiText.text("git.result.decided", { who: item.review.decided_by || uiText.text("git.result.no-decider"), when: item.review.decided_at ? when(item.review.decided_at) : uiText.text("git.result.no-time") })
@@ -88,7 +88,7 @@ export async function loadResults(page: GitPage, append = false): Promise<void> 
       const item = row.result, option = document.createElement("option");
       option.value = item.review.review_id;
       const shown = item.review.reconciliation ? uiText.text("git.result.checked-none") : outcomeLabel(readText, item.outcome);
-      option.textContent = `${item.review.action === "stage" ? uiText.text("git.action.stage") : uiText.text("git.action.unstage")} · ${shown} · ${item.review.paths.join(uiText.text("git.list.joiner"))} · ${when(item.review.requested_at)}`;
+      option.textContent = `${item.review.action === "stage" ? uiText.text("git.action.stage") : uiText.text("git.action.unstage")} · ${shown} · ${globalThis.format.list.text(item.review.paths)} · ${when(item.review.requested_at)}`;
       resultChoice.append(option);
     }
     page.resultCursor = data.next_cursor;

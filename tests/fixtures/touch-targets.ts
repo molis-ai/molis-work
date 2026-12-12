@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { Script } from "node:vm";
 import test from "node:test";
@@ -83,7 +84,7 @@ const lookAtPage = (on: boolean) => `(() => {
   page.setAttribute("data-test-page-object", "");
   page.style.cssText = "position:fixed;top:60px;left:10px;width:50px;height:20px";
   document.body.append(page);
-  page.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "todo", object: { kind: "todo_item", id: "touch-targets-page", title: ${JSON.stringify(PAGE_TITLE)} } }));
+  page.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "${builtinPluginUuid("todo")}", object: { kind: "todo_item", id: "touch-targets-page", title: ${JSON.stringify(PAGE_TITLE)} } }));
   page.textContent = "本周需求";
   const range = document.createRange(); range.selectNodeContents(page);
   getSelection().removeAllRanges(); getSelection().addRange(range);
@@ -191,7 +192,7 @@ const popoversScript = (floor: number) => `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const notices = [
     { notice_id: "t1", kind: "needs-decision", text: { original: "需要你决定发布时间" }, work_id: "w1" },
-    { notice_id: "t2", kind: "reminder", text: { original: "下午三点的评审" }, work_id: "w2", open: { surface: "todo", id: "x", title: "评审" } },
+    { notice_id: "t2", kind: "reminder", text: { original: "下午三点的评审" }, work_id: "w2", open: { surface: "${builtinPluginUuid("todo")}", id: "x", title: "评审" } },
     { notice_id: "t3", kind: "finished", text: { original: "整理待办已完成" }, work_id: "w3" },
     { notice_id: "t4", kind: "finished", text: { original: "一条被规则压下的结果" }, work_id: "w4", held: { reason: "安静时段" } },
   ];
@@ -219,7 +220,7 @@ const popoversScript = (floor: number) => `(async () => {
     opener.hidden = false;
     // The strip shows while the input has focus.
     if (button) { if (opener.matches("input, textarea")) opener.focus(); else opener.click(); }
-    else window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: "touch-offer", purpose: "suggest", source: { surface: "todo", title: "待办" }, text: "整理本周的待办" } }));
+    else window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: "touch-offer", purpose: "suggest", source: { surface: "${builtinPluginUuid("todo")}", title: "待办" }, text: "整理本周的待办" } }));
     await wait(300);
     const pop = document.querySelector(popover);
     const shown = !!pop && !pop.hidden && pop.checkVisibility();
@@ -325,7 +326,7 @@ const PANEL_CLIENT_KINDS = [...CLIENT_SCRIPT.matchAll(/\bel\(\s*(["'])(button|su
   .map(match => [match[2]!, match[4]!] as const);
 const PANEL_HOST_CONTROLS = assistantTextHtml('[link](https://example.test) 「固定资料」\n\n```ts\n' + 'const value = 1;\n'.repeat(20) + '```', [
   { title: '固定资料', subject: { kind: 'page', id: 'fixed-page' }, relation: 'material', state: 'current',
-    open: { surface: 'pages', id: 'fixed-page' }, recorded_revision: null, current_revision: null, recorded_at: '' },
+    open: { surface: builtinPluginUuid("pages"), id: 'fixed-page' }, recorded_revision: null, current_revision: null, recorded_at: '' },
 ], text => text) + agentQuestionHtml({ pending_id: 'touch-question', kind: 'clarify', prompt: '怎么继续？',
   options: [{ value: 'one', label: '继续整理' }], allows_free_text: true }, text => text);
 const PANEL_BODY = `(async () => {
@@ -651,7 +652,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     const out: Record<string, SwitcherOps | null> = {};
     // The add button of a plugin the project lacks is the same element in its other state (the tile's class and the glyph shown), so one tile with a
     // usable pin and toggle stands for both; the seeded project has every plugin, and Goals' toggle is disabled and dimmed.
-    for (const [kind, selector] of [["a plugin the project has", ".plugin-rail-tile:has(> .plugin-rail-ops):not([data-plugin-tile=goals])"]] as const) {
+    for (const [kind, selector] of [["a plugin the project has", `.plugin-rail-tile:has(> .plugin-rail-ops):not([data-plugin-tile="${builtinPluginUuid("goals")}"])`]] as const) {
       const point = await evaluate<{ x: number; y: number } | null>(`(() => {
         const tile = document.querySelector(${JSON.stringify(".plugin-picker-popover " + selector)}); if (!tile) return null;
         tile.scrollIntoView({ block: "center", behavior: "instant" });
@@ -731,7 +732,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
     // (which scrolls inside itself), ＋, the side's switch, the directory button and the project — and no window overlaps the
     // targets, shrinks one or pushes one off the edge. The Dock keeps 项目主页 alone there, and the switcher lists the rest.
     const seen = new Set<string>();
-    const HOME = ["home", "", "true"] as const, PLUGIN = ["a plugin's page", "?openPlugin=todo", "!!document.querySelector('[data-tab-kind=\"plugin\"]')"] as const;
+    const HOME = ["home", "", "true"] as const, PLUGIN = ["a plugin's page", `?openPlugin=${builtinPluginUuid("todo")}`, "!!document.querySelector('[data-tab-kind=\"plugin\"]')"] as const;
     const SETTINGS = ["the project's settings", "settings", "!!document.querySelector('.tab-view-chip-close')"] as const;
     await w.open(390, 844, HOME[1], HOME[2]);
     for (const [width, height] of [[390, 844], [375, 667], [360, 740], [350, 640], [320, 568]] as const) {
@@ -807,7 +808,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
     // The strip's own menus (open a plugin, the layout, a tab, a tab group) are lists too: their rows, the group's name input and its colour
     // swatches are 44px targets on a phone and on a tablet, the swatches drawn small inside their target.
     for (const [name, width, height] of [["a phone", 390, 844], ["a narrow phone", 360, 740], ["a tablet", 1024, 768]] as const) {
-      await w.open(width, height, "?openPlugin=todo", "!!document.querySelector('[data-tab-kind=\"plugin\"]') && !!document.querySelector('.tab-item-trigger')");
+      await w.open(width, height, `?openPlugin=${builtinPluginUuid("todo")}`, "!!document.querySelector('[data-tab-kind=\"plugin\"]') && !!document.querySelector('.tab-item-trigger')");
       const menus = await w.stripMenus();
       for (const [menu, report] of Object.entries(menus)) {
         assert.equal(report.shown, true, `${name} · ${width}: ${menu} opens`);
@@ -950,7 +951,7 @@ export function testFinePointerTargets(scheme: "light" | "dark") {
     }
 
     // The strip's own menus keep the rows they have on a desktop window (34px and up, short of 44px), the name input and the swatches included.
-    await w.open(1280, 800, "?openPlugin=todo", "!!document.querySelector('[data-tab-kind=\"plugin\"]') && !!document.querySelector('.tab-item-trigger')");
+    await w.open(1280, 800, `?openPlugin=${builtinPluginUuid("todo")}`, "!!document.querySelector('[data-tab-kind=\"plugin\"]') && !!document.querySelector('.tab-item-trigger')");
     for (const [menu, report] of Object.entries(await w.stripMenus())) {
       assert.equal(report.shown, true, `1280: ${menu} opens`);
       assert.deepEqual(report.rows.filter(row => row < 34 || row >= 44), [], `1280: the rows of ${menu} stay a desktop menu's rows, 34px at least and short of the 44px of touch (${report.rows})`);

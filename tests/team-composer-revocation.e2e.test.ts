@@ -6,7 +6,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { markTeamRevoked, resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteStore, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
@@ -87,11 +87,11 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       evaluate: <T>(expression: string) => page.evaluate<T>(expression),
       sessionId: page.sessionId,
     };
-    const commentsTab = `plugin:${PAGES_PROJECT_PLUGIN_ID}/comments`;
-    const commentsOwner = `iframe[data-side-frame][src*="/side/${PAGES_PROJECT_PLUGIN_ID}/comments"]`;
-    const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID);
-    const comments = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID, commentsOwner);
-    const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PROJECT_PLUGIN_ID, openItem: document.id })}`;
+    const commentsTab = `plugin:${PAGES_PLUGIN_ID}/comments`;
+    const commentsOwner = `iframe[data-side-frame][src*="/side/${PAGES_PLUGIN_ID}/comments"]`;
+    const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID);
+    const comments = await pluginFrameBrowser(t, frames, PAGES_PLUGIN_ID, commentsOwner);
+    const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PLUGIN_ID, openItem: document.id })}`;
     const openComments = async () => {
       await page.command("Page.navigate", { url: pagesUrl });
       await documentFrame.waitFor("document.querySelector('[data-pages-title]')?.value === 'Shared page'");

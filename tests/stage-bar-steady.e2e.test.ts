@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -13,9 +14,10 @@ const chrome = sharedGoalChrome();
  */
 for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's buttons stay where they are while its status and place arrive`, { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
-  const child = await pluginFrameBrowser(t, browser, plugin);
+  const id = builtinPluginUuid(plugin);
+  const child = await pluginFrameBrowser(t, browser, id);
   const bench = `document.querySelector('[data-${plugin}=workbench]')`, idle = () => child.waitFor(`${bench}.getAttribute('aria-busy') !== 'true'`);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${browser.projectId}/?openPlugin=${plugin}`)}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${browser.projectId}/?openPlugin=${id}`)}` }, browser.sessionId));
   await child.clientReady();
   for (const width of [390, 900, 1440]) {
     await browser.setViewport(width, 950);

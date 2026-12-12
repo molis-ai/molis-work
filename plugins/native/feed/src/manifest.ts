@@ -15,8 +15,6 @@ import { feedQueryActions } from "./query-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
 import { FEED_UI_CONTRIBUTION_ID } from "./ui.js";
 export { FEED_PLUGIN_ID } from "./identity.js";
-/** What the project database stores for this Plugin. */
-export const FEED_PROJECT_PLUGIN_ID = "feed";
 
 /**
  * Feed's declaration: each partition that enables Feed runs one instance over its partition library (`databases.partition`). The evidence bodies its
@@ -60,7 +58,7 @@ export const feedManifest: PluginManifest = {
   connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "读取你为这个来源选好的账号" }] },
   action_scenes: [feedRuntimeCaptureScene],
   // The page's requests: each adapts one HTTP call to Feed's own actions (`createFeedRouteHandlers`), under /api/plugins/<plugin_id>/. The
-  // project instance answers them; the page's HTML is the shell's (`/api/stage/feed`).
+  // project instance answers them; the page's HTML is the shell's.
   routes: [
     { route_id: "feed.snapshot", method: "GET", path: "/snapshot", permission: "feed:read" },
     { route_id: "feed.out-rules.judgments", method: "GET", path: "/out-rules/judgments", permission: "feed:read" },
@@ -96,7 +94,7 @@ export const feedManifest: PluginManifest = {
         ],
       }],
     },
-    page_routes: [{ route_id: "feed-stage", path: "/api/stage/feed", query: FEED_PAGE_INPUTS }],
+    page_routes: [{ route_id: "feed-stage", path: `/api/stage/${FEED_PLUGIN_ID}`, query: FEED_PAGE_INPUTS }],
     style_features: ["keep-edits", "source-ladder", "detail-reading"],
     search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
     record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },

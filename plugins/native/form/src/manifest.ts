@@ -5,7 +5,6 @@ import {
   FORM_ARTIFACT_SCHEMA_VERSION,
   FORM_ARTIFACT_TYPE_ID,
   FORM_PLUGIN_ID,
-  FORM_PROJECT_PLUGIN_ID,
 } from "./contract.js";
 import { FORM_UI_CONTRIBUTION_ID } from "./ui.js";
 import { formActions, FORM_ACTION_PERMISSIONS } from "./actions.js";
@@ -15,7 +14,7 @@ import { formContentActions } from "./content-actions.js";
 import { FORM_DATABASE } from "./database.js";
 
 
-export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
+export { FORM_PLUGIN_ID };
 
 /** What the page sends a route reads up to 1 MB (kept by B2 Q3). Titles, questions, answers and answer files have no bound of their
  * own; a request over this size is refused whole (`actions.input_too_large`) and never cut. Chunked upload waits for the platform primitive. */

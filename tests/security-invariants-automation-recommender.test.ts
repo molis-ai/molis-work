@@ -166,7 +166,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   const persisted = await fixture.web.get<{ items: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
   assert.deepEqual(persisted.items.map(row => row.id), [saved.document_id]);
   // The report went to the project's `documents` keeper by its declaration, and opens where that keeper says (here Pages).
-  assert.deepEqual([saved.open.surface, saved.open.id], ["pages", saved.document_id]);
+  assert.deepEqual([saved.open.surface, saved.open.id], [builtinPluginUuid("pages"), saved.document_id]);
   const bare = await fixture.createProject("No document keeper", []);
   await fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: fixture.home },
     owner => owner.removeProjectPlugin({ project_id: bare.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: LOCAL_PERSON_ACTOR_ID }));

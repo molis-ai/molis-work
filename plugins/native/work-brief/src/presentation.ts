@@ -5,14 +5,14 @@ import { bindPresentationValuesHandler, definePresentationOverviewAction, define
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { WORK_BRIEF_READ } from "./actions.js";
 import { workBriefErrors } from "./error.js";
-import { BRIEF_KIND, WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID } from "./identity.js";
 import { briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
 import type { BriefStore } from "./store.js";
 
 const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
 const overview = definePresentationOverviewAction("work-brief.presentation.overview", "简报首页概况", [...WORK_BRIEF_READ]);
 const subjectReader = defineSubjectContextAction("work-brief.subject.read", BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
-const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PROJECT_PLUGIN_ID }];
+const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PLUGIN_ID }];
 const listed = defineSearchEntriesAction("work-brief.search.entries", searchKinds, "简报", [...WORK_BRIEF_READ]);
 // The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.
 const entries = { ...listed, action: { ...listed.action, search_source: { kinds: searchKinds, refresh: {} } } };
@@ -70,7 +70,7 @@ function ledeOf(version: BriefVersion | null, before: BriefVersion | null): Pres
 }
 
 export function createPresentationHandlers(read: <T>(run: (store: BriefStore) => T) => T): ActionHandlerBinding[] {
-  const open = (brief: BriefRecord) => ({ surface: WORK_BRIEF_PROJECT_PLUGIN_ID, id: brief.brief_id });
+  const open = (brief: BriefRecord) => ({ surface: WORK_BRIEF_PLUGIN_ID, id: brief.brief_id });
   return [
     bindPresentationValuesHandler(values, input => read(store => ({ items: input.subjects.map((item: ActionSubject): PresentationValueItem => {
       const brief = item.kind === BRIEF_KIND ? store.find(item.id) : null;

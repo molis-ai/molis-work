@@ -1,5 +1,5 @@
 import { isRecord } from "./json-value.js";
-import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   CONNECTION_SERVICE_CATEGORIES,
   CONNECTOR_DISPLAY_GROUPS,
@@ -9,6 +9,7 @@ import {
   type ConnectorRequestService,
   type ConnectorRequestTenant,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { uiIconDeclarationProblems } from "./view-placement-declarations.js";
 import { oauthMethodProblems } from "./oauth-declarations.js";
 import { tryOwnedTextRef } from "./ui/text-ref.js";
 import { draftTextOwner } from "./ui/text-owner.js";
@@ -27,12 +28,12 @@ const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
   "outbound_note", "setup_links", "origins", "account_origins", "tenant", "request_credential", "refresh",
-  "categories", "category", "ui_kind", "project_hints", "card", "guides",
+  "categories", "category", "ui_kind", "mark", "project_hints", "card", "guides",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
 const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
@@ -84,6 +85,10 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !SERVICE_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`连接服务 ${id} 不认这些字段：${unknown.join("、")}`);
+  if (value.mark !== undefined) {
+    if (!isRecord(value.mark)) problems.push(`连接服务 ${id} 的 mark 必须是包内图标 { svg_path }`);
+    else problems.push(...uiIconDeclarationProblems(value.mark, `连接服务 ${id} 的 mark`));
+  }
   if (!word(value.title)) problems.push(`连接服务 ${id} 的 title 要写原文、通用键或本插件的无参键`);
   if (!word(value.summary)) problems.push(`连接服务 ${id} 的 summary 要写原文、通用键或本插件的无参键`);
   if (typeof value.group_id !== "string" || !GROUPS.has(value.group_id)) problems.push(`连接服务 ${id} 的 group_id 不是目录里的分组`);
@@ -315,10 +320,38 @@ function methodProblems(
   return problems;
 }
 
-/** The remote MCP declaration is data; the Host keeps admission and the connection's live source checks. */
+function mcpEnvironmentValue(value: unknown): boolean {
+  const template = (item: unknown) => typeof item === "string" && !/[{}\0]/u.test(item.replace(/\{(?:client_id|client_secret|origin|access_token)\}/gu, ""));
+  return template(value) || isRecord(value) && Object.keys(value).length === 2 && template(value.with_token) && template(value.without_token);
+}
+
+function stdioProblems(id: string, method: Record<string, unknown>): string[] {
+  const { stdio } = method;
+  const url = typeof method.endpoint === "string" ? URL.parse(method.endpoint) : null;
+  if (!url || url.protocol !== "https:" || url.origin + "/" !== method.endpoint || Object.keys(method).some(key => !["kind", "endpoint", "stdio"].includes(key))) {
+    return [`连接服务 ${id} 的 stdio 只写 kind、endpoint（HTTPS 源站加 /）和 stdio`];
+  }
+  if (!isRecord(stdio) || Object.keys(stdio).some(key => !["package", "entry", "args", "environment"].includes(key))
+    || typeof stdio.package !== "string" || !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u.test(stdio.package)
+    || typeof stdio.entry !== "string" || !/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/u.test(stdio.entry)
+    || !Array.isArray(stdio.args) || stdio.args.some(arg => typeof arg !== "string" || arg.includes("\0"))
+    || !isRecord(stdio.environment) || Object.entries(stdio.environment).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(key) || !mcpEnvironmentValue(value))) {
+    return [`连接服务 ${id} 的 stdio 需要包名、包内入口、参数数组和有效的环境变量模板`];
+  }
+  return [];
+}
+
 function mcpMethodProblems(id: string, method: Record<string, unknown>): string[] {
+  if ("stdio" in method) return stdioProblems(id, method);
   const problems: string[] = [];
-  const fields = new Set(["kind", "endpoint", "auth", "registration", "endpoint_pattern", "token_scheme", "oauth_origins"]);
+  if ("loopback" in method) {
+    const url = typeof method.loopback === "string" ? URL.parse(method.loopback) : null;
+    if (!url || !isLoopbackHttpUrl(url) || url.href !== method.loopback || url.username || url.password || url.search || url.hash) {
+      problems.push(`连接服务 ${id} 的 mcp.loopback 必须是无凭据、查询或片段的固定本机 HTTP 地址`);
+    }
+    if (Object.keys(method).length === 2) return problems;
+  }
+  const fields = new Set(["kind", "endpoint", "auth", "registration", "endpoint_pattern", "token_scheme", "oauth_origins", "loopback"]);
   const unknown = Object.keys(method).filter(field => !fields.has(field));
   if (unknown.length) problems.push(`连接服务 ${id} 的 mcp 接入方式不认这些字段：${unknown.join("、")}`);
   let endpoint: URL | undefined;
@@ -385,6 +418,11 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
     if (documentSource !== undefined) problems.push(`集成 ${id} 只有文档导入才写 document_source`);
     if (value.connection_methods !== undefined) problems.push(`集成 ${id} 只有文档导入才写 connection_methods`);
     if (value.title !== undefined) problems.push(`集成 ${id} 只有文档导入才写 title`);
+  }
+  const limit = value.max_query_characters;
+  if (limit !== undefined) {
+    if (value.kind !== "web_search") problems.push(`集成 ${id} 只有网页搜索才写 max_query_characters`);
+    else if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit <= 0) problems.push(`集成 ${id} 的 max_query_characters 必须是正整数`);
   }
   if (value.read_methods !== undefined) {
     if (value.kind !== "source" && value.kind !== "web_search") problems.push(`集成 ${id} 只有来源和网页搜索才写 read_methods`);

@@ -1,6 +1,8 @@
 import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA as versionReference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
+export const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+
 /** The input of `coding.results.document`: which fixed Coding report or change set to turn into text. */
 export interface CodingResultDocumentInput { reference: ArtifactReference }
 /** One fixed Coding result as text a consumer can copy: the reader adds its own heading, source and fingerprint. */

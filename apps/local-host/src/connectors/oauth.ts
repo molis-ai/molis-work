@@ -3,10 +3,9 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { publicAddress } from "../public-https.js";
 import type { ConnectorRequestCredential, ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/services/connector-host";
-import type { PluginAuthMethodDeclaration, PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { accountDriver, builtinLocalMcpServers } from "../builtin-drivers.js";
+import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { accountDriver } from "../builtin-drivers.js";
 import { connectionChanged } from "../connection-change-events.js";
-import { stdioMcpLaunch } from "../stdio-mcp-launch.js";
 import type { McpConfiguration, McpServerConfiguration, McpSourceSnapshot, StartMcpConnectionInput } from "./mcp-transport.js";
 import { CUSTOM_MCP_SERVICE, type ConnectorConnectionDeclarer, type ConnectorConnectionStore } from "./store.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -22,7 +21,7 @@ import { type OAuthPlaceholder, isDeclaredOAuth, oauthCodePointOrder, oauthDecla
 import { NO_FAVICON_LINK, escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
-import { builtinMailboxDrivers, builtinOAuthCallbackAliases, mailboxDriver } from "../builtin-drivers.js";
+import { builtinMailboxDrivers, mailboxDriver } from "../builtin-drivers.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
 import { type OAuthServiceOwner, declaredAccountOrigins, declaredRequestService, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
@@ -357,61 +356,37 @@ export function startConnectorSetupSubmission(home: string, requestId: string | 
 // ---------------------------------------------------------------------------
 
 /**
- * The addresses an OAuth authorization may come back to (W5-11 §3.1). The generic callback is the platform's own; an alias is a path a
- * service's redirect URI was already registered under in the provider's console, kept so that registration stays valid (R1). Every path
- * leads to the same handler, which finds the pending record by its state and never by the path: an alias is accepted only when the
- * path, project segment included, is exactly the `redirect_uri` the record saved.
+ * The addresses an OAuth authorization may come back to (W5-11 §3.1): the platform's generic callback, or the address a service declares
+ * (`callback`) because its redirect URI is registered under it in the provider's console. Every path leads to the same handler, which
+ * finds the pending record by its state and never by the path: a declared address is accepted only when the path, project segment
+ * included, is exactly the `redirect_uri` the record saved.
  *
- * An alias may also name the loopback host its address was registered under, for a provider that takes no numeric IP in a redirect URI
- * (Notion): an authorization started at any loopback origin the Host accepts (`127.0.0.1:<port>` or `[::1]:<port>`) returns to `localhost:<port>`, the
- * same protocol and port, and to nothing else. The only name an alias may give is `localhost`.
- * Only the alias that names a host has it; the callback's own checks (rules 2 and 3) are what make an arrival elsewhere fail.
+ * A declaration may also ask for the loopback name `localhost`, for a provider that takes no numeric IP in a redirect URI (Notion): an
+ * authorization started at any loopback origin the Host accepts (`127.0.0.1:<port>` or `[::1]:<port>`) returns to `localhost:<port>`, the
+ * same protocol and port, and to nothing else. The callback's own checks (rules 2 and 3) are what make an arrival elsewhere fail.
  */
 export { OAUTH_CALLBACK } from "./install-auth.js";
 
-/** The aliases the built-in integrations declare (D3 A, M11): this file names no service. */
-const ALIASES = builtinOAuthCallbackAliases();
+type OAuthCallback = PluginOAuthMethodDeclaration["callback"];
 
-/** The service whose registered callback this path is, with an optional leading `/projects/<segment>` where the alias allows one. */
-export function oauthCallbackAlias(pathname: string): string | undefined {
-  for (const alias of ALIASES) {
-    if (pathname === alias.path) return alias.service;
-    if (alias.project && /^\/projects\/[^/]+(\/.*)$/u.exec(pathname)?.[1] === alias.path) return alias.service;
-  }
-  return undefined;
+function matchesCallback(callback: OAuthCallback, path: string): boolean {
+  return !!callback && (path === callback.path || !!callback.project && /^\/projects\/[^/]+(\/.*)$/u.exec(path)?.[1] === callback.path);
 }
 
-/** The path a flow with no address of its own returns to: the service's registered alias if it has one, the generic callback otherwise. */
-export function defaultOAuthCallbackPath(service: string): string {
-  return ALIASES.find(alias => alias.service === service)?.path ?? OAUTH_CALLBACK;
+/** Route only declared addresses. The pending state, never this path, identifies the authorization. */
+export async function isOAuthCallback(home: string, path: string): Promise<boolean> {
+  if (path === OAUTH_CALLBACK) return true;
+  if (!path.endsWith("/oauth/callback")) return false;
+  return (await homeIntegrationRegistry(home)).connectionServices().some(({ declaration }) =>
+    declaration.auth.methods.some(method => method.kind === "oauth" && matchesCallback(method.callback, path)));
 }
 
-/**
- * The loopback origin a flow started at `origin` is told to return to: the same origin, unless the service's alias names a host, which
- * replaces the host and keeps the protocol and the port. `origin` is a loopback HTTP origin; anything else is returned as it is.
- */
-export function oauthCallbackOrigin(service: string, origin: string): string {
-  const host = ALIASES.find(alias => alias.service === service)?.host;
-  if (host !== "localhost") return origin;
+function oauthCallbackOrigin(callback: OAuthCallback, origin: string): string {
+  if (callback?.host !== "localhost") return origin;
   const url = new URL(origin);
   if (!isLoopbackHttpOrigin(url)) return origin;
-  url.hostname = host;
+  url.hostname = callback.host;
   return url.origin;
-}
-
-export function defaultOAuthCallback(service: string, origin: string): string {
-  return `${oauthCallbackOrigin(service, origin)}${defaultOAuthCallbackPath(service)}`;
-}
-
-/** The host a service's registered address names, which the settings page shows beside the path. */
-export function defaultOAuthCallbackHost(service: string): string | undefined {
-  return ALIASES.find(alias => alias.service === service)?.host;
-}
-
-/** Whether `redirectUri` is this service's own alias on the local `origin` (a project segment allowed), which a flow may start with. */
-export function isOAuthCallbackAliasFor(service: string, origin: string, redirectUri: string): boolean {
-  const base = oauthCallbackOrigin(service, origin);
-  return redirectUri.startsWith(base) && oauthCallbackAlias(redirectUri.slice(base.length)) === service;
 }
 
 // ---------------------------------------------------------------------------
@@ -1226,6 +1201,7 @@ export interface OAuthConfiguration extends ConnectorProtocolConfiguration {
   protocol: "oauth";
   /** The grant the connection was authorized with, the method it is judged against ever after; the authorization code when left out. */
   grant?: OAuthGrant;
+  callback?: OAuthCallback;
   sessionId: string;
   displayName: string;
   clientId: string;
@@ -1434,10 +1410,13 @@ export async function startApiOAuth(home: string, input: {
   if (resolved && oauthSecretRequired(method, resolved) && !input.clientSecret?.trim()) throw new ApiOAuthError("请填写此应用的 Client Secret");
   if (!input.displayName.trim()) throw new ApiOAuthError("请填写连接名称");
   // The service's registered alias is for a client the person registered; the broker's own callback sends the browser on to the generic one.
-  const redirectUri = input.redirectUri?.trim() || (brokerOrigin ? `${origin}${OAUTH_CALLBACK}` : defaultOAuthCallback(input.serviceId, origin));
-  if (owner?.declarer && redirectUri !== origin + OAUTH_CALLBACK) throw new ApiOAuthError("此连接器只能使用安装时确认的本机回调");
+  const callback = brokerOrigin ? undefined : method.callback;
+  const callbackOrigin = oauthCallbackOrigin(callback, origin);
+  const registered = callbackOrigin + (callback?.path ?? OAUTH_CALLBACK);
+  const redirectUri = input.redirectUri?.trim() || registered;
+  if (owner?.declarer && redirectUri !== registered) throw new ApiOAuthError("此连接器只能使用安装时确认的本机回调");
   const redirect = new URL(redirectUri);
-  const local = redirectUri === `${origin}${OAUTH_CALLBACK}` || isOAuthCallbackAliasFor(input.serviceId, origin, redirectUri);
+  const local = redirectUri === `${origin}${OAUTH_CALLBACK}` || redirectUri.startsWith(callbackOrigin) && matchesCallback(callback, redirectUri.slice(callbackOrigin.length));
   if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("回调地址应为当前本机回调，或你在服务商登记的 HTTPS 地址（无查询参数）");
   const connectionId = input.connectionId || randomUUID();
   let previousRevision: string | undefined;
@@ -1448,7 +1427,7 @@ export async function startApiOAuth(home: string, input: {
   }
   const sessionId = randomUUID();
   const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId,
-    clientSource, displayName: input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
+    ...(callback ? { callback } : {}), clientSource, displayName: input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
     context: { auth_method: "oauth", client_id: input.clientId.trim() }, previousRevision, ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
     ...(owner?.declarer ? { declarer: owner.declarer } : {}),
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, installation_generation: owner!.installation_generation },
@@ -1456,7 +1435,7 @@ export async function startApiOAuth(home: string, input: {
   const secrets = connectorProtocolSecrets(home, sessionId);
   const verifier = randomBytes(32).toString("base64url");
   const codeChallenge = createHash("sha256").update(verifier).digest("base64url");
-  const state = withConnectorProtocols(home, store => store.begin(origin, configuration));
+  const state = withConnectorProtocols(home, store => store.begin(owner?.declarer ? callbackOrigin : origin, configuration));
   try {
     secrets.put("client", JSON.stringify({ clientSecret: input.clientSecret?.trim() ?? "" }));
     secrets.put("verifier", verifier);
@@ -1558,9 +1537,9 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
     if (config.protocol !== "oauth") throw new ApiOAuthError("授权方式不匹配，请重新开始");
     // Rule 2: the local origin the authorization started from, or the host its service's registered address names on the same port (Notion's
     // `localhost`). A service whose alias names no host has only the first; what came back to the host is then judged by rule 3.
-    if (session.origin !== origin && (config.declarer || oauthCallbackOrigin(config.serviceId, session.origin) !== origin)) throw new ApiOAuthError("回调来自另一个本机地址，请从发起授权的页面重新连接");
+    if (session.origin !== origin && (config.declarer || oauthCallbackOrigin(config.callback, session.origin) !== origin)) throw new ApiOAuthError("回调来自另一个本机地址，请从发起授权的页面重新连接");
     // Rule 3: the address the service came back to is the one registered for this authorization.
-    const callback = returned ? `${returned.origin}${returned.pathname}` : input.callback ?? (config.brokerOrigin ? `${origin}${OAUTH_CALLBACK}` : defaultOAuthCallback(config.serviceId, origin));
+    const callback = returned ? `${returned.origin}${returned.pathname}` : input.callback ?? (oauthCallbackOrigin(config.callback, origin) + (config.callback?.path ?? OAUTH_CALLBACK));
     if (callback !== config.redirectUri || (config.declarer && (returned?.username || returned?.password || returned?.hash))) throw new ApiOAuthError("返回地址不匹配本次登记的回调地址");
     // Rule 4: the service said no, or gave no code. The onboarding journey, if the authorization came from one, must still wait for it.
     assertOAuthReturnPending(home, config.returnTo, state);
@@ -1628,7 +1607,7 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const saved: OAuthConfiguration = { ...config, sessionId: config.connectionId,
     binding: { plugin_id: config.plugin!.plugin_id, endpoint: oauthEndpointFingerprint(method),
       ...(config.declarer ? { installationMethod: config.fingerprint } : {}) } };
-  delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.returnTo;
+  delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.callback; delete saved.returnTo;
   const result = submitConnectorActivation(home, state, { kind: "oauth", target: { connectionId: config.connectionId, expectedRevision: config.previousRevision },
     credentials, protocol: saved, declarer: config.declarer, input: { connectionId: config.connectionId, serviceId: config.serviceId,
       displayName: config.displayName, accountLabel: label, accessRef: secrets.reference("access"),
@@ -2110,33 +2089,17 @@ export function gatewayUrl(tenant: ConnectorRequestTenant, service_id: string, u
   return new URL(`${base}${url.pathname}${url.search}`);
 }
 
-/** The servers the integrations declare run on this machine (stdio, or a local app's loopback address); remote server data comes only from the declaration. */
-export function localMcpServer(serviceId: string): (McpServerConfiguration & { loopback?: boolean }) | undefined {
-  const servers = builtinLocalMcpServers(), declared = Object.hasOwn(servers, serviceId) ? servers[serviceId] : undefined;
-  if (!declared) return undefined;
-  const stdio = declared.stdio;
-  return { endpoint: declared.endpoint, ...(declared.auth ? { auth: declared.auth } : {}), ...(declared.loopback ? { loopback: true } : {}),
-    ...(stdio ? { stdio: true, launch: input => stdioMcpLaunch(stdio, input) } : {}) };
-}
-
-export function declaredMcpMethod(method: PluginAuthMethodDeclaration): method is PluginMcpMethodDeclaration {
-  return method.kind === "mcp" && "endpoint" in method;
-}
-
 /** The one compilation point for a validated, serialized complete-address pattern. */
-export function mcpServerFor(serviceId: string, method?: PluginMcpMethodDeclaration, requested?: string): McpServerConfiguration | undefined {
-  const local = localMcpServer(serviceId);
-  if (local && (!local.loopback || !requested || /^http:/iu.test(requested.trim()))) return local;
+export function mcpServerFor(method?: PluginMcpMethodDeclaration, requested?: string): McpServerConfiguration | undefined {
   if (!method) return undefined;
+  if ("stdio" in method) return { endpoint: method.endpoint, stdio: method.stdio };
+  if (method.loopback && (!requested || /^http:/iu.test(requested.trim()))) return { endpoint: method.loopback, auth: "none", loopback: true };
+  if (!("endpoint" in method)) return undefined;
   return { endpoint: method.endpoint, auth: method.auth, ...(method.registration ? { registration: method.registration } : {}),
     ...(method.token_scheme ? { tokenScheme: method.token_scheme } : {}),
     ...(method.endpoint_pattern ? { endpointPattern: new RegExp(method.endpoint_pattern.source, method.endpoint_pattern.flags) } : {}) };
 }
 
-export function requiresMcpDeclaration(serviceId: string, endpoint: string, transport?: string): boolean {
-  const local = localMcpServer(serviceId);
-  return serviceId !== CUSTOM_MCP_SERVICE && transport !== "stdio" && !local?.stdio && !(local?.loopback && endpoint === local.endpoint);
-}
 const endpointInvalid = (message: string) => connectorErrors["connector.mcp.configuration"](message);
 export function mcpEndpointFor(servers: Readonly<Record<string, McpServerConfiguration>>, serviceId: string, requested?: string, testing = false): string {
   const custom = serviceId === CUSTOM_MCP_SERVICE, server = Object.hasOwn(servers, serviceId) ? servers[serviceId] : undefined;
@@ -2146,7 +2109,7 @@ export function mcpEndpointFor(servers: Readonly<Record<string, McpServerConfigu
   try { endpoint = new URL(requested || server!.endpoint); } catch { throw endpointInvalid("MCP 地址无效"); }
   if (endpoint.username || endpoint.password || endpoint.hash || [...endpoint.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw endpointInvalid("MCP 地址不能包含凭据；请使用受保护的凭据字段");
   if (!custom && (server!.endpointPattern ? !server!.endpointPattern.test(endpoint.href) : endpoint.href !== new URL(server!.endpoint).href)) throw endpointInvalid("MCP 地址必须匹配所选服务的官方地址；租户 ID 和 server name 需替换成实际值");
-  const localAllowed = isLoopbackHttpUrl(endpoint) && (custom || testing || localMcpServer(serviceId)?.loopback === true);
+  const localAllowed = isLoopbackHttpUrl(endpoint) && (custom || testing || server?.loopback === true);
   if (endpoint.protocol !== "https:" && !localAllowed) throw endpointInvalid("远程 MCP 必须使用 HTTPS；HTTP 仅用于明确选择的本机回环服务");
   const host = endpoint.hostname.replace(/^\[|\]$/gu, "");
   if (endpoint.protocol === "https:" && !testing && isIP(host) && !publicAddress(host)) throw endpointInvalid("远程 MCP 地址不能指向本机或内网地址");
@@ -2247,6 +2210,6 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
 export function assertMcpActivationSource(completion: ConnectorActivation, check?: McpSourceCheck): void {
   if (completion.kind !== "mcp") return;
   const config = completion.protocol as McpConfiguration;
-  if (requiresMcpDeclaration(config.serviceId, config.endpoint, config.transport) && !check) throw connectorErrors["connector.mcp.configuration"]("MCP 声明来源未经当前宿主核实，请重新连接");
+  if (config.serviceId !== CUSTOM_MCP_SERVICE && !check) throw connectorErrors["connector.mcp.configuration"]("MCP 声明来源未经当前宿主核实，请重新连接");
   check?.(config, completion.declaration);
 }

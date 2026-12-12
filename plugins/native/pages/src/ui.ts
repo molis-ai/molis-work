@@ -1,3 +1,4 @@
+import { PAGES_PLUGIN_ID } from "./contract.js";
 import { documentExtensions } from "@molis-ai/molis-work-contracts/services/materials";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPagesComments } from "./comment-side-view.js";
@@ -25,7 +26,6 @@ export interface PagesUiModel {
 export const pagesUiDescriptor: UiContributionDeclaration = {
   contribution_id: PAGES_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "pages",
   label: "Pages",
   surfaces: [
     { surface_id: "comments", target_slot_id: "workbench.side", format: "declarative-html" },
@@ -100,7 +100,7 @@ export function renderPagesWorkbench(model: PagesUiModel): string {
     </button>`;
   }).join("");
   return renderPluginStageShell({
-    surface: "pages",
+    surface: PAGES_PLUGIN_ID,
     label: "Pages",
     dataset: "pages",
     body: `

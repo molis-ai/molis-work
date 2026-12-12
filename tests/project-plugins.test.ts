@@ -93,14 +93,14 @@ test("Adding Feed also enables Inbox, Inbox can be added alone, and repeats stay
   }
   assert.deepEqual((await (await add(inboxOnly.project_id, builtinPluginUuid("inbox"))).json()).plugins, ["inbox", "schedule"].map(builtinPluginUuid).sort());
   const feedPage = await (await fetch(`${origin}/projects/${project.project_id}/`)).text();
-  assert.match(feedPage, /data-work-surface-open="inbox"/);
-  assert.doesNotMatch(feedPage, /data-directory-open="inbox"/);
-  assert.doesNotMatch(feedPage, /data-directory-panel="inbox"/);
-  assert.match(feedPage, /data-work-surface="inbox" data-work-surface-label="Inbox"/);
+  assert.match(feedPage, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("inbox")}"`));
+  assert.doesNotMatch(feedPage, new RegExp(`data-directory-open="${builtinPluginUuid("inbox")}"`));
+  assert.doesNotMatch(feedPage, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("inbox")}"`));
+  assert.match(feedPage, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"`));
   assert.doesNotMatch(feedPage, /data-feed-views|data-directory-open="sources"/);
   const inboxOnlyPage = await (await fetch(`${origin}/projects/${inboxOnly.project_id}/`)).text();
-  assert.match(inboxOnlyPage, /data-work-surface-open="inbox"/);
-  assert.doesNotMatch(inboxOnlyPage, /data-work-surface-open="feed"/);
+  assert.match(inboxOnlyPage, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("inbox")}"`));
+  assert.doesNotMatch(inboxOnlyPage, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("feed")}"`));
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
     assert.equal((db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_added'").get(project.project_id) as { n: number }).n, 2);
@@ -157,11 +157,11 @@ test("Removing a project plugin leaves companions, removing a dependency takes d
   const added = await change("POST", project.project_id, builtinPluginUuid("todo"));
   assert.equal(added.status, 200);
   assert.deepEqual(await added.json(), { project_id: project.project_id, plugins: ["schedule", "todo"].map(builtinPluginUuid).sort(), revision: await projectPluginRevisionAt(origin, project.project_id) });
-  assert.match(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-work-surface-open="todo"/);
+  assert.match(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("todo")}"`));
   const removed = await change("DELETE", project.project_id, builtinPluginUuid("todo"));
   assert.deepEqual(await removed.json(), { project_id: project.project_id, plugins: [builtinPluginUuid("schedule")], revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.equal((await change("DELETE", project.project_id, builtinPluginUuid("todo"))).status, 200);
-  assert.doesNotMatch(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-work-surface-open="todo"/);
+  assert.doesNotMatch(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("todo")}"`));
   // RAC-73: Characters is no plugin since CHR-1: Settings › 角色 is the Host's own section, which no project hides.
   const characters = await change("DELETE", project.project_id, "characters");
   assert.equal(characters.status, 400);

@@ -31,7 +31,7 @@ export const GOALS_MOMENTUM_STYLES = `
   .goal-momentum #momentum-arrow path { fill: var(--line-strong); }
   .goal-momentum #momentum-arrow-selected path { fill: var(--blue); }
 
-  .document-pane[aria-busy="true"] > [data-goal-view], .document-pane[aria-busy="true"] > [data-work-surface="goals"] > [data-goal-view] {
+  .document-pane[aria-busy="true"] > [data-goal-view], .document-pane[aria-busy="true"] > [data-goal-surface] > [data-goal-view] {
     --busy-dim: 0; pointer-events: none; animation: mw-busy-dim var(--dur-move) var(--ease-quint) var(--dur-move) both;
   }
   .goal-document-loading {

@@ -105,6 +105,7 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
 ];
 
 export interface RegisteredConnectionService {
+  readonly markUri?: string;
   readonly declaration: PluginConnectionServiceDeclaration;
   /** A plugin id, or `platform`. */
   readonly owner: string;
@@ -177,7 +178,7 @@ export class IntegrationDeclarations {
     }
   }
 
-  declare(manifest: PluginManifest, source?: ConnectorTextSource): void {
+  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>): void {
     if (this.declared.has(manifest.plugin_uuid)) return;
     this.assertFree(manifest);
     const services = manifest.connection_services ?? [];
@@ -189,7 +190,8 @@ export class IntegrationDeclarations {
     const word = connectorWords(textOwner, source?.reader ?? null, current);
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word });
+      const markUri = declaration.mark && icons?.[declaration.mark.svg_path];
+      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri });
     }
     for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });

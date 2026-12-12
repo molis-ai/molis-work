@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openBoardBrowser as openGoalBrowser } from "./board-browser.js";
@@ -9,7 +10,7 @@ import { TRUNCATION_AUDIT, TRUNCATION_STRESS, type TruncationHeld, type Truncati
 // Nothing is cut beyond recovery: a button's own label, an error and a status included. Seeded names are short, so every
 // text whose style may cut it is lengthened in place first.
 
-const PLUGINS = ["todo", "pages", "coding", "ppt", "workflows", "feed", "goals", "issues", "im", "shelf", "lingguang", "form"];
+const PLUGINS = ["todo", "pages", "coding", "ppt", "workflows", "feed", "goals", "issues", "lingguang", "form"];
 const pause = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 const TIP = "(() => { const tip = document.querySelector('body > .craft-tip[data-shown]'); return tip ? tip.textContent : null; })()";
 // A surface is steady once every frame it holds has loaded: a lazy specimen frame scrolled into view during the audit would
@@ -29,8 +30,9 @@ export function testTruncationAudit(width: 1280 | 390) {
     const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
     const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
     const move = (x: number, y: number) => command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sessionId);
-    const surfaces: [string, string][] = [["组件板", "/__ui/catalog?chapter=all"], ["项目页", `/projects/${projectId}/`], ["Home", "/"], ["侧栏 Shelf", `/projects/${projectId}/side/shelf/side`],
-      ...PLUGINS.map((id): [string, string] => [id, `/projects/${projectId}/?openPlugin=${id}`])];
+    const surfaces: [string, string][] = [["组件板", "/__ui/catalog?chapter=all"], ["项目页", `/projects/${projectId}/`], ["Home", "/"], ["侧栏 Shelf", `/projects/${projectId}/side/${SHELF_PLUGIN_ID}/side`],
+      ...PLUGINS.map((name): [string, string] => [name, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(name)}`]),
+      ["im", `/projects/${projectId}/?openPlugin=im`], ["shelf", `/projects/${projectId}/?openPlugin=${SHELF_PLUGIN_ID}`]];
     const found: string[] = [];
     let checked = 0;
     await command("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);

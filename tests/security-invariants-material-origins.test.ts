@@ -35,7 +35,7 @@ function fixture() {
   return { root, directories, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const fileRef = (n: number, revision = sha(`file ${n}`)): MaterialRef => ({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws1", [`${n}.md`]) }, pin: { mode: "current", read_revision: revision } });
-const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : "plugin:goals", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [],
+const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : `plugin:${builtinPluginUuid("goals")}`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [],
   ...(audience === "plugin" ? { calling_plugin_uuid: builtinPluginUuid("goals") } : {}) });
 
 const view = (capability_id: string, provider: ActionView["provider"], options: { kinds?: string[]; available?: boolean; reader?: boolean } = {}): ActionView => ({

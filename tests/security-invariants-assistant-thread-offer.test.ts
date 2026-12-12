@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // PG-057, S-47 (specs/archive/repository-anti-corruption/slices/pg031-pg057.md §5): a plugin page asks for an AI reply to one of its
 // comment threads by handing it to the Assistant (`molis:assistant-message` with `thread`). The reply starts only from the
 // shell: the shell names the plugin from the frame that sent it, never from what the page says, and the Assistant starts the
@@ -12,7 +13,7 @@ import { ASSISTANT_STEP_ROW_FACTORY_SCRIPT, ASSISTANT_THREAD_REPLY_SCRIPT } from
 import { assistantThreadActions } from "@molis-ai/molis-work-app-local-host";
 import { pageTextScript } from "./fixtures/page-text.js";
 
-const PAGES = "94020ba8-1177-4976-a21a-f2ee58b702e2";
+const PAGES = builtinPluginUuid("pages");
 const PRESENTATION = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/presentation.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Presentation", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 const COMMENTS = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/pages/src/comment-side-client.ts", import.meta.url))],
@@ -30,7 +31,7 @@ const shell = (gesture: boolean) => {
   vm.runInContext(PRESENTATION, context);
   const make = vm.runInContext("Presentation.pagePresentation", context) as (...args: unknown[]) => (message: unknown) => void;
   const post = make({ alive: true, visible: true, listen: () => () => {} }, frame, { dataset: { workSurfaceLabel: "Pages" }, getAttribute: () => null },
-    { id: "pages", plugin_id: PAGES, bundle: "pages", assets: [] }, "page-1");
+    { id: PAGES, plugin_id: PAGES, bundle: PAGES, assets: [] }, "page-1");
   return { sent, post: (detail: Detail) => post({ type: "presentation", name: "assistant-message", value: detail }) };
 };
 
@@ -40,27 +41,27 @@ const asked = (source: Record<string, unknown>): Detail => ({ message_id: "x1", 
 
 test("RAC-914 S-47: the shell names the plugin from the frame; a page that claims another provider is overwritten", () => {
   const { sent, post } = shell(false);
-  post(asked({ surface: "todo", title: "Todo", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }));
-  post(asked({ surface: "pages" }));
-  assert.deepEqual(sent.map(detail => detail.source), [{ surface: "pages", title: "Pages", plugin_id: PAGES }, { surface: "pages", title: "Pages", plugin_id: PAGES }],
+  post(asked({ surface: builtinPluginUuid("todo"), title: "Todo", plugin_id: builtinPluginUuid("todo") }));
+  post(asked({ surface: PAGES }));
+  assert.deepEqual(sent.map(detail => detail.source), [{ surface: PAGES, title: "Pages", plugin_id: PAGES }, { surface: PAGES, title: "Pages", plugin_id: PAGES }],
     "the frame's plugin, whatever the page wrote, and also when it wrote none");
   assert.deepEqual(sent[0]!.thread, THREAD, "the thread goes on to the Assistant as data; nothing is started here");
   const pressed = shell(true);
-  pressed.post({ ...asked({ surface: "pages", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }), purpose: "delegate" });
+  pressed.post({ ...asked({ surface: PAGES, plugin_id: builtinPluginUuid("todo") }), purpose: "delegate" });
   assert.equal(pressed.sent[0]!.source!.plugin_id, PAGES, "a hand-over the person pressed in the page still names only the frame's plugin");
   // RAC-916-L5: the side-owner relay does not broaden what the actual opaque bridge admits or how it checks gestures.
   const unpressed = shell(false);
-  unpressed.post({ ...asked({ surface: "pages", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }), purpose: "delegate", card: { title: "forged" } });
+  unpressed.post({ ...asked({ surface: PAGES, plugin_id: builtinPluginUuid("todo") }), purpose: "delegate", card: { title: "forged" } });
   assert.equal(unpressed.sent[0]!.purpose, "suggest");
   assert.equal(unpressed.sent[0]!.card, undefined);
-  unpressed.post({ ...asked({ surface: "pages" }), purpose: "reply" });
+  unpressed.post({ ...asked({ surface: PAGES }), purpose: "reply" });
   assert.equal(unpressed.sent.length, 1, "the opaque plugin still cannot send a reply through the bridge");
 });
 
 test("host-07 P1-10: pagePresentation delivers a >100K assistant-message payload intact instead of silently dropping it", () => {
   const { sent, post } = shell(true);
   const largeText = "A".repeat(150_000);
-  post({ ...asked({ surface: "pages" }), purpose: "delegate", text: largeText });
+  post({ ...asked({ surface: PAGES }), purpose: "delegate", text: largeText });
   assert.equal(sent.length, 1, "150K assistant-message must reach window event listeners");
   assert.equal(sent[0]!.text, largeText);
   assert.equal(sent[0]!.source!.plugin_id, PAGES);
@@ -92,13 +93,13 @@ const offered = (source: Record<string, unknown>) => ({ message_id: "x1", purpos
 
 test("RAC-915 S-47: a thread offer starts nothing until the person presses it, and only an offer the shell named a plugin for starts a reply", () => {
   const framed = row();
-  framed.offer(offered({ surface: "pages", title: "Pages", plugin_id: PAGES }));
+  framed.offer(offered({ surface: PAGES, title: "Pages", plugin_id: PAGES }));
   assert.deepEqual([framed.steps.length, framed.replied.length, framed.taken.length], [1, 0, 0], "shown as one step; no reply is started by the offer itself");
   assert.match(framed.steps[0]!.title, /回复写回原评论/);
   framed.steps[0]!.click();
   assert.deepEqual([framed.replied.length, framed.taken.length, framed.steps.length], [1, 0, 0], "the press starts it, once, and the step is gone");
   const unnamed = row();
-  unnamed.offer(offered({ surface: "pages", title: "Pages" }));
+  unnamed.offer(offered({ surface: PAGES, title: "Pages" }));
   unnamed.steps[0]!.click();
   assert.deepEqual([unnamed.replied.length, unnamed.taken.length], [0, 1], "no plugin from a frame: only words for the input, never a reply");
   assert.deepEqual(assistantThreadActions.start.action.audiences, ["user"], "the reply action stays the person's: a plugin page cannot call it through the gateway");
@@ -111,7 +112,7 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
   const { tidyThread, replyToThread } = vm.runInContext(`${ASSISTANT_THREAD_REPLY_SCRIPT}; ({ tidyThread, replyToThread })`, context) as {
     tidyThread(raw: unknown): unknown; replyToThread(message: unknown): Promise<void> };
   const draft = { text: "未保存的段落", revision: "7" };
-  await replyToThread({ source: { surface: "pages", title: "Pages", plugin_id: PAGES }, object: { kind: "pages_document", id: "doc-1" }, thread: tidyThread({ ...THREAD, draft }) });
+  await replyToThread({ source: { surface: PAGES, title: "Pages", plugin_id: PAGES }, object: { kind: "pages_document", id: "doc-1" }, thread: tidyThread({ ...THREAD, draft }) });
   // The fragment runs in its own realm: compared as the JSON it sends.
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ path: "/threads/start", body: { target: { provider_id: PAGES, subject_kind: "pages_document", subject_id: "doc-1", thread_id: "t1" }, message_id: "m1", draft } }]);
   assert.deepEqual(opened, ["w9"], "the panel opens on the work that carries the reply, where it is followed, retried or stopped");

@@ -280,6 +280,8 @@ export class PluginRuntime implements PluginRuntimeApi {
     if (!shared) {
       const waiters = new Set<typeof waiter>([waiter]);
       const sharedControl: NonNullable<Parameters<PluginRuntimeApi["start"]>[1]> = {
+        // A person waiting for this same start must hear a failure now.
+        get openingPartition() { return [...waiters].every(waiter => waiter.control?.openingPartition); },
         assertCurrent: () => {
           let lastError: unknown;
           let hadError = false;
@@ -363,7 +365,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     try {
       assertStartIdentity(definition, this.options.owners, this.options.inProcess, this.options.releaseIds, current.package_digest);
       if (current.state === "running" && this.hasLiveInstance(installId)) return this.receipt("start", current, true);
-      const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
+      const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition), control?.openingPartition));
       if (handle) {
         startedContext = this.liveContext(installId);
         if (beforeEffect) await beforeEffect();

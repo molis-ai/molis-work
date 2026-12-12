@@ -12,7 +12,6 @@ import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, 
 import {
   TODO_ACTION_PERMISSIONS,
   TODO_CLIENT_FACTORY_SCRIPT,
-  TODO_PROJECT_PLUGIN_ID,
   createTodoPlugin,
   todoManifest,
   todoOrganizeActions,
@@ -27,7 +26,7 @@ import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
   assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid)).map(entry => [entry.surface, entry.label, entry.glyph]),
-    [["goals", "Goals", "target"], ["todo", "待办", "list"], ["inbox", "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
+    [[builtinPluginUuid("goals"), "Goals", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
   assert.ok(pluginMarketCards(builtinMarketDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
@@ -46,10 +45,10 @@ test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime
   assert.doesNotThrow(() => new Function(script));
   assert.doesNotThrow(() => new Function("return " + TODO_CLIENT_FACTORY_SCRIPT));
   // The page's script only knows Todo is there; Todo's own client loads when its surface opens (#150).
-  const registration = deferredSurfaceClients().find(row => row.id === "todo");
-  assert.equal(registration?.plugin_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
-  assert.equal(registration.bundle, "todo");
-  const client = pluginWorkbenchClientAsset("todo");
+  const registration = deferredSurfaceClients().find(row => row.id === todoManifest.plugin_uuid);
+  assert.equal(registration?.plugin_id, todoManifest.plugin_uuid);
+  assert.equal(registration.bundle, todoManifest.plugin_uuid);
+  const client = pluginWorkbenchClientAsset(builtinPluginUuid("todo"));
   assert.ok(client, "Todo's client is served on its own");
   assert.doesNotThrow(() => new Function(client));
   assert.match(client, /data-todo=workbench/);

@@ -51,8 +51,6 @@ interface ShelfRun {
  */
 export class ShelfPart {
   readonly manifest: PluginManifest = SHELF_SURFACE.manifest;
-  /** The key the workbench and the Host name Shelf's surface by. */
-  readonly key = SHELF_SURFACE.project_plugin_id;
   readonly record: PluginInstanceRecord;
   /** The Home this part runs in, for its page and the routes under a project's path. */
   readonly homeDirectory: string;

@@ -7,7 +7,7 @@ import { PAGES_IMPORT_STYLES } from "./import-styles.js";
 export const PAGES_STYLES = PAGES_BASE_STYLES + PAGES_IMPORT_STYLES + PAGES_COMMENT_STYLES;
 export { pagesPrompts } from "./prompts.js";
 export { PAGES_CLIENT_FACTORY_SCRIPT } from "./client.js";
-export { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID, pagesManifest } from "./manifest.js";
+export { PAGES_PLUGIN_ID, pagesManifest } from "./manifest.js";
 export { pagesSkills } from "./skills.js";
 export { ownPagesStores, PagesStore, PAGES_DATABASE } from "./store.js";
 export { createPagesPlugin } from "./plugin.js";

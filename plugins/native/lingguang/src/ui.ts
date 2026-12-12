@@ -1,3 +1,4 @@
+import { LINGGUANG_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -22,7 +23,6 @@ export interface LingguangUiModel {
 export const lingguangUiDescriptor: UiContributionDeclaration = {
   contribution_id: LINGGUANG_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "lingguang",
   label: "灵光",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -50,7 +50,7 @@ export const lingguangUiContribution: UiContribution<LingguangUiModel> = {
 
 export function renderLingguangWorkbench(_model: LingguangUiModel): string {
   return renderPluginStageShell({
-    surface: "lingguang",
+    surface: LINGGUANG_PLUGIN_ID,
     label: uiText.text("lingguang.page.title"),
     dataset: "lingguang",
     body: `

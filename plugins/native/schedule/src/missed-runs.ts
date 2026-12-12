@@ -6,7 +6,7 @@ import {
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_PLUGIN_ID } from "./manifest.js";
+import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { getScheduledOperation, saveScheduledOperation, scheduledOperationForJob } from "./operations.js";
 import { getScheduleReminder, markScheduleReminderSkipped } from "./reminders.js";
 import { getScheduleConversationTask, setScheduleConversationTaskEnabled, type ScheduleTaskDatabase } from "./tasks.js";
@@ -142,7 +142,7 @@ export function decideMissedRun(_db: ScheduleTaskDatabase, _schedule: DecisionSc
 /** What comes next (the jobs that are on, in the window) in this project; missed runs are never queued for catch-up (§5.3). */
 export function scheduleRunsOverview(db: ScheduleTaskDatabase, jobs: readonly ScheduleJobRecord[], projectId: string, window: RunsWindow): RunsOverview {
   assertRunsWindow(window);
-  const open = (id: string) => ({ surface: SCHEDULE_PROJECT_PLUGIN_ID, id });
+  const open = (id: string) => ({ surface: SCHEDULE_PLUGIN_ID, id });
   const upcoming: ScheduledRun[] = [];
   for (const job of [...jobs].sort((a, b) => Date.parse(a.next_due_at) - Date.parse(b.next_due_at))) {
     const kind = KIND_BY_CAPABILITY[job.capability_id];
@@ -156,7 +156,7 @@ export function scheduleRunsOverview(db: ScheduleTaskDatabase, jobs: readonly Sc
   // direct calls that install no text context.
   let title = "定时任务";
   try { const word = uiText.text("schedule.runs.source-title"); if (word !== "schedule.runs.source-title") title = word; } catch { /* direct call has no text context */ }
-  return { source: { surface: SCHEDULE_PROJECT_PLUGIN_ID, title }, upcoming, missed: [], expired: 0 };
+  return { source: { surface: SCHEDULE_PLUGIN_ID, title }, upcoming, missed: [], expired: 0 };
 }
 
 export function createScheduleRunsHandlers(projectId: string, ports: {
@@ -191,7 +191,7 @@ interface StoredScheduledRunRow {
 
 function scheduleRunRows(db: ScheduleTaskDatabase, jobs: readonly ScheduleJobRecord[], now: number): Map<string, OverviewScheduledRunRow> {
   const at = new Date(now).toISOString();
-  const open = (ref: string) => OPEN_PART.test(ref) ? { open: { surface: SCHEDULE_PROJECT_PLUGIN_ID, id: ref } } : {};
+  const open = (ref: string) => OPEN_PART.test(ref) ? { open: { surface: SCHEDULE_PLUGIN_ID, id: ref } } : {};
   const desired = new Map<string, OverviewScheduledRunRow>();
   for (const job of [...jobs].sort((a, b) => Date.parse(a.next_due_at) - Date.parse(b.next_due_at))) {
     const kind = KIND_BY_CAPABILITY[job.capability_id];

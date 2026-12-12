@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PAGES_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { pagesHost } from "./fixtures/pages-host.js";
@@ -83,7 +83,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
   const created: Array<Record<string, unknown>> = [];
   let editorBody: unknown = DOC.body, editorChanged = () => {};
   const surface = new FakeElement();
-  surface.setAttribute("data-work-surface", "pages");
+  surface.setAttribute("data-work-surface", PAGES_PLUGIN_ID);
   surface.setAttribute("data-pages", "workbench");
   const parts = new Map<string, unknown>();
   surface.querySelector = (selector: string) => {
@@ -115,7 +115,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") return json({ items: [DOC], next_cursor: null });
     if (path.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + DOC.id) return json({ document: DOC });
-    if (path === "/api/contextual/surfaces") return json({ surfaces: { pages: { kind: "pages_document", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } } });
+    if (path === "/api/contextual/surfaces") return json({ surfaces: { [PAGES_PLUGIN_ID]: { kind: "pages_document", plugin_id: PAGES_PLUGIN_ID } } });
     if (path === "/api/board") return json({ goals: [] });
     if (path in routes) return json(routes[path]);
     return json({});
@@ -194,7 +194,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
 }
 
 const ownNaming = { kind: "pages_document", id: DOC.id, version: DOC.version, title: DOC.title };
-const unsavedMetadata = { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: ownNaming, unsaved: true };
+const unsavedMetadata = { plugin_id: PAGES_PLUGIN_ID, surface_title: "Pages", object: ownNaming, unsaved: true };
 
 test("Pages publishes the full unsaved draft even when escaped context exceeds the old bounds", async t => {
   const page = await workbench(t);
@@ -272,10 +272,10 @@ test("shown again after the workbench hid it (its tab, after the Pages list): Pa
 // selection has been steady; it holds no timer and shows nothing once nothing is in hand.
 test("W2-00: the bus takes the focus, asks the Host and has the toolbar show the plan", async (t) => {
   const plan = { context_id: "ctx-1", basis: "rules", primary: ["k1"], emphasis: null, more: [], assistant: null,
-    candidates: [{ key: "k1", title: "解释", hint: "h", provider_title: "Pages", available: true, source: { provider_id: "pages" }, action: { capability_id: "pages.ai" } }] };
+    candidates: [{ key: "k1", title: "解释", hint: "h", provider_title: "Pages", available: true, source: { provider_id: PAGES_PLUGIN_ID }, action: { capability_id: "pages.ai" } }] };
   const answer = { plan, judgment: null, receipt: { context_id: "ctx-1", state_digest: null, candidate_count: 1, screened: [] } };
   const page = await workbench(t, { "/api/contextual/candidates": answer, "/api/contextual/judge": answer, "/api/contextual/cancel": {} });
-  const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
+  const focus = { context_id: "ctx-1", plugin_id: PAGES_PLUGIN_ID, activity: "selecting", granularity: "range",
     object: { kind: "pages_document", id: DOC.id, title: DOC.title }, targets: [{ kind: "text_range", role: "paragraph", text: "一段文字" }] };
   assert.equal(page.toolbar().hidden, true, "nothing in hand, nothing shown");
   try {

@@ -5,9 +5,9 @@ import { escapeHtml } from "./html.js";
  *
  * Security invariants:
  * - C-03: `svg_path` MUST be a normalized relative POSIX path inside the package root ending with `.svg` (no `..`, no absolute paths, no symlinks/dotfiles/backslashes/schemes).
- * - C-05: Only pure geometric SVG elements and strictly validated presentation/geometry attributes are reconstructed into a fresh canonical `<svg xmlns="http://www.w3.org/2000/svg">` tree.
+ * - C-05: Rebuild only geometry and gradients. Paint and gradient inheritance may reference only gradients in this image.
  *   Unconditionally strips `<script>`, `on*` event attributes, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`, `<use>`, `<style>`, `<animate*>`, `<set>`, `<handler>`, `<a>`, `<image>`,
- *   `href`/`xlink:href`, `javascript:`/`vbscript:`/`data:` URLs, `@import`/`url()`/`expression()`, XML DOCTYPE/ENTITY/CDATA/processing instructions, and all raw text nodes.
+ *   external or missing references, `xlink:href`, `javascript:`/`vbscript:`/`data:` URLs, `@import`/`expression()`, XML DOCTYPE/ENTITY/CDATA/processing instructions, and all raw text nodes.
  * - Rendering MUST occur ONLY via `<img src="data:image/svg+xml;charset=utf-8,...">` (never inline untrusted SVG DOM).
  */
 
@@ -23,7 +23,8 @@ const SAFE_SVG_PATH_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 const SAFE_GEOMETRIC_SHAPES = new Set([
   "path", "circle", "ellipse", "rect", "line", "polyline", "polygon",
 ]);
-const SAFE_SVG_ELEMENTS = new Set(["svg", "g", ...SAFE_GEOMETRIC_SHAPES]);
+const GRADIENTS = new Set(["lineargradient", "radialgradient"]);
+const GRADIENT_ATTRS = ["id", "href", "gradientunits", "gradienttransform", "spreadmethod"];
 const RAW_TEXT_DROP_ELEMENTS = new Set(["script", "style", "textarea", "title", "xmp"]);
 
 const COMMON_PRESENTATION_ATTRS = new Set([
@@ -35,6 +36,10 @@ const COMMON_PRESENTATION_ATTRS = new Set([
 const ELEMENT_ALLOWED_ATTRS: Readonly<Record<string, ReadonlySet<string>>> = {
   svg: new Set(["viewbox", "width", "height", "preserveaspectratio", ...COMMON_PRESENTATION_ATTRS]),
   g: new Set(["transform", ...COMMON_PRESENTATION_ATTRS]),
+  defs: new Set<string>(),
+  lineargradient: new Set([...GRADIENT_ATTRS, "x1", "y1", "x2", "y2"]),
+  radialgradient: new Set([...GRADIENT_ATTRS, "cx", "cy", "r", "fx", "fy", "fr"]),
+  stop: new Set(["offset", "stop-color", "stop-opacity"]),
   path: new Set(["d", "transform", ...COMMON_PRESENTATION_ATTRS]),
   circle: new Set(["cx", "cy", "r", "transform", ...COMMON_PRESENTATION_ATTRS]),
   ellipse: new Set(["cx", "cy", "rx", "ry", "transform", ...COMMON_PRESENTATION_ATTRS]),
@@ -44,7 +49,12 @@ const ELEMENT_ALLOWED_ATTRS: Readonly<Record<string, ReadonlySet<string>>> = {
   polygon: new Set(["points", "transform", ...COMMON_PRESENTATION_ATTRS]),
 };
 
-const CANONICAL_ATTR_NAMES: Readonly<Record<string, string>> = {
+const CANONICAL_NAMES: Readonly<Record<string, string>> = {
+  lineargradient: "linearGradient",
+  radialgradient: "radialGradient",
+  gradientunits: "gradientUnits",
+  gradienttransform: "gradientTransform",
+  spreadmethod: "spreadMethod",
   viewbox: "viewBox",
   preserveaspectratio: "preserveAspectRatio",
 };
@@ -65,6 +75,8 @@ const POINTS_PATTERN = /^[0-9eE.,+\-\s]+$/u;
 const DASHARRAY_PATTERN = /^(?:none|[0-9.,\s]+)$/iu;
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu;
 const RGB_COLOR_PATTERN = /^rgba?\(\s*(?:\d{1,3}%?\s*,\s*){2}\d{1,3}%?(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/iu;
+const STOP_RGB_PERCENT = /^rgb\(\s*(?:\d{1,3}(?:\.\d+)?%\s*,\s*){2}\d{1,3}(?:\.\d+)?%\s*\)$/iu;
+const GRADIENT_ID = /^[A-Za-z_][A-Za-z0-9_.-]*$/u;
 const PRESERVE_ASPECT_RATIO_PATTERN = /^(?:none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max)(?:\s+(?:meet|slice))?)$/u;
 const TRANSFORM_FN_PATTERN = /\b(translate|scale|rotate|skewX|skewY|matrix)\(\s*([-+0-9eE.,\s]+)\s*\)/gu;
 
@@ -144,17 +156,35 @@ function isSafeTransform(value: string): boolean {
   return matched && trimmed.slice(lastIndex).replace(/[\s,]/gu, "").length === 0;
 }
 
-function sanitizeSvgAttrValue(attrLower: string, rawValue: string): string | null {
+function sanitizeSvgAttrValue(tag: string, attrLower: string, rawValue: string): string | null {
   if (rawValue.length > MAX_SVG_ATTR_LENGTH) return null;
   const decoded = decodeXmlEntities(rawValue);
   if (decoded === null) return null;
   const trimmed = decoded.trim();
   if (!trimmed) return null;
+  // The only URL syntax we retain. Resolve forward references after the entire image has been filtered.
+  if ((attrLower === "fill" || attrLower === "stroke") && trimmed.startsWith("url(#") && trimmed.endsWith(")") && GRADIENT_ID.test(trimmed.slice(5, -1))) return trimmed;
   // Strip whitespace/control chars before checking protocol/function smuggling (e.g. `java\tscript:`).
   const compact = trimmed.replace(/\s+/gu, "");
   if (FORBIDDEN_VALUE_PATTERN.test(trimmed) || FORBIDDEN_VALUE_PATTERN.test(compact)) return null;
 
   switch (attrLower) {
+    case "id":
+      return GRADIENT_ID.test(trimmed) ? trimmed : null;
+    case "href":
+      return trimmed.startsWith("#") && GRADIENT_ID.test(trimmed.slice(1)) ? trimmed : null;
+    case "gradientunits":
+      return trimmed === "userSpaceOnUse" || trimmed === "objectBoundingBox" ? trimmed : null;
+    case "spreadmethod":
+      return trimmed === "pad" || trimmed === "reflect" || trimmed === "repeat" ? trimmed : null;
+    case "stop-color":
+      return isSafeColor(trimmed) || STOP_RGB_PERCENT.test(trimmed) ? trimmed : null;
+    case "offset":
+    case "stop-opacity": {
+      const percent = trimmed.endsWith("%");
+      const number = percent ? trimmed.slice(0, -1) : trimmed;
+      return NUMBER_PATTERN.test(number) && Number(number) >= 0 && Number(number) <= (percent ? 100 : 1) ? trimmed : null;
+    }
     case "viewbox": {
       const m = VIEWBOX_PATTERN.exec(trimmed);
       if (!m) return null;
@@ -174,12 +204,15 @@ function sanitizeSvgAttrValue(attrLower: string, rawValue: string): string | nul
     case "cx":
     case "cy":
     case "r":
+    case "fx":
+    case "fy":
+    case "fr":
     case "rx":
     case "ry":
     case "stroke-width":
     case "stroke-miterlimit":
     case "stroke-dashoffset":
-      return NUMBER_PATTERN.test(trimmed) ? trimmed : null;
+      return NUMBER_PATTERN.test(trimmed) || (GRADIENTS.has(tag) && trimmed.endsWith("%") && NUMBER_PATTERN.test(trimmed.slice(0, -1))) ? trimmed : null;
     case "opacity":
     case "fill-opacity":
     case "stroke-opacity": {
@@ -205,6 +238,7 @@ function sanitizeSvgAttrValue(attrLower: string, rawValue: string): string | nul
       return POINTS_PATTERN.test(trimmed) ? trimmed : null;
     case "preserveaspectratio":
       return PRESERVE_ASPECT_RATIO_PATTERN.test(trimmed) ? trimmed : null;
+    case "gradienttransform":
     case "transform":
       return isSafeTransform(trimmed) ? trimmed : null;
     default:
@@ -218,15 +252,18 @@ interface SafeSvgNode {
   readonly children: SafeSvgNode[];
 }
 
-function serializeNode(node: SafeSvgNode, isRoot: boolean): string {
+function serializeNode(node: SafeSvgNode, gradientIds: ReadonlySet<string>): string {
   const parts: string[] = [];
-  if (isRoot) parts.push('xmlns="http://www.w3.org/2000/svg"');
+  if (node.tag === "svg") parts.push('xmlns="http://www.w3.org/2000/svg"');
   for (const [name, value] of node.attrs) {
+    if (name === "href" && !gradientIds.has(value.slice(1))) continue;
+    if (value.startsWith("url(#") && !gradientIds.has(value.slice(5, -1))) continue;
     parts.push(`${name}="${escapeHtml(value)}"`);
   }
   const attrText = parts.length ? " " + parts.join(" ") : "";
-  if (node.children.length === 0) return `<${node.tag}${attrText}/>`;
-  return `<${node.tag}${attrText}>${node.children.map(child => serializeNode(child, false)).join("")}</${node.tag}>`;
+  const tag = CANONICAL_NAMES[node.tag] ?? node.tag;
+  if (node.children.length === 0) return `<${tag}${attrText}/>`;
+  return `<${tag}${attrText}>${node.children.map(child => serializeNode(child, gradientIds)).join("")}</${tag}>`;
 }
 
 function hasGeometricShape(node: SafeSvgNode): boolean {
@@ -234,8 +271,15 @@ function hasGeometricShape(node: SafeSvgNode): boolean {
   return node.children.some(hasGeometricShape);
 }
 
+/** Only gradients belong in defs. Geometry hidden in a definition cannot make an empty icon valid. */
+function allowedChild(parent: string | undefined, tag: string): boolean {
+  if (parent === "defs") return GRADIENTS.has(tag);
+  if (parent && GRADIENTS.has(parent)) return tag === "stop";
+  return parent !== "stop" && tag !== "stop" && tag !== "svg";
+}
+
 /**
- * Strictly sanitizes untrusted SVG markup into a clean, geometric-only `<svg xmlns="http://www.w3.org/2000/svg">` string (`C-05`).
+ * Rebuilds an untrusted packaged SVG as geometry with solid or local gradient paint (`C-05`).
  * Returns `null` if the input is malformed, exceeds safety limits, uses XML DOCTYPE/ENTITY/CDATA/PI smuggling, or contains no safe geometric SVG content.
  */
 export function sanitizeSvgIcon(rawSvg: string): string | null {
@@ -260,6 +304,7 @@ export function sanitizeSvgIcon(rawSvg: string): string | null {
   const len = source.length;
   let root: SafeSvgNode | null = null;
   let elementCount = 0;
+  const gradientIds = new Set<string>();
   const openStack: Array<{ readonly tag: string; readonly node: SafeSvgNode | null }> = [];
   let dropDepth = 0;
 
@@ -305,6 +350,8 @@ export function sanitizeSvgIcon(rawSvg: string): string | null {
     const rawTagName = source.slice(nameStart, index);
     if (!rawTagName || !/^[A-Za-z][A-Za-z0-9:_-]*$/u.test(rawTagName)) return null;
     const tagLower = rawTagName.toLowerCase();
+    const parent = openStack[openStack.length - 1]?.node;
+    const allowed = dropDepth === 0 && Object.hasOwn(ELEMENT_ALLOWED_ATTRS, tagLower) ? ELEMENT_ALLOWED_ATTRS[tagLower] : undefined;
 
     // Parse attributes strictly
     const attrs: Array<readonly [string, string]> = [];
@@ -347,18 +394,17 @@ export function sanitizeSvgIcon(rawSvg: string): string | null {
         }
       }
       const attrLower = rawAttr.toLowerCase();
-      // Drop all event handlers (`on*`), `href`, `xlink:*`, `xmlns*`, `style`, `id`, `class`, and anything not allowlisted.
-      const allowedSet = dropDepth === 0 ? ELEMENT_ALLOWED_ATTRS[tagLower] : undefined;
+      // Only gradients admit id and href. Namespaced attributes, styles and events are never copied.
       if (
-        allowedSet?.has(attrLower)
+        allowed?.has(attrLower)
         && !attrLower.startsWith("on")
         && !attrLower.includes(":")
         && !seenAttrs.has(attrLower)
       ) {
-        const cleanVal = sanitizeSvgAttrValue(attrLower, rawValue);
+        const cleanVal = sanitizeSvgAttrValue(tagLower, attrLower, rawValue);
         if (cleanVal !== null) {
           seenAttrs.add(attrLower);
-          attrs.push([CANONICAL_ATTR_NAMES[attrLower] ?? attrLower, cleanVal]);
+          attrs.push([CANONICAL_NAMES[attrLower] ?? attrLower, cleanVal]);
         }
       }
     }
@@ -377,11 +423,8 @@ export function sanitizeSvgIcon(rawSvg: string): string | null {
     elementCount += 1;
     if (elementCount > MAX_SVG_ELEMENTS) return null;
 
-    const isSafeElement = dropDepth === 0 && SAFE_SVG_ELEMENTS.has(tagLower) && (root !== null || tagLower === "svg");
-    // Disallow nested `<svg>` inside `<svg>` to prevent viewBox/coordinate/script-isolation quirks.
-    const allowHere = isSafeElement && !(root !== null && tagLower === "svg");
-
-    if (!allowHere) {
+    const allowHere = root === null ? tagLower === "svg" : allowedChild(parent?.tag, tagLower);
+    if (!allowed || !allowHere) {
       if (!selfClosing) {
         if (openStack.length >= MAX_SVG_DEPTH * 2) return null;
         openStack.push({ tag: tagLower, node: null });
@@ -391,10 +434,14 @@ export function sanitizeSvgIcon(rawSvg: string): string | null {
     }
 
     const node: SafeSvgNode = { tag: tagLower, attrs, children: [] };
+    if (GRADIENTS.has(tagLower)) {
+      const id = attrs.find(([key]) => key === "id")?.[1];
+      if (id && gradientIds.has(id)) return null;
+      if (id) gradientIds.add(id);
+    }
     if (root === null) {
       root = node;
     } else {
-      const parent = openStack[openStack.length - 1]?.node;
       if (!parent) return null;
       parent.children.push(node);
     }
@@ -406,7 +453,7 @@ export function sanitizeSvgIcon(rawSvg: string): string | null {
   }
 
   if (!root || openStack.length !== 0 || !hasGeometricShape(root)) return null;
-  return serializeNode(root, true);
+  return serializeNode(root, gradientIds);
 }
 
 /**

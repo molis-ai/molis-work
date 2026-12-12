@@ -19,13 +19,10 @@ import { hostLog } from './host-log.js';
 import { existingPartitionPluginHost, installationChanged, installationMarked } from './partition-plugin-host.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
-export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
+export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'installRecords' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
 /** `release` is one read from a package (`packaged`); the Runtime's row says what is installed. */
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
 import type { RecoveryErrors } from './installed-recovery-errors.js';
-
-/** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
-export const onlyOne = <Item>(items: readonly Item[]): Item | undefined => items.length === 1 ? items[0] : undefined;
 
 export interface InstalledLifecycleContext {
   platform: InstalledPluginPlatform;
@@ -211,8 +208,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const definition = c.definition(release);
     const declared = definition.manifest.permissions.map(item => item.permission);
     const entry = { definition, grants: [...new Set(declared)] };
-    const found = platform.runtime.list().find(item => item.plugin_id === pluginId);
-    const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
+    const found = platform.installRecords.get(pluginId);
+    const earlier = found?.plugin_id === pluginId && found.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
     const assertCurrent = () => {
       if (c.closed() || grants.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
       grants.assertCurrent?.();
@@ -350,7 +347,8 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   const c = found ? await onPlatformOf(given, pluginId, found.install_id, given.installedManifest?.(found)) : given;
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
-  const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
+  const removed = !live && target ? c.platform.installRecords.get(target.install_id) : null;
+  const record = live ?? (removed?.plugin_id === pluginId && removed.state === 'uninstalled' ? removed : undefined);
   if (!record || !hasStoredPackage(record)) throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
   if (target && !sameInstalledRelease(target, record)) {

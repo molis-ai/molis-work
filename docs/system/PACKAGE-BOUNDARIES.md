@@ -193,6 +193,7 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - Module 入口不新增 `…Repository`/`…Store` 导出（§3）。
 - 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
 - `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
+- 插件包用 `manifest.plugin_uuid` 声明身份。宿主与工作台从声明读取页面和资源的键，不从包名、贡献名或源码目录推算。
 - 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
 - 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。其中导入方向按[决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)又回到 `pnpm boundary:check`（`scripts/check-package-boundaries.mjs` 的 `checkKernelContextualBoundary`，测试 `tests/kernel-contextual-boundary.test.mjs`）。
 

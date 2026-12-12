@@ -565,15 +565,15 @@ function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: ReturnType<
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },
     definitions: ARTIFACT_ACTIONS,
-    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (pluginId, ids) => new Map(ids.map(id => [id, { title: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? `Goal ${id}` : `Other ${id}`, open: { surface: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? "goals" : "other", id } }] as const)), importSources: () => ({}),
+    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (pluginId, ids) => new Map(ids.map(id => [id, { title: pluginId === goalsManifest.plugin_uuid ? `Goal ${id}` : `Other ${id}`, open: { surface: pluginId, id } }] as const)), importSources: () => ({}),
       importDocument: async () => { throw new Error("n/a"); }, openProjectReference: async () => { throw new Error("n/a"); } }),
   });
   return { artifacts, edge, version_uuid, links: () => actions.invoke(person, artifactsActions.links, { reference: { version_uuid } }) };
 }
 
 m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed strictly by (plugin_uuid, kind): undeclared writers never count, and two declaring plugins never cross-contaminate", async t => {
-  const goalsId = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
-  const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: "other", actions: [],
+  const goalsId = goalsManifest.plugin_uuid;
+  const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: OTHER, actions: [],
     artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "output" as const }] } };
   const r = rig(t, m_artifact_link_writers_artifactLinkKinds([...artifactProducerSources(), otherSource]));
   r.edge("io.example", "X1");
@@ -583,14 +583,14 @@ m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed 
   const result = await r.links() as { plugins: Array<{ plugin_id: string; plugin_title: string; objects: unknown[] }>; other: number };
   m_artifact_link_writers_assert.equal(result.other, 1);
   m_artifact_link_writers_assert.deepEqual(result.plugins.sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), [
-    { plugin_id: goalsId, plugin_title: "Goals", objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: "goals", id: "G1" } }] },
-    { plugin_id: OTHER, plugin_title: "Other Goals", objects: [{ id: "O1", title: "Other O1", role: "output", proposal: false, open: { surface: "other", id: "O1" } }] },
+    { plugin_id: goalsId, plugin_title: "Goals", objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: goalsId, id: "G1" } }] },
+    { plugin_id: OTHER, plugin_title: "Other Goals", objects: [{ id: "O1", title: "Other O1", role: "output", proposal: false, open: { surface: OTHER, id: "O1" } }] },
   ].sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), "each declaring plugin gets strictly its own edge with its own role and surface");
 });
 
 m_artifact_link_writers_test("RAC-421 S-82 with the owner out of effect its kinds are gone, and the versions it linked stay readable", async t => {
   const r = rig(t, new Map());
-  r.edge("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "G1");
+  r.edge(goalsManifest.plugin_uuid, "G1");
   m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "no kind, so no Goal link and no failure");
   m_artifact_link_writers_assert.equal(r.artifacts.query.getArtifactVersion(projectId, { version_uuid: r.version_uuid })?.artifact_id, "a", "the linked version is still there to read");
 });

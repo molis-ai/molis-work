@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { jellyAddDays, jellyOccurrences } from "./calendar.js";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewEventRow, type PluginDueClient, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { instantIn, localDate, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
-import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellySeries } from "./contract.js";
+import { JELLY_PLUGIN_ID, type JellyItem, type JellySeries } from "./contract.js";
 
 export const JELLY_OVERVIEW = { kinds: ["event"], rolling_window: true, event_window_days: 90, refresh: { revalidate_on_visible: true } } as const;
 
@@ -89,5 +89,5 @@ export function jellyDue(db: OverviewRowsWriter, key: string, dueAt: string): Pl
   const id = key.slice(6);
   const row = db.get(`SELECT title, remind_at FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [id]) as { title: string; remind_at: string | null } | undefined;
   if (typeof row?.title !== "string" || Date.parse(String(row.remind_at)) !== Date.parse(dueAt)) return { reminder: null };
-  return { reminder: { title: row.title, ...(id.startsWith("@") ? {} : { open: { surface: JELLY_PROJECT_PLUGIN_ID, id } }) } };
+  return { reminder: { title: row.title, ...(id.startsWith("@") ? {} : { open: { surface: JELLY_PLUGIN_ID, id } }) } };
 }

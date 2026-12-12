@@ -671,7 +671,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     await host.sceneClient(reference).bind(caller, {
       binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
       project_id: project.project_id, enabled: true, function: { capability_id: definition.capability_id },
-      title: "Inbox 下一步", href: `/projects/${project.project_id}/?openPlugin=inbox`,
+      title: "Inbox 下一步", href: `/projects/${project.project_id}/?openPlugin=${INBOX_PLUGIN_ID}`,
     });
 
     // Read initial stage data from the real Inbox action and render the real server markup.

@@ -490,7 +490,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-details-aside { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; border-left: 1px solid var(--line); background: color-mix(in srgb, var(--rail) 30%, var(--paper)); }
   body.immersive-workbench .goal-details-aside > .document-pane { display: flex; flex: 1; padding: 0; margin: 0; border: 0; min-width: 0; min-height: 0; width: auto; overflow: hidden; position: static; background: transparent; }
   body.immersive-workbench .goal-details-aside > .document-pane[hidden] { display: none !important; }
-  .goal-canvas-shell [data-work-surface="goals"] { display: flex; width: 100%; min-width: 0; min-height: 0; padding: 0; }
+  .goal-canvas-shell [data-goal-surface] { display: flex; width: 100%; min-width: 0; min-height: 0; padding: 0; }
   .goal-canvas-shell .goal-event-document { display: flex; flex-direction: column; flex: 1; width: 100%; min-width: 0; min-height: 0; position: relative; container-type: normal; margin: 0; padding: 0; background: transparent; }
   .goal-workspace-hero { min-width: 0; min-height: 0; padding: 16px; flex: none; }
   .goal-info-popover { background: transparent; border-radius: 0; box-shadow: none; }
@@ -633,7 +633,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-node-workspace[data-goal-node-workspace] .goal-node-heading h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .goal-node-workspace[data-goal-node-workspace] .goal-details-aside { grid-column: 1; grid-row: 1; position: relative; inset: auto; width: auto; min-width: 0; max-width: none; border-left: 0; background: var(--paper); overflow: auto; overscroll-behavior: contain; }
   body.immersive-workbench .goal-node-workspace[data-goal-node-workspace] .goal-details-aside > .document-pane { display: block; overflow: visible; }
-  .goal-node-workspace[data-goal-node-workspace] [data-work-surface="goals"] { display: block; }
+  .goal-node-workspace[data-goal-node-workspace] [data-goal-surface] { display: block; }
   .goal-node-workspace[data-goal-node-workspace] .goal-event-document { display: block; height: auto; max-height: none; overflow: visible; max-width: 880px; margin: 0 auto; padding: 48px 48px 64px; }
   /* The document scrolls as one page: the wrapper and the document take their content height. A form still fills the
      frame when open. */

@@ -284,9 +284,9 @@ export class MolisWorkLocalHost {
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
       pluginPermits: actionPermission(() => this.permissions?.service),
       inputAuthority: artifactDocumentAuthority(projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId)),
-      actionProvidersChanged: (provider, scenes) => {
+      actionProvidersChanged: (provider, scenes, offersChanged) => {
         this.search?.providerChanged(provider);
-        if (!options.homeDirectory) return;
+        if (!options.homeDirectory || (!scenes?.length && !offersChanged)) return;
         // A scene's own rule is written when the scene is registered, so an installed plugin's rule is there the same way a shipped one is.
         // A rule whose targets are other plugins' offers takes them from what is registered now, and gains the ones registered later (BL-531).
         const offers = registeredSubjectOffers(this.host.capabilities.descriptors(), options.homeDirectory);

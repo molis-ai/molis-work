@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -499,7 +500,8 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
     const parentScope = makeScope(true);
     const childScope = makeScope(true);
     const root = { isConnected: true, ownerDocument: fakeDocument } as unknown as HTMLElement;
-    const pack = { id: "pages", plugin_id: "pages", bundle: "pages", assets: [] } satisfies FramePack;
+    const PAGES_PLUGIN_ID = builtinPluginUuid("pages");
+    const pack = { id: PAGES_PLUGIN_ID, plugin_id: PAGES_PLUGIN_ID, bundle: PAGES_PLUGIN_ID, assets: [] } satisfies FramePack;
 
     const receiveUp = pageOpenRecords(parentPort, parentScope, root, pack, () => true, Promise.resolve());
     const childRecords = childOpenRecords(childPort, childScope, async () => false, root);
@@ -516,7 +518,7 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
     const foundResult = await new Promise<boolean>((resolve) => {
       const askEvent = new CustomEvent("molis-work:locate-text", {
         cancelable: true,
-        detail: { surface: "pages", text: "launch checklist", reply: resolve },
+        detail: { surface: builtinPluginUuid("pages"), text: "launch checklist", reply: resolve },
       });
       const notClaimed = fakeDocument.dispatchEvent(askEvent);
       assert.equal(notClaimed, false, "visible matching frame must claim molis-work:locate-text");
@@ -531,7 +533,7 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
     const missingResult = await new Promise<boolean>((resolve) => {
       const askEvent = new CustomEvent("molis-work:locate-text", {
         cancelable: true,
-        detail: { surface: "pages", text: "nonexistent phrase", reply: resolve },
+        detail: { surface: builtinPluginUuid("pages"), text: "nonexistent phrase", reply: resolve },
       });
       fakeDocument.dispatchEvent(askEvent);
     });
@@ -540,7 +542,7 @@ test("BLIND-21 locate-text roundtrips over MessagePort and highlights/scrolls ma
     // Different surface is NOT claimed by this frame.
     const wrongSurface = new CustomEvent("molis-work:locate-text", {
       cancelable: true,
-      detail: { surface: "todo", text: "launch checklist", reply: () => {} },
+      detail: { surface: builtinPluginUuid("todo"), text: "launch checklist", reply: () => {} },
     });
     assert.equal(fakeDocument.dispatchEvent(wrongSurface), true, "other surfaces must not be claimed");
 

@@ -461,7 +461,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const contribution = runtime.contribution(installId)!;
     assert.ok(contribution.sources?.["local-results"]);
     const binding = { source_id: "sample", connection_id: null, credential_ref: null, has_account: false, config: {} };
-    const first = await contribution.sources["local-results"](binding).connector_driver.poll({ cursor: null }, connectorControl());
+    const bound = await contribution.sources["local-results"](binding);
+    const first = await bound.connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);
     const line = installId + ":sample-result";
@@ -502,7 +503,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     await runtime.recover(installId);
     assert.match(render(), /Saved results: 1/);
     const recovered = runtime.contribution(installId)!; assert.ok(recovered.sources?.["local-results"]);
-    assert.equal((await recovered.sources["local-results"](binding).connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
+    const rebound = await recovered.sources["local-results"](binding);
+    assert.equal((await rebound.connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
     assert.match(render(), /Saved results: 2/);
     assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 2);
     const third = await actions.client.invoke(caller, publishResult, {});

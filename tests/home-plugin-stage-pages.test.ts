@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -24,19 +25,19 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   const installation = { scope: "project", install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } as const;
   // The stage's words come from the Host's text context, as a page the Host serves has it.
   installHostUiText();
-  const stage = installedStageSection({ pluginId, surface: "app-b1", label: "Notes & <Tasks>", prefix: "/projects/p", installation });
-  assert.match(stage, /data-work-surface="app-b1" data-work-surface-label="Notes &amp; &lt;Tasks&gt;"/u);
+  const stage = installedStageSection({ pluginId, label: "Notes & <Tasks>", prefix: "/projects/p", installation });
+  assert.match(stage, new RegExp(`data-work-surface="${pluginId}" data-work-surface-label="Notes &amp; &lt;Tasks&gt;"`, "u"));
   assert.ok(stage.includes(`data-installed-plugin="${pluginId}" data-plugin-page-source="/projects/p/plugins/${pluginId}?frame=workbench&amp;installation=${encodeURIComponent(JSON.stringify(installation))}" data-deferred-surface hidden`));
   assert.doesNotMatch(stage, /<iframe\b/u, "the package is loaded when its surface opens");
   assert.deepEqual(pluginDocuments(stage), [
-    '<link rel="stylesheet" href="/assets/molis-work-plugins/installed-plugin.css"><main class="installed-plugin-page" data-installed-plugin="' + pluginId + '"></main>',
+    '<link rel="stylesheet" href="/assets/molis-work-plugins/' + pluginId + '.css"><main class="installed-plugin-page" data-installed-plugin="' + pluginId + '"></main>',
   ]);
   const content = "<p>Declared project page</p>";
-  const page = installedStageSection({ pluginId, surface: "app-b1", label: "Notes", prefix: "/projects/p", installation, html: content });
+  const page = installedStageSection({ pluginId, label: "Notes", prefix: "/projects/p", installation, html: content });
   assert.ok(!page.includes(content));
   assert.ok(pluginDocuments(page)[0]?.includes('data-installed-plugin="' + pluginId + '">' + content + '</main>'));
   // Two packages installed in the Home and a third supplied by the project.
-  const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ id, plugin_id: id, name, chosen: false, ...marks,
+  const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, chosen: false, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);
   const notes = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", books = "d3c8bfff-843c-434d-8b8c-41a5526c7346", local = "d91497f8-e430-4ba8-8966-840b283bcb0d";
   const directory = pluginDirectoryFor([pkg(notes, "Notes <1>", { home: true }), pkg(books, "Books", { home: true }, "book"), pkg(local, "Local", {})]);
@@ -56,7 +57,7 @@ test("BL-912 U1 an external package's tab uses its opening Manifest view and car
   const manifest = packageManifest("books-publisher", { name: "Books" });
   const tabFor = (...views: UiViewDeclaration[]) => {
     const words = projectDirectoryWords({ ...manifest, ui: { ...manifest.ui, views } });
-    const directory = pluginDirectoryFor([{ ...words, id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, chosen: false }]);
+    const directory = pluginDirectoryFor([{ ...words, plugin_id: manifest.plugin_uuid, chosen: false }]);
     const tab = clientPluginDirectory(directory).find(entry => entry.id === manifest.plugin_uuid);
     assert.ok(tab);
     return tab;
@@ -90,7 +91,7 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
       }
     }
     // A built-in Home plugin answers with its own page, which has its own page token and frames no package.
-    const builtin = await (await fetch(`${served.origin}/plugins/work-brief?frame=workbench`)).text();
+    const builtin = await (await fetch(`${served.origin}/plugins/${builtinPluginUuid("work-brief")}?frame=workbench`)).text();
     assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
   } finally { await served.close(); await host.close(); }
 });

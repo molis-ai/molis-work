@@ -107,7 +107,7 @@ test("S-32 another project's plugin is not in this project's round, and only the
   const bundle = codeBundle(undefined, (files, manifest) => {
     withStage(files, manifest);
     manifest.ui.views = manifest.ui.views!.map(view => ({ ...view, stage_data: { action: PACKAGE_ACTIONS.list } }));
-    const search = defineSearchEntriesAction("example.notes.search", [{ kind: "x_note", title: "筆記", surface: "notes" }], "Notes", []);
+    const search = defineSearchEntriesAction("example.notes.search", [{ kind: "x_note", title: "筆記", surface: manifest.plugin_uuid }], "Notes", []);
     const reader = defineSubjectContextAction("example.notes.subject.read", "x_note", "Notes", []);
     manifest.actions = [...manifest.actions!, search, reader] as typeof manifest.actions;
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("actions: [", `actions: [

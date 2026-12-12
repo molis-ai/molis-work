@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { PAGES_ACTION_PERMISSIONS, PAGES_PROJECT_PLUGIN_ID, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -15,7 +15,7 @@ import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
 // whole test at two files at once): the budget only stops a hang, it is not a speed check.
 test("official stdio MCP client queries, imports, edits and generates with actual Pages actions across isolated projects", { timeout: 120_000 }, async t => {
   const resident = await openTestHome(t, { host: { completeText: async () => "MCP fixture reply" } }), home = resident.home;
-  const projects = { a: await resident.createProject("Pages A", [builtinPluginUuid(PAGES_PROJECT_PLUGIN_ID)]), b: await resident.createProject("Pages B", [builtinPluginUuid(PAGES_PROJECT_PLUGIN_ID)]) };
+  const projects = { a: await resident.createProject("Pages A", [PAGES_PLUGIN_ID]), b: await resident.createProject("Pages B", [PAGES_PLUGIN_ID]) };
   const grant = residentMcpGrants();
   const clients: Client[] = [];
   const connect = async (project: string, access = "write") => {
@@ -68,7 +68,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     await call(a, "pages.update", { id: parsed.documents[0].id, title: "Source manually edited", read_version: parsed.documents[0].version });
     assert.equal((await call(a, "pages.documents.import", parsedInput)).documents[0].title, "Source manually edited");
     const generationInput = { request_id: "external-generation", request_hash: "confirmed-snapshot", title: "Generated", instructions: "Keep source boundary",
-      inputs: [{ entry_id: "external-material", item_id: "external-item", revision: 1, title: "Source", body: "Only a summary was read", url: null,
+      inputs: [{ entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "external-material", item_id: "external-item", revision: 1, title: "Source", body: "Only a summary was read", url: null,
         source_label: "External fixture", captured_at: "2026-09-25T00:00:00Z", provenance: [] }] };
     assert.equal((await reader.callTool({ name: tool("pages.generate"), arguments: generationInput })).isError, true);
     const generated = await call(a, "pages.generate", generationInput);

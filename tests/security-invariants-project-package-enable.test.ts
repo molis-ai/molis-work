@@ -135,7 +135,7 @@ test("A5 C-10/C-11 a replaced installation cannot acquire the old stage, declara
   const a = await f.project("Running installation", [pluginId]), b = await f.project("Separate grant scope");
   await f.host.localPersonContext(a.reference);
   const { platform, install } = await partitionInstallation(f.host, a, pluginId);
-  const stage = { manifest: codingManifest, project_plugin_id: "coding" };
+  const stage = { manifest: codingManifest };
   const owner = captureRuntimeStageOwner(platform, "project", stage);
   assert.ok(owner);
   const records = homeInstallRecords(t, f.home);

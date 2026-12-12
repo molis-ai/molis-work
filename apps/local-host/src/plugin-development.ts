@@ -100,7 +100,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     const source = definition.manifest.integrations?.find(entry => entry.kind === "source");
     if (source) {
       // One source with no account: the run shows what the plugin does with nothing bound to it.
-      const { connector_driver } = contribution.sources![source.integration_id]!({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
+      const { connector_driver } = await contribution.sources![source.integration_id]!({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
       health = await connector_driver.health(control);
       poll = await connector_driver.poll({ cursor: null }, control);
     } else {

@@ -6,6 +6,8 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { ContextAccess, ContextLedgerApi, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger, createContextLedgerSchema, relationEdgesReplicationDefinition } from "@molis-ai/molis-work-module-context-ledger";
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { FEED_ITEMS_SCHEMA_SQL, fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { feedLedgerKey, feedLedgerPort } from "./fixtures/feed-ledger.js";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
@@ -14,8 +16,8 @@ const access: ContextAccess = { actor_id: "alice", scope: { kind: "personal", id
 const reference = (module: ObjectRef["module"], id: string, version: number | null = null): ObjectRef =>
   ({ module, id, version, scope: access.scope });
 /** A plugin's object (PEQ-04: Goals and Feed are plugins, not modules of the platform). */
-const pluginObject = (plugin: "goals" | "feed", object_type: string, id: string): ObjectRef =>
-  ({ module: "plugins", plugin_id: plugin === "goals" ? "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" : "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type, id, version: null, scope: access.scope });
+const pluginObject = (plugin_id: string, object_type: string, id: string): ObjectRef =>
+  ({ module: "plugins", plugin_id, object_type, id, version: null, scope: access.scope });
 
 test("listing a target uses its index and returns only matching current edges in key order", t => {
   const db = openTestSqlite(":memory:");
@@ -24,7 +26,7 @@ test("listing a target uses its index and returns only matching current edges in
   const ledger = createContextLedger(db, { authorize: () => true });
   const target = reference("projects", "p");
   for (const [key, to] of [["z", target], ["a", target], ["removed", target], ["away", reference("projects", "q")]] as const) {
-    ledger.commands.put(access, { key, type: "placement.used_in", source: pluginObject("feed", "item", key), target: to, cause: "test" });
+    ledger.commands.put(access, { key, type: "placement.used_in", source: pluginObject(FEED_PLUGIN_ID, "item", key), target: to, cause: "test" });
   }
   ledger.commands.remove(access, "removed", "test");
   const prepare = db.prepare.bind(db);
@@ -49,7 +51,7 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
     const ledger = createContextLedger(db, { authorize: (request) => request.actor_id === "alice" });
     // A version of a 成果 is named by its UUID alone.
     const second = "6f0c6b5e-3f43-4a53-8f1c-0f7f5d1c2a02", third = "6f0c6b5e-3f43-4a53-8f1c-0f7f5d1c2a03";
-    const input = { key: "output", type: "goal.output", source: pluginObject("goals", "goal", "goal-1"),
+    const input = { key: "output", type: "goal.output", source: pluginObject(GOALS_PLUGIN_ID, "goal", "goal-1"),
       target: reference("artifacts", second), cause: "published" };
     const first = ledger.commands.put(access, input);
     assert.equal(first.revision, 1);
@@ -75,7 +77,7 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
     for (const target of [reference("artifacts", "artifact-1"), reference("artifacts", second, 2)]) {
       assert.throws(() => ledger.commands.put(access, { ...input, target }), { code: "context_ledger.invalid_reference" });
     }
-    assert.throws(() => ledger.commands.put(access, { ...input, source: pluginObject("goals", "goal", "other") }), { code: "context_ledger.key_conflict" });
+    assert.throws(() => ledger.commands.put(access, { ...input, source: pluginObject(GOALS_PLUGIN_ID, "goal", "other") }), { code: "context_ledger.key_conflict" });
     assert.equal(ledger.commands.remove(access, "output", "removed")?.revision, 3);
     assert.equal(ledger.commands.remove(access, "output", "retry")?.revision, 3);
     assert.equal(ledger.query.get(access, "output"), null);
@@ -95,7 +97,7 @@ test("Ledger keeps a reference to an input an agent run holds as given, without 
     const ledger = createContextLedger(db, { authorize: (request) => request.actor_id === "alice" });
     const input: ObjectRef = { ...reference("agent-host", "sess-1/inp-2"), object_type: "agent_input", project_id: "project-a" };
     const proposal = { key: "goal.conversation_input.proposal:goal-1:sess-1/inp-2", type: "goal.conversation_input.proposal",
-      source: pluginObject("goals", "goal", "goal-1"), target: input, cause: "AI 转述" };
+      source: pluginObject(GOALS_PLUGIN_ID, "goal", "goal-1"), target: input, cause: "AI 转述" };
     const edge = ledger.commands.put(access, proposal);
     assert.deepEqual(edge.target, input);
     assert.deepEqual(ledger.commands.put(access, proposal), edge);
@@ -204,9 +206,9 @@ test("D0195: exact-key ledger batches are bounded, isolated and preserve removal
   try {
     createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: request => request.actor_id === "alice" });
-    for (let n = 0; n < 205; n++) ledger.commands.put(access, { key: `edge-${n}`, type: "feed.goal", source: pluginObject("feed", "feed_item", `item-${n}`), target: pluginObject("goals", "goal", `goal-${n}`), cause: "test" });
+    for (let n = 0; n < 205; n++) ledger.commands.put(access, { key: `edge-${n}`, type: "feed.goal", source: pluginObject(FEED_PLUGIN_ID, "feed_item", `item-${n}`), target: pluginObject(GOALS_PLUGIN_ID, "goal", `goal-${n}`), cause: "test" });
     const scopedKey = feedLedgerKey("x".repeat(480));
-    ledger.commands.put(access, { key: scopedKey, type: "feed.goal", source: pluginObject("feed", "feed_item", "long"), target: pluginObject("goals", "goal", "long"), cause: "test" });
+    ledger.commands.put(access, { key: scopedKey, type: "feed.goal", source: pluginObject(FEED_PLUGIN_ID, "feed_item", "long"), target: pluginObject(GOALS_PLUGIN_ID, "goal", "long"), cause: "test" });
     assert.deepEqual(ledger.query.list(access, { keys: [scopedKey] }).map(row => row.key), [scopedKey]);
     const keys = Array.from({ length: 200 }, (_, n) => `edge-${n}`);
     assert.equal(ledger.query.list(access, { keys }).length, 200);
@@ -305,18 +307,18 @@ test("F-modules-server-11 remove rejects blank key/cause and relationEdges repli
     const ledger = createContextLedger(db, { authorize: () => true });
     ledger.commands.put(access, {
       key: "agent-edge", type: "goal.conversation_input.proposal",
-      source: pluginObject("goals", "goal", "goal-1"),
+      source: pluginObject(GOALS_PLUGIN_ID, "goal", "goal-1"),
       target: { ...reference("agent-host", "sess-1/inp-1"), object_type: "agent_input", project_id: "project-a" },
       cause: "linked",
     });
     assert.throws(() => ledger.commands.remove(access, "   ", "reason"), { code: "context_ledger.invalid_reference" });
     assert.throws(() => ledger.commands.remove(access, "agent-edge", "  "), { code: "context_ledger.invalid_reference" });
 
-    const def = relationEdgesReplicationDefinition("goals", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891");
+    const def = relationEdgesReplicationDefinition("goals", GOALS_PLUGIN_ID);
     const validRow = {
       scope_kind: "personal", scope_id: "project-a", edge_key: "agent-edge", revision: 1,
       relation_type: "goal.conversation_input.proposal",
-      source_json: JSON.stringify(pluginObject("goals", "goal", "goal-1")),
+      source_json: JSON.stringify(pluginObject(GOALS_PLUGIN_ID, "goal", "goal-1")),
       target_json: JSON.stringify({ ...reference("agent-host", "sess-1/inp-1"), object_type: "agent_input", project_id: "project-a" }),
       actor_id: "alice", cause: "linked", recorded_at: "2026-11-20T00:00:00.000Z", state: "active",
     };
@@ -326,7 +328,7 @@ test("F-modules-server-11 remove rejects blank key/cause and relationEdges repli
     assert.throws(() => def.validate!({ context_edges: [{ ...validRow, recorded_at: "not-a-date" }] }, "project-a"), { code: "context_ledger.replica_invalid" });
     assert.throws(() => def.validate!({ context_edges: [
       validRow,
-      { ...validRow, revision: 2, source_json: JSON.stringify(pluginObject("goals", "goal", "goal-2")) },
+      { ...validRow, revision: 2, source_json: JSON.stringify(pluginObject(GOALS_PLUGIN_ID, "goal", "goal-2")) },
     ] }, "project-a"), { code: "context_ledger.replica_invalid" });
   } finally { db.close(); }
 });
@@ -337,7 +339,7 @@ test("only committed relation changes notify consumers", t => {
   createContextLedgerSchema(db);
   const changes: number[] = [];
   const ledger = createContextLedger(db, { authorize: () => true, changed: edge => changes.push(edge.revision) });
-  const edge = { key: "same", type: "feed.goal", source: pluginObject("feed", "feed_item", "item"), target: pluginObject("goals", "goal", "one"), cause: "test" };
+  const edge = { key: "same", type: "feed.goal", source: pluginObject(FEED_PLUGIN_ID, "feed_item", "item"), target: pluginObject(GOALS_PLUGIN_ID, "goal", "one"), cause: "test" };
   ledger.commands.put(access, edge);
   ledger.commands.put(access, edge);
   ledger.commands.remove(access, edge.key, "removed");

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PagesBody, PagesGenerationRecord } from "./contract.js";
+import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -66,10 +66,9 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     // bodies are put in as they are (decision 91).
     const appendix = request.inputs.map((item, index) => {
       const link = item.url && /^https?:\/\//.test(item.url) ? `\n[${appendixWord("pages.generate.appendix.open-package")}](${item.url.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
-      const page = item.provenance.find(ref => ref.kind === "pages_document" && typeof ref.id === "string" && item.entry_id === `pages:${ref.id}`);
-      const back = objectLink(request.project_id, page ? { surface: "pages", id: String(page.id) } : { surface: "inbox", id: item.entry_id });
+      const back = objectLink(request.project_id, { surface: item.entry_plugin_uuid, id: item.entry_id });
       const boundary = item.provenance.some(ref => ref.truncated === true) ? `\n${appendixWord("pages.generate.appendix.excerpt")}` : "";
-      return `### ${appendixWord("pages.generate.appendix.material", { index: index + 1 })}${item.title}\n${appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })}${boundary}${link}\n[${appendixWord(page ? "pages.generate.appendix.back-pages" : "pages.generate.appendix.back-inbox")}](${back})\n\n${item.body}`;
+      return `### ${appendixWord("pages.generate.appendix.material", { index: index + 1 })}${item.title}\n${appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })}${boundary}${link}\n[${appendixWord(item.entry_plugin_uuid === PAGES_PLUGIN_ID ? "pages.generate.appendix.back-pages" : "pages.generate.appendix.back-inbox")}](${back})\n\n${item.body}`;
     }).join("\n\n");
     const markdown = `${output}\n\n---\n\n## ${appendixWord("pages.generate.appendix.heading")}\n\n${appendixWord("pages.generate.appendix.lead")}\n\n${appendix}`;
     const blocks = blocksFromMarkdown(markdown);

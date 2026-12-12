@@ -18,8 +18,6 @@ export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 export { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
 import { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
 const SCHEDULE_PAGE_INPUTS = ["cursor", "page_size"];
-/** What the project database stores for this Plugin. */
-export const SCHEDULE_PROJECT_PLUGIN_ID = "schedule";
 
 export const scheduleManifest: PluginManifest = {
   prompts: schedulePrompts,
@@ -71,7 +69,7 @@ export const scheduleManifest: PluginManifest = {
   agent: scheduleAgentManifest,
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   sync: { protocol_version: 1, collections: [{ id: "conversation_tasks",
-      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "schedule", project: true, record: 2 } },
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: SCHEDULE_PLUGIN_ID, project: true, record: 2 } },
       tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
   databases: { partition: SCHEDULE_DATABASE },
   // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
@@ -96,7 +94,7 @@ export const scheduleManifest: PluginManifest = {
       }],
     },
     // The stage's own read of one page (`host.view.readDocument({ input })`), with the parameters its `stage_data` names.
-    page_routes: [{ route_id: "schedule-stage", path: "/api/stage/schedule", query: SCHEDULE_PAGE_INPUTS }],
+    page_routes: [{ route_id: "schedule-stage", path: `/api/stage/${SCHEDULE_PLUGIN_ID}`, query: SCHEDULE_PAGE_INPUTS }],
     style_features: ["detail-reading"],
     search_row: { selector: "[data-schedule-row][data-schedule-task-id]", id_dataset: "scheduleTaskId" },
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],

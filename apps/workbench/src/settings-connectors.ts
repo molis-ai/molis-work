@@ -1,12 +1,11 @@
 import { CONNECTOR_DISPLAY_GROUPS } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { t as uiText, icon as designIcon, renderAlert, renderButton, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon as designIcon, renderPluginIconImg, renderAlert, renderButton, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderFunctionsSettings } from "./judgment-rules/settings-ui.js";
 import { CONNECTOR_USES, type ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { connectorCardText, connectorName, CONNECTOR_SOURCE_MAX_CHARS, CONNECTOR_SUMMARY_MAX_CHARS, connectorPurpose, recommendedMethod, renderConnectorConnect, renderConnectorWays } from "./settings-connector-guide.js";
 import { connectionOrder, renderConnectionAccount, renderConnectionManage, serviceState } from "./settings-connector-account.js";
-import { connectorMark } from "./connector-marks.js";
 import { renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, type ConnectionUseCell } from "./service-connection-parts.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 import { renderConnectorRequest } from "./settings-connector-request.js";
@@ -42,15 +41,15 @@ function displayGroup(card: ConnectorSettingsCardView): string {
   return CONNECTOR_DISPLAY_GROUPS.find(group => group.directory.some(id => id === card.group_id))!.id;
 }
 
-export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"], uiKind?: string): string {
-  const mark = connectorMark(connectorId);
+export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"], card?: Pick<ConnectorSettingsCardView, "ui_kind" | "mark_uri">): string {
+  const mark = card?.mark_uri && renderPluginIconImg(card.mark_uri, "");
   if (!mark) {
     // R8 catalog data. Marks belong to declared presentation kinds and apply to any service using one.
-    const symbol = uiKind === "mcp" ? "network" : uiKind === "models" ? "sparkles" : undefined;
+    const symbol = card?.ui_kind === "mcp" ? "network" : card?.ui_kind === "models" ? "sparkles" : undefined;
     if (symbol) return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${designIcon(symbol)}</span>`;
     return `<span class="settings-connector-mark settings-connector-mark--fallback" data-connector-mark="${escapeHtml(connectorId)}" aria-hidden="true">${escapeHtml(connectorId.slice(0, 2).toUpperCase())}</span>`;
   }
-  return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true"><img src="data:image/svg+xml,${encodeURIComponent(mark)}" alt="" width="24" height="24"></span>`;
+  return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${mark}</span>`;
 }
 
 function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly ConnectorConnectionView[], plugins: RuntimePluginDirectory, p: ConnectorsSettingsPrimitives): string {
@@ -62,7 +61,7 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   if (active.some(row => row.auth_method === "mcp" && row.agent_available === false)) instructions.push({ text: uiText.text("workbench.settings-connectors.connection-uses-provider-s-native-transport-under-advanced") });
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {
-    const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION)?.id;
+    const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION)?.plugin_id;
     if (card.ui_kind === "models" && card.declared_by === null) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
     else if (card.uses?.includes("source_pull") && sourcePlugin) instructions.push({ text: uiText.text("workbench.settings-connectors.project-s-feed-add-source-choose-connected-api"), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-feed-add-source"), href: "/", plugin: sourcePlugin });
     else if (card.ui_kind !== "mcp" || card.declared_by !== null) instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
@@ -109,7 +108,7 @@ function renderUseView(cards: readonly ConnectorSettingsCardView[], escapeHtml: 
   const rows = cards.map((card, index) => ({ card, index })).filter(({ card }) => card.uses?.length && card.availability !== "placeholder")
     .sort((a, b) => Number(Boolean(b.card.ready_uses?.length)) - Number(Boolean(a.card.ready_uses?.length)) || order(a.card) - order(b.card) || a.index - b.index)
     .map(({ card }) => {
-      return { id: card.connector_id, mark: renderConnectorMark(card.connector_id, escapeHtml, card.ui_kind), name: connectorName(card),
+      return { id: card.connector_id, mark: renderConnectorMark(card.connector_id, escapeHtml, card), name: connectorName(card),
         cells: Object.fromEntries<ConnectionUseCell>(card.uses!.map(use => [use, card.ready_uses?.includes(use) ? "ready" : "connect"])) };
     });
   if (!rows.length) return "";
@@ -134,7 +133,7 @@ export function renderConnectorsSettings(
   const item = (card: ConnectorSettingsCardView) => {
     const purpose = connectorPurpose(card, readText);
     return renderConnectionItem({
-      id: `connector-${card.connector_id}`, mark: renderConnectorMark(card.connector_id, escapeHtml, card.ui_kind),
+      id: `connector-${card.connector_id}`, mark: renderConnectorMark(card.connector_id, escapeHtml, card),
       // A package writes the row's words: the row shows them within their limits, cut in whole characters; the search reads them whole.
       name: connectorName(card), caption: connectorCardText(purpose, CONNECTOR_SUMMARY_MAX_CHARS),
       state: serviceState(card, of(card.connector_id), primitives), body: renderServiceBody(card, of(card.connector_id), view, plugins, primitives),
@@ -174,7 +173,7 @@ export function renderConnectorsSettings(
         ${useView}
       </div>
       ${primitives.webSearch ?? ""}
-      ${renderPluginSlots(view, cards, connections, { readText, escapeHtml, mark: serviceId => renderConnectorMark(serviceId, escapeHtml, cards.find(card => card.connector_id === serviceId)?.ui_kind) })}
+      ${renderPluginSlots(view, cards, connections, { readText, escapeHtml, mark: serviceId => renderConnectorMark(serviceId, escapeHtml, cards.find(card => card.connector_id === serviceId)) })}
       ${CLIENT_TEMPLATES(primitives)}
     </div>
   </section>`;

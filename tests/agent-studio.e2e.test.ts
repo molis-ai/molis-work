@@ -1,8 +1,9 @@
+import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 /**
  * Golden E2E #45 (spec.md §5.5 & §6.2 #3, SLIM-17): Plugin Studio end-to-end.
  *
  * Covers:
- * 1. Real Studio workbench surface (`?openPlugin=plugin-builder`) rendered in Chrome.
+ * 1. Real Studio workbench surface (`?openPlugin=<studio UUID>`) rendered in Chrome.
  * 2. Pillar 2 (Advanced Settings + C-05): human toggles/edits standards & custom instructions,
  *    verified in the rendered standards prompt and live Coding Agent system prompt; non-human
  *    callers (`agent`/`workflow`/`mcp`) are refused on `settings.save` / `settings.reset`.
@@ -292,8 +293,8 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.ok(projectId && localHost);
 
   // 1. Real Studio workbench surface framed in Chrome (`plugin-builder` srcdoc frame).
-  const studioFrame = await pluginFrameBrowser(t, browser, "plugin-builder");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=plugin-builder` }, browser.sessionId));
+  const studioFrame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
   await studioFrame.waitFor(`Boolean(document.querySelector('[data-agent-studio] [data-studio-drafts]'))`, WAIT_MS);
   if (shouldSaveReviewScreenshots()) {
     const folder = reviewEvidenceUrl("agent-studio/");
@@ -434,8 +435,8 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   );
 
   // 2. Open the real Plugin Studio workbench surface in Chrome, build, and launch sandbox_preview via UI buttons.
-  const studioFrame = await pluginFrameBrowser(t, browser, "plugin-builder");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=plugin-builder` }, browser.sessionId));
+  const studioFrame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
   await studioFrame.waitFor(`Boolean(document.querySelector('[data-studio-draft-row="${draft.build_uuid}"]'))`, WAIT_MS);
   await studioFrame.click(`[data-studio-draft-row="${draft.build_uuid}"]`);
   await studioFrame.waitFor(`document.querySelector('[data-studio-uuid]')?.textContent === ${JSON.stringify(draft.plugin_uuid)}`, WAIT_MS);

@@ -53,7 +53,7 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const started = await json<{ kind: string; result: { session: { session_id: string; runtime_session_id: string | null } };
     stage: { shell_key: string; item_id: string } }>(await click("coding", startCoding));
   assert.equal(started.kind, "invoked");
-  assert.equal(started.stage?.shell_key, "coding");
+  assert.equal(started.stage?.shell_key, owner("coding"));
   assert.equal(started.stage?.item_id, started.result.session.session_id);
   assert.equal(started.result.session.runtime_session_id, null);
   assert.equal(count("coding.sessions.create") - codingBefore, 1);

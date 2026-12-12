@@ -1,3 +1,4 @@
+import type { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,6 +7,8 @@ import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-w
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { admitInput } from "./action-schema.js";
 export type { ShelfAdmitActionInput, ShelfRunJobInput } from "./action-schema.js";
+
+export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 
 // L5-16: the Host parses Shelf's complete JSON write request in memory.
 export const SHELF_WRITE_BODY_BYTES = 3_000_000;
@@ -93,7 +96,7 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitI
       required: ["item"],
     },
     result_view: { summary: "已接收材料", title_pointer: "/item/name",
-      link: { label: "打开材料", href_template: objectLinkTemplate({ surface: "shelf", id: "{/item/item_id}", title: "{/item/name}" }) } },
+      link: { label: "打开材料", href_template: objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" }) } },
   },
 };
 

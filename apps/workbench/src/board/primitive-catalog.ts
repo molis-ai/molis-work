@@ -53,7 +53,7 @@ function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
   const icons = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
   icons.set("characters", "user");
   const surfaces = Object.entries(SURFACE_NAMES).map(([id, key]) => ({ id, name: say(key) }));
-  return [...surfaces, ...directory].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
+  return [...surfaces, ...directory.map(({ plugin_id: id, name }) => ({ id, name }))].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
 }
 
 /**
@@ -209,7 +209,7 @@ function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", se
  * plugin-row sections are written through it and their frames start in it (the sections keep the same sample structure). `environment` is the
  * 语言与文字 section (`renderEnvironmentSection`), drawn by the Host, which has the language scopes its two renders need; without it the board has none. This entry also supplies the text environment for the presentation forms.
  */
-export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all"): string {
+export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all", markUri?: (id: string) => string | undefined): string {
   const boardSay: CatalogSay = say === t ? catalogBoardSay(lang) : say;
   const languages = renderToggleGroup({
     label: say("workbench.primitive-catalog.language"),
@@ -239,7 +239,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     { chapter: "lists", html: [renderSettingsRowsSection(), renderPluginRowsSection(say, lang)].join("\n") },
     { chapter: "motion", html: renderFoundationSection(boardSay) },
     { chapter: "platform", html: [
-      renderAssistantBoardSection(say, lang), renderSubtaskConversationSection(), renderServiceConnectionSection(say), renderConnectionNeedSection(boardSay),
+      renderAssistantBoardSection(say, lang), renderSubtaskConversationSection(), renderServiceConnectionSection(say, markUri), renderConnectionNeedSection(boardSay),
       renderPackageInstallSection(say), renderReturnTripSection(say), renderCollabSection(boardSay), renderSessionSourceSection(),
     ].join("\n") },
     { chapter: "shell", html: [renderBarSection(boardSay, lang), renderNavigationSection(say, lang), renderWorkLineSection(lang)].join("\n") },

@@ -8,7 +8,6 @@ export function catalogWebSearchDrivers(connectorId: string): Record<string, Web
   if (!search) return undefined;
   return {
     [`${connectorId}-web`]: {
-      max_query_characters: search.max_query_characters,
       async search({ query, count }, control) {
         const account = control.account;
         if (!account) return { ok: false, kind: "needs_auth" };

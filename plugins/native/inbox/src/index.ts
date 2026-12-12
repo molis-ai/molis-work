@@ -9,7 +9,7 @@ export type { InboxStageData, InboxActionPorts, InboxActionEntry, InboxPagesResu
 export type { InboxStatusInput, InboxPagesInput } from "./action-schema.js";
 export { createInboxRouteHandlers } from "./route-handlers.js";
 export type { InboxRouteHandlerPorts, InboxJudgmentState, InboxJudgmentChoice, InboxJudgmentSummary } from "./route-handlers.js";
-export { INBOX_PLUGIN_ID, INBOX_PROJECT_PLUGIN_ID, inboxManifest } from "./manifest.js";
+export { INBOX_PLUGIN_ID, inboxManifest } from "./manifest.js";
 
 export { inboxNextScene, inboxSceneBindingId, createInboxSceneHandler, createInboxJudgmentTrigger } from "./scenes.js";
 export { inboxJudgmentTrigger } from "./judgment-trigger.js";

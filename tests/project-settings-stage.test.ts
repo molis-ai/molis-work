@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/settings-directory.js";
@@ -50,7 +50,7 @@ test("user settings left nav is grouped single-line categories", () => {
   assert.match(html, />外部 AI 工具</);
   assert.doesNotMatch(html, />规划方法</);
   assert.match(html, />诊断</);
-  assert.match(html, /href="\/settings\/shelf"[^>]*>[\s\S]*Shelf/);
+  assert.match(html, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"[^>]*>[\s\S]*Shelf`));
   const navigation = html.slice(html.indexOf('class="settings-navigation'), html.indexOf("</nav>"));
   assert.doesNotMatch(navigation, /Gmail|Inbox|规划方法/);
   const withGoals = renderMolisWorkSettings({

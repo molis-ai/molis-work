@@ -76,6 +76,12 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
   return started;
 }
 
+/** Sweep only this Home's existing tiers, without starting a process for a dormant plugin. */
+export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: number): Promise<void> {
+  const pool = hosts.get(resolve(homeDirectory));
+  if (pool) await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
+}
+
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
   const home = resolve(homeDirectory), pool = hosts.get(home);

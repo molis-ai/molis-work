@@ -56,6 +56,7 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
     identity: { url: "{service}/2.0/users/me", account_id: id("identity:/id"), label: ["identity:/login", "identity:/name"] },
   }),
   notion: code("https://api.notion.com/v1/oauth/authorize", "https://api.notion.com/v1/oauth/token", {
+    callback: { path: "/api/settings/connectors/notion/oauth/callback", host: "localhost" },
     scopes: [], client_auth: "basic", token_format: "json", parameters: { owner: "user" },
     keep: [{ key: "workspace_id", pointer: "/workspace_id", required: true }, { key: "workspace_name", pointer: "/workspace_name" }],
     // The request only proves the token still works; the account is the workspace. The product broker passes no workspace name, so the
@@ -207,12 +208,3 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
 export function catalogOAuthMethod(connectorId: string): Method | undefined {
   return Object.hasOwn(CATALOG_OAUTH_METHODS, connectorId) ? CATALOG_OAUTH_METHODS[connectorId] : undefined;
 }
-
-/**
- * The OAuth return addresses the catalog's services were registered under in their providers' consoles (W5-11 §3.1 R1), kept byte
- * for byte so those registrations stay valid. A service that names a loopback host is registered under that name (Notion takes no
- * numeric address).
- */
-export const CATALOG_OAUTH_CALLBACK_ALIASES: readonly { service: string; path: string; project: boolean; host?: "localhost" }[] = Object.freeze([
-  { service: "notion", path: "/api/settings/connectors/notion/oauth/callback", project: false, host: "localhost" as const },
-]);

@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage, part } from "../dom.js";
 import { renderGoalFace, renderGoalRows } from "./goals.js";
@@ -68,7 +69,7 @@ async function bringCharacter(page: Page, selected: CharacterCodingDetail) {
   page.refs.draft.remember(id, selected.task || "");
   page.s.questionDrafts.set(id, {});
   await refreshState(page);
-  host.openItem("coding", id, selected.title);
+  host.openItem(CODING_PLUGIN_ID, id, selected.title);
   await select(page, id);
   if (selected.workspace_id) {
     s.workspaceId = selected.workspace_id;

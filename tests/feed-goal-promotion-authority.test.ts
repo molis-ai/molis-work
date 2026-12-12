@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -152,7 +153,7 @@ test("Goals takes the person only from the Host's delegated caller: no other ori
     // one is refused before that, as only the Host issues a plugin's caller. Either way nothing is created or recorded.
     for (const definition of [goalsActions.create, goalsActions.inputsConfirm]) assert.equal(definition.action.audiences?.includes("plugin"), false, definition.capability_id);
     const before = await receipts();
-    const timer: ActionCallContext = { ...f.personContext, actor_id: "plugin:feed", audience: "plugin", delegated_by: FEED_PLUGIN_ID, delegated_audience: "plugin" };
+    const timer: ActionCallContext = { ...f.personContext, actor_id: `plugin:${builtinPluginUuid("feed")}`, audience: "plugin", delegated_by: FEED_PLUGIN_ID, delegated_audience: "plugin" };
     await assert.rejects(f.client.invoke(timer, goalsActions.create, intent("timer")), { code: "host.plugin_caller_invalid" });
     const { goal } = await f.person.invoke(goalsActions.create, intent("timer-target"));
     await assert.rejects(f.client.invoke(timer, goalsActions.inputsConfirm, confirm(goal.goal_id)), { code: "host.plugin_caller_invalid" });

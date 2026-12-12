@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { codingGoalVersionLabel } from "../../goal-versions.js";
@@ -128,7 +129,7 @@ export function returnFromChange(page: Page) {
   const fromArtifact = s.changeItem;
   s.changeItem = "";
   renderArtifacts(page);
-  if (fromArtifact) host.openItem("coding", s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
+  if (fromArtifact) host.openItem(CODING_PLUGIN_ID, s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
 }
 
 /** The Goal face: the open session's Goal for the next round, with the way to change it and the way to it. */

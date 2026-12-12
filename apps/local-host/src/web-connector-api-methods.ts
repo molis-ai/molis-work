@@ -14,23 +14,23 @@ import type { ConnectorMcpDirectory, ConnectorMcpTool } from "./connectors/outbo
 import { connectorAuthorizationStatus } from "./connectors/oauth.js";
 import { saveConnectorAuthorizationPresentation } from "./connectors/oauth.js";
 import { startConnectorSetupSubmission } from "./connectors/oauth.js";
-import { OAUTH_CALLBACK, oauthCallbackAlias } from "./connectors/oauth.js";
+import { isOAuthCallback } from "./connectors/oauth.js";
 import { oauthReturnLocation, requestedOAuthReturn } from "./connectors/oauth.js";
 
 const ROOT = "/api/settings/connectors/methods";
-/** Where the service came back to: the generic callback, or an alias the service's redirect URI was registered under (W5-11 §3.1). */
-const isOAuthCallback = (pathname: string) => pathname === OAUTH_CALLBACK || oauthCallbackAlias(pathname) !== undefined;
 const ITEM = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)\/(verify|preview)$/u;
 export async function handleConnectorApiMethodsHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string | undefined,
   mcpTools: ConnectorMcpDirectory["remember"], beforeEffect: () => void | Promise<void>,
   control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<boolean> {
   const item = ITEM.exec(url.pathname);
-  if (!home || (!item && !isOAuthCallback(url.pathname) && !url.pathname.startsWith(`${ROOT}/oauth/`) && !url.pathname.startsWith(`${ROOT}/device/`) && !url.pathname.startsWith(`${ROOT}/cli/`))) return false;
+  if (!home) return false;
+  const callback = await isOAuthCallback(home, url.pathname);
+  if (!item && !callback && !url.pathname.startsWith(`${ROOT}/oauth/`) && !url.pathname.startsWith(`${ROOT}/device/`) && !url.pathname.startsWith(`${ROOT}/cli/`)) return false;
   try {
     const host = requestHost(request);
     if (!host) throw new ApiOAuthError("连接操作必须来自本机应用");
     const origin = `http://${host}`;
-    if (request.method === "GET" && isOAuthCallback(url.pathname)) {
+    if (request.method === "GET" && callback) {
       const result = await completeApiOAuth(home, { origin, callback: `${origin}${url.pathname}`, state: url.searchParams.get("state") || "",
         code: url.searchParams.get("code") || "", error: url.searchParams.get("error") || undefined, iss: url.searchParams.get("iss") ?? undefined });
       const back = oauthReturnLocation(result.return_to, "connected");
@@ -99,7 +99,7 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
           : await inspectApiConnection(home, row.connection_id, item[2] === "preview", control?.signal, beforeEffect, undefined, control?.assertCurrent));
     } else json(response, 404, { error: "连接操作不存在" });
   } catch (error) {
-    if (request.method === "GET" && isOAuthCallback(url.pathname)) {
+    if (request.method === "GET" && callback) {
       const cancelled = url.searchParams.get("error") === "access_denied";
       const back = error instanceof ApiOAuthError ? oauthReturnLocation(error.returnTo, cancelled ? "cancelled" : "failed") : undefined;
       if (back) { response.writeHead(302, { location: back, "cache-control": "no-store", "referrer-policy": "no-referrer" }); response.end(); }

@@ -1,7 +1,6 @@
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
-export const TODO_PROJECT_PLUGIN_ID = "todo";
 /** The subject kind other modules (search, the Assistant's work relations) use for one todo. */
 export const TODO_SUBJECT_KIND = "todo_item";
 

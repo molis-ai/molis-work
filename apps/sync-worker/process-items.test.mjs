@@ -28,7 +28,7 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   const app = openProjectVersionStores(source), text = '完整固定计划🙂\n'.repeat(75000), id = 'portable-coding-plan';
   const planSchema = codingManifest.process_items.produces.find(type => type.artifact_type_id === CODING_PLAN_TYPE).schema_version;
   const publish = version => app.processItems.commands.registerVersion({ project_id: project.project_id,
-    artifact_id: id, version, artifact_type_id: CODING_PLAN_TYPE, schema_version: planSchema, actor_id: 'plugin:coding',
+    artifact_id: id, version, artifact_type_id: CODING_PLAN_TYPE, schema_version: planSchema, actor_id: `plugin:${codingManifest.plugin_uuid}`,
     producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
     content: { kind: 'inline', payload: { text: version === 1 ? text : 'A later complete plan' } },
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
@@ -58,7 +58,7 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   assert.equal(existsSync(partitionPluginScope(homes[1], project.project_id, codingManifest.plugin_uuid, 'coding-target').libraryPath('coding')), false);
   assert.ok((await cloud.bucket.list()).objects.length > 0, 'the full process body, not a preview, traversed R2');
   publish(2);
-  app.processItems.commands.archiveVersion({ project_id: project.project_id, version_uuid, actor_id: 'plugin:coding' });
+  app.processItems.commands.archiveVersion({ project_id: project.project_id, version_uuid, actor_id: `plugin:${codingManifest.plugin_uuid}` });
   await clients[0].run(); await clients[1].run();
   assert.deepEqual(restored.processItems.query.listArtifactVersions(project.project_id, id), app.processItems.query.listArtifactVersions(project.project_id, id));
   const count = (await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n;

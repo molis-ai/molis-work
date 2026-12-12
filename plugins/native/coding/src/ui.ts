@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "./contract.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitleFor } from "./session-title.js";
 import { CODING_SETTINGS_STYLES } from "./settings-styles.js";
@@ -63,7 +64,6 @@ export interface CodingUiModel {
 export const codingUiDescriptor: UiContributionDeclaration = {
   contribution_id: CODING_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "coding",
   label: "Coding",
   surfaces: [
     // The session list is the page's own left column (its five faces follow the session on show); the workbench draws no second
@@ -139,7 +139,7 @@ export function renderCodingDirectory(model: CodingUiModel): string {
     .map((group) => renderCodingSessionGroup(group.goal_id, group.goal_id === null ? uiText.text("coding.directory.no-goal") : group.title, group.entries, p))
     .join("");
   return renderSidebar({className:"coding-directory",attrs:{"data-coding-directory":"","data-coding-current-face":model.face},
-    body: renderDirectoryPanel({pluginId:"coding",embedded:true,label:faceLabel(model.face),listLabel:uiText.text("coding.directory.list"),listRole:"none",
+    body: renderDirectoryPanel({pluginId:CODING_PLUGIN_ID,embedded:true,label:faceLabel(model.face),listLabel:uiText.text("coding.directory.list"),listRole:"none",
       // The column's one way to start a session sits beside search; the stage's own button only shows while no session is open.
       tools: renderButton({label:uiText.text("coding.directory.search-toggle"),icon:"search",iconOnly:true,variant:"ghost",attrs:{"data-coding-search-toggle":"","aria-expanded":false}})
         + renderButton({label:uiText.text("coding.directory.new"),icon:"plus",iconOnly:true,variant:"ghost",attrs:{"data-coding-new":"",title:uiText.text("coding.directory.new")}}),
@@ -223,13 +223,13 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
   const { primitives: p } = model;
   // Relative global URL survives the host's project-local link prefixing.
   const up = "../".repeat(model.route_prefix.split("/").filter(Boolean).length), project = encodeURIComponent(model.route_prefix.split("/").filter(Boolean).at(-1) ?? "");
-  const settingsHref = up + "settings/coding-settings?project=" + project;
+  const settingsHref = up + "settings/" + CODING_PLUGIN_ID + "?project=" + project;
   const accessHref = up + "settings/runtimes?client=agent%3Aprologue&project=" + project;
   const tools = model.tools.map((tool) => renderToolTab(tool, p)).join("");
   const panels = model.tools.map((tool) => renderToolPanel(tool, p)).join("");
   // The results panel is in reading order (screen-polish §6.5): what changed, what waits on a decision, the checks, the
   // outcomes, the checkpoints; then how the work was split, and the run's own details (paths, capability ids, usage) last.
-  return `<section class="desktop-work-surface plugin-stage-shell mw-layout-primitives" data-work-surface="coding" data-work-surface-label="Coding" hidden data-coding-workbench data-character-run-target data-coding-prefix="${p.escape(model.route_prefix)}">
+  return `<section class="desktop-work-surface plugin-stage-shell mw-layout-primitives" data-work-surface="${CODING_PLUGIN_ID}" data-work-surface-label="Coding" hidden data-coding-workbench data-character-run-target data-coding-prefix="${p.escape(model.route_prefix)}">
     <dialog class="mw-dialog mw-dialog--form" data-coding-step-dialog aria-label="${p.escape(uiText.text("coding.step.title"))}"><div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.step.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-step-close":""}})}</header>
       <section class="mw-form__body"><div data-coding-step-detail></div><p>${p.escape(uiText.text("coding.step.note"))}</p>
@@ -471,7 +471,6 @@ export interface CodingSettingsModel {
 export const codingSettingsDescriptor: UiContributionDeclaration = {
   contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
   kind: "settings-page",
-  navigation_id: "coding-settings",
   label: "Coding",
   surfaces: [
     { surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" },
@@ -515,7 +514,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
       ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.title"), attrs: { "aria-label": uiText.text("coding.settings.mcp.title") }, body: `${renderSettingRow({
         name: uiText.text("coding.settings.project-line", { name: model.project_name ?? uiText.text("coding.settings.current-project") }), nameAttrs: { "data-coding-project-line": true },
         hint: uiText.text("coding.settings.mcp.note"),
-        control: `<a class="mw-btn mw-btn--secondary" href="/settings/coding-settings">${p.escape(uiText.text("coding.settings.switch-project"))}</a>`,
+        control: `<a class="mw-btn mw-btn--secondary" href="/settings/${CODING_PLUGIN_ID}">${p.escape(uiText.text("coding.settings.switch-project"))}</a>`,
       })}<div class="mw-settings-section__block" data-mcp-servers></div>` })}
       ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.add"), titleAttrs: { "data-mcp-form-title": true }, body: `<form data-mcp-config class="mw-settings-section__block coding-mcp-fields">
           <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.name"))}<input class="mw-input" name="label" required aria-label="${p.escape(uiText.text("coding.settings.mcp.name-label"))}"></label>
@@ -537,7 +536,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
         </form><p class="mw-settings-section__note" role="status" data-mcp-status>${p.escape(uiText.text("coding.settings.mcp.loading"))}</p>` })}
     </div>` : renderSettingsSection({ title: uiText.text("coding.settings.mcp.title"), attrs: { "aria-label": uiText.text("coding.settings.mcp.title") }, body: `<p class="mw-settings-section__note">${p.escape(uiText.text("coding.settings.choose-project"))}</p>${(model.projects ?? []).map(project => renderSettingRow({
       name: project.name,
-      control: `<a class="mw-btn mw-btn--ghost" href="/settings/coding-settings?project=${encodeURIComponent(project.project_id)}" aria-label="${p.escape(project.name)}">${icon("chevron-right")}</a>`,
+      control: `<a class="mw-btn mw-btn--ghost" href="/settings/${CODING_PLUGIN_ID}?project=${encodeURIComponent(project.project_id)}" aria-label="${p.escape(project.name)}">${icon("chevron-right")}</a>`,
     })).join("")}` })}
   </section>`;
 }

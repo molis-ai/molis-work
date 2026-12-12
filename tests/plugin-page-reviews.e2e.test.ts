@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
@@ -49,7 +50,7 @@ const REVIEW_MESSAGE_GATE = `(() => {
 for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["git", "diff"] }); if (!browser) return;
   await pluginFrameInitScript(t, browser, REVIEW_MESSAGE_GATE);
-  const child = await pluginFrameBrowser(t, browser, "git");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("git"));
   let indexPreparations = 0, commitPreparations = 0;
   browser.server.on("request", request => {
     if (request.method !== "POST") return;
@@ -80,8 +81,8 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor("document.querySelector('[data-directories-list]').textContent.includes('review-repo')");
   await browser.click("[data-directories-list] [data-directory-row]:has([title$='/review-repo']) [data-act=set-default]");
   await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/review-repo')");
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/?openPlugin=git" }, browser.sessionId));
-  await browser.surfaceReady("git"); await child.click("[data-git-path]"); await child.click("[data-git-index-action]");
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("git")}` }, browser.sessionId));
+  await browser.surfaceReady(builtinPluginUuid("git")); await child.click("[data-git-path]"); await child.click("[data-git-index-action]");
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.getClientRects().length");
   assert.equal(await child.evaluate("document.querySelector('[data-agent-review-approve]')"), null, "the review DOM never enters the child");
   const reviewId = await browser.evaluate<string>("document.querySelector('[data-agent-review-approve]').dataset.agentReviewApprove");

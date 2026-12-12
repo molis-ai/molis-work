@@ -42,7 +42,7 @@ export { BUILTIN_PLUGIN_CATALOG, hostSurfaceDirectory, manifestFor, pluginMarket
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry } from "./plugin-directory.js";
 export { viewContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage } from "./declared-stages.js";
-export { pluginWorkbenchPacks } from "./plugin-workbench.js";
+export { BUILTIN_PLUGIN_WORKBENCH, pluginWorkbenchPacks } from "./plugin-workbench.js";
 export type { BuiltinPluginWorkbenchPack } from "./plugin-workbench.js";
 export { renderAgentReviewRecovery } from "./agent-review-recovery.js";
 export {
@@ -81,7 +81,6 @@ export {
 } from "./settings-address-params.js";
 export { renderMolisWorkCapabilitiesClientScript } from "./scripts/capabilities-client.js";
 export { writeCheckerFromFields, writeCheckerFieldsOf, writeCheckersAfter } from "./scripts/write-checkers.js";
-export { installConnectorMarks } from "./connector-marks.js";
 export { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
 export { connectorSwitchLeft } from "./scripts/connector-replacement.js";
 export { renderMolisWorkKnowledgeClientScript } from "./settings-knowledge.js";
@@ -91,7 +90,7 @@ export { renderMolisWorkWorkRecordsClientScript } from "./settings-work-records.
 export { renderMolisWorkChooserSearchClientScript } from "./arrival/chooser-search.js";
 export { renderCharacters } from "./characters/ui.js";
 export { platformSurfaceClientScript } from "./platform-surfaces.js";
-export { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderMolisWorkInstalledPluginClientScript, renderMolisWorkInstalledPluginStylesheet } from "./installed-plugin/client-asset.js";
+export { INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderMolisWorkInstalledPluginStylesheet } from "./installed-plugin/client-asset.js";
 
 export { assistantTextHtml, assistantReviewHtml } from "./scripts/client/assistant-island.js";
 export { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "./connection-need-card.js";

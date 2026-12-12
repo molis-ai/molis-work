@@ -1,5 +1,4 @@
-import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { PROBE_PROJECT_PLUGIN_ID } from "./actions.js";
+import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { probeManifest } from "./manifest.js";
 import { createProbePlugin, page } from "./plugin.js";
 import showNotes from "./client.js";
@@ -15,9 +14,8 @@ export const registration: PluginRegistration = {
   factory_export: "createProbePlugin",
 };
 
-/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
-export const workbench: BuiltinPluginWorkbench = {
-  project_plugin_id: PROBE_PROJECT_PLUGIN_ID,
+/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+export const workbench: PluginWorkbenchRegistration = {
   order: 900,
   contributions: [page],
   stylesheet: ".probe-notes { white-space: pre-wrap; }",

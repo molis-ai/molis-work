@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // SLIM-02: page-asset budget gate enforces explicit caps without historical merge-base ratchets.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -46,8 +47,9 @@ const sampleBudgets = (overrides: Record<string, unknown> = {}) => ({
   },
   ...overrides,
 });
-const SOURCE_ROUTES = (routes: string[]) => `${routes.map(route => `if (pathname === "${route}") { /* */ }`).join("\n")}\nconst packs = /^\\/assets\\/molis-work-plugins\\/([a-z0-9-]+)\\.(js|css)$/;\n`;
-const fakeHost = (root: string, { routes, packs, unserved = [] as string[], withPty = false }: { routes: string[]; packs: Array<{ project_plugin_id: string; clientFactory?: string }>; unserved?: string[]; withPty?: boolean }) => {
+const installed = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const SOURCE_ROUTES = (routes: string[]) => `${routes.map(route => `if (pathname === "${route}") { /* */ }`).join("\n")}\nconst packs = /^\\/assets\\/molis-work-plugins\\/([a-z0-9.-]+)\\.(js|css)$/;\n`;
+const fakeHost = (root: string, { routes, packs, unserved = [] as string[], withPty = false }: { routes: string[]; packs: Array<{ plugin_uuid: string; clientFactory?: string }>; unserved?: string[]; withPty?: boolean }) => {
   put("package.json", '{ "type": "module" }\n', root);
   put("apps/local-host/src/web-assets.ts", SOURCE_ROUTES(routes), root);
   put("apps/local-host/dist/web-assets.js", `import { readFileSync } from "node:fs";
@@ -67,10 +69,10 @@ export function createLocalWebAssets(ports) {
       response.end(readFileSync(ports.ptyClientFilePath()));
       return true;
     },` : ""}
-    serveWorkbenchAsset(request, response, pathname) {
+    serveWorkbenchAsset(request, response, pathname, declaresPlugin) {
       if (request.method !== "GET" || unserved.includes(pathname)) return false;
-      const pack = pathname.match(/^\\/assets\\/molis-work-plugins\\/([a-z0-9-]+)\\.js$/);
-      const body = pack ? "pack:" + pack[1] + ":" + readFileSync(new URL("../../../pack-" + pack[1] + ".txt", import.meta.url), "utf8") : bodies[pathname]?.();
+      const pack = pathname.match(/^\\/assets\\/molis-work-plugins\\/([a-z0-9.-]+)\\.js$/);
+      const body = declaresPlugin("${installed}") && pathname.startsWith("/assets/molis-work-plugins/${installed}.") ? "frame" : pack ? "pack:" + pack[1] + ":" + readFileSync(new URL("../../../pack-" + pack[1] + ".txt", import.meta.url), "utf8") : bodies[pathname]?.();
       if (body === undefined) return false;
       response.writeHead(200, {});
       response.end(body);
@@ -93,7 +95,7 @@ export const renderMolisWorkSettingsStylesheet = () => text("settings.css");
   if (withPty) put("dist/web/pty-client.js", "p".repeat(55), root);
 };
 const FAKE_ROUTES = ["/assets/molis-work-workbench.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", "/assets/font.woff2"];
-const FAKE_PACKS = [{ project_plugin_id: "alpha", clientFactory: "()=>1" }, { project_plugin_id: "plain" }];
+const FAKE_PACKS = [{ plugin_uuid: "alpha", clientFactory: "()=>1" }, { plugin_uuid: "plain" }];
 const freshHost = (name: string, host: Parameters<typeof fakeHost>[1]) => {
   const root = path.join(work, name);
   mkdirSync(root);
@@ -184,6 +186,8 @@ test("CCR-06 measurement uses the actual Host bytes including UTF-8 plugin packs
     "/assets/font.woff2": 77,
     "/assets/molis-work-arrival.css": 300,
     "/assets/molis-work-plugins/alpha.js": 20,
+    [`/assets/molis-work-plugins/${installed}.js`]: 5,
+    [`/assets/molis-work-plugins/${installed}.css`]: 5,
     "/assets/molis-work-settings.css": 400,
     "/assets/molis-work-workbench.css": 100,
     "/assets/molis-work-workbench.js": 200,
@@ -214,11 +218,11 @@ test("CCR-06 route discovery refuses unreadable spellings, missing routes and br
 test("CCR-06 actual repository build measures all served workbench, plugin and /desktop paths (RAC-44/55/60, PG-070)", () => {
   const result = run(repoRoot, "--report", "--json"); assert.equal(result.code, 0, result.out);
   const report = JSON.parse(result.out); assert.deepEqual(report.discoveryMisses, []);
-  for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", "/assets/molis-work-plugins/pages.js", "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
+  for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", `/assets/molis-work-plugins/${builtinPluginUuid("pages")}.js`, "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
   assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 80_000, `102-1: plugin base stylesheet must stay <80 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
   // The platform's own installed-package page (47-1, user 2026-11-22) is served beside the plugins' bundles.
-  const installed = ["/assets/molis-work-plugins/installed-plugin.js", "/assets/molis-work-plugins/installed-plugin.css"];
-  const bundles = [...new Set([...Object.values(PLATFORM_SURFACE_CLIENT_PATHS), ...installed, ...pluginSurfaceClients().map(client => `/assets/molis-work-plugins/${client.bundle}.js`), ...pluginWorkbenchPacks().filter(pack => pluginFrameServedStylesheet(pack.project_plugin_id)).map(pack => `/assets/molis-work-plugins/${pack.project_plugin_id}.css`)])].sort();
+  const frame = [`/assets/molis-work-plugins/${installed}.js`, `/assets/molis-work-plugins/${installed}.css`];
+  const bundles = [...new Set([...Object.values(PLATFORM_SURFACE_CLIENT_PATHS), ...frame, ...pluginSurfaceClients().map(client => `/assets/molis-work-plugins/${client.bundle}.js`), ...pluginWorkbenchPacks().filter(pack => pluginFrameServedStylesheet(pack.plugin_uuid)).map(pack => `/assets/molis-work-plugins/${pack.plugin_uuid}.css`)])].sort();
   assert.ok(bundles.length > 0); assert.deepEqual(Object.keys(report.measured).filter(asset => asset.startsWith("/assets/molis-work-plugins/") || asset.startsWith("/assets/platform/")).sort(), bundles);
 });
 

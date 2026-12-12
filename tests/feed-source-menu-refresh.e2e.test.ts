@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
@@ -30,20 +31,20 @@ type Child = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 const children = new WeakMap<Browser, Child>();
 const child = (b: Browser) => { const value = children.get(b); assert.ok(value); return value; };
 async function page(b: Browser, t: TestContext) {
-  const view = await pluginFrameBrowser(t, b, "feed");
+  const view = await pluginFrameBrowser(t, b, builtinPluginUuid("feed"));
   children.set(b, view);
   await b.setViewport(390, 640, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   b.setFrameInitScript(`window.t403Reads={total:0,pending:0,holdNext:false,held:false};
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}
+    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{${observePageRefresh}
       const read=host.view.readDocument;host.view.readDocument=async(...args)=>{
         const hold=t403Reads.holdNext;t403Reads.holdNext=false;t403Reads.total++;t403Reads.pending++;
         const released=hold?new Promise(resolve=>t403Reads.release=resolve):null;
         try{const html=await read(...args);if(hold){t403Reads.held=true;await released;}return html;}
         finally{t403Reads.pending--;if(hold){t403Reads.held=false;t403Reads.release=null;}}
       };return value(host)}:value;return true}});`);
-  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/?openPlugin=feed` }, b.sessionId));
-  await b.waitFor("document.body.dataset.desktopSurface==='feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
+  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, b.sessionId));
+  await b.waitFor(`document.body.dataset.desktopSurface==='${builtinPluginUuid("feed")}' && document.querySelector('[data-work-surface="${builtinPluginUuid("feed")}"]')?.dataset.uiClientState==='ready'`);
   await view.waitFor("document.querySelector('[data-feed-workbench]')?.dataset.selectedSource==='all' && t403Reads.pending===0");
   await b.evaluate(`(() => {
     const body=document.body; let membership=0,attention=[];
@@ -52,7 +53,7 @@ async function page(b: Browser, t: TestContext) {
     window.__feedOwnerTest={snapshot(){const workspace=document.querySelector('[data-workspace]');return {
       project:location.pathname.split('/')[2]||'',hostHasGoalData:!!document.querySelector('#molis-work-data'),bodySame:body===document.body&&body.isConnected,visible:!document.hidden,top:window===top,
       surface:body.dataset.desktopSurface,collection:body.dataset.boardView,mobile:workspace.dataset.mobileView,mode:workspace.dataset.workspaceMode,source:'',selected:history.state?.goalId||'',dirty:!!document.querySelector('[data-live-dirty=true],[data-record-menu][open],[data-event-form][aria-busy=true]'),
-      graphPresent:!!document.querySelector('[data-goal-momentum]'),graphLoaded:document.querySelector('[data-goal-momentum]')?.dataset.loaded||'',syncing:!!document.querySelector('[data-document-pane]')?.classList.contains('is-syncing'),tabFeed:!!document.querySelector('[data-tab-id][aria-current][data-plugin=feed]'),membership,attention:[...attention]};},stop(){document.removeEventListener('molis-work:plugins-changed',onMember);document.removeEventListener('molis-work:attention',onAttention);delete window.__feedOwnerTest;}};
+      graphPresent:!!document.querySelector('[data-goal-momentum]'),graphLoaded:document.querySelector('[data-goal-momentum]')?.dataset.loaded||'',syncing:!!document.querySelector('[data-document-pane]')?.classList.contains('is-syncing'),tabFeed:!!document.querySelector('[data-tab-id][aria-current][data-plugin="${builtinPluginUuid("feed")}"]'),membership,attention:[...attention]};},stop(){document.removeEventListener('molis-work:plugins-changed',onMember);document.removeEventListener('molis-work:attention',onAttention);delete window.__feedOwnerTest;}};
   })()`);
   await view.evaluate(`(() => {
     const root=document.querySelector('[data-feed-workbench]'),menu=root.querySelector('[data-feed-source-menu]'),summary=menu.querySelector('summary'),add=root.querySelector(${JSON.stringify(railAdd)}),dialog=root.querySelector('[data-feed-sources-dialog]');
@@ -124,7 +125,7 @@ function refreshGate(b: Browser) {
     }),
   ];
   return {
-    check() { if (initializedAt) assert.ok(performance.now() - initializedAt < 90_000, 'Initialized experiment exceeded its overall budget'); if (errors.length) throw new AggregateError(errors, 'Refresh observations failed'); },
+    check() { if (initializedAt) assert.ok(performance.now() - initializedAt < 90_000, 'Initialized experiment exceeded its overall budget'); if (errors.length) throw new AggregateError(errors, 'Refresh observations failed: ' + errors.map(String).join(', ')); },
     async start() { await command('Network.enable'); await command('Runtime.enable'); },
     control() { initializedAt = performance.now(); active = true; assert.equal(refreshes, 0, 'No refresh may predate the control'); },
     async arm() { armed = true; await command('Fetch.enable', { patterns: [{ urlPattern: `${b.origin}/projects/${b.projectId}/api/board/refresh*`, requestStage: 'Response' }] }); },
@@ -183,14 +184,14 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
     assert.equal(gate.count(), 0); gate.check();
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen'); const open = await snapshot(b); assert.ok(open.same && open.bodySame); gate.check();
     createdGoalId = randomUUID();
-    await client.post(prefix + '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals', { goal_id: createdGoalId, title: 'An unrelated Goal', outcome: 'Refresh the collection', why: 'Keep the current menu', business_logic: 'Public write', priority: 10, acceptance_criteria: ['Visible in the next public snapshot'] });
+    await client.post(prefix + `/api/plugins/${builtinPluginUuid("goals")}/goals`, { goal_id: createdGoalId, title: 'An unrelated Goal', outcome: 'Refresh the collection', why: 'Keep the current menu', business_logic: 'Public write', priority: 10, acceptance_criteria: ['Visible in the next public snapshot'] });
     targetCursor = await cursorAfter(client, prefix, c0); assert.ok(targetCursor > c0);
     await b.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
     await b.waitFor(`window.__feedOwnerTest.snapshot().attention.some(cursor => Number(cursor) >= ${targetCursor})`, limits.natural);
     const after = await snapshot(b); gate.check();
     assert.equal(after.project, b.projectId); assert.equal(after.hostHasGoalData, false);
     assert.ok(after.same && after.bodySame && after.visible && after.top && after.tabFeed && !after.dirty);
-    assert.equal(after.surface, 'feed'); assert.equal(after.mobile, 'document'); assert.equal(after.graphPresent, false); assert.notEqual(after.graphLoaded, 'true');
+    assert.equal(after.surface, builtinPluginUuid("feed")); assert.equal(after.mobile, 'document'); assert.equal(after.graphPresent, false); assert.notEqual(after.graphLoaded, 'true');
     assert.equal(after.task, 'all'); assert.equal(after.source, open.source);
     assert.equal(after.membership, open.membership, 'writing the Goal preserves the membership state observed immediately before the write');
     assert.equal(gate.count(), 0, 'Hidden/unmounted Goals iframe must not bleed host /api/board/refresh calls');
@@ -205,7 +206,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
   finally { try { await gate.close(); } catch (error) { failures.push(error); } }
   if (!failures.length) {
     // Opening Goals afterward mounts its srcdoc iframe and shows the new Goal in #molis-work-data.
-    await b.evaluate("document.querySelector('[data-plugin-strip] [data-work-surface-open=\"goals\"]')?.click()");
+    await b.evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]')?.click()`);
     await b.goals.clientReady();
     await b.goals.waitFor(`(()=>{const el=document.querySelector('#molis-work-data');if(!el)return false;const state=JSON.parse(el.textContent||'null');return state&&state.snapshot?.cursor>=${targetCursor}&&state.goals.some(x=>x.goal.goal_id===${JSON.stringify(createdGoalId)});})()`, limits.natural);
     const goalState = await b.goals.evaluate<PublicState>("JSON.parse(document.querySelector('#molis-work-data').textContent)");
@@ -219,7 +220,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
 test('RAC-2841: explicitly reselecting all, selecting a source and reselecting that source close the menu', { timeout: 60_000 }, async t => {
   const b = await browser(t), failures: unknown[] = [];
   try {
-    const result = await http(b).post<{ source: { source_id: string } }>(`/projects/${b.projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources`, { kind: 'custom_rss', feed_url: 'https://example.com/feed.xml', name: 'Menu source' });
+    const result = await http(b).post<{ source: { source_id: string } }>(`/projects/${b.projectId}/api/plugins/${builtinPluginUuid("feed")}/sources`, { kind: 'custom_rss', feed_url: 'https://example.com/feed.xml', name: 'Menu source' });
     await page(b, t);
     for (const id of ['all', result.source.source_id, result.source.source_id]) {
       await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen');
@@ -297,18 +298,18 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
     const row = feedDatabaseOf(b.store.db, projectId).prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
     return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };
   };
-  const directory = await pluginFrameBrowser(t, b, 'feed:source-directory'), preview = await pluginFrameBrowser(t, b, 'sources');
+  const directory = await pluginFrameBrowser(t, b, `${builtinPluginUuid("feed")}:source-directory`), preview = await pluginFrameBrowser(t, b, 'sources');
   await b.setViewport(1440, 960, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
-  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, b.sessionId));
-  await b.waitFor("document.body.dataset.desktopSurface==='feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
+  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, b.sessionId));
+  await b.waitFor(`document.body.dataset.desktopSurface==='${builtinPluginUuid("feed")}' && document.querySelector('[data-work-surface="${builtinPluginUuid("feed")}"]')?.dataset.uiClientState==='ready'`);
   // Feed's product entry opens its main surface; its separately declared source directory is shown in the real Host slot.
   await b.evaluate(`(() => {
     const workspace=document.querySelector('[data-workspace]');
     workspace.classList.remove('is-plugin-directory-empty','is-directory-collapsed');
     workspace.style.setProperty('--tree-width','240px');
     document.querySelector('#shell-directory-pane').dataset.desktopDirectory='sources';
-    for(const section of document.querySelectorAll('[data-plugin-section]'))section.hidden=section.dataset.pluginSection!=='feed';
+    for(const section of document.querySelectorAll('[data-plugin-section]'))section.hidden=section.dataset.pluginSection!=='${builtinPluginUuid("feed")}';
     for(const panel of document.querySelectorAll('[data-directory-panel]'))panel.hidden=panel.dataset.directoryPanel!=='sources';
   })()`);
   const detail = (id: string) => `[data-source-detail="${id}"]`;

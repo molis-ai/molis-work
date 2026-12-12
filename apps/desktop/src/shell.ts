@@ -21,7 +21,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     return globalThis.molisWorkPersonalAccountFetch(url.pathname+url.search,options);
   };
   globalThis.molisWorkOpenExternalUrl=(url)=>globalThis.__TAURI__.core.invoke("open_external_url",{url});
-  globalThis.molisWorkOpenShelf=()=>globalThis.molisWorkOpenPlugin?.("shelf");
+  globalThis.molisWorkOpenShelf=()=>globalThis.molisWorkOpenPlugin?.(${JSON.stringify(PLATFORM_RECEIVE_STATION)});
   const relayShelfEvent=(name,detail)=>{
     if(typeof CustomEvent==="function"&&typeof window!=="undefined"&&typeof window.dispatchEvent==="function"){
       const init=detail!==undefined?{detail}:undefined;
@@ -29,7 +29,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
       else if(name==="molis:shelf-refresh")window.dispatchEvent(new CustomEvent("molis:shelf-refresh",init));
     }
     if(typeof document==="undefined"||typeof document.querySelector!=="function")return;
-    const frame=document.querySelector('[data-side-body^="plugin:shelf/"] > iframe[data-side-frame]');
+    const frame=document.querySelector('[data-side-body^="plugin:${PLATFORM_RECEIVE_STATION}/"] > iframe[data-side-frame]');
     frame?.contentWindow?.postMessage({type:"molis:shelf-desktop-event",name,detail:detail??null},location.origin);
   };
   globalThis.molisWorkShelfNotice=(message,partial=false,originalWarning=null,notice=null)=>{
@@ -71,7 +71,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   };
   globalThis.__TAURI__?.event?.listen?.("molis:host-reconnected",()=>{globalThis.molisWorkHostReconnected?.();})?.catch?.(()=>{});
   const shelfPanel=()=>{
-    const tab=document.body.dataset.sideOpen==="true"&&document.querySelector('[data-side-tabs] [data-side-plugin^="shelf/"][aria-selected="true"]');
+    const tab=document.body.dataset.sideOpen==="true"&&document.querySelector('[data-side-tabs] [data-side-plugin^="${PLATFORM_RECEIVE_STATION}/"][aria-selected="true"]');
     const box=tab&&document.getElementById(tab.getAttribute("aria-controls"))?.getBoundingClientRect();
     return box&&box.width>0&&box.height>0?{x:box.left,y:box.top,width:box.width,height:box.height}:null;
   };

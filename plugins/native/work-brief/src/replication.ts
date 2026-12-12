@@ -3,7 +3,7 @@ import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { workBriefErrors } from "./error.js";
-import { WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
+import { WORK_BRIEF_PLUGIN_ID } from "./identity.js";
 import { writeBriefOverview } from "./store.js";
 import { checkProducer, id, list, object, parse, portableBody, requireBriefSync, stamp, text, version } from "./replication-content.js";
 
@@ -25,7 +25,7 @@ const tracking: SyncTrackedTable[] = [{ table: "briefs", key,
 export const workBriefSync: PluginSyncDeclaration = { protocol_version: 1, collections: [
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   { id: collection,
-    adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: WORK_BRIEF_PROJECT_PLUGIN_ID, project: true, record: 2 } },
+    adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: WORK_BRIEF_PLUGIN_ID, project: true, record: 2 } },
     title: "简报", schema_version: 1, requires: [], tracking },
 ] };
 

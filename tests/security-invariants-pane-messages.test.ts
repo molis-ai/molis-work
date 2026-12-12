@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Security invariant S-30 (docs/system/SECURITY-INVARIANTS.md): a split pane and the page around it take each other's
 // messages only from this origin and from each other's window; a token handed to one pane is taken back by that pane's
 // frame alone, and once. The shipped check (every pane-message handler on either side asks it first) runs here on a small
@@ -103,7 +104,7 @@ test("S-30 07-S2 the right side's pane page frame and workbench-pane-solo pass t
   const sidePlugin = { contentWindow: { name: "a side panel plugin frame" }, dataset: { sideFrame: "" } };
   const document = { querySelectorAll: (selector: string) => selector === '#side-panel iframe[data-pane-owner="side"]' ? [side] : [forgedMain, side, sidePlugin] };
   const panes = vm.runInNewContext(PANE_MESSAGES_SCRIPT, { window: top, document, location: { origin: ORIGIN } }) as Panes;
-  for (const data of [{ type: "workbench-pane-solo" }, { type: "workbench-pane-open", plugin: "goals" }, { type: "workbench-pane-focus" }]) {
+  for (const data of [{ type: "workbench-pane-solo" }, { type: "workbench-pane-open", plugin: builtinPluginUuid("goals") }, { type: "workbench-pane-focus" }]) {
     assert.equal(panes.from({ origin: ORIGIN, source: side.contentWindow, data }), side, `${data.type} from the side's pane page names its frame`);
     assert.equal(panes.from({ origin: ORIGIN, source: forgedMain.contentWindow, data: { ...data, paneOwner: "side", paneId: "side" } }), null, `${data.type}: a non-side frame cannot speak as the side`);
     assert.equal(panes.from({ origin: ORIGIN, source: sidePlugin.contentWindow, data }), null, `${data.type}: a side panel plugin frame is not a pane page`);
@@ -117,10 +118,10 @@ test("S-30 07-S2 the right side's pane page frame and workbench-pane-solo pass t
 
 test("S-30 a pane passes on the page's ask for a record only from the page around it, and only in its exact shape", () => {
   const { around, self, panes } = pane();
-  const ask = { type: "workbench-select-item", plugin: "dataset", itemId: "record-1", quiet: false };
+  const ask = { type: "workbench-select-item", plugin: builtinPluginUuid("dataset"), itemId: "record-1", quiet: false };
   // Copied out of the script's realm so the comparison is of the fields alone.
-  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: ask }) }, { plugin: "dataset", itemId: "record-1", quiet: false });
-  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: { ...ask, quiet: true } }) }, { plugin: "dataset", itemId: "record-1", quiet: true });
+  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: ask }) }, { plugin: builtinPluginUuid("dataset"), itemId: "record-1", quiet: false });
+  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: { ...ask, quiet: true } }) }, { plugin: builtinPluginUuid("dataset"), itemId: "record-1", quiet: true });
   // Not from the page around it.
   assert.equal(panes.recordAsk({ origin: ORIGIN, source: self, data: ask }), null, "the pane's own window");
   assert.equal(panes.recordAsk({ origin: ORIGIN, source: { name: "a sibling pane" }, data: ask }), null, "another frame");
@@ -157,10 +158,10 @@ test("S-30 a pane passes on the page's ask for a record only from the page aroun
 
 test("S-30 a pane's gone-record report is taken only from a pane frame, in its exact shape", () => {
   const { paneA, paneB, stray, panes } = page();
-  const gone = { type: "workbench-pane-record-gone", paneId: "pane-a", plugin: "goals", itemId: "goal-1" };
+  const gone = { type: "workbench-pane-record-gone", paneId: "pane-a", plugin: builtinPluginUuid("goals"), itemId: "goal-1" };
   // Copied out of the script's realm so the comparison is of the fields alone.
-  assert.deepEqual({ ...panes.recordGone({ origin: ORIGIN, source: paneA.contentWindow, data: gone }) }, { plugin: "goals", itemId: "goal-1" });
-  assert.deepEqual({ ...panes.recordGone({ origin: ORIGIN, source: paneB.contentWindow, data: { type: gone.type, plugin: gone.plugin, itemId: gone.itemId } }) }, { plugin: "goals", itemId: "goal-1" }, "paneId is optional");
+  assert.deepEqual({ ...panes.recordGone({ origin: ORIGIN, source: paneA.contentWindow, data: gone }) }, { plugin: builtinPluginUuid("goals"), itemId: "goal-1" });
+  assert.deepEqual({ ...panes.recordGone({ origin: ORIGIN, source: paneB.contentWindow, data: { type: gone.type, plugin: gone.plugin, itemId: gone.itemId } }) }, { plugin: builtinPluginUuid("goals"), itemId: "goal-1" }, "paneId is optional");
   // Not from a pane frame or not from this origin: nothing is marked.
   assert.equal(panes.recordGone({ origin: ORIGIN, source: stray.contentWindow, data: gone }), null, "a frame that is not a pane");
   assert.equal(panes.recordGone({ origin: ORIGIN, source: { name: "a popup" }, data: gone }), null, "a window that is not a frame here");
@@ -246,7 +247,7 @@ test("S-30 RAC-916-L5: a known side owner relays the complete Assistant offer; f
   const forwarded = vm.runInNewContext(SIDE_FORWARD_SCRIPT, { window: top, document, location: { origin: ORIGIN }, CustomEvent }) as {
     from(event: unknown): unknown; event(name: unknown, detail: unknown): CustomEvent | null;
   };
-  const detail = { message_id: "offer-1", purpose: "suggest", source: { surface: "pages", title: "评论与备注", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
+  const detail = { message_id: "offer-1", purpose: "suggest", source: { surface: builtinPluginUuid("pages"), title: "评论与备注", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     object: { kind: "pages_document", id: "doc-1", title: "周报" }, text: '评论"\n全文',
     thread: { thread_id: "t1", message_id: "m1", draft: { text: '草稿"\n全文', revision: "7" } } };
   const relay = (origin: string, source: unknown, name: unknown) => {
@@ -291,7 +292,7 @@ function contextPage() {
   };
   const frameWindow = (to: string) => ({ postMessage: (message: Record<string, unknown>) => told.push({ to, message }) });
   // The Shelf tab's frame sits in the side panel's cell for that tab (context-landing's `place`).
-  const cell = { dataset: { sideBody: "plugin:shelf/side" } };
+  const cell = { dataset: { sideBody: `plugin:${SHELF_PLUGIN_ID}/side` } };
   const sidePaneCell = { dataset: { sideBody: "pane-1" } };
   const shelf = element({ contentWindow: frameWindow("shelf"), closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? cell : null });
   const pane = element({ contentWindow: frameWindow("pane"), dataset: { paneOwner: "side" }, closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? sidePaneCell : null });
@@ -368,7 +369,7 @@ test("S-30 AC-S04 a workbench-surface-focus that is not from a side panel plugin
   const asked = page.requests.find(request => request.path === "/api/contextual/candidates");
   assert.ok(asked, "the Host is asked for the candidates");
   assert.equal(asked.body.pane_id, "side");
-  assert.deepEqual([(asked.body.focus as Record<string, unknown>).place, (asked.body.focus as Record<string, unknown>).side_tab], ["side", "plugin:shelf/side"]);
+  assert.deepEqual([(asked.body.focus as Record<string, unknown>).place, (asked.body.focus as Record<string, unknown>).side_tab], ["side", `plugin:${SHELF_PLUGIN_ID}/side`]);
   assert.ok(page.told.some(({ to, message }) => to === "shelf" && message.type === "workbench-context-view" && message.op === "render"), "the Shelf frame is told to draw it");
   assert.ok(page.told.every(({ to }) => to === "shelf"), "no other frame hears of it");
   assert.equal(page.toolbarShown(), false, "the page draws none of its own");
@@ -396,7 +397,7 @@ test("S-30 §10.28 a place or side tab a surface reports of itself is replaced b
   assert.deepEqual(await asked(island), ["assistant", undefined], "a surface in the Assistant is in the Assistant, whatever it says");
   const shelf = contextPage();
   shelf.send(shelf.shelf.contentWindow, ORIGIN, { place: "assistant", side_tab: "plugin:forged/side" });
-  assert.deepEqual(await asked(shelf), ["side", "plugin:shelf/side"], "the Shelf tab is in its own cell of the right panel, whatever it says");
+  assert.deepEqual(await asked(shelf), ["side", `plugin:${SHELF_PLUGIN_ID}/side`], "the Shelf tab is in its own cell of the right panel, whatever it says");
 });
 
 test("S-30 W3-C2 a side tab's hold flashes the landing on the left only for an attach key of the page's own plan, and only from that tab", async () => {
@@ -523,10 +524,10 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
     return el;
   };
 
-  const tab = makeEl({ dataset: { sideTab: "plugin:issues/capture", sidePlugin: "issues/capture" } });
+  const tab = makeEl({ dataset: { sideTab: `plugin:${builtinPluginUuid("issues")}/capture`, sidePlugin: `${builtinPluginUuid("issues")}/capture` } });
   const tabItem = makeEl();
   tabItem.append(tab);
-  const body = makeEl({ dataset: { sideBody: "plugin:issues/capture" } });
+  const body = makeEl({ dataset: { sideBody: `plugin:${builtinPluginUuid("issues")}/capture` } });
   const issueFrame = makeEl({
     dataset: { sideFrame: "" },
     contentWindow: { name: "issue-capture-frame", postMessage() {} },
@@ -604,7 +605,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
     for (const fn of windowListeners.message ?? []) fn({ origin, source, data });
   };
   const openSide = () => {
-    for (const fn of documentListeners["molis:side-open"] ?? []) fn({ detail: { tab: "plugin", view: "issues/capture" }, preventDefault() {} });
+    for (const fn of documentListeners["molis:side-open"] ?? []) fn({ detail: { tab: "plugin", view: `${builtinPluginUuid("issues")}/capture` }, preventDefault() {} });
   };
   const closeSide = () => sendMessage({ type: "molis:side-close" }, issueFrame.contentWindow, ORIGIN);
 
@@ -644,7 +645,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
 
   body.dataset.sideBody = "plugin:inactive/probe";
   sendMessage({ type: "molis:side-key", keys: "Mod+K" });
-  body.dataset.sideBody = "plugin:issues/capture";
+  body.dataset.sideBody = `plugin:${builtinPluginUuid("issues")}/capture`;
 
   closeSide();
   assert.equal(docBody.dataset.sideOpen, "false");
@@ -741,7 +742,7 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
   const notesInitial = `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n1" data-frame-asset-title="Authorized Note"></div>`;
   const notesReloadWithLate = notesInitial + `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n2" data-frame-asset-title="Late Arriving Note"></div>`;
 
-  const feedRoot = makeOwnerRoot("feed-owner", "feed", "feed-prod-1", feedInitial);
+  const feedRoot = makeOwnerRoot("feed-owner", builtinPluginUuid("feed"), "feed-prod-1", feedInitial);
   const notesRoot = makeOwnerRoot("notes-owner", "notes", "notes-prod-1", notesInitial);
   let notesReloadHtml = notesInitial;
   let seq = 0;
@@ -761,7 +762,7 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
     if (url.endsWith("/api/host/plugin-pages")) return { page_id: "tmp-page-" + (++seq) };
     if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
     if (init.as === "text") return pageShellHtml();
-    if (init.as === "response" && url.includes("/api/stage/feed")) {
+    if (init.as === "response" && url.includes(`/api/stage/${builtinPluginUuid("feed")}`)) {
       if (url.includes("page=1")) return new Response(feedPage1, { status: 200, headers: { "content-language": "zh" } });
       page2Refused = true;
       return new Response(JSON.stringify({ error: "Forbidden", code: "actions.forbidden" }), { status: 403, headers: { "content-type": "application/json" } });

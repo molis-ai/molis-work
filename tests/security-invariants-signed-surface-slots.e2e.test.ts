@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -172,8 +173,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     "the switcher reopens the same single original stage");
   assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is still as it was");
   assert.deepEqual(handling(), [status, entry.revision], "the person's handling is still the platform's record");
-  const inbox = await pluginFrameBrowser(t, b, "inbox");
-  await b.click('[data-plugin-strip] [data-work-surface-open="inbox"]');
+  const inbox = await pluginFrameBrowser(t, b, builtinPluginUuid("inbox"));
+  await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
   await inbox.click(inboxEntry);

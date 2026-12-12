@@ -1,3 +1,4 @@
+import { IMAGES_PLUGIN_ID } from "./contract.js";
 import type { ImageConnectionInput, ImageGenerateInput } from "./action-schema.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { portableImageBytes } from "./portable-record.js";
@@ -291,7 +292,7 @@ export class ImagesService {
       return {};
     }
     if (row.status === "running") await this.write(control, store => store.finish(id, "interrupted", [], INTERRUPTED));
-    return { reminder: { title: row.prompt, interrupted: true, open: { surface: "images", id } } };
+    return { reminder: { title: row.prompt, interrupted: true, open: { surface: IMAGES_PLUGIN_ID, id } } };
   }
 
   close(): void { this.closed = true; for (const controller of this.active.values()) controller.abort(); this.active.clear(); }

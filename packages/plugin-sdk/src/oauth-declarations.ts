@@ -26,7 +26,7 @@ import {
 // access token and are validated as public `https://` URLs.
 // The template and value rules are `oauth.ts`, the `/oauth` subpath, the same ones the Host's interpreter reads by.
 
-const METHOD_FIELDS = new Set(["kind", "grant", "authorize_url", "token_url", "refresh_url", "device_authorization_url", "issuer", "scopes",
+const METHOD_FIELDS = new Set(["kind", "grant", "callback", "authorize_url", "token_url", "refresh_url", "device_authorization_url", "issuer", "scopes",
   "pkce", "client_auth", "token_format", "client_secret", "parameters", "settings", "identity", "keep", "context", "quirks", "note"]);
 const IDENTITY_FIELDS = new Set(["url", "method", "body", "headers", "query", "list", "account_id", "label", "label_prefix", "keep"]);
 const REQUEST_FIELDS = new Set(["url", "method", "body", "headers", "query"]);
@@ -58,6 +58,14 @@ export function oauthMethodProblems(
   const account = declared?.account ?? [];
   const scope: Scope = { id, service, account, settings };
   problems.push(...grantProblems(where, method));
+  const callback = method.callback;
+  if (callback !== undefined && (method.grant !== "authorization_code" || !isRecord(callback)
+    || Object.keys(callback).some(key => key !== "path" && key !== "host" && key !== "project")
+    || typeof callback.path !== "string" || !/^\/api(?:\/[a-z0-9-]+)+\/oauth\/callback$/u.test(callback.path)
+    || !callback.path.endsWith(`/connectors/${id}/oauth/callback`) || callback.host !== undefined && callback.host !== "localhost"
+    || callback.project !== undefined && callback.project !== true)) {
+    problems.push(`${where}的 callback 仅用于授权码，路径必须以 /connectors/${id}/oauth/callback 结尾，host 只可写 localhost，project 只可写 true`);
+  }
   for (const field of ENDPOINTS) {
     if (method[field] !== undefined) problems.push(...endpointProblems(`${where}的 ${field}`, method[field], scope));
   }

@@ -7,6 +7,8 @@ import test, { after, type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
 import { sessionSourceFailure } from "@molis-ai/molis-work-service-sessions";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
 import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -149,7 +151,9 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     assert.equal(first.sessions.length, 50);
     assert.ok(first.next_cursor);
     assert.equal(first.sessions.some(row => row.title === "ArchiveNeedleOldest"), false);
-    await goto(`/projects/${alpha.project_id}/?openPlugin=${entry === "system-search" ? "goals" : "sessions"}`, 1440, 900, "en");
+    const surface = entry === "system-search" ? builtinPluginUuid("goals") : "sessions";
+    if (entry === "system-search") await addProjectPlugin(home.web, alpha.project_id, surface);
+    await goto(`/projects/${alpha.project_id}/?openPlugin=${surface}`, 1440, 900, "en");
     if (entry === "system-search") {
       await evaluate("document.querySelector('[data-global-search-open]').click()");
       await waitFor("Boolean(document.querySelector('[data-global-search-dialog][open]'))");

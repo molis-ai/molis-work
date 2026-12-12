@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -277,7 +278,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   const posts: Array<Record<string, unknown>> = [];
   const accepted: Array<{ status: number; id: string }> = [];
   const failures: Array<{ code?: string; status?: number }> = [];
-  const prefix = "/projects/project-a/api/plugins/images";
+  const prefix = `/projects/project-a/api/plugins/${builtinPluginUuid("images")}`;
 
   const mockFetch = async (input: string, init?: { method?: string; body?: string }) => {
     const url = String(input), method = init?.method ?? "GET";

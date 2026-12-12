@@ -6,7 +6,7 @@ import type { PromptDeclaration, PromptPlaceText } from "@molis-ai/molis-work-co
 import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageTextForPacks, pageTextReaderScriptForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
 
-const builtins = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map(entry => [entry.project_plugin_id, entry.manifest]));
+const builtins = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map(entry => [entry.manifest.ui.locales?.text_prefix, entry.manifest]));
 const SUPPORTED_LOCALES: readonly string[] = (
   JSON.parse(readFileSync(new URL("../../apps/workbench/resources/languages.json", import.meta.url), "utf8")) as {
     languages: ReadonlyArray<{ tag: string }>;
@@ -20,7 +20,7 @@ export function pagePack(owner: string, locale: string): UiProjectedLocalePack {
   return pack;
 }
 
-export const pluginIdOf = (shortName: string): string => builtins.get(shortName)!.plugin_uuid;
+export const pluginIdOf = (prefix: string): string => builtins.get(prefix)!.plugin_uuid;
 
 function ownedPacks(locale: string, plugins: readonly string[]) {
   return ["workbench", ...plugins].flatMap(owner => {

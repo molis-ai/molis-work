@@ -5,7 +5,7 @@ import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@mol
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
-import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -86,7 +86,7 @@ nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeo
   const taskId = "edit-task", sessionId = "edit-session", reviewId = "edit-file";
   const at = new Date().toISOString();
   const { definition } = backgroundPlugin((): BackgroundTaskCollection => ({
-    source: { surface: "example", title: "Edits", icon: "list" },
+    source: { surface: BACKGROUND_PLUGIN_ID, title: "Edits", icon: "list" },
     tasks: [{
       subject: { kind: "homebg_task", id: taskId }, title: "Review the edit", state: "approval", waiting: true, updated_at: at,
       executor: { kind: "plugin", label: "Edits" }, scope: "project", details: [], serves: [], commands: [], decisions: [], open: null,

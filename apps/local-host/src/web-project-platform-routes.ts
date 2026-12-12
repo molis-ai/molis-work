@@ -84,7 +84,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
     projectId, routePrefix, enabled, controlToken, directory,
     resolve(view, model) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimeSideView(platform, { project_plugin_id: view.project_plugin_id, manifest }, view.view_id);
+      const bound = manifest && runtimeSideView(platform, { manifest }, view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();

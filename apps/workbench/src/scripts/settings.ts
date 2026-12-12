@@ -221,7 +221,7 @@ export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `
           const source = frameRoot.dataset.pluginPageSource;
           const id = frameRoot.dataset.pluginClient || frameRoot.dataset.settingsSurface || "";
           const base = source
-            ? { id: frameRoot.dataset.settingsSurface || id, plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "", bundle: "installed-plugin", assets: [], projection: source }
+            ? { id: frameRoot.dataset.settingsSurface || id, plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "", bundle: id, assets: [], projection: source }
             : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id, assets: [] };
           const pack = frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
           const prefix = frameRoot.dataset.settingsRoutePrefix || "";

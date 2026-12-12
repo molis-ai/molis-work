@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { declaredUndo } from "@molis-ai/molis-work-contracts/platform/actions";
+import { declaredUndo, objectLinkAt } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -40,6 +40,11 @@ async function page(prefix, surface, record) {
   const html = await shell.text();
   assert.equal(shell.status, 200);
   const section = html => html.split('data-work-surface="' + surface + '"')[1]?.split("</section>")[0];
+  const label = section(html)?.match(/data-work-surface-label="([^"]+)"/)?.[1];
+  assert.ok(html.includes(`data-side-tab="plugin:${id}/aside"`));
+  const side = prefix + "/side/" + id + "/aside";
+  const aside = await request(side);
+  assert.ok(aside.body.includes(`data-work-surface="${id}"`));
   const source = section(html)?.match(/data-plugin-page-source="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
   const frame = source && await fetch(origin + source);
   const body = section(frame ? await frame.text() : html);
@@ -68,7 +73,7 @@ async function page(prefix, surface, record) {
     return url.pathname.replace(prefix, "/projects/:project") + url.search;
   };
   return {
-    stage: address(stage),
+    stage: address(stage), side: [address(side), aside.status], label,
     frame: source ? [address(source), frame.status, projection.status] : null,
     style: style ? [style, (await request(style)).status] : null,
     script: [script, bundleResponse.status],
@@ -139,7 +144,7 @@ async function walk() {
     out.package_digest = !!original.package_digest;
     out.chosen = directory.chosen;
     out.views = directory.ui.views.map(view => view.slot);
-    Object.assign(out, await page(prefix, directory.id, original));
+    Object.assign(out, await page(prefix, directory.plugin_id, original));
 
     const settingsPath = "/settings/" + id, query = "?project=" + projectId;
     const listed = async suffix => (await request("/settings/appearance" + suffix)).body.includes(settingsPath);
@@ -175,9 +180,17 @@ async function walk() {
       if (i) await delay(250);
       const search = await request(prefix + "/api/search/query", "POST", { query: note.title });
       const hit = search.body.hits?.find(row => row.subject.kind === "probe_note" && row.subject.id === note.id);
-      out.search = hit?.title;
+      out.search = { title: hit?.title, surface: hit?.open?.surface };
       out.event = (await list()).delivered === note.id;
-      if (hit && out.event) break;
+      if (hit && out.event) {
+        assert.equal(hit.open.id, note.id);
+        const deepLink = objectLinkAt(prefix, hit.open);
+        const opened = await request(deepLink);
+        assert.equal(opened.status, 200);
+        assert.ok(opened.body.includes(`data-work-surface="${hit.open.surface}"`));
+        out.deep_link = deepLink.replace(prefix, "/projects/:project").replace(encodeURIComponent(note.id), ":note");
+        break;
+      }
     }
     const sources = (await request(prefix + "/api/side/files/sources")).body.sources;
     const source = sources.find(item => item.kinds.some(kind => kind.kind === "probe_note"));

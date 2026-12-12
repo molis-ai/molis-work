@@ -122,8 +122,10 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   await feedTurnedOn(host);
-  const withCatalog = async <T>(_options: unknown, operation: (catalog: { listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
+  const withCatalog = async <T>(_options: unknown, operation: (catalog: { assertCurrentSchema: () => void; catalogDataStamp: () => null; listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
     operation({
+      assertCurrentSchema: () => {},
+      catalogDataStamp: () => null,
       listPartitions: () => [{ database_path: database, project_id: DEMO_PROJECT_ID }],
       listProjects: () => [],
       projectPluginMembership: () => ({ plugins: [builtinPluginUuid("feed")] }),

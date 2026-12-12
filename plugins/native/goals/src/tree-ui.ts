@@ -15,7 +15,7 @@ const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOA
 function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {
   const { escapeHtml, icon, renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES } = primitives;
   function renderGoalRootEntry(count: number, active: boolean): string {
-    return `<button class="desktop-module-item${active ? " is-current" : ""}" type="button" data-work-surface-open="goals"${active ? ' aria-current="page"' : ""}>${icon("target")}<span><strong>Goals</strong><small>${uiText("goals.tree-ui.count-count", { count: count })}</small></span>${icon("chevron-right")}</button>`;
+    return `<button class="desktop-module-item${active ? " is-current" : ""}" type="button" data-work-surface-open="${GOALS_PLUGIN_ID}"${active ? ' aria-current="page"' : ""}>${icon("target")}<span><strong>Goals</strong><small>${uiText("goals.tree-ui.count-count", { count: count })}</small></span>${icon("chevron-right")}</button>`;
   }
 function quotedGoalNames(names: string[]): string {
   const [open, close] = [uiText.text("goals.quote.open"), uiText.text("goals.quote.close")];

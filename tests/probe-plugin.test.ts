@@ -79,11 +79,8 @@ const KNOWN_DIFFERENCES = {
   official: { shipped: true, installed: null }, // 4.x
   chosen: { shipped: true, installed: false }, // 4.x
   package_digest: { shipped: false, installed: true }, // 4.x
-  stage: { shipped: "/projects/:project/?openSurface=probe", installed: "/projects/:project/?openSurface=" + id }, // 1.3
   // The workbench supplies one document directly and loads the other from a pinned installation.
   frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] }, // 3.x
-  style: { shipped: [assets + "probe.css", 200], installed: [assets + "installed-plugin.css", 200] }, // 3.x
-  script: { shipped: [assets + "probe.js", 200], installed: [assets + "installed-plugin.js", 200] }, // 3.x
   client: { shipped: null, installed: [page + "/client.mjs?v=digest&k=key", 200] }, // 3.x
   marker: { shipped: { document: true, script: true, module: false }, installed: { document: false, script: false, module: true } }, // 3.x
   // Re-enabling a shipped registration after uninstall leaves it uninstalled. Only content packages can be exported.
@@ -107,13 +104,16 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
   const actions = ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.preview", "probe.notes.remove",
     "probe.notes.share", "probe.search.entries", "probe.settings.read", "probe.settings.write"];
   const expected = {
-    enabled: 200, installation, discovered, views: ["navigator", "stage"],
+    enabled: 200, installation, discovered, stage: "/projects/:project/?openSurface=" + id, views: ["navigator", "stage", "side"],
+    side: ["/projects/:project/side/" + id + "/aside", 200], label: "探针笔记",
+    style: [assets + id + ".css", 200], script: [assets + id + ".js", 200],
     locales: { zh: "探针笔记", en: "Probe notes", ja: "テスト用ノート" },
     settings_listed: { personal: false, project: true, page: 200 },
     settings: [{ source: "provider_default", value: "Notes" }, { source: "personal", value: "Mine" },
       { source: "project", value: "Team" }, { source: "personal", value: "Mine" }],
     create_route: { status: 200, title: "first probe note" }, list_route: ["first probe note"],
-    undo: { result: { ok: true }, left: [] }, kept: 200, action: kept, search: kept[0],
+    undo: { result: { ok: true }, left: [] }, kept: 200, action: kept, search: { title: kept[0], surface: id },
+    deep_link: "/projects/:project/?openPlugin=" + id + "&openItem=:note",
     files: { plugin_id: id, titles: ["kept probe note.txt"] }, event: true, received: true,
     type: "探针笔记", preview: kept[0], notification: true, due: true, methods, prompts: [["read-notes", "enabled"]],
     restart: { notes: kept, same_note: true, methods, actions }, upgrade: { same: true, changed: true, installation },

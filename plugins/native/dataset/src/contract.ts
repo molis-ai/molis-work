@@ -1,5 +1,4 @@
 export const DATASET_PLUGIN_ID = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
-export const DATASET_PROJECT_PLUGIN_ID = "dataset";
 export const DATASET_ARTIFACT_TYPE_ID = "io.molis.work.dataset.table";
 export const DATASET_ARTIFACT_SCHEMA_VERSION = 1;
 

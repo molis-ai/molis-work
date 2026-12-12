@@ -37,7 +37,7 @@ const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, " ").replace
 // mention count below. (`"\/assets\/x"` in a plain string has the same escapes and is refused the same way.) So once the
 // readable route literals and this pattern are taken out of the code, no word `assets` may be left, whatever sits around it
 // (`[\/]assets`, `/(assets)/`, `assets\/`).
-const PACK_ROUTE_PATTERN = String.raw`/^\/assets\/molis-work-plugins\/([a-z0-9-]+)\.(js|css)$/`;
+const PACK_ROUTE_PATTERN = String.raw`/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/`;
 const ROUTE_LITERAL = /(["'`])(\/assets\/[^"'`\s\\]+)\1/g;
 const STRAY_ASSETS = /.{0,16}\bassets\b.{0,56}/i;
 const COMPARE = "(?:[!=]==|[!=]=)(?!=)";
@@ -90,12 +90,15 @@ export async function measureServed(root, probe = []) {
     ptyClientFilePath: () => path.join(root, "dist/web/pty-client.js"),
     renderer: { renderMolisWorkWorkbenchStylesheet, renderMolisWorkPluginBaseStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet },
   });
+  // Measure the Host page shared by declared packages at a representative Manifest UUID.
+  const installed = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
   const packPaths = [
-    ...packsModule.BUILTIN_PLUGIN_WORKBENCH.filter((pack) => pack.clientFactory).map((pack) => `${PLUGIN_PACK_PREFIX}${pack.project_plugin_id}.js`),
+    `${PLUGIN_PACK_PREFIX}${installed}.js`, `${PLUGIN_PACK_PREFIX}${installed}.css`,
+    ...packsModule.BUILTIN_PLUGIN_WORKBENCH.filter((pack) => pack.clientFactory).map((pack) => `${PLUGIN_PACK_PREFIX}${pack.plugin_uuid}.js`),
     // Additional client bundles declared by a plugin's registration (e.g. Pages' editor bundle).
     ...packsModule.BUILTIN_PLUGIN_WORKBENCH.flatMap((pack) => pack.clientAssets ?? []),
     // Every plugin sheet the host serves at /assets/molis-work-plugins/<id>.css (PG-070, PEQ-08, 102-1).
-    ...packsModule.BUILTIN_PLUGIN_WORKBENCH.filter((pack) => packsModule.pluginFrameServedStylesheet(pack.project_plugin_id)).map((pack) => `${PLUGIN_PACK_PREFIX}${pack.project_plugin_id}.css`),
+    ...packsModule.BUILTIN_PLUGIN_WORKBENCH.filter((pack) => packsModule.pluginFrameServedStylesheet(pack.plugin_uuid)).map((pack) => `${PLUGIN_PACK_PREFIX}${pack.plugin_uuid}.css`),
   ];
   const measured = {};
   const gzip = {};
@@ -105,7 +108,7 @@ export async function measureServed(root, probe = []) {
     const response = fakeResponse();
     const handled = await (asset === "/desktop/pty-client.js" && typeof served.servePtyClient === "function"
       ? served.servePtyClient(fakeRequest(), response)
-      : served.serveWorkbenchAsset(fakeRequest(), response, asset));
+      : served.serveWorkbenchAsset(fakeRequest(), response, asset, id => id === installed));
     return { handled, status: response.sent.status, bytes: handled && response.sent.status === 200 && response.sent.body !== undefined ? bodyBytes(response.sent.body) : null };
   };
   const record = (asset, bytes) => { measured[asset] = bytes.length; gzip[asset] = gzipSync(bytes, { level: 9 }).length; };

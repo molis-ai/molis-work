@@ -274,7 +274,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
   const rulesApi = (path, payload) => molisWorkRequest("/api/assistant" + path, { body: payload });
   // The pages a rule may name are the ones installed: the server sends them with the rules, so this page keeps no list of plugins.
   const pageNames = {};
-  const surfaceName = (id) => pageNames[id] || id;
+  const surfaceName = (id) => pageNames[id] || globalThis.t.text("workbench.immersive-shell.plugin");
   const KIND = { failed: "workbench.settings-assistant.failed", "needs-decision": "workbench.settings-assistant.decision-needed", completed: "workbench.settings-assistant.done", result: "workbench.settings-assistant.result-returned", material: "workbench.settings-assistant.related-new-material", reminder: "workbench.settings-assistant.reminders", connection: "workbench.settings-assistant.service-connections-that-need" };
   const rulesList = root.querySelector("[data-assistant-rules-list]");
   const rulesError = root.querySelector("[data-assistant-rules-error]");

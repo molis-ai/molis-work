@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // W5-06 remainder, slice 4 (PG-088): Pages converts Markdown to a document body through a public action, so the first-run flow needs
 // none of Pages' internals; the action reads and writes nothing, is offered to the person only, and never returns more than one
 // document holds.
@@ -96,7 +97,7 @@ test("RAC-617 a text that converts to more than one document holds gets pages.bo
 
 test("an unsaved Pages draft larger than the old Assistant request buffer reaches the work whole", async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Unsaved Pages material", ["pages"]);
+  const project = await home.createProject("Unsaved Pages material", [builtinPluginUuid("pages")]);
   const endpoint = await loopbackModel(t, () => cogniaModelResponse("已收到文稿。"));
   await seedConfiguredModels(home.home, [{ provider_id: "fixture", model_id: "fixture" }], endpoint, home.withCatalog);
   const api = `/projects/${project.project_id}/api/assistant`;

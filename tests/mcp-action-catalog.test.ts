@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { MCP_TOOLS, assembleMcpCatalog } from "@molis-ai/molis-work-app-local-host";
 import type { MolisWorkRuntimeConnection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionDefinition, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -178,7 +179,7 @@ test("RAC-2918: an embedded MCP owning its Home restores a bound session and dis
   // Each MCP client is its own process in production; one Home has one Runtime owner per process, so the earlier server closes first.
   const firstConnection = first.runtimeConnection!;
   await first.close();
-  await grantActions(home, firstConnection, [formActions.list], ["form"]);
+  await grantActions(home, firstConnection, [formActions.list], [builtinPluginUuid("form")]);
   const second = new MolisWorkServer("runtime", null, runtimeHost);
   servers.push(second);
   const secondNames = await listToolNames(second);

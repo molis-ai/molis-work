@@ -1,12 +1,13 @@
-import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionDefinition, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterErrors, type CharacterDefaultSelection, type CharacterPatch, type CharacterImportSelection, type CharacterMemberAddInput,
+import { characterErrors, type characterRoleActions, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
-  type CharacterRoleResolveInput, type CharacterState, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
+  type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
+import type { CharacterCreateInput, CharacterExecutionInput, CharacterLaunchInput, CharacterRunsInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
 import type { CharactersService } from "./service.js";
 import { characterActionUsages } from "./usages.js";
 
@@ -33,10 +34,6 @@ export interface CharactersActionRuntime {
   readonly agent?: CharactersAgentCatalog;
 }
 
-export type CharacterCreateInput = CharacterPatch;
-export type CharacterUpdateInput = CharacterPatch & { id: string };
-export type CharacterLaunchInput = { character_id: string; workspace_id: string; task: string; request_id: string };
-
 /** Characters the person owns, as System search and the subject reader show them (the reader returns the same current text). */
 function recordHandlers(drafts: CharactersService) {
   return {
@@ -52,20 +49,21 @@ function recordHandlers(drafts: CharactersService) {
   };
 }
 
+type AdoptPluginTemplateInput = typeof characterRoleActions.adoptPluginTemplate extends ActionDefinition<infer I, unknown> ? I : never;
 type WriteCharacter = <T>(operation: () => T, ...targets: (string | undefined)[]) => Promise<T>;
 
 function originalHandlers(store: CharactersService, write: WriteCharacter) {
   return {
     create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(store.create(input)) })),
     update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(store.update(id, patch)) }), id),
-    state: ({ id, state }: { id: string; state: CharacterState }) => write(() => ({ character: characterBrowserPreview(store.setState(id, state)) }), id),
+    state: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(store.setState(id, state)) }), id),
   };
 }
 
 function runHandlers(store: CharactersService, runtime: CharactersActionRuntime, imports: () => CharactersImportPorts) {
   return {
     actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
-    execution: (input: { character_id: string }) => imports().execution(store.requireActive(input.character_id)),
+    execution: (input: CharacterExecutionInput) => imports().execution(store.requireActive(input.character_id)),
     usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(store, runtime.projectId, input.action) }),
     launch: (input: CharacterLaunchInput, control: CharacterLaunchControl) => {
       const current = () => store.requireActive(input.character_id);
@@ -77,7 +75,7 @@ function runHandlers(store: CharactersService, runtime: CharactersActionRuntime,
 /** Characters taken from local Agent configuration, and the files of its saved snapshot. */
 function importHandlers(drafts: CharactersService, projectId: string, imports: () => CharactersImportPorts, write: WriteCharacter) {
   return {
-    runs: (input: { id: string }) => {
+    runs: (input: CharacterRunsInput) => {
       if (!drafts.get(input.id)) throw characterErrors.not_found("角色不存在");
       return imports().runs(input.id).then(runs => ({ runs }));
     },
@@ -159,7 +157,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       input.state) }), input.member_id),
     defaults: (input: CharacterDefaultSelection) => write(() => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); }),
     pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
-    adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
+    adoptPluginTemplate: async (input: AdoptPluginTemplateInput) => {
       if (!templates) throw characterErrors.invalid("当前项目没有可用的随包角色");
       const selected = templates.read({ plugin_id: input.plugin_id, role_id: input.role_id });
       const adopted: CharacterTemplateAdoptionInput = { origin: selected.origin, layer: "project", selection: { kind: "create" },

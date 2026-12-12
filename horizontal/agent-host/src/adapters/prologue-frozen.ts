@@ -34,11 +34,12 @@ export function effectiveContextWindow(
 
 /**
  * How long one reply may be on a model, from its context window (SUP-06): half the stated `context_tokens` (the runtime's default
- * window when the model states none), never under 1,024. One rule for every caller that sizes a reply by the model rather than
+ * window when the model states none), never under 1,024. A larger window does not mean longer replies: models with a 1M window take
+ * 128K of output or less and refuse a request for more, so the half of the default window is also the most asked for. One rule for every caller that sizes a reply by the model rather than
  * by a number of its own; the build agent narrows it further by role.
  */
 export function windowOutputCeiling(contextTokens: number | undefined): number {
-  return Math.max(1_024, Math.floor((contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) / 2));
+  return Math.max(1_024, Math.floor(Math.min(contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS, DEFAULT_CONTEXT_WINDOW_TOKENS) / 2));
 }
 
 /** Estimate whether the input and reserved output fit the selected model's window. */

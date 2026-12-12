@@ -1,5 +1,3 @@
-import { parseChain } from "./model.js";
-import { workflowPublication } from "./publication.js";
 import { workflowsCollection } from "./replication.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -35,7 +33,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new WorkflowsStore(transaction, projectId))),
     };
     const model = context.services?.model, ui = context.services?.ui;
-    const ports: WorkflowsActionPorts = { ...stores,
+    const ports: WorkflowsActionPorts = { ...stores, fixedVersions: context.services.fixedVersions!,
       content: caller => createWorkflowContentPorts(delegated(directory, caller)),
       actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
         check: (reference, input) => directory.check(reference, input) }),
@@ -43,19 +41,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
-    const publication = workflowPublication.bind(context.services.fixedVersions!, {
-      snapshot: id => stores.read(store => {
-        const { title, stations, links } = store.get(id);
-        return { title, stations: stations.map(({ station_id: _, ...station }) => station), links };
-      }),
-      preview: ({ title, stations }) => ({ media_type: "text/plain",
-        text: [title, ...stations.map(station => station.action?.title ?? station.plugin)].join("\n") }),
-      save: (definition, caller, copyId) => stores.write(caller, store => {
-        const workflow = store.create({ title: definition.title, chain: parseChain(definition) }, copyId);
-        return { surface: "workflows", id: workflow.workflow_id, title: workflow.title };
-      }),
-    });
-    return { views: [workflowsUiContribution], actions: [...createWorkflowsActionHandlers(projectId, ports), ...publication], routes: workflowsRoutes(context) };
+    return { views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
   } };
 }
 

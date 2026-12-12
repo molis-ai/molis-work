@@ -1,3 +1,4 @@
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openWorkflowsStore} from "./fixtures/plugin-sync-stores.js";
 import assert from "node:assert/strict";
@@ -123,6 +124,7 @@ test("imported workflow history is blocked at the public continue action before 
   f.deliver(f.take());
   let dispatched = 0;
   const ports: WorkflowsActionPorts = {
+    fixedVersions: emptyFixedVersions,
     read: run => run(b),
     write: async (caller, run) => { await caller.beforeEffect(); return run(b); },
     content: () => ({}) as ReturnType<WorkflowsActionPorts["content"]>,

@@ -1,3 +1,4 @@
+import { emptyFixedVersions } from "./published-object.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -18,7 +19,7 @@ const asWorkflow = (caller: ActionExecutionContext): ActionExecutionContext => (
  * other plugins on: every nested call is the original caller's, under the workflow audience, which is what the delegation service does.
  */
 export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient, options: WorkflowsPortOptions = {}): WorkflowsActionPorts {
-  return { ...ownWorkflowsStores(run => run(store)),
+  return { ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions,
     content: caller => createWorkflowContentPorts(bindActionClient(service, () => asWorkflow(caller))),
     actions: caller => ({ discover: async () => service.discover(asWorkflow(caller)), invoke: (reference, input) => service.invoke(asWorkflow(caller), reference, input),
       check: async (reference, input) => {

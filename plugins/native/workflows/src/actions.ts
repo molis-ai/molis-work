@@ -1,3 +1,4 @@
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { workflowPublication } from "./publication.js";
 import { TOKEN_LABELS } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
@@ -77,6 +78,7 @@ interface WorkflowActionReach {
  * the call's own authority and bound to it: every nested call is the original caller's, under the workflow audience.
  */
 export interface WorkflowsActionPorts extends WorkflowsStores {
+  fixedVersions: PluginFixedVersionsClient;
   content(caller: ActionExecutionContext): WorkflowContentPorts;
   actions(caller: ActionExecutionContext): WorkflowActionReach;
   /** Whether the text model can be used now, and why not in the person's words. */
@@ -266,6 +268,18 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     return { instance: await markUndo(caller, input.id, input.step, step => ours(step) ? { ...withoutSent(step), undone_at: undoneAt } : step) };
   };
   return [
+    ...workflowPublication.bind(ports.fixedVersions, {
+      snapshot: id => ports.read(store => {
+        const { title, stations, links } = store.get(id);
+        return { title, stations: stations.map(({ station_id: _, ...station }) => station), links };
+      }),
+      preview: ({ title, stations }) => ({ media_type: "text/plain",
+        text: [title, ...stations.map(station => station.action?.title ?? station.plugin)].join("\n") }),
+      save: (definition, caller, copyId) => ports.write(caller, store => {
+        const workflow = store.create({ title: definition.title, chain: parseChain(definition) }, copyId);
+        return { surface: "workflows", id: workflow.workflow_id, title: workflow.title };
+      }),
+    }),
     bind(workflowsActions.list, async (input, content, _caller, reach) => {
       const page = ports.read(store => store.listPage(input));
       return { items: await Promise.all(page.items.map(row => describe(content, row, reach))), next_cursor: page.next_cursor,

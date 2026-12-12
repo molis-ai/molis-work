@@ -39,7 +39,7 @@ test("W5-01-CODING-07 the preview of a fixed report is the very copy the host us
     title: "已固定的原报告",
     text: REPORT_BODY,
     source: source(REPORT_REFERENCE, "2903e1e56689b2bf03ed6d8543af273f95834aab8604a2eddf1ad9033af7d617"),
-    fingerprint: "7f8e4accc5427317424c158bc3a886d99c069518c370ea06f93c4002b1b68e78",
+    fingerprint: "7af953999973f2142bd25288999cb79d6982706c02bf9b1c537828f41f4066a2",
   });
   assert.deepEqual(Object.keys((copy as { source: object }).source), ["project_id", "project_path", "reference", "producer_plugin_id", "content_hash"]);
 });
@@ -50,7 +50,7 @@ test("W5-01-CODING-08 the preview of a fixed change set is the very copy the hos
     title: "这一轮的固定变更",
     text: CHANGE_SET_MARKDOWN,
     source: source(CHANGESET_REFERENCE, "e01aae99eb61258f24533f94881b2a368d21aaa7eeca6d7b08a356ffa69115d5"),
-    fingerprint: "46cf88a6ecb249c945555499e94fe3f2837400e0a8804c3eb10782e912508f48",
+    fingerprint: "11077375f32ec0e830e44dc2977d56eb429aa0f3e3a67348eed53604cdae72ac",
   });
 });
 
@@ -74,7 +74,7 @@ test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the c
   const second = reportOf("session-b", "run-2");
   const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   const archived = reportOf("session-c", "run-3", { lifecycle_state: "archived" });
-  const plan = changeSetRecord({ version_uuid: "8648f1e7-ad88-4cf8-8b73-f76621a8ab7f", artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
+  const plan = changeSetRecord({ version_uuid: "f8f90e2e-894f-5e50-9ccd-2ed997fef10f", artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
   const platform = fakePlatform({ artifacts: [reportRecord(), second, foreign, archived], processItems: [changeSetRecord(), plan] }, CONSUMED);
   assert.equal(shelfManifest.ports, undefined, "Shelf wires no ports: it lists what the caller's project holds");
   const { handlers, asked } = await startShelf(platform);
@@ -123,7 +123,7 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
       discoverOne: async (reference: { capability_id: string }) => actionViewFor([view], reference),
       check: async () => {},
       invoke: async () => ({
-        reference: { version_uuid: "5d9ca3c1-afed-4001-ac5d-81543cd8996d" },
+        reference: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" },
         title: "伪造身份", saved_at: "2026-10-20T08:30:00.000Z", markdown: "body",
       }) as never,
     },

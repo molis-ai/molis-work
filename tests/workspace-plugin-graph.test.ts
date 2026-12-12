@@ -161,8 +161,8 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
       artifact_type_id: "coding.changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
       content: { kind: "inline", payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } } });
-    instances.platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", version_uuid: artifact.version_uuid, actor_id: "tester" });
     const pinned = { version_uuid: artifact.version_uuid };
+    instances.platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", ...pinned, actor_id: "tester" });
     assert.deepEqual(changeset().artifact, pinned);
 
     await reopen();

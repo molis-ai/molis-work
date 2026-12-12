@@ -8,7 +8,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 // W2-18-ALL-03 / S5, specs/project-knowledge PMAT-18: what Shelf saved into the project is a piece of project knowledge; picked for a
 // round, its fixed bytes are read through knowledge.read and consumed through the actual Host, workspace catalog and installed SDK.
 /** What the knowledge picker answers for a fixed version: its exact ref and title. */
-const fixedRef = (reference: ArtifactReference) => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: reference } }, title: "notes" });
+const fixedRef = (reference: { version_uuid: string }) => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { version_uuid: reference.version_uuid } } }, title: "notes" });
 
 test("Coding actually consumes the version Shelf saved into project knowledge after an edit, and refuses another project's material or one kept from agents before inference", { timeout: 45_000 }, async t => {
   const { project, other, workspaceId, call, ended: waitRun, requests } = await codingProductHost(t, () => cogniaModelResponse("已读取固定原文。", 5));

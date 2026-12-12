@@ -86,7 +86,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   const s = await session(f);
   const first = await f.ended(await s.start({ materials: [picked] }));
   assert.equal(first.phase, "completed", first.stop_reason);
-  assert.equal(first.frozen.text_materials[0]!.source_version_uuid, picked.ref.pin.version.version_uuid);
+  assert.equal(first.frozen.text_materials[0]!.source_version_uuid, picked.ref.subject.id);
   assert.ok(JSON.stringify(f.requests).includes("青松与白鹭"));
   const raw = "  本人补充：请带上来源。\r\n保留这段原话。  ", inputId = randomUUID();
   const send = { kind: "steer", run_id: first.ref.run_id, text: raw, key: `send.${inputId}`, mode: "after-run", materials: [picked], original_input: { input_id: inputId, text: raw, use: "supplement" } };

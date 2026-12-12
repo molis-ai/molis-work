@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import test from "node:test";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
@@ -90,8 +89,8 @@ test("W5-01-CODING-06 Coding lists its own outputs by type through the platform,
   const second = reportOf("session-b", "run-2");
   const archived = reportOf("session-c", "run-3", { lifecycle_state: "archived" });
   const foreign = reportOf("session-d", "run-4", { producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
-  const other = reportRecord({ version_uuid: randomUUID(), artifact_id: "other-report:x", artifact_type_id: "other.report.v1" });
-  const plan = changeSetRecord({ version_uuid: randomUUID(), artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
+  const other = reportRecord({ version_uuid: "0e092b48-e2a2-5912-830c-e9225c93cb48", artifact_id: "other-report:x", artifact_type_id: "other.report.v1" });
+  const plan = changeSetRecord({ version_uuid: "f8f90e2e-894f-5e50-9ccd-2ed997fef10f", artifact_id: "coding-plan:session-a:run-1", artifact_type_id: "coding.plan.v1" });
   const platform = fakePlatform({ artifacts: [reportRecord(), second, archived, foreign, other], processItems: [changeSetRecord(), plan] }, new Set([...CODING_TYPES, "other.report.v1"]));
   // Only the platform's services: this is all Coding's context carries, so there is no port a host could have been asked for the lists.
   const context = startContext(CODING_PLUGIN, { artifacts: platform.artifacts(CODING_PLUGIN), processItems: platform.processItems(CODING_PLUGIN) });

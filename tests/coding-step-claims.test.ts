@@ -26,7 +26,7 @@ const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:a
 const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const plan = { source: { version_uuid: "66d8a367-2421-44ac-ac6d-1dcbbe7ed01a" }, title: "三步", steps: [
+const plan = { source: { version_uuid: "80a5d96e-9e54-5628-b352-96209ebc51eb" }, title: "三步", steps: [
   { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
   { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过", depends_on: [] },
   { id: "step-3", title: "合起来跑全部测试", acceptance: "npm test 全过", depends_on: ["step-1", "step-2"] },

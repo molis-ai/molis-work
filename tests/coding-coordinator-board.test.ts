@@ -1,6 +1,6 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -150,7 +150,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
 // plan: its session holds the plan's steps and reports each as it goes.
 test("PA-09: 协作 started with a confirmed plan is not refused; its session holds the plan's steps and reports them in order", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-coordinator-plan-"));
-  const plan = { source: { version_uuid: randomUUID() }, title: "两步", steps: [
+  const plan = { source: { version_uuid: "f61318bc-c23b-5a4c-af52-edce563b59c9" }, title: "两步", steps: [
     { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" }, { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过" }] };
   let place = { board: "", prefix: "" }, turn = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {

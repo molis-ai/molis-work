@@ -33,7 +33,7 @@ const until = async (what: string, check: () => Promise<boolean> | boolean, ms =
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
-const plan = { source: { version_uuid: "66d8a367-2421-44ac-ac6d-1dcbbe7ed01a" }, title: "两步", steps: [
+const plan = { source: { version_uuid: "80a5d96e-9e54-5628-b352-96209ebc51eb" }, title: "两步", steps: [
   { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
   { id: "step-2", title: "改 b.ts（属于 B 的范围）", acceptance: "b 的测试通过", depends_on: [] },
 ] };
@@ -196,8 +196,8 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     // A delegation between the people of two sessions goes by the same letters, for people: each step on its history
     // with who and why; a path in the person's own task is theirs to write; a session of another project is out of reach.
     const asked = await adapter.messages!.sendForPeople!("b", { from_session: g.session.session_id, to_session: h.session.session_id, kind: "request",
-      body: JSON.stringify({ title: "补测试", task: `给 ${root}/src/a.ts 补测试` }), attachments: [{ kind: "artifact", id: "coding-report:g:r1", version: 1 }], hops: 0 }, "user");
-    assert.deepEqual([asked.audience, asked.state, asked.hops, asked.attachments], ["people", "queued", 1, [{ kind: "artifact", id: "coding-report:g:r1", version: 1 }]]);
+      body: JSON.stringify({ title: "补测试", task: `给 ${root}/src/a.ts 补测试` }), attachments: [{ kind: "artifact", id: "4b4d4d22-6f60-5c2e-80da-dcac96bb19c6" }], hops: 0 }, "user");
+    assert.deepEqual([asked.audience, asked.state, asked.hops, asked.attachments], ["people", "queued", 1, [{ kind: "artifact", id: "4b4d4d22-6f60-5c2e-80da-dcac96bb19c6" }]]);
     await adapter.messages!.act!("b", asked.message_id, "deliver", {}, "user");
     await adapter.messages!.act!("b", asked.message_id, "accept", { note: "发送第一轮即视为接受" }, "user");
     const taken = await adapter.messages!.act!("b", asked.message_id, "record", { event: "started" }, "user");

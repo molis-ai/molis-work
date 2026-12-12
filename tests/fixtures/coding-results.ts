@@ -24,7 +24,7 @@ const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "ver
   size_bytes: 1, metadata: {}, scope: "team_project", availability: "available", unavailable_reason: null, lifecycle_state: "active",
   supersedes_version: null, created_by: OWNER, created_at: "2026-10-20T08:30:00.000Z", archived_at: null, archived_by: null, ...over });
 
-export const REPORT_REFERENCE: ArtifactReference = { version_uuid: "45b233c0-8798-48d7-89dc-bc54d2e6c091" };
+export const REPORT_REFERENCE: ArtifactReference = { version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" };
 export const REPORT_BODY = "## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲";
 
 /** A Coding run report as the 成果库 holds it. */
@@ -42,7 +42,7 @@ export function reportOf(sessionId: string, runId: string, over: Partial<Artifac
     origin: { kind: "pinned", subject: { kind: "coding_session", id: sessionId }, revision: runId }, ...over });
 }
 
-export const CHANGESET_REFERENCE: ArtifactReference = { version_uuid: "d48b537c-e4b3-4ff1-9576-5ab4932175f9" };
+export const CHANGESET_REFERENCE: ArtifactReference = { version_uuid: "b4300c92-dc91-5595-9c6d-f92b22c94f28" };
 
 /** One file changed with its review, one created, one rejected, and one whose write is not known. */
 export const CHANGE_SET: CodingChangeSet = {

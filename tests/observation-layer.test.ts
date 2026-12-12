@@ -498,3 +498,31 @@ test("L5-15 (P1-23 / A4-1): total disk rolling cap defaults to 64 MiB and rolls 
   assert.equal(blobCount, remainingFacts.length, "unreferenced evidence blobs from evicted records were reclaimed");
   assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "disk_cap"), "expired disk_cap coverage gap was recorded");
 });
+
+test("a failed final batch leaves a visible gap on reopening", t => {
+  const f = fixture(t);
+  f.db().exec("CREATE TRIGGER no_space BEFORE INSERT ON records BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  f.layer.observed(agent(), write, done({ n: 1 }, {}));
+  f.reopen();
+  f.db().exec("DROP TRIGGER no_space");
+  assert.deepEqual(f.records(), []);
+  assert.ok(readCoverageGaps(f.db()).some(gap => gap.reason === "write_failed" && gap.count === 1));
+});
+
+test("when sealing recovers, later identical reads keep their evidence and fold together", t => {
+  const f = fixture(t), keys = observed(f.layer, (_db, keys) => keys)!.value;
+  const blocked = t.mock.method(keys, "seal", () => { throw new Error("unavailable"); });
+  const query = () => f.layer.observed(agent(), read, done({ q: "x" }, { items: ["a"] }));
+  query();
+  const [missing] = f.records();
+  blocked.mock.restore();
+  query(); query();
+  const rows = f.records();
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], missing);
+  assert.equal(rows[1]!.coalesced?.count, 2);
+  const result = rows[1]!.evidence.find(item => item.role === "result")!.ref;
+  assert.ok(result.kind === "snapshot");
+  assert.equal(snapshotText(f.db(), keys, result.digest), JSON.stringify({ items: ["a"] }));
+  assert.equal(f.db().prepare("SELECT count(*) AS n FROM evidence_blobs WHERE digest NOT IN (SELECT digest FROM record_evidence)").get()!.n, 0);
+});

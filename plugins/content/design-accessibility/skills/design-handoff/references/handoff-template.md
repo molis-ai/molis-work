@@ -1,107 +1,107 @@
-# 设计交付说明模板
+# Design handoff specification template
 
-复制这份结构，逐节填写。不涉及的节保留标题，写「不涉及」和一句理由，让读的人知道这是想过的，不是漏了。
+Copy this structure and fill in every section. Keep headings for sections that do not apply and write "Not applicable" with a one-sentence reason so readers know nothing was overlooked.
 
 ---
 
-## 概要
+## Overview
 
-- 功能：一句话说它让谁在什么时候做成什么。
-- 本次范围：包含的界面与流程。
-- 不在本次：列出来，并写何时做或为什么不做。
-- 设计稿与原型：链接；以哪一份为准。
-- 设计规范：本项目用的设计说明、组件库和变量表的位置。
+- Feature: one sentence stating who accomplishes what and when.
+- In scope: screens and flows included in this delivery.
+- Out of scope: deferred items with timing or rationale.
+- Designs and prototypes: links and which artifact is authoritative.
+- Design system reference: location of design guidelines, component catalog, and tokens.
 
-## 入口与流程
+## Entry points and flow
 
-1. 从哪里进入（每个入口都写）。
-2. 主要步骤，每步一句。
-3. 完成后去哪里，看到什么。
-4. 中途离开、返回、刷新时的样子。
+1. Every entry point into the flow.
+2. Primary steps, one sentence each.
+3. Destination and confirmation after completion.
+4. Behavior on leaving mid-flow, returning, or refreshing.
 
-## 界面
+## Screens
 
-每个界面一节：
+Repeat one subsection per screen:
 
-### 〈界面名〉
+### <Screen name>
 
-- 布局：区域划分；哪部分固定、哪部分滚动；最大宽度。
-- 组件：
+- Layout: regions, fixed vs scrolling areas, max width.
+- Components:
 
-| 位置 | 组件（已有 / 新增） | 变体 | 备注 |
+| Location | Component (existing / new) | Variant | Notes |
 | --- | --- | --- | --- |
-| 页头右侧 | 主按钮（已有） | 默认尺寸 | 本页唯一的主操作 |
+| Header right | Primary button (existing) | Default size | Sole primary action on screen |
 
-- 状态：
+- States:
 
-| 状态 | 样子 | 文字 | 能做什么 |
+| State | Appearance | Copy | Available actions |
 | --- | --- | --- | --- |
-| 空（第一次用） | | | |
-| 空（筛选无结果） | | | |
-| 加载中 | | | |
-| 读取失败 | | | 重试 |
-| 无权限 | | | |
-| 正常 | | | |
-| 内容极长 / 极多 | | | |
+| Empty (first use) | | | |
+| Empty (no filter match) | | | |
+| Loading | | | |
+| Load error | | | Retry |
+| Unauthorized | | | |
+| Populated | | | |
+| Very long / many items | | | |
 
-- 交互：
+- Interactions:
 
-| 触发 | 结果 | 确认 / 撤销 | 进行中 | 焦点去向 |
+| Trigger | Result | Confirm / undo | While in progress | Focus destination |
 | --- | --- | --- | --- | --- |
-| 点「删除」 | 弹出确认，写明删的是哪一项和后果 | 确认后可在提示里撤销 | 按钮显示进行中，不可重复点 | 关闭后回到列表中下一项 |
+| Click "Delete" | Opens confirmation naming the item and impact | Undo toast after confirmation | Button shows busy state and ignores repeat clicks | Next item in list after close |
 
-## 文字
+## Copy
 
-| 位置 | 中文 | English | 备注 |
+| Location | Chinese | English | Notes |
 | --- | --- | --- | --- |
-| 空状态标题 | | | |
-| 删除确认 | | | 带对象名 |
+| Empty state title | | | |
+| Delete confirmation | | | Includes item name |
 
-数字与复数：哪些句子里有数量，各语言怎么写。
+Counts and plurals: list every sentence containing numbers with forms per language.
 
-## 动效
+## Motion
 
-| 时刻 | 变化 | 时长变量 | 缓动变量 | 减少动态效果时 |
+| Moment | Change | Duration token | Easing token | Under reduced motion |
 | --- | --- | --- | --- | --- |
 
-## 无障碍
+## Accessibility
 
-- 焦点顺序：
-- 弹层：打开时焦点去哪，关闭后回到哪。
-- 名称：图标按钮、图片、图表。
-- 状态播报：哪些消息要读屏听到。
-- 对比度：各主题已核对的元素。
-- 点击目标：最小尺寸。
+- Focus order:
+- Modals/drawers: where focus moves on open and returns on close.
+- Accessible names: icon buttons, images, charts.
+- Status announcements: which messages screen readers must announce.
+- Contrast: elements verified across themes.
+- Touch/click targets: minimum dimensions.
 
-## 数据与边界
+## Data and edge cases
 
-| 字段 | 来源 | 可为空 | 最长 | 超长时 | 格式 |
+| Field | Source | Nullable | Max length | Overflow handling | Format |
 | --- | --- | --- | --- | --- | --- |
 
-排序、分页、数量为 0 / 1 / 很多时的样子；时间与时区。
+Sorting, pagination, 0 / 1 / many counts, and date/time zones.
 
-## 不同宽度与主题
+## Responsive widths and themes
 
-| 宽度 | 变化 | 收起的东西入口在哪 |
+| Breakpoint | Layout change | Where collapsed controls move |
 | --- | --- | --- |
-| 宽屏 | | |
-| 中等 | | |
-| 手机 | | |
+| Wide | | |
+| Medium | | |
+| Mobile | | |
 
-浅色、深色各自核对过的截图。
+Light and dark theme verification screenshots.
 
-## 出错与恢复
+## Errors and recovery
 
-| 失败 | 说法 | 出路 | 输入是否保留 |
+| Failure | Message | Recovery path | Input preserved? |
 | --- | --- | --- | --- |
 
-## 验收
+## Acceptance
 
-- 对照的截图或原型：
-- 要过的检查：
-- 做完的标准：
+- Reference mockups or screenshots:
+- Required checks:
+- Definition of done:
 
-## 待定问题
+## Open questions
 
-| 问题 | 谁定 | 定之前先按什么做 |
+| Question | Owner | Interim assumption |
 | --- | --- | --- |

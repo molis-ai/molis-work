@@ -1,55 +1,55 @@
 ---
 name: work-design-plan
-summary: "先固定目标和约束，再形成可验证方案与落地路径。"
-description: "先固定目标和约束，再形成可验证方案与落地路径。工作类型；适用于：产品设计、系统设计、项目规划。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「设计与规划」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Establish goals and constraints, then develop a testable direction and implementation path."
+description: "Establish goals and constraints, then develop a testable direction and implementation path. Type of work; for: Product design, System design, Project planning. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Design and plan” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 设计与规划
+# Design and plan
 
-先固定目标和约束，再形成可验证方案与落地路径。
+Establish goals and constraints, then develop a testable direction and implementation path.
 
-适用于：产品设计、系统设计、项目规划。
+For: Product design, System design, Project planning.
 
-## 规划路径
+## Planning path
 
-1. 建立目标、受众和约束
-2. 形成少量差异明确的方向
-3. 验证关键风险和核心切片
-4. 拆成有依赖的落地计划
+1. Define goal, audience and constraints
+2. Create a small set of distinct directions
+3. Verify major risks in a realistic slice
+4. Break into implementation work with actual dependencies
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| design_intent | 设计意图 | 为谁解决什么问题，什么不做？ |
-| design_constraints | 关键约束 | 哪些现实边界会改变方案？ |
-| validation_slice | 验证切片 | 哪一个小而真的结果能最早验证方向？ |
+| design_intent | Intent | For whom and what, and what is out of scope? |
+| design_constraints | Constraints | Which practical boundaries change the design? |
+| validation_slice | Test slice | What small real outcome can verify the direction soonest? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| slice-after-intent | 验证切片依赖已经明确的用户目标、约束和待验证风险。 | validation slice depends_on intent and constraints |
-| implementation-after-direction | 大规模实现依赖关键方向和高风险切片验证。 | implementation depends_on validated direction |
+| slice-after-intent | The slice needs confirmed goals, constraints and risks. | validation slice depends_on intent and constraints |
+| implementation-after-direction | Broad implementation requires a tested direction and high-risk slice. | implementation depends_on validated direction |
 
-## 完成证据
+## Completion evidence
 
-- 可见或可操作的方案
-- 关键场景验证
+- Visible or usable proposal
+- Verification of key scenario
 
-## 收口检查
+## Closeout checks
 
-- 方案能指导实际行为
-- 主要取舍已经明确
+- Proposal guides actual behavior
+- Main tradeoffs are explicit
 
-## 常见误拆
+## Common mistakes
 
-- 只有文字没有真实切片
-- 无限发散不做取舍
-- 过早进入全面实现
+- Only words, no real slice
+- Endless divergence without choosing
+- Implementing the entire design prematurely
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

@@ -1,7 +1,7 @@
-import { declaresOnly } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { matchLocale, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { activeLocale } from './web-locale.js';
-import { stripSkillFrontmatter } from './agent-definitions/skill-catalog.js';
+import { stripSkillFrontmatter } from '@molis-ai/molis-work-plugin-sdk';
+import { cutCharacters } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { skillDisplayWords } from './agent-definitions/skill-display-words.js';
 /**
  * What the install preview says about a package's Skills (specs/skill-packs/contract-design.md §4.3, §5): every Skill its Manifest's
@@ -22,7 +22,7 @@ export interface PackagedSkillSet {
 type Skill = { declaration: PluginMethodDeclaration; body: string; reader: PluginLocaleReader | null };
 
 const skillsOf = (pkg: PackagedSkillSet): Map<string, Skill> => new Map((pkg.manifest.methods ?? []).map(declaration => [declaration.skill_id,
-  { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', reader: declaresOnly(pkg.manifest) ? pkg.localePacks ?? null : null }]));
+  { declaration, body: pkg.agentBodies?.find(item => item.entry_id === declaration.skill_id)?.body ?? '', reader: pkg.localePacks ?? null }]));
 
 const resourceKey = (skill: Skill) => JSON.stringify((skill.declaration.resources ?? []).map(item => [item.path, item.sha256]).sort());
 
@@ -40,9 +40,9 @@ function preview(skill: Skill, change?: SkillInstallPreview['change']): SkillIns
     // Not written means it can be named (§4.2).
     applies_to: declaration.applies_to, user_invocable: declaration.user_invocable ?? true,
     ...(declaration.native_only_reason ? { native_only_reason: declaration.native_only_reason } : {}),
-    ...(declaration.argument_hint ? { argument_hint: declaration.argument_hint } : {}), tools: [...declaration.tools],
+    ...(words.argument_hint ? { argument_hint: words.argument_hint } : {}), tools: [...declaration.tools],
     resources: resources.map(item => ({ path: item.path, role: item.role, bytes: item.bytes })), runs_scripts: resources.some(item => item.role === 'script'),
-    connector_categories: [...declaration.connector_categories ?? []], excerpt: Array.from(stripSkillFrontmatter(skill.body)).slice(0, SKILL_EXCERPT_CHARS).join(''),
+    connector_categories: [...declaration.connector_categories ?? []], excerpt: cutCharacters(stripSkillFrontmatter(skill.body), SKILL_EXCERPT_CHARS),
     ...(change ? { change } : {}),
     // No Skill has a setting yet: settings, kept through an upgrade and dropped with a removed Skill, come with the catalog (batch 08, 08-7).
     state: 'off' };

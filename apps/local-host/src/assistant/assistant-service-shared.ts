@@ -82,7 +82,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     readRole(installId: string, pluginId: string, roleId: string): RoleMaterial;
     recordRoleUse(material: RoleMaterial, caller: string): void;
     /** The Skills the catalog offers the Assistant in this scope and the person turned on (`skills.catalog.list@1`). */
-    skills(project: LocalHostProjectReference): Promise<SkillCatalogEntry[]>;
+    skills(project: LocalHostProjectReference, view?: "model"): Promise<SkillCatalogEntry[]>;
     /** The bodies of the Skills the person named for one round, in one `skills.body.read@1`. */
     readSkills(work: StoredWork, refs: readonly SkillSelection[], categories: Set<string>): Promise<SkillBodyReadResult[]>;
     /** A Skill one round accepted, as the catalog's record of uses keeps it. */

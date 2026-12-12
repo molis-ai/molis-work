@@ -1,6 +1,7 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-prompts";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SkillSettingsStore } from "./skill-settings.js";
@@ -101,7 +102,7 @@ export class AgentDefinitions {
     for (const method of registration.methods ?? []) {
       if (methods.has(method.skill_id)) throw agentDefinitionsErrors.invalid(`${registration.owner_id} 重复登记了方法 ${method.skill_id}`);
       methods.add(method.skill_id);
-      if (!method.body.trim() || method.body.length > 20_000) throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${method.skill_id} 的方法正文为空或过长`);
+      if (!method.body.trim()) throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${method.skill_id} 的方法正文为空`);
     }
     const declarations = this.scopes.get(registration.owner_id) ?? new Map();
     const kept = cloneAgentRegistration(registration);
@@ -187,6 +188,7 @@ export class AgentDefinitions {
     return [...this.owners.values()].flatMap(owner => owner.roles.map(role => {
       // The parts the person can open; an internal one is never shown, so it is not counted either.
       const prompt_keys = role.prompt_ids.map(id => keyOf(owner.owner_id, id)).filter(key => !this.prompts.isInternal(key));
+      if (owner.work_policies) for (const { owner_id, prompt_id } of WORK_POLICIES) prompt_keys.push(keyOf(owner_id, prompt_id));
       const edited = prompt_keys.some(key => this.prompts.edit(key) !== null);
       return { key: keyOf(owner.owner_id, `role:${role.role_id}`), owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
         name: role.name, purpose: role.purpose, execution: role.execution, workspace: role.workspace, subagent: Boolean(role.subagent),
@@ -260,7 +262,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
     roles.push({ role_id: child.role_id, name: child.name, purpose: `子任务：${child.name}（${EXECUTION_WORDS[execution]}）`, execution,
       workspace: "required", prompt_ids: prompts.some(prompt => prompt.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
   }
-  return { owner_id: ownerId, source, prompts, roles };
+  return { owner_id: ownerId, source, prompts, roles, ...(manifest.work_policies ? { work_policies: true } : {}) };
 }
 
 export interface BuiltinAgent { owner_id: string; source: AgentDefinitionSource; manifest: AgentManifest; prompts: readonly PromptDefinition[]; skills?: readonly AgentSkillDefinition[] }
@@ -317,12 +319,12 @@ export function agentDefinitionsFor(homeDirectory: string, registrations: () => 
 
 /**
  * A Plugin's Manifest methods with the bodies its package ships, exactly as declared: a declared method is registered only with
- * the body of its id and version, and one without a body is left out with a note for the developer diagnostics.
+ * the body of its id, and one without a body is left out with a note for the developer diagnostics.
  */
 export function declaredMethods(declared: readonly AgentSkillDeclaration[], bodies: readonly AgentSkillDefinition[] = []): { methods: AgentSkillRegistration[]; notes: string[] } {
   const methods = declared.flatMap(method => {
     const content = bodies.find(item => item.skill_id === method.skill_id);
-    return content?.body ? [{ skill_id: method.skill_id, name: method.name, summary: method.summary, tools: [...method.tools], body: content.body, ...(content.body_by_locale ? { body_by_locale: content.body_by_locale } : {}) }] : [];
+    return content?.body ? [{ skill_id: method.skill_id, name: method.name, summary: method.summary, tools: [...method.tools], body: content.body }] : [];
   });
   const notes = declared.filter(method => !methods.some(item => item.skill_id === method.skill_id)).map(method => `方法 ${method.skill_id} 声明了但包里没有正文，未登记`);
   return { methods, notes };

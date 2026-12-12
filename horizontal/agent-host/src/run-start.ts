@@ -56,6 +56,8 @@ export const EXECUTION_CAPABILITIES: Readonly<Record<AgentRoleExecution, AgentRu
 /** The round's prompts once the Host resolved them: each body is the one in force. */
 export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | "project_prompts" | "reply_language"> {
   prompts?: readonly AgentPromptText[];
+  policies?: readonly AgentPromptText[];
+  follows?: ReadonlySet<string>;
 }
 
 /** A prompt the Agent sends on the side of its rounds (compaction, the ending review). */
@@ -106,10 +108,12 @@ export function composeRolePrompts(
     layer: "project" as const,
   }));
   // Last, after the layers: whatever language the texts before it are written in, this is what the reply follows.
-  const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
+  const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...authority.policies ?? [], ...project]).map(prompt => ({
     ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
   }));
-  if (authority.reply_language) {
+  // As for direct calls with a shared prelude, the selected role's last declaration decides, never a shared rule.
+  const response = own.at(-1);
+  if (authority.reply_language && (!response || !authority.follows || authority.follows.has(response.prompt_id))) {
     const body = replyLanguageLine(authority.reply_language.name);
     prompts.push({ prompt_id: "reply-language", body, hash: promptHash(body), position: "round_tail" });
   }

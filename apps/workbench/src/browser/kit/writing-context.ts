@@ -1,7 +1,6 @@
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { SkillCatalogEntry, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { SkillWritingLimits } from "./authoring.js";
 import type { Kit } from "./common.js";
 import type { Fields } from "./editor.js";
 import type { View } from "./view.js";
@@ -32,7 +31,6 @@ export interface WritingPage {
 }
 
 export interface WritingContext extends WritingPage {
-  limits: SkillWritingLimits;
   /** Where a new Skill goes from this page: the project, or the personal space. */
   pageScope: SkillScope;
   isMine(skill: SkillCatalogEntry): boolean;
@@ -52,7 +50,7 @@ export function writingContext(page: WritingPage): WritingContext {
   const ownSkills = (scope: SkillScope) => skills().filter(entry => isMine(entry.skill) && entry.skill.pack.scope === scope);
   const context: WritingContext = {
     root, project, view: page.view, kit: () => page.kit(), load: () => page.load(), draw: focus => page.draw(focus), say: (text, tone, next) => page.say(text, tone, next), show: entry => page.show(entry),
-    limits: JSON.parse(root.dataset.skillLimits ?? "{}") as SkillWritingLimits, pageScope: project ? "project" : "home",
+    pageScope: project ? "project" : "home",
     isMine, skills, ownSkills,
     skillOf: key => { const entry = key ? page.kit()?.byKey.get(key) : undefined; return entry?.kind === "skill" ? entry : undefined; },
     showOwn(scope, skillId) {

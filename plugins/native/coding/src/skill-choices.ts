@@ -1,8 +1,7 @@
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_EXCERPT_CHARS, skillCatalogActions, type SkillUnavailableReason } from "@molis-ai/molis-work-contracts/services/skills";
-import { activeUiLocale, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingActivation } from "./route-activation.js";
 import { unlessMissing } from "./route-selections.js";
 import { codingSkills } from "./skills.js";
@@ -37,12 +36,11 @@ export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "in
  * are on in this scope, read as this installation with its own `skills:read`. A host without the catalog lists only Coding's own.
  */
 export async function codingSkillChoices(a: CodingActivation, actions: PluginActionClient): Promise<CodingSkillChoice[]> {
-  const locale = activeUiLocale()?.split("-")[0];
   const own = ownSkillRefs(a.context).map(({ ref, skill }) => ({
     ref,
     name: tryUiText(`coding.skill.${skill.skill_id}.name`) ?? skill.name,
     description: tryUiText(`coding.skill.${skill.skill_id}.description`) ?? skill.summary,
-    excerpt: [...agentBodyIn(skill, locale)].slice(0, SKILL_EXCERPT_CHARS).join(""),
+    excerpt: [...skill.body].slice(0, SKILL_EXCERPT_CHARS).join(""),
     available: true,
     assistant_only: false,
   }));

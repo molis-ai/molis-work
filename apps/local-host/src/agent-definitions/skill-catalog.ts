@@ -1,3 +1,5 @@
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { skillEntriesOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import type { SkillDisplayWords } from "./skill-display-words.js";
@@ -70,47 +72,15 @@ const listable = (skill: CatalogSkill, caller: ActionCallContext, appliesTo: Ski
   return (caller.audience === "plugin" && caller.skill_round === undefined && appliesTo !== undefined) || applicable(skill, caller);
 };
 
-const SKILL_FRONTMATTER_BLOCK = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
-const SKILL_FRONTMATTER_FIELD = /^[A-Za-z_][A-Za-z0-9_-]*:(?:[ \t]+.*)?$/u;
-const SKILL_FRONTMATTER_CONT = /^[ \t]+(?:- |\S)/u;
-
-/**
- * Strips a leading YAML frontmatter block (`---\nkey: value\n---`) while preserving Markdown content
- * that begins with a horizontal rule (`---\n\n# Heading`, SKL-41-2-AU-07).
- */
-export function stripSkillFrontmatter(markdown: string): string {
-  const match = SKILL_FRONTMATTER_BLOCK.exec(markdown);
-  if (!match) return markdown;
-  const lines = match[1]!.split(/\r?\n/u);
-  if (!lines[0]?.trim()) return markdown;
-  let hasField = false;
-  let inField = false;
-  for (const line of lines) {
-    if (!line.trim()) {
-      if (!hasField) return markdown;
-      continue;
-    }
-    if (/^\s*#/u.test(line)) continue;
-    if (SKILL_FRONTMATTER_FIELD.test(line)) {
-      hasField = true;
-      inField = true;
-      continue;
-    }
-    if (inField && SKILL_FRONTMATTER_CONT.test(line)) continue;
-    return markdown;
-  }
-  return hasField ? markdown.slice(match[0].length).replace(/^(?:\r?\n)+/u, "") : markdown;
-}
-
-function entry(skill: CatalogSkill, setting: SkillSetting | undefined, scope: string): SkillCatalogEntry {
+function entry(skill: CatalogSkill, setting: SkillSetting | undefined, scope: string, model = false): SkillCatalogEntry {
   const d = skill.declaration, resources = d.resources ?? [];
-  const words = skill.display ?? d;
+  const words = model ? d : skill.display ?? d;
   const excerptSource = isOwnSkill(skill) ? skill.body : stripSkillFrontmatter(skill.body);
   return { ref: skill.ref, name: words.name, description: words.description, applies_to: d.applies_to,
     ...(words.when_to_use ? { when_to_use: words.when_to_use } : {}), ...(words.when_not_to_use ? { when_not_to_use: words.when_not_to_use } : {}),
-    ...(d.argument_hint ? { argument_hint: d.argument_hint } : {}), user_invocable: d.user_invocable ?? true, tools: [...d.tools],
+    ...(words.argument_hint ? { argument_hint: words.argument_hint } : {}), user_invocable: d.user_invocable ?? true, tools: [...d.tools],
     resources: resources.map(({ path, role, bytes }) => ({ path, role, bytes })), connector_categories: [...d.connector_categories ?? []],
-    runs_scripts: resources.some(resource => resource.role === "script"), excerpt: Array.from(excerptSource).slice(0, SKILL_EXCERPT_CHARS).join(""),
+    runs_scripts: resources.some(resource => resource.role === "script"), excerpt: cutCharacters(excerptSource, SKILL_EXCERPT_CHARS),
     pack: skill.pack, state: setting?.state ?? skill.default_state ?? "off", settings_revision: setting?.revision ?? 0, availability: skill.availability,
     ...(setting?.scope_ref === scope ? { local_state: setting.state } : {}),
     ...(setting && setting.state !== "off" ? { enabled: { at: setting.enabled_at, by: setting.enabled_by, scope: setting.scope_ref === "home" ? "home" as const : "project" as const } } : {}) };
@@ -128,7 +98,7 @@ export function skillFields(skill: CatalogSkill): SkillAuthoredFields {
   // As written (decision 91): the body's own line ends included, only trimmed.
   const body = (isOwnSkill(skill) ? skill.body : stripSkillFrontmatter(skill.body)).trim();
   return { name: words.name, description: words.description ?? "", applies_to: d.applies_to, body,
-    ...(words.when_not_to_use ? { when_not_to_use: words.when_not_to_use } : {}), ...(d.argument_hint ? { argument_hint: d.argument_hint } : {}) };
+    ...(words.when_not_to_use ? { when_not_to_use: words.when_not_to_use } : {}), ...(words.argument_hint ? { argument_hint: words.argument_hint } : {}) };
 }
 
 /** Code points, as the budget counts text: a person's characters, not UTF-16 units. */
@@ -206,7 +176,7 @@ export class SkillCatalog {
     settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) {
     const scope = scopeOf(caller);
     const latest = this.ports.definitions.skills.latestUses(scope), counted = this.ports.definitions.skills.usesByCaller(scope);
-    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(skillUseKey(skill.ref)), scope))
+    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(skillUseKey(skill.ref)), scope, input.view === "model" || caller.audience === "agent"))
       .map(row => {
         const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseKey(row.ref));
         return { ...row, ...used ? { last_used: { at: used.at, caller: used.caller, ...(used.run_ref ? { run_ref: used.run_ref } : {}) } } : {}, ...uses ? { recent_uses: uses } : {} };
@@ -239,7 +209,7 @@ export class SkillCatalog {
         const body = refused ? undefined : modelBody(skill!, caller);
         const reason = refused ?? this.roundPick(skill!, ref, caller, body!);
         const detail = reason === "connection_missing" && skill && !skill.availability.available ? skill.availability.detail : undefined;
-        return reason ? { ref, ok: false as const, reason, ...(detail ? { detail } : {}) } : { ref, ok: true as const, name: (skill!.display ?? skill!.declaration).name, body: body! };
+        return reason ? { ref, ok: false as const, reason, ...(detail ? { detail } : {}) } : { ref, ok: true as const, name: skill!.declaration.name, body: body! };
       });
       const cut = results.filter(result => !result.ok && result.reason === "over_limit").length;
       return cut ? { results, cut } : { results };

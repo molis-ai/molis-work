@@ -5,8 +5,8 @@ import { SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillApplies
 import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { completeContentPackagePayload } from "./content-package.js";
 import { refuseDeclarations } from "./declaration-problems.js";
-import { packagePathProblem, translatedBodyLocale } from "./skill-declarations.js";
-import { frontmatterWritesAppliesTo, skillDeclarationFromFrontmatter } from "./skill-frontmatter.js";
+import { packagePathProblem } from "./skill-declarations.js";
+import { readSkillHeader } from "./skill-frontmatter.js";
 import { compareCodeUnits } from "./json-value.js";
 
 // A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack
@@ -39,35 +39,30 @@ function mediaTypeOf(path: string): string {
  * One Skill from its folder's files (paths relative to the folder): `SKILL.md`, whose frontmatter `skillDeclarationFromFrontmatter`
  * turns into the declaration, and its resources, each under `references/`, `scripts/` or `assets/` with its size and digest. A file
  * anywhere else, a path that leaves the folder, or a SKILL.md the reading refuses refuses this Skill with `plugin.declaration_invalid`.
- * `version` is the caller's when it counts versions (an import, §4.3); otherwise the frontmatter's. `applies_to` is who the Skill is for
+ * `applies_to` is who the Skill is for
  * when SKILL.md writes none (the person's choice at an import); one SKILL.md writes is kept, never replaced.
  */
-export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options: { version?: number; applies_to?: SkillAppliesTo } = {}): FolderSkill {
+export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options: { applies_to?: SkillAppliesTo } = {}): FolderSkill {
   const body = files.get(CONTENT_PACKAGE_FILES.body);
   if (!body) refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "技能目录里找不到" }]);
   let markdown: string;
   try { markdown = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { return refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "不是 UTF-8 文字" }]); }
   const problems: PluginDeclarationProblem[] = [], resources: Array<{ path: string; role: SkillResourceRole; bytes: Uint8Array }> = [];
-  const translations: Array<{ locale: string; path: string; bytes: Uint8Array }> = [];
   for (const [path, bytes] of [...files].sort(([a], [b]) => compareCodeUnits(a, b))) {
     if (path === CONTENT_PACKAGE_FILES.body) continue;
-    const locale = path.includes("/") ? null : translatedBodyLocale(path);
-    if (locale) { translations.push({ locale, path, bytes }); continue; }
     const escape = packagePathProblem(path), role = ROLES.find(([, folder]) => path.startsWith(`${folder}/`))?.[0];
     if (escape) problems.push({ path, reason: escape });
     else if (!role) problems.push({ path, reason: `不在 ${ROLES.map(([, folder]) => `${folder}/`).join("、")} 下：只有这几处的文件能随技能带上` });
     else resources.push({ path, role, bytes });
   }
   if (problems.length) refuseDeclarations(problems);
-  // The id names the package paths, so the declaration is read once for it and once with the resources under it.
-  const { skill_id } = skillDeclarationFromFrontmatter(markdown, options), folder = `${CONTENT_PACKAGE_FILES.skills}/${skill_id}`;
-  const declared: SkillResourceDeclaration[] = resources.map(({ path, role, bytes }) => ({ path: `${folder}/${path}`, role, media_type: mediaTypeOf(path),
-    bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
-  const read = skillDeclarationFromFrontmatter(markdown, { ...options, ...(declared.length ? { resources: declared } : {}) });
-  // A translation is the body alone: what a Skill is called and when to pick it are the package's language files' to say.
-  const declaration = translations.length ? { ...read, locales: translations.map(item => item.locale) } : read;
-  return { declaration, applies_to_written: frontmatterWritesAppliesTo(markdown), files: new Map([[`${folder}/${CONTENT_PACKAGE_FILES.body}`, body],
-    ...translations.map(({ path, bytes }): [string, Uint8Array] => [`${folder}/${path}`, bytes]), ...resources.map(({ path, bytes }): [string, Uint8Array] => [`${folder}/${path}`, bytes])]) };
+  const header = readSkillHeader(markdown, options, id => resources.map(({ path, role, bytes }): SkillResourceDeclaration => ({
+    path: `${CONTENT_PACKAGE_FILES.skills}/${id}/${path}`, role, media_type: mediaTypeOf(path),
+    bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+  })));
+  const folder = `${CONTENT_PACKAGE_FILES.skills}/${header.declaration.skill_id}`;
+  return { ...header, files: new Map([[`${folder}/${CONTENT_PACKAGE_FILES.body}`, body],
+    ...resources.map(({ path, bytes }): [string, Uint8Array] => [`${folder}/${path}`, bytes])]) };
 }
 
 /** Who and what the package is; its Skills come from `skillFromFolder`. */
@@ -87,8 +82,7 @@ export interface ContentPackageInput {
 
 /**
  * The unsigned payload of a content package holding these Skills, read back through `parseContentPackage` (the Host's own reading)
- * before it is returned. More Skills than one package holds (`SKILL_LIMITS.skillsPerPackage`), or two with one id, is refused: the
- * caller splits them into packages or picks fewer, nothing is dropped here.
+ * before it is returned. Duplicate ids and undeclared files are refused.
  */
 export function contentPackagePayload(input: ContentPackageInput): PluginPackagePayload {
   return completeContentPackagePayload(contentPackageDraft(input), input.publisher);

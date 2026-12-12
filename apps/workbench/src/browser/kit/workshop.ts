@@ -4,7 +4,7 @@ import { renderAskRow, renderPlaceholderList, renderReplayGrid, renderSaveBar, t
 import { renderTabs, renderToggleGroup } from "@molis-ai/molis-work-design-system/navigation";
 import { compareChange, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { icon, renderAlert, renderBadge, renderCheckbox, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fieldsMarkup, type SkillWritingLimits } from "./authoring.js";
+import { fieldsMarkup } from "./authoring.js";
 import { act, button, esc, readText } from "./common.js";
 import { consumersOf, placeholdersOf, replayCalls, triedNow, unsaved, type Fields, type Workshop } from "./editor.js";
 
@@ -66,10 +66,10 @@ function placeholders(w: Workshop, disabled: boolean): string {
     after: turnOff });
 }
 
-function editor(w: Workshop, limits: SkillWritingLimits): string {
+function editor(w: Workshop): string {
   const disabled = Boolean(w.asking || w.saving);
   const warning = w.fieldsTruncated ? renderAlert({ title: readText("workbench.skill-improve.answer-truncated"), tone: "warning" }) : "";
-  return `<div class="sk-editor" data-au>${askRow(w)}${warning}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, limits, disabled, w.scope)}</div>`;
+  return `<div class="sk-editor" data-au>${askRow(w)}${warning}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, disabled, w.scope)}</div>`;
 }
 
 function verdictMark(cell: SkillTrialCell | undefined): string {
@@ -167,9 +167,9 @@ export function sideMarkup(w: Workshop): string {
   return `${side}<div class="sk-panel" role="tabpanel" aria-labelledby="sk-side-${w.side}">${w.side === "try" ? tryPanel(w) : comparePanel(w)}</div>`;
 }
 
-export function workshopMarkup(w: Workshop, limits: SkillWritingLimits): string {
+export function workshopMarkup(w: Workshop): string {
   const narrow = renderTabs({ label: readText("workbench.skill-improve.work-label"), className: "sk-narrow-tabs", tabs: (["edit", "try", "compare"] as const).map(value => (
     { id: value, label: readText(TAB_WORD[value]), selected: w.tab === value, attrs: { id: `sk-tab-${value}`, ...act("sk-tab", value) } })) });
-  return `<div class="sk-work" data-sk-work data-tab="${w.tab}">${head(w)}${narrow}<div class="sk-work__cols"><div class="sk-col sk-col--edit">${editor(w, limits)}</div>
+  return `<div class="sk-work" data-sk-work data-tab="${w.tab}">${head(w)}${narrow}<div class="sk-work__cols"><div class="sk-col sk-col--edit">${editor(w)}</div>
     <aside class="sk-col sk-col--side" data-sk-side aria-label="${esc(readText("workbench.skill-improve.side-label"))}">${sideMarkup(w)}</aside></div>${saveBar(w)}</div>`;
 }

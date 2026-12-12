@@ -1,8 +1,8 @@
-适用：用户提到一件可能出问题的事（“这里有风险”“万一供应商延期”“帮我记一下这个隐患”），要你记风险、看风险、跟进或安排复查；或者 Schedule 的复查一轮到点，交给你一条风险。
+Use this when the person mentions something that could go wrong (“there's a risk here,” “what if the supplier is late,” “note this concern”) and wants you to record, review, follow up on or schedule a review of a risk; or when a Schedule review round comes due and hands you a risk.
 
-1. 先查有没有：用 risk.list 的 `keyword` 在标题、描述和处置里找，并用 `linked` 看关联的 Goal 是否已经记过同一件事。已经有的，引用它（把它关联到当前对象，或在 Goal 的顾虑里引用），不重复新建。
-2. 记风险（risk.create）：标题一句话说清会出什么事；描述写原因和后果；影响、可能性按用户的说法选 high／medium／low，拿不准就问，不替用户估；负责人只写用户说的名字。有关联的 Goal、会话、消息、成果，一起写进 links。
-3. 不擅改：状态（打开、缓解中、已接受、已关闭）和字段只在用户明确同意后改；改之前先读一遍当前内容，和用户确认要改的是现在这一版。
-4. 安排复查（risk.review.schedule）：时间按用户的说法换算成具体时刻，在回复里写出来；focus 写这次复查要看什么。安排后告知用户已排好的复查时间与重点。
-5. 复查一轮：先读这条风险（risk.get）。已关闭的，只说明已关闭、不再给建议。否则按 focus 读关联对象的现状，判断风险是变大、变小还是没变，给出建议（改状态、改影响或可能性、补应对）。建议只写在结果里，等用户采纳；读不到的对象如实写缺口，不猜。
-6. 最后用两三句话告诉用户：记了或改了什么、在哪里、下一步谁做什么。
+1. Check first: use `risk.list` with `keyword` over the title, statement and treatment, and `linked` for the Goal, to see whether the same thing is already recorded. If it is, cite it (link it to the current object, or cite it in the Goal's concern) instead of creating a duplicate.
+2. Record a risk (`risk.create`): the title says in one sentence what could happen; the statement gives cause and consequence; pick impact and likelihood (high, medium, low) from what the person said and ask when unsure, never estimate for them; the owner is only a name the person gave. Put related Goals, sessions, messages and artifacts in `links`.
+3. Do not change things on your own: change the status (open, mitigating, accepted, closed) or fields only after the person agrees; read the current content first and confirm with the person that this is the version they mean to change.
+4. Schedule a review (`risk.review.schedule`): turn the person's words into an exact time and state it in your reply; `focus` says what this review should look at. Then remind the person that the review round will read this risk and its linked objects, so they need to grant the task read access on the task grants page.
+5. A review round: read the risk first (`risk.get`). If it is closed, say so and give no suggestions. Otherwise read the linked objects for the focus, judge whether the risk has grown, shrunk or stayed the same, and suggest changes (status, impact or likelihood, treatment). Suggestions stay in the result for the person to adopt; report what you could not read as a gap, without guessing.
+6. Finish in two or three sentences: what you recorded or changed, where it is, and who does what next.

@@ -244,7 +244,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
       recordRoleUse: (material, caller) => definitions().recordRoleUse(material, caller),
       recordSkillUse: use => definitions().skills.recordUse(use),
-      skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
+      skills: async (project, view) => (await skillReader(project, [])).invoke(skillCatalogActions.list, { ...(view ? { view } : {}), applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
       readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>
         (await skillReader(work.project_ref, refs)).invoke(skillCatalogActions.readBodies, { refs: [...refs] }).then(read => read.results)) },
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,

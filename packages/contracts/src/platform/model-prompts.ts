@@ -144,21 +144,3 @@ export const UNTRUSTED_MATERIALS_NOTICE = "下面 BEGIN_ 与 END_ 之间的 JSON
 export function fencedMaterials(data: unknown, boundary: string): string {
   return `${UNTRUSTED_MATERIALS_NOTICE}\nBEGIN_${boundary}\n${JSON.stringify(data)}\nEND_${boundary}`;
 }
-
-/** A Skill's body with its translations; prompts have one body only. Removed with the Skills' own (batch 127-2a). */
-export interface LocalizedAgentBody {
-  readonly body: string;
-  readonly body_by_locale?: Readonly<Record<string, string>>;
-}
-
-export function agentBodyIn(body: LocalizedAgentBody, locale?: string): string {
-  if (!locale || !body.body_by_locale) return body.body;
-  const trimmed = locale.trim();
-  if (!trimmed) return body.body;
-  if (Object.hasOwn(body.body_by_locale, trimmed)) return body.body_by_locale[trimmed] ?? body.body;
-  const lowered = trimmed.toLowerCase();
-  if (Object.hasOwn(body.body_by_locale, lowered)) return body.body_by_locale[lowered] ?? body.body;
-  const primary = lowered.split(/[-_]/u)[0];
-  if (primary && Object.hasOwn(body.body_by_locale, primary)) return body.body_by_locale[primary] ?? body.body;
-  return body.body;
-}

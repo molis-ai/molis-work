@@ -1,61 +1,61 @@
 ---
 name: domain-reliability-release
-summary: "围绕服务目标、变更控制、可观测性和恢复能力建立持续交付闭环。"
-description: "围绕服务目标、变更控制、可观测性和恢复能力建立持续交付闭环。领域；适用于：生产服务、发布流程、稳定性治理。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「可靠性与发布」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Deliver continuously with service objectives, controlled change, observability and recovery."
+description: "Deliver continuously with service objectives, controlled change, observability and recovery. Domain; for: Production services, Release process, Reliability governance. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Reliability and release” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 可靠性与发布
+# Reliability and release
 
-围绕服务目标、变更控制、可观测性和恢复能力建立持续交付闭环。
+Deliver continuously with service objectives, controlled change, observability and recovery.
 
-适用于：生产服务、发布流程、稳定性治理。
+For: Production services, Release process, Reliability governance.
 
-## 规划路径
+## Planning path
 
-1. 定义关键用户旅程、服务目标和可接受退化
-2. 识别容量、依赖、状态和变更风险
-3. 建立构建、发布、迁移、回滚和渐进放量路径
-4. 补齐可观测性、告警、值守和事件响应
-5. 用故障注入、恢复演练和真实运行数据改进
+1. Define key journeys, objectives and acceptable degradation
+2. Identify capacity, dependency, state and change risks
+3. Set build, deployment, migration, rollback and gradual rollout
+4. Complete observability, alerts, duty ownership and response
+5. Improve using fault injection, recovery drills and operational data
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| critical_journeys_slo | 关键旅程与目标 | 哪些用户结果必须可靠，成功、延迟和可用性怎样衡量？ |
-| dependency_capacity | 依赖与容量 | 哪些外部依赖、资源上限和状态会导致级联失败？ |
-| change_delivery | 变更交付 | 构建、配置、迁移、放量和回滚如何保持可控？ |
-| observability_alerting | 可观测与告警 | 哪些信号能在用户受损前后定位真实问题？ |
-| incident_response | 事件响应 | 谁决策、如何止损、沟通、恢复和复盘？ |
-| continuity_recovery | 连续性与恢复 | 数据、服务和人工流程如何恢复到可信状态？ |
+| critical_journeys_slo | Journey and objectives | Which outcomes must work, and how are success, latency and availability measured? |
+| dependency_capacity | Dependencies and capacity | Which dependencies, resources and state can cascade? |
+| change_delivery | Change delivery | How are build, config, migration, rollout and rollback controlled? |
+| observability_alerting | Observability | Which signals diagnose real user impact? |
+| incident_response | Incident response | Who decides, mitigates, communicates, recovers and reviews? |
+| continuity_recovery | Continuity | How are data, service and human processes restored to a trusted state? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| release-plan-after-risk | 发布、迁移和回滚方案消费关键旅程、状态与依赖风险。 | release plan depends_on reliability risk model |
-| rollout-after-readiness | 生产放量消费可运行产物、可观测性、回滚能力和负责人准备。 | rollout depends_on operational readiness |
+| release-plan-after-risk | Release, migration and rollback plans need key journeys, state and dependency risks. | release plan depends_on reliability risk model |
+| rollout-after-readiness | Production rollout needs runnable output, monitoring, rollback and an available owner. | rollout depends_on operational readiness |
 
-## 完成证据
+## Completion evidence
 
-- 关键旅程的服务目标与监控信号
-- 可复现的发布、迁移和回滚记录
-- 至少一次事件或恢复演练结果
+- Objectives and signals for key journeys
+- Repeatable release, migration and rollback records
+- An incident or recovery drill
 
-## 收口检查
+## Closeout checks
 
-- 告警对应用户影响并有明确动作
-- 回滚和恢复不依赖临场猜测
-- 关键外部依赖和容量上限有降级策略
+- Alerts map to user impact and have actions
+- Recovery and rollback require no guessing
+- Critical dependencies and capacity have a fallback
 
-## 常见误拆
+## Common mistakes
 
-- 把部署成功当成发布完成
-- 监控很多但无法判断用户是否受损
-- 只写正常发布不验证回滚和数据恢复
+- Treating deployment as release completion
+- Monitoring without knowing whether users are hurt
+- Testing only normal releases, not rollback and data recovery
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

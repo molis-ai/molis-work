@@ -192,8 +192,8 @@ export class AssistantWorkReads {
    * and one read of the install records, whatever the count (09 §3.4). Listed is not adopted: a round takes one when the person
    * chooses it or the round reads it, and only for that round.
    */
-  async methods(project: LocalHostProjectReference): Promise<AssistantMethod[]> {
-    return (await this.offered(project)).methods;
+  async methods(project: LocalHostProjectReference, view?: "model"): Promise<AssistantMethod[]> {
+    return (await this.offered(project, view)).methods;
   }
 
   /**
@@ -201,10 +201,10 @@ export class AssistantWorkReads {
    * declarations are registered before its roles are listed (after a Host restart too). A role id two Plugins share is two roles,
    * both listed for the person or the Assistant to choose.
    */
-  private async offered(project: LocalHostProjectReference): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
+  private async offered(project: LocalHostProjectReference, view?: "model"): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
     const port = this.ports.methods;
     if (!port) return { methods: [], roles: [] };
-    const skills = await port.skills(project).catch(() => [] as SkillCatalogEntry[]), roles = await port.roles(project);
+    const skills = await port.skills(project, view).catch(() => [] as SkillCatalogEntry[]), roles = await port.roles(project);
     return { methods: [...skills.filter(skill => skill.availability.available).map(skill => ({ kind: "skill" as const, skill })), ...roles.map(roleMethod)], roles };
   }
 

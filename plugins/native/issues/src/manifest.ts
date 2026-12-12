@@ -21,7 +21,7 @@ export const issuesManifest: PluginManifest = {
     { permission: "model:invoke", reason: "在你触发时，帮录入或整理的问题起标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
   ],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: localizeManifestActions(ISSUES_ACTIONS, ACTION_TEXT),
-  methods: issuesSkills.map(({ body: _body, body_by_locale: _localized, ...method }) => ({ ...method, tools: [...method.tools] })),
+  methods: issuesSkills.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools] })),
   // Each partition's own library (specs/unified-partition-plugins §4.2, batch 108): the personal space's, or a project's where it is enabled.
   databases: { partition: ISSUES_DATABASE },
   sync: issuesSync,

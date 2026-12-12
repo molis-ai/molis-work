@@ -7,7 +7,7 @@ import { roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
-import { childSetup } from "./prologue-child-setup.js";
+import { attachChildTail, childSetup } from "./prologue-child-setup.js";
 import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session-opening.js";
 import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
@@ -45,7 +45,7 @@ import { roundGateway } from "./prologue-round-gateway.js";
 import { roundInstructions } from "./prologue-run-instructions.js";
 import { runModelParams } from "./prologue-run-params.js";
 import { placeOf, type PlanPlace, type createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
-import { READ_ROLE_PROMPT, rolePromptDelivery, rolePromptReader } from "./prologue-role-materials.js";
+import { type InstructionPart, READ_ROLE_PROMPT, rolePromptDelivery, rolePromptReader } from "./prologue-role-materials.js";
 import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
 import type { createPrologueWaits } from "./prologue-waits.js";
@@ -232,7 +232,7 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
  * into the instructions, so the cached prefix stays byte for byte the same.
  */
 async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
-  readonly mode: Mode; readonly methods: readonly string[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
+  readonly mode: Mode; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
   readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
   readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
   readonly toolOverrides?: ReadonlyMap<string, string>;
@@ -240,11 +240,14 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
 }, deferPrompts = false) {
   const { runtime, stepBoards, mcpLibrary } = deps;
   const { mode: { none, business }, surface, stepBoard, onBoard, childRoles } = parts;
-  const additional = [...(onBoard ? [TASKBOARD_PROMPT.body] : []), parts.childInstructions, ...parts.methods,
-    ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : [])];
-  const tail = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
+  const additional: InstructionPart[] = [
+    ...(onBoard ? [TASKBOARD_PROMPT] : []), ...parts.methods,
+    ...(surface.surfaces.includes("browser") ? [{ body: SURFACE_GUIDANCE }] : []), ...(surface.surfaces.includes("desktop") ? [{ body: DESKTOP_GUIDANCE }] : []),
+  ];
+  // Each child reference is new for this run. It cannot be part of the stable instructions.
+  const tail = [parts.childInstructions, ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
     (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? ""), ...(input.round_tail ?? [])].filter(Boolean);
-  const delivery = rolePromptDelivery([...input.character.instructions, ...additional.map(body => ({ body }))],
+  const delivery = rolePromptDelivery([...input.character.instructions, ...additional],
     input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)), ...tail], deferPrompts, deps.options.budgets);
   const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
   const resolvedMcpTools = !none && !business
@@ -422,7 +425,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
           ...(granted ? { workspace: "required" as const, directory: { canonical_path: granted.path, realpath_verified: true } } : { workspace: "business" as const, directory: undefined }),
           host_tools: [...role.host_tools], text_materials: (children.materials.get(registered.character!.id)?.materials ?? []).map(
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
-          prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
+          prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}), hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
     if (granted) state.runRoots.set(childRun.run_id, granted.rootRef);
     const bridgeFailed = async () => {
@@ -1020,7 +1023,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.
           if ((error as { code?: string }).code !== "CONTEXT_BUDGET_EXCEEDED" || deps.effects.accepted()
-            || prepared.deferred || !input.character.instructions.some(part => part.on_demand_id)) throw error;
+            || prepared.deferred || (!methods.length && !input.character.instructions.some(part => part.on_demand_id))) throw error;
           assertDispatchCurrent();
           prepared = await prepareRole(true);
           await recordMaterials(input.provenance.frozen.text_materials);
@@ -1061,9 +1064,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     watchRoundFacts(state, started.run, true);
     // Every child this round dispatches is let out only after the round's own check passes again (the Runtime asks).
     state.dispatchChecks.set(started.run.ref.id, prepareDispatch);
-    if ((mode.business && childRoles.size) || childMaterials.size) state.childAdmissions.set(started.run.ref.id, async request => {
+    if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
       const role = request.character && childRoles.get(exactCharacterKey(request.character));
       if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
+      attachChildTail(runtime, request.childSessionId, role, runDone.signal);
       const originals = childMaterials.get(request.character.id)?.originals;
       const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens, deps.options.budgets);
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;

@@ -347,7 +347,7 @@ interface AgentFrozenStartFields {
    * Plugin role, or project. Without it the list is a flat set of ids that
    * nobody can attribute, which is the state this used to be in.
    */
-  prompts: Array<{ prompt_id: string; hash: string; layer: AgentPromptLayer;
+  prompts: Array<{ prompt_id: string; owner_id?: string; hash: string; layer: AgentPromptLayer;
     /** Present when the run used the person's edit of this prompt (its revision) instead of the default. */
     user_revision?: number }>;
   skills: AgentFrozenSkill[];
@@ -400,7 +400,7 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  */
 export interface AgentFrozenSubagentRole {
   role_id: string; name: string; execution: AgentRoleExecution;
-  prompts: AgentPromptText[]; host_tools: string[];
+  prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
 }
 
 /** A writing child's own directory: one of the Host's worktrees of the output, named by its `worktree_id` (never a directory of the project). */

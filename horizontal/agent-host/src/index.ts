@@ -63,6 +63,8 @@ export { presentToolReview, reviewField, reviewPresentation, reviewText, type Re
 export type { AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export type { AgentHostWorktree } from "./run-start.js";
 export { emptyCapabilityMatrix } from "./capabilities.js";
+import { WORK_POLICIES } from "./work-policies.js";
+export { WORK_POLICIES };
 export { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "./taskboard-prompt.js";
 export { AGENT_RUNTIME, AGENT_TOOLS, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type AgentToolEntry } from "./tool-catalog.js";
 export {
@@ -363,12 +365,15 @@ export class AgentHost implements AgentHostApi {
     const register = this.#prompts;
     if (register) adapter.bindChildPromptDispatch?.((pluginId, role) => {
       // The child shares the base and has its own role prompt. Project guidance and reply language aren't registered prompts.
-      const pending = new Set([role.role_id]);
-      for (const prompt of role.prompts) if (prompt.layer === "base") pending.add(prompt.prompt_id);
+      const pending = new Map<string, PromptUse>();
+      for (const { owner_id, prompt_id, layer, hash, user_revision } of role.prompts) {
+        if (layer !== "base" && prompt_id !== role.role_id) continue;
+        const key = promptKey(owner_id ?? pluginId, prompt_id);
+        pending.set(key, { key, hash, user_revision: user_revision ?? null });
+      }
       return () => {
-        for (const { prompt_id, hash, user_revision } of role.prompts) {
-          if (pending.delete(prompt_id)) register.recordUse({ key: promptKey(pluginId, prompt_id), hash, user_revision: user_revision ?? null }, `agent:${pluginId}`);
-        }
+        for (const use of pending.values()) register.recordUse(use, `agent:${pluginId}`);
+        pending.clear();
       };
     });
     this.#adapters.set(runtimeId, adapter);
@@ -481,19 +486,24 @@ export class AgentHost implements AgentHostApi {
       const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
       if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
       const resolved = resolve.inForce(request.plugin_id, instruction_prompt_id, declared);
-      uses.set(instruction_prompt_id, resolved.use);
-      roundPrompts.add(instruction_prompt_id);
+      uses.set(resolved.use.key, resolved.use);
+      roundPrompts.add(resolved.use.key);
       if (rest.read_by_range) return [{ ...rest, text: resolved.body + "\n\n" + rest.text }];
       return instructionMaterials(rest, resolved.body);
     });
-    const promptAuthority = { manifest: authority.manifest, project_prompts: authority.project_prompts,
-      reply_language: authority.reply_language, prompts: authority.prompts?.filter(prompt => prompt.kind === "agent").map((prompt): AgentPromptText => {
-        const layer = prompt.layer ? { layer: prompt.layer } : {};
-        if (!resolve) return { prompt_id: prompt.prompt_id, body: prompt.body, hash: promptHash(prompt.body), ...layer };
-        const { body, use } = resolve.inForce(request.plugin_id, prompt.prompt_id, prompt);
-        uses.set(prompt.prompt_id, use);
-        return { prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
-      }) };
+    const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
+      const layer = prompt.layer ? { layer: prompt.layer } : {};
+      const origin = owner_id ? { owner_id } : {};
+      if (!resolve) return { ...origin, prompt_id: prompt.prompt_id, body: prompt.body, hash: promptHash(prompt.body), ...layer };
+      const { body, use } = resolve.inForce(owner_id ?? request.plugin_id, prompt.prompt_id, prompt);
+      uses.set(use.key, use);
+      return { ...origin, prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
+    };
+    const declared = authority.prompts?.filter(prompt => prompt.kind === "agent") ?? [];
+    const promptAuthority = { manifest: authority.manifest, project_prompts: authority.project_prompts, reply_language: authority.reply_language,
+      follows: new Set(declared.filter(p => p.reply_language === "follow").map(p => p.prompt_id)),
+      policies: authority.manifest.work_policies ? WORK_POLICIES.map(p => resolvePart(p, p.owner_id)) : [],
+      prompts: declared.map(prompt => resolvePart(prompt)) };
     const adapter = this.adapter(runtimeId);
     if (authority.delegation && !this.workDelegations(runtimeId)) throw agentErrors.capability_unavailable("当前运行时没有工作授权服务");
     const worktrees = request.workspace === "none" || request.workspace === "business" ? [] : await worktreesFor(authority, request.directory, request.subagent_workspaces?.length);
@@ -515,7 +525,7 @@ export class AgentHost implements AgentHostApi {
     // The round's Skills, in one catalog read (§3.4); who reads them is the round's consumer, set by its role's workspace (§2.3).
     const skillConsumer = workspace === "required" ? authority.skillCatalog?.workspaceConsumer ?? "agent" : "agent";
     const skills = await freezeRoundSkills({ selected: request.skills ?? [], manifest: authority.manifest, own: authority.skills ?? [],
-      locale: authority.reply_language?.locale, source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools: characterTools,
+      source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools: characterTools,
       unsupported: adapter.descriptor.capabilities.skills === "unsupported" });
     const actionRefs = parseExactActionReferences(request.action_tools ?? []);
     if (request.action_gateway && actionRefs.length) throw agentErrors.capability_unavailable("能力网关与逐项能力不能同时使用");
@@ -537,9 +547,9 @@ export class AgentHost implements AgentHostApi {
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw new Error("请先选择包含导入 Skills 的 Character");
     const prompts = composeRolePrompts(role, promptAuthority);
     // Compaction and ending review have their own dispatch. A retry never spends a prompt twice.
-    for (const prompt of prompts) roundPrompts.add(prompt.prompt_id);
+    for (const prompt of prompts) roundPrompts.add(promptKey(prompt.owner_id ?? request.plugin_id, prompt.prompt_id));
     const recordUses = (sidePrompt?: string) => {
-      for (const id of sidePrompt ? [sidePrompt] : roundPrompts) {
+      for (const id of sidePrompt ? [promptKey(request.plugin_id, sidePrompt)] : roundPrompts) {
         const use = uses.get(id);
         if (use) resolve?.recordUse(use, promptCaller);
         uses.delete(id);

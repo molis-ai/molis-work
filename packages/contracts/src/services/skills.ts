@@ -243,6 +243,8 @@ export interface SkillResourceContent {
 }
 
 export interface SkillCatalogListRequest {
+  /** Request the author's stable names and instructions for a model catalog. This selects words only, never access. */
+  view?: "model";
   /** One entry: `assistant` or a plugin scene. */
   applies_to?: string;
   states?: SkillState[];
@@ -496,7 +498,7 @@ export const SKILL_INSTALL_PREVIEW_SCHEMA: ActionSchema = object({
 }, ["skill_id", "name", "description", "applies_to", "user_invocable", "tools", "resources", "runs_scripts", "connector_categories", "excerpt", "state"]);
 
 const bodyResult = { oneOf: [
-  object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: true }, name: text, body: { type: "string", maxLength: SKILL_LIMITS.bodyChars } }),
+  object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: true }, name: text, body: text }),
   object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: false }, reason: { enum: [...SKILL_READ_REFUSALS] }, detail: text }, ["ref", "ok", "reason"]),
 ] };
 const reader = { kind: "query" as const, scope: "home" as const, effect: "read" as const, subject_kinds: [] as string[],
@@ -511,7 +513,7 @@ const person = { kind: "operation" as const, scope: "home" as const, effect: "lo
 export const skillCatalogActions = {
   list: { capability_id: "skills.catalog.list", operation: "query", action: { ...reader,
     title: "列出技能", description: "列出这个范围里装着的技能：名称、什么时候用、适用于助理还是插件场景、声明的工具、附带文件、正文开头、所在的包、在这个范围的状态（关、自动、仅手动）和能不能用；本人查看时同时给出当前作用域有效登记的插件场景候选。不返回正文。Agent 和插件只拿到已启用的（自动、仅手动），看不到关着的。",
-    input_schema: inputSchemaFor<SkillCatalogListRequest>()(object({ applies_to: SKILL_ENTRY_SCHEMA,
+    input_schema: inputSchemaFor<SkillCatalogListRequest>()(object({ view: { const: "model" }, applies_to: SKILL_ENTRY_SCHEMA,
       states: { type: "array", minItems: 1, maxItems: SKILL_STATES.length, uniqueItems: true, items: state } }, [])),
     output_schema: object({ skills: { type: "array", items: SKILL_CATALOG_ENTRY_SCHEMA }, scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA } }, ["skills"]) } } as ActionDefinition<SkillCatalogListRequest, { skills: SkillCatalogEntry[]; scenes?: SkillSceneChoice[] }>,
   readBodies: { capability_id: "skills.body.read", operation: "query", action: { ...reader,
@@ -560,7 +562,7 @@ export const skillImportActions = {
 
 const authoredFields = { name: { type: "string", minLength: 1 }, description: { type: "string", minLength: 1 },
   when_not_to_use: { type: "string" }, argument_hint: { type: "string" },
-  applies_to: appliesTo, body: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.bodyChars } } as const;
+  applies_to: appliesTo, body: { type: "string", minLength: 1 } } as const;
 const authoredRequired = ["name", "description", "applies_to", "body"] as const;
 /** A model's proposal of the form's fields, whole (`SkillFieldsProposal`). */
 const proposalSchema = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text,

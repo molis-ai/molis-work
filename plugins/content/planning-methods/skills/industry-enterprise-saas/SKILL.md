@@ -1,61 +1,61 @@
 ---
 name: industry-enterprise-saas
-summary: "围绕采购、管理、使用、集成和续用角色建立可治理的组织级产品闭环。"
-description: "围绕采购、管理、使用、集成和续用角色建立可治理的组织级产品闭环。行业；适用于：B2B SaaS、企业软件、组织协作产品。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「企业 SaaS」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Make a governable organizational product across purchase, administration, use, integration and renewal."
+description: "Make a governable organizational product across purchase, administration, use, integration and renewal. Industry; for: B2B SaaS, Enterprise software, Organizational collaboration. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Enterprise SaaS” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 企业 SaaS
+# Enterprise SaaS
 
-围绕采购、管理、使用、集成和续用角色建立可治理的组织级产品闭环。
+Make a governable organizational product across purchase, administration, use, integration and renewal.
 
-适用于：B2B SaaS、企业软件、组织协作产品。
+For: B2B SaaS, Enterprise software, Organizational collaboration.
 
-## 规划路径
+## Planning path
 
-1. 明确购买者、管理员、使用者、安全与财务角色的结果
-2. 建立组织、租户、身份、权限、数据和审计边界
-3. 走通评估、采购、配置、导入、集成和采用路径
-4. 补齐计费、支持、变更管理、退出与数据迁移
-5. 用组织内采用、业务结果、安全运营和续用验证
+1. Define outcomes for buyer, administrator, user, security and finance
+2. Establish organization, tenant, identity, rights, data and audit boundaries
+3. Walk evaluation, procurement, setup, import, integration and adoption
+4. Add billing, support, change management, exit and data migration
+5. Verify organizational use, business outcomes, secure operations and renewal
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| enterprise_roles | 企业角色 | 谁购买、批准、配置、使用、审计和承担风险？ |
-| tenancy_identity | 租户与身份 | 组织、成员、权限、数据隔离和审计如何建模？ |
-| onboarding_adoption | 启用与采用 | 从评估到配置、导入、培训和稳定使用如何完成？ |
-| integrations_admin | 集成与管理 | 身份、数据、工作流和管理员工具如何接入现有环境？ |
-| contract_billing | 合同与计费 | 套餐、席位、用量、续费和权益变化如何一致？ |
-| service_exit | 服务与退出 | 支持、升级、停用、导出和删除如何可控完成？ |
+| enterprise_roles | Enterprise roles | Who buys, approves, configures, uses, audits and bears risk? |
+| tenancy_identity | Tenancy and identity | How are organizations, membership, permissions, data isolation and audit modeled? |
+| onboarding_adoption | Adoption | How do evaluation, setup, import, training and stable use connect? |
+| integrations_admin | Integration and admin | How do identity, data, workflows and admin tools fit existing environments? |
+| contract_billing | Contract and billing | How do plans, seats, usage, renewal and entitlements stay consistent? |
+| service_exit | Service and exit | How are support, upgrade, disabling, export and deletion controlled? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| product-after-tenant-contract | 企业功能消费稳定的租户、身份、权限、数据和审计契约。 | enterprise features depend_on tenant and identity contract |
-| rollout-after-admin-readiness | 组织级上线消费管理员配置、集成、支持和退出准备。 | enterprise rollout depends_on admin and service readiness |
+| product-after-tenant-contract | Features need stable tenant, identity, permission, data and audit contracts. | enterprise features depend_on tenant and identity contract |
+| rollout-after-admin-readiness | Organizational rollout needs administrator setup, integration, support and exit readiness. | enterprise rollout depends_on admin and service readiness |
 
-## 完成证据
+## Completion evidence
 
-- 多角色采购、配置和使用旅程
-- 租户隔离、权限、审计与数据退出验证
-- 至少一个真实集成和组织采用记录
+- Purchase, setup and usage paths by role
+- Isolation, permissions, audit and data exit checks
+- A real integration and organizational adoption record
 
-## 收口检查
+## Closeout checks
 
-- 购买者、管理员和使用者的成功标准没有混在一起
-- 权限和数据隔离有跨租户验证
-- 客户能够接入，也能够安全退出
+- Distinct success criteria for buyer, admin and user
+- Cross-tenant verification
+- Customers can join and safely exit
 
-## 常见误拆
+## Common mistakes
 
-- 把个人产品加一个团队列表就称为企业版
-- 只做核心功能不做管理员和集成能力
-- 用合同承诺掩盖尚未验证的安全或可靠性
+- Calling a personal app with a team list enterprise
+- Ignoring administration and integrations
+- Using contract claims to hide unverified safety or reliability
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

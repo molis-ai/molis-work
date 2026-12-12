@@ -1,6 +1,5 @@
 import { ActionError, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAX_SKILL_BODY_CHARS, type AgentManifest, type AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentManifest, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentRoundSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -35,7 +34,6 @@ export interface RoundSkillsInput {
   manifest: AgentManifest;
   /** The starting plugin's own Skill bodies, as its installation registered them. */
   own: readonly AgentSkillDefinition[];
-  locale?: string;
   source: AgentSkillSource | undefined;
   catalog: AgentRoundSkillCatalog | undefined;
   consumer: NonNullable<ActionSkillRound["consumer"]>;
@@ -69,10 +67,10 @@ export async function freezeRoundSkills(input: RoundSkillsInput): Promise<AgentR
 function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean): AgentRoundSkill {
   const declared = input.manifest.skills!.find(skill => skill.skill_id === ref.skill_id)!;
   const definition = input.own.find(skill => skill.skill_id === ref.skill_id);
-  const body = definition && agentBodyIn(definition, input.locale);
+  const body = definition?.body;
   if (!body?.trim() || !definition) throw agentErrors.capability_unavailable("这个技能现在不可用，请重新选择");
-  if (body.length > MAX_SKILL_BODY_CHARS || JSON.stringify(definition.tools) !== JSON.stringify(declared.tools)) {
-    throw agentErrors.capability_unavailable("技能正文或工具声明与发布版本不一致");
+  if (JSON.stringify(definition.tools) !== JSON.stringify(declared.tools)) {
+    throw agentErrors.capability_unavailable("技能工具与声明不一致");
   }
   if (declared.tools.some(tool => !input.hostTools.includes(tool))) {
     throw agentErrors.role_execution_exceeded(`技能“${declared.name}”需要当前执行方式未开放的工具，请更换方式或取消选择`);
@@ -96,7 +94,7 @@ async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkills
   if (refused.length) throw agentErrors.capability_unavailable(namedSkillsRefused(refused));
   return refs.flatMap(ref => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
-    return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: entry.name, tools: [...entry.tools], named: named.has(key), body: result.body }] : [];
+    return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body }] : [];
   });
 }
 

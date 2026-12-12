@@ -55,12 +55,11 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
   }
 }
 
-/** Plugin roles are delivered whole and validated against the configured inline budget. */
+/** A role is a scoped material. Keep its original intact even when it needs the range reader. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
   const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
-  agentTextMaterialContent(part, maxChars);
-  return part;
+  return roundTextMaterial(part.material_id, part.title, part.text, maxChars);
 }
 
 /**
@@ -249,7 +248,7 @@ export class AssistantRoundMaterials {
       // Methods Plugins offer: listed, not loaded. A round that needs one reads it; one the person chose is already here.
       // A manual Skill nobody chose is not listed (the catalog refuses it unnamed); only an auto one is readable by this round.
       // Each catalog row gets a short handle. The Host/Gateway resolves it to the SkillSelection frozen for this round.
-      const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref).catch(() => [] as AssistantMethod[]);
+      const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
       const chosen = new Set(materials.flatMap(item => item.kind === "method" && item.method ? [methodKey(item.method)] : []));
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
@@ -273,7 +272,7 @@ export class AssistantRoundMaterials {
           const { ref: _ref, ...choice } = skillChoiceRow(method.skill);
           const handle = `s${skillHandles.size + 1}`;
           entryHandle = [handle, structuredClone(method.skill.ref)];
-          row = { kind: "skill", handle, ...choice, plugin_title: method.skill.pack.title };
+          row = { kind: "skill", handle, ...choice, provider_id: method.skill.pack.plugin_id };
         } else {
           row = method;
         }

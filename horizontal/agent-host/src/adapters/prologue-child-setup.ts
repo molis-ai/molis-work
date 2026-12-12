@@ -28,7 +28,29 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
 });
 
 export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
-  return rolePromptDelivery([...role.prompts.map(promptInstruction), TASKBOARD_PROMPT_TEXT], windowTokens, [], false, budgets);
+  const instructions = role.prompts.filter(prompt => prompt.position !== "round_tail").map(promptInstruction);
+  return rolePromptDelivery([...instructions, TASKBOARD_PROMPT_TEXT], windowTokens, childTail(role).map(note => note.text), false, budgets);
+}
+
+export function childTail(role: ChildRole) {
+  return role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => ({ role: "system" as const, zone: "dynamic" as const, text: prompt.body }));
+}
+
+/** The SDK builds a first child's messages itself. Add only this admitted session's frozen tail at its public submit hook.
+ * A continuation submits its own messages directly. No parent messages or user text are inspected. */
+export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal): void {
+  const tail = childTail(role);
+  if (!tail.length) return;
+  done.throwIfAborted();
+  const id = `molis-child-tail-${session}`;
+  const release = () => { runtime.hooks.unregister(id); done.removeEventListener("abort", release); };
+  runtime.hooks.register({ id, event: "prompt-submit", blocking: true, forSession: session, handler: ({ input }) => {
+    release();
+    const original = (input as { messages?: unknown })?.messages;
+    if (!Array.isArray(original)) return { kind: "deny", why: "Missing child prompt messages" };
+    return { kind: "rewrite", input: [...original.filter(m => m.role === "system"), ...tail, ...original.filter(m => m.role !== "system")] };
+  } });
+  done.addEventListener("abort", release, { once: true });
 }
 
 async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {

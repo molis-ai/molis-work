@@ -11,7 +11,7 @@ import { fencedMaterials, type OwnedPrompt } from '@molis-ai/molis-work-contract
 import type { PreparedPrompt } from '@molis-ai/molis-work-service-prompts';
 import { promptRequest } from './agent-definitions/instructions.js';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { SKILL_LIMITS, type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import { type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
@@ -54,7 +54,7 @@ const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId
 
 /**
  * The fields as they are kept: as written, only trimmed, the body's own line ends included (decision 91). Only structural
- * emptiness, a single-line name and Prologue's body budget are checked (A7).
+ * emptiness and a single-line name are checked. Delivery budgets never restrict saving.
  */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
@@ -64,7 +64,6 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   if (/[\r\n]/u.test(name)) refuse('name', '名称只能写一行');
   if (!description) refuse('description', '请写什么时候用它');
   if (!body) refuse('body', '请写怎么做');
-  if (body.length > SKILL_LIMITS.bodyChars) refuse('body', `正文限 ${SKILL_LIMITS.bodyChars} 字`);
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 

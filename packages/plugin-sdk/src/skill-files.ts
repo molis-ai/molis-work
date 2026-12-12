@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { SKILL_LIMITS, type AgentSkillDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentSkillDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { skillTranslationPath } from "./skill-declarations.js";
 
 // The files Manifest `methods` declare, read from a signed package's files: each Skill's body at `skills/<skill_id>/SKILL.md` and each
 // of its resources. A content package and a code package ship them the same way and are read by this one function
@@ -11,8 +10,6 @@ import { skillTranslationPath } from "./skill-declarations.js";
 export interface PackagedSkillBody {
   skill_id: string;
   body: string;
-  /** The declared translations (`locales`), by language. */
-  body_by_locale?: Readonly<Record<string, string>>;
 }
 
 /** What `readPackagedSkills` found: every declared path, each body that passed, and what did not. */
@@ -25,7 +22,7 @@ export interface PackagedSkills {
 
 /**
  * Read each declared body and resource from `files` (SKC-03): a declared file must be there; a resource has its declared size and
- * digest; a body is non-empty UTF-8 within `SKILL_LIMITS.bodyChars`, the body budget the Agent Host hands Prologue. The declarations have passed
+ * digest; a body is non-empty UTF-8. The declarations have passed
  * `parsePluginManifest`, so their paths stay inside the package. Every problem names the Skill and the file.
  */
 export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills {
@@ -36,15 +33,7 @@ export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], fi
       paths.add(skill.body);
       const bytes = files.get(skill.body);
       const body = bytes ? bodyText(bytes) : { reason: "包里找不到" };
-      const translated: Record<string, string> = {};
-      for (const locale of skill.locales ?? []) {
-        const path = skillTranslationPath(skill.skill_id, locale), found = files.get(path);
-        paths.add(path);
-        const text = found ? bodyText(found) : { reason: "包里找不到" };
-        if (typeof text === "string") translated[locale] = text;
-        else say(path, text.reason);
-      }
-      if (typeof body === "string") bodies.push({ skill_id: skill.skill_id, body, ...(skill.locales?.length ? { body_by_locale: translated } : {}) });
+      if (typeof body === "string") bodies.push({ skill_id: skill.skill_id, body });
       else say(skill.body, body.reason);
     }
     for (const resource of skill.resources ?? []) {
@@ -58,11 +47,10 @@ export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], fi
   return { paths, bodies, problems };
 }
 
-/** A body is non-empty UTF-8 within Prologue's character budget (UTF-16 units, as Prologue counts them). */
+/** A body is non-empty UTF-8, preserved verbatim for the reader. */
 function bodyText(bytes: Uint8Array): string | { reason: string } {
   let body: string;
   try { body = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { reason: "正文不是 UTF-8 文字" }; }
   if (!body.trim()) return { reason: "正文是空的" };
-  if (body.length > SKILL_LIMITS.bodyChars) return { reason: `正文超过 ${SKILL_LIMITS.bodyChars} 字` };
   return body;
 }

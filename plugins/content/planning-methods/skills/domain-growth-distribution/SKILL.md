@@ -1,61 +1,61 @@
 ---
 name: domain-growth-distribution
-summary: "围绕目标用户、触发时刻、渠道机制和可验证增长循环组织工作。"
-description: "围绕目标用户、触发时刻、渠道机制和可验证增长循环组织工作。领域；适用于：用户增长、产品分发、留存与推荐。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「增长与分发」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Organize growth around a target user, trigger, distribution mechanism and measurable loop."
+description: "Organize growth around a target user, trigger, distribution mechanism and measurable loop. Domain; for: User growth, Product distribution, Retention and referral. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Growth and distribution” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 增长与分发
+# Growth and distribution
 
-围绕目标用户、触发时刻、渠道机制和可验证增长循环组织工作。
+Organize growth around a target user, trigger, distribution mechanism and measurable loop.
 
-适用于：用户增长、产品分发、留存与推荐。
+For: User growth, Product distribution, Retention and referral.
 
-## 规划路径
+## Planning path
 
-1. 明确目标用户、关键时刻和希望改变的行为
-2. 找到已有替代方案、触达渠道和独特增长机制
-3. 分开设计获客、激活、留存与主动分享循环
-4. 建立归因口径、实验基线和停止条件
-5. 用真实渠道和连续行为验证循环后再放大
+1. Specify target users, moment and behavior to change
+2. Identify alternatives, reachable channels and the distinct growth mechanism
+3. Design acquisition, activation, retention and voluntary sharing separately
+4. Set attribution, baseline and experiment stop conditions
+5. Verify the loop in real channels across repeat behavior before scaling
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| growth_audience_moment | 用户与时刻 | 为谁、在什么时刻、现有方案哪里不够？ |
-| distribution_mechanism | 分发机制 | 用户如何发现产品，渠道和产品机制怎样互相增强？ |
-| activation_value | 激活价值 | 用户最早在哪个可观察行为中获得核心价值？ |
-| retention_loop | 留存循环 | 什么重复价值让用户自然回来？ |
-| referral_loop | 分享循环 | 什么真实结果值得用户主动传播，传播如何带来下一位合适用户？ |
-| growth_measurement | 增长度量 | 事件、口径、归因窗口和实验停止条件是什么？ |
+| growth_audience_moment | Users and moments | For whom, when, and why is the current alternative insufficient? |
+| distribution_mechanism | Distribution | How do people find it, and how do channel and product reinforce each other? |
+| activation_value | Activation | What is the earliest observable moment of core value? |
+| retention_loop | Retention | Which repeating value brings people back? |
+| referral_loop | Sharing | What is worth sharing, and how does it reach the next suitable person? |
+| growth_measurement | Measurement | What events, definitions, attribution window and stop criteria apply? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| channel-after-audience | 渠道选择消费已经明确的目标用户、关键时刻和价值主张。 | channel plan depends_on audience and moment |
-| scale-after-loop-proof | 扩大投入消费真实渠道中的获客、激活、留存或分享循环证据。 | scaling depends_on proven growth loop |
+| channel-after-audience | Channel choice needs a defined audience, moment and value proposition. | channel plan depends_on audience and moment |
+| scale-after-loop-proof | More spend needs evidence of acquisition, activation, retention or sharing in real channels. | scaling depends_on proven growth loop |
 
-## 完成证据
+## Completion evidence
 
-- 真实渠道触达与转化基线
-- 激活、留存和分享的事件口径
-- 至少一个包含停止条件的增长实验结果
+- Actual reach and conversion baseline
+- Event definitions for activation, retention and sharing
+- An experiment with a stop condition
 
-## 收口检查
+## Closeout checks
 
-- 增长结果不是只靠一次性补贴或人工推动
-- 指标能对应真实用户价值而非表面活跃
-- 渠道、产品机制和目标人群可以相互解释
+- Growth goes beyond one-time subsidy or manual effort
+- Measures track actual user value
+- Channel, product and audience explain each other
 
-## 常见误拆
+## Common mistakes
 
-- 把增长等同于投放或发内容
-- 只看注册量不看激活和留存
-- 没有基线就同时改多个变量
+- Treating growth as advertising or posting
+- Counting signups without activation or retention
+- Changing multiple variables without a baseline
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

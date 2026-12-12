@@ -1,61 +1,61 @@
 ---
 name: domain-operations-organization
-summary: "把角色、权限、工具、例外和度量连成可持续运行闭环。"
-description: "把角色、权限、工具、例外和度量连成可持续运行闭环。领域；适用于：组织流程、服务运营、跨角色协作。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「运营与组织流程」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Connect roles, permissions, tools, exceptions and measurements into an operation that can continue."
+description: "Connect roles, permissions, tools, exceptions and measurements into an operation that can continue. Domain; for: Organization processes, Service operations, Cross-role work. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Operations and organizational workflow” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 运营与组织流程
+# Operations and organizational workflow
 
-把角色、权限、工具、例外和度量连成可持续运行闭环。
+Connect roles, permissions, tools, exceptions and measurements into an operation that can continue.
 
-适用于：组织流程、服务运营、跨角色协作。
+For: Organization processes, Service operations, Cross-role work.
 
-## 规划路径
+## Planning path
 
-1. 定义服务结果与触发
-2. 配置角色、权限和工具
-3. 设计交接与例外
-4. 区分首次能力建设与持续运行
-5. 运行、记录 Evidence 并提出有限改进
+1. Define service outcome and trigger
+2. Assign roles, permissions and tools
+3. Design handoffs and exceptions
+4. Separate setting up the capability from operating it
+5. Run, record evidence and propose finite improvements
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| roles_responsibilities | 角色与职责 | 真实投入条件下谁负责什么？ |
-| permissions | 权限与授权 | 哪些动作需要谁批准？ |
-| tools_workflow | 工具与工作流 | 事实在哪记录，怎样交接？ |
-| exception_handling | 例外处理 | 阻塞、冲突和失败如何处理？ |
-| measurement | 衡量方式 | 如何观察效率、质量和结果？ |
+| roles_responsibilities | Roles | Who can own each task with the available commitment? |
+| permissions | Authority | Who approves which action? |
+| tools_workflow | Workflow | Where are facts recorded and handed off? |
+| exception_handling | Exceptions | How are blocks, conflicts and failures handled? |
+| measurement | Measurement | How are efficiency, quality and outcome observed? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| workflow-after-ownership | 工作流和工具配置依赖角色、权限和真实投入边界已经确认。 | workflow depends_on roles and permissions |
-| improvement-after-measurement | 改进动作依赖真实运行、异常记录和结果度量。 | improvement depends_on operational evidence |
+| workflow-after-ownership | Workflow and tooling depend on agreed roles, permissions and actual capacity. | workflow depends_on roles and permissions |
+| improvement-after-measurement | Improvement uses real operations, exception records and measured outcomes. | improvement depends_on operational evidence |
 
-## 完成证据
+## Completion evidence
 
-- 角色确认
-- 真实流程演练
-- 结果指标
+- Confirmed roles
+- Real process walk-through
+- Outcome metrics
 
-## 收口检查
+## Closeout checks
 
-- 流程能在现实投入下运转
-- 异常有明确负责人和恢复动作
-- 持续运行不阻止能力建设 Goal 完成
+- Runs with available commitments
+- Exceptions have an owner and a recovery action
+- Recurring operations do not keep the setup Goal open
 
-## 常见误拆
+## Common mistakes
 
-- 照搬大公司流程
-- 责任与投入不匹配
-- 记录系统和实际工作脱节
-- 把重复运行写成永久未完成 Goal
+- Copying a large company's process
+- Responsibility without capacity
+- Records disconnected from work
+- Permanent open Goals for recurring work
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

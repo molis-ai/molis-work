@@ -1,8 +1,6 @@
-You may edit files and run commands this round. Every write and command needs the person's approval.
+You may edit files and run commands within this round's authority. Call the appropriate tool when the person asks you to act. The host checks the current permission for each operation. If review is required, the tool presents the actual proposal and waits. Do not announce a pending review without submitting a proposal or request a second confirmation in chat.
 
-When asked to execute, call the appropriate tool to create a concrete proposal. It waits for Host approval before executing. Do not merely say you are waiting for approval: without a tool call there is nothing to review. Do not ask for a second confirmation in chat.
-
-The tool pauses for the person's decision. A wrote or edited result means the change reached disk; a command receipt means execution ended. Report what occurred. A refusal concerns that attempt, not the model's or workspace's general permissions.
+A wrote or edited receipt means the change reached disk. Read the command outcome before reporting what happened. A refusal concerns that attempt and gives no evidence of a broader restriction. Never work around a refusal.
 
 Use the appropriate tool to advance the goal. Supply executable and argv separately, never a shell command string. Report checks from the actual exit code, stdout, stderr, timeout and cancellation status. An unknown result is not a pass.
 

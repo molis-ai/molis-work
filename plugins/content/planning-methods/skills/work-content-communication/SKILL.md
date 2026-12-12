@@ -1,56 +1,56 @@
 ---
 name: work-content-communication
-summary: "从受众和传播时刻出发，建立主张、证据、载体和反馈闭环。"
-description: "从受众和传播时刻出发，建立主张、证据、载体和反馈闭环。工作类型；适用于：内容生产、品牌传播、推广文案。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「内容与传播」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Build claims, evidence, formats and feedback for a specific audience and moment."
+description: "Build claims, evidence, formats and feedback for a specific audience and moment. Type of work; for: Content production, Brand communication, Promotional copy. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Content and communication” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 内容与传播
+# Content and communication
 
-从受众和传播时刻出发，建立主张、证据、载体和反馈闭环。
+Build claims, evidence, formats and feedback for a specific audience and moment.
 
-适用于：内容生产、品牌传播、推广文案。
+For: Content production, Brand communication, Promotional copy.
 
-## 规划路径
+## Planning path
 
-1. 定义受众和传播时刻
-2. 确定核心主张与可信证据
-3. 按渠道设计内容形态
-4. 发布、观察和迭代
+1. Define audience and moment
+2. Identify main claim and evidence
+3. Choose channel-specific formats
+4. Publish, observe and iterate
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| audience_moment | 受众与时刻 | 谁在什么情境下会看到并行动？ |
-| claim_evidence | 主张与证据 | 为什么应该相信这条表达？ |
-| distribution_feedback | 分发与反馈 | 内容如何触达并怎样判断有效？ |
+| audience_moment | Audience and moment | Who sees and acts on this, and when? |
+| claim_evidence | Claims and evidence | Why should the audience believe it? |
+| distribution_feedback | Distribution and feedback | How will it reach people and how will we know it works? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| claim-after-evidence | 核心主张依赖可核验的受众问题和产品事实。 | claim depends_on audience and product evidence |
-| publication-after-review | 发布依赖事实、渠道适配和风险检查完成。 | publication depends_on reviewed content |
+| claim-after-evidence | Claims need verifiable audience problems and product facts. | claim depends_on audience and product evidence |
+| publication-after-review | Release needs fact, channel and risk checks. | publication depends_on reviewed content |
 
-## 完成证据
+## Completion evidence
 
-- 受众问题证据
-- 产品或事实证据
-- 传播反馈
+- Evidence of the audience's need
+- Product or factual evidence
+- Distribution feedback
 
-## 收口检查
+## Closeout checks
 
-- 一句话能说清独特机制
-- 表达与真实产品一致
+- One line describes the distinct mechanism
+- The message matches the actual product
 
-## 常见误拆
+## Common mistakes
 
-- 只有口号没有证据
-- 对所有人说同一句话
-- 发布后没有反馈入口
+- Slogans without evidence
+- Same line to everyone
+- No feedback after release
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

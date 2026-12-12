@@ -42,7 +42,7 @@ type Control = Pick<ActionExecutionContext, "signal" | "beforeEffect">;
 export async function autoSkillsOf(actions: Pick<PluginActionClient, "invoke"> | undefined, control?: Control): Promise<SkillCatalogEntry[]> {
   if (!actions) return [];
   try {
-    const listed = await actions.invoke(skillCatalogActions.list, { applies_to: "coding", states: ["auto"] }, control);
+    const listed = await actions.invoke(skillCatalogActions.list, { view: "model", applies_to: "coding", states: ["auto"] }, control);
     return listed.skills.filter(entry => entry.availability.available);
   } catch (error) {
     if (control?.signal?.aborted) throw error;

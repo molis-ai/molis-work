@@ -101,6 +101,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       ...(role.ending_review.prompt.user_revision !== undefined ? { user_revision: role.ending_review.prompt.user_revision } : {}) } } : {}),
     prompts: role.prompts.map((prompt) => ({
       prompt_id: prompt.prompt_id,
+      ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}),
       hash: prompt.hash,
       layer: promptLayerOf(prompt),
       ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}),

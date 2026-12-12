@@ -1,57 +1,57 @@
 ---
 name: domain-data-analysis
-summary: "从决策问题、口径和数据质量走到可复现结论。"
-description: "从决策问题、口径和数据质量走到可复现结论。领域；适用于：指标分析、因果探索、预测与分群。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「数据分析」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Move from a decision, definitions and data quality to reproducible conclusions."
+description: "Move from a decision, definitions and data quality to reproducible conclusions. Domain; for: Metrics analysis, Causal exploration, Forecasting and segmentation. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Data analysis” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 数据分析
+# Data analysis
 
-从决策问题、口径和数据质量走到可复现结论。
+Move from a decision, definitions and data quality to reproducible conclusions.
 
-适用于：指标分析、因果探索、预测与分群。
+For: Metrics analysis, Causal exploration, Forecasting and segmentation.
 
-## 规划路径
+## Planning path
 
-1. 定义决策问题和分析单位
-2. 固定口径、时间窗和数据来源
-3. 清洗并检查偏差
-4. 分析、敏感性检查和可复现交付
+1. Define the decision and unit of analysis
+2. Fix definitions, time window and sources
+3. Clean data and check bias
+4. Analyze, test sensitivity and deliver reproducible work
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| data_question | 分析问题 | 结果要支持什么决定？ |
-| data_quality | 数据与口径 | 来源、缺失、偏差和定义是什么？ |
-| analysis_validity | 分析有效性 | 哪些假设、对照和敏感性需要检查？ |
-| decision_delivery | 决策交付 | 结论怎样被使用和复现？ |
+| data_question | Question | What decision will the result inform? |
+| data_quality | Data and definitions | What are the sources, gaps, biases and definitions? |
+| analysis_validity | Validity | Which assumptions, comparisons and sensitivities require checking? |
+| decision_delivery | Delivery | How will the conclusion be used and reproduced? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| analysis-after-quality | 正式分析依赖冻结的口径和通过检查的数据集。 | analysis depends_on validated data |
-| decision-delivery-after-analysis | 结论交付和决策建议依赖已完成的分析、反证与敏感性检查。 | decision delivery depends_on validated analysis |
+| analysis-after-quality | Formal analysis depends on fixed definitions and checked data. | analysis depends_on validated data |
+| decision-delivery-after-analysis | Conclusions and recommendations need completed analysis, counterevidence and sensitivity checks. | decision delivery depends_on validated analysis |
 
-## 完成证据
+## Completion evidence
 
-- 数据来源和口径
-- 可复现查询或脚本
-- 质量与敏感性检查
+- Sources and definitions
+- Reproducible query or script
+- Quality and sensitivity checks
 
-## 收口检查
+## Closeout checks
 
-- 结论回答原决策问题
-- 限制和外推边界明确
+- Conclusion answers the original decision
+- Limits and extrapolation boundaries are explicit
 
-## 常见误拆
+## Common mistakes
 
-- 先画图再定义问题
-- 混用口径
-- 把相关性当因果
+- Charting before defining the question
+- Mixing definitions
+- Treating correlation as causation
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

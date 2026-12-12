@@ -1,5 +1,4 @@
 import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -98,14 +97,13 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         try {
           const { packaged: kept, publishedAt } = packages.load(record.plugin_id, record.package_digest);
           if (authoredHere) authoredAt = publishedAt;
-          if (declaresOnly(kept.manifest) && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
+          if (pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
           bodies = (kept.agentBodies ?? []).map(body => ({
             skill_id: body.entry_id,
             name: body.name,
             summary: body.purpose,
             tools: [],
             body: body.body,
-            ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}),
           }));
         } catch { availability = { available: false, reason: "resource_invalid" }; bodies = []; }
       }
@@ -124,7 +122,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         const display = skillDisplayWords(declaration, reader, locale);
         // The person's own Skills are in use as soon as they are saved (user decision 12-05, 「保存就打开」): on until the person turns one off.
         const own = authoredHere && storedPackage;
-        result.push({ declaration, display, exportable: storedPackage && declaresOnly(manifest), body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
+        result.push({ declaration, display, exportable: storedPackage && declaresOnly(manifest), body: body ?? "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
           ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
             skill_id: declaration.skill_id, install_id: record.install_id },
@@ -141,7 +139,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       for (const declaration of manifest.methods ?? []) {
         const body = pack.bodies.find(item => item.entry_id === declaration.skill_id);
         const ready: SkillAvailability = body ? { available: true } : { available: false, reason: "resource_invalid" };
-        result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body ? agentBodyIn(body, caller.locale) : "",
+        result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body?.body ?? "",
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,
           default_state: pack.default_state, ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid },

@@ -1,9 +1,9 @@
 import {
   assertStorageOwner, atomicWriteFileSync, hasOnlyStorageOwnerFiles, readSnapshotFile, readStorageSpace, snapshotFileStat,
-  type HomeStoreDeclaration, type StorageOwner,
+  HOME_BLOCKS, HOME_SECURITY_DIRNAME, type HomeStoreDeclaration, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { isDeepStrictEqual } from "node:util";
-import { readdirSync, type Stats } from "node:fs";
+import { readdirSync, type Dirent, type Stats } from "node:fs";
 import { join } from "node:path";
 import type { MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
@@ -109,10 +109,18 @@ function current(input: ForgettingOwner): void {
 }
 
 /** Only the original fresh-Home owner may explicitly establish the empty decision set. */
-export function initializeMemoryForgetting(input: ForgettingOwner): void {
+export function initializeMemoryForgetting(input: ForgettingOwner, ownsInstallDirectories?: (entries: readonly Dirent[]) => boolean): void {
   current(input);
-  if (readdirSync(input.homeDirectory).some(name => name !== "agent-runtime" && (name !== "storage-space.json" || readStorageSpace(input.homeDirectory) === null))
-    || !hasOnlyStorageOwnerFiles(join(input.homeDirectory, "agent-runtime"), input.storageOwner)) throw invalid();
+  if (!hasOnlyStorageOwnerFiles(join(input.homeDirectory, "agent-runtime"), input.storageOwner)) throw invalid();
+  // Recheck under ownership. Only the installer can attest to its program directories.
+  // Never delegate admission of a storage block, vault, existing decision file or link.
+  const entries = readdirSync(input.homeDirectory, { withFileTypes: true }).filter(entry => {
+    if (entry.name === "agent-runtime") return false;
+    if (entry.name === "storage-space.json" && !ownsInstallDirectories) return readStorageSpace(input.homeDirectory) === null;
+    return true;
+  });
+  if (entries.some(entry => !entry.isDirectory() || entry.name === HOME_SECURITY_DIRNAME || HOME_BLOCKS.some(block => block === entry.name))
+    || (entries.length && !ownsInstallDirectories?.(entries))) throw invalid();
   atomicWriteFileSync(filePath(input.homeDirectory), serializeMemoryForgetting({ format_version: 1, decisions: [] }), { mode: 0o600, durable: true });
   current(input);
 }

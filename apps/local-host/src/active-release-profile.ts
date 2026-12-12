@@ -24,7 +24,7 @@ export function allowsEnvironmentModelCredentials(env: NodeJS.ProcessEnv): boole
 }
 
 let localAccount: Readonly<{ encoded: string; generation: string; name: "dev" | "test"; syncOrigin: string }> | undefined;
-const packagedAccount = packaged && releaseProfile(packaged).accountEnvironment
+const packagedAccount = packaged
   ? JSON.parse(readFileSync(new URL("./selected-account-config.json", import.meta.url), "utf8")) as { account: unknown; syncOrigin?: string }
   : undefined;
 
@@ -38,7 +38,7 @@ export function localAccountGeneration(): string | undefined {
 }
 
 export function localEnvironmentName(): "dev" | "test" | undefined {
-  return localAccount?.name ?? (packaged === "test" ? "test" : undefined);
+  return localAccount?.name ?? (packaged === "dev" || packaged === "test" ? packaged : undefined);
 }
 
 export function packagedDesktopHome(): string | undefined {

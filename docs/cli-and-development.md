@@ -268,12 +268,14 @@ npm 产物随包交付实际依赖的 workspace 与 vendor JavaScript 包，按�
 
 `--desktop` 会从当前检出启动桌面界面并附着经过本机身份校验的相同 Host。启动前需停掉自己上一次启动的 Work。账号会话按切换后的本机会话代次失效，两套 Home 和项目文件保留。
 
+macOS 安装版首次打开或更新时，如果没有正在运行的本地服务或受托管的常驻服务，桌面会先运行应用包里的 Host，通过身份校验后显示页面，同时在后台安装独立的命令行和 MCP 程序。首次打开后短时间内，命令行可能尚未就绪。安装中断后可重新打开应用重试。版本、构建时间和发布档位都相同的桌面重启时会继续使用包内 Host。遇到启动错误，可从菜单栏打开日志文件夹查看 `desktop-host.log`。
+
 <a id="local-login-test"></a>
 ### 本机登录测试（dev）
 
 按 Auth 仓库的部署说明准备 dev 环境和 Auth v1 客户端，再执行 `npm start -- --env dev`。在 Work 执行 `pnpm start --env dev` 并打开 127.0.0.1:4207，用已配置供应商的账号完成认证。启动失败时检查 Auth 的客户端登记和固定端口。
 
-macOS payload 从对应环境的 properties 生成公开账号与同步配置。安装版以 `http://127.0.0.1:4173/account/callback` 登记，源码开发以 `http://127.0.0.1:4207/account/callback` 登记。测试环境的 `desktopClientId` 与源码的 `clientId` 分别绑定两个回调。安装版若使用备用 Host 端口，精确回调需要 4173 恢复可用后才能完成登录。安装包内只包含客户端所需的公开配置。
+macOS 安装包从对应环境的 properties 生成公开账号与同步配置。默认本地构建（dev）使用本机 Auth（`127.0.0.1:8787`），需要先启动该服务并登记安装版回调；不会自动连接测试或正式账号服务。安装版以 `http://127.0.0.1:4173/account/callback` 登记，源码开发以 `http://127.0.0.1:4207/account/callback` 登记。测试环境的 `desktopClientId` 与源码的 `clientId` 分别绑定两个回调。安装版若使用备用 Host 端口，精确回调需要 4173 恢复可用后才能完成登录。安装包内只包含客户端所需的公开配置。
 
 测试安装版显示为 Molis Work Test（`com.molis.work.test`），使用 `~/.molis-work-environments/installed-test`。测试安装版由自身启动 Host，升级时跳过正式产品的常驻服务注册。源码 test 仍使用 `~/.molis-work-environments/test`，正式安装版继续使用现有 Home。
 

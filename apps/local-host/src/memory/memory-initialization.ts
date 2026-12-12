@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync } from "node:fs";
 import { basename } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defaultPrefs, isCompletePrefs, memoryErrors, savePreferenceLayer,
@@ -20,9 +20,20 @@ export function prepareMemoryHome(home: string, owner?: StorageOwner): boolean {
   const hasLedger = hasMemoryLedger(home);
   const newHome = !hasLedger && freshMemoryHome(home, owner);
   if (!hasLedger && !newHome) throw memoryErrors.unavailable("这个非空 Home 缺少记忆库，不会将它当作新 Home 初始化");
+  return preparePreferences(home, newHome, owner);
+}
+
+/** An installer can leave its program files in place across a failed first start.
+ * Only it has the validated installation pair. Normal Host opens keep the stricter preflight. */
+export function prepareMemoryForInstall(home: string, ownsInstallDirectories: (entries: readonly Dirent[]) => boolean): boolean {
+  if (!ownsInstallDirectories(readdirSync(home, { withFileTypes: true }))) return false;
+  return preparePreferences(home, true, undefined, ownsInstallDirectories);
+}
+
+function preparePreferences(home: string, newHome: boolean, owner?: StorageOwner, ownsInstallDirectories?: (entries: readonly Dirent[]) => boolean): boolean {
   if (newHome) {
     const held = owner ?? acquireStorageOwner(agentRuntimeDirectory(home));
-    try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: held, assertCurrent() {} }); }
+    try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: held, assertCurrent() {} }, ownsInstallDirectories); }
     finally { if (!owner) held.release(); }
   } else {
     inspectMemoryForgetting(home);

@@ -5,13 +5,23 @@ import path from "node:path";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { SCHEMA_VERSION, INSTALLER_ID } from "./home-contract.js";
-import type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep, TextMutation, PromotedRelease, InstallManifest, InspectedSource } from "./home-contract.js";
+import type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep, TextMutation, PromotedRelease, InstallManifest } from "./home-contract.js";
 import { inspectSource, safeReleaseName } from "./home-source.js";
 import { inspectRelease, createRelease, promoteRelease, rollbackPromotedRelease } from "./home-release.js";
 import { ensureDirectory, writeOwnedText, readInstalledRelease, replaceOwnedJson, rollbackTextMutations } from "./home-files.js";
 import { launcherSource } from "./home-launcher.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { prepareMemoryHome } from "../memory/memory-initialization.js";
+import { isUninitializedInstall } from "./first-run.js";
+import { prepareMemoryForInstall } from "../memory/memory-initialization.js";
+
+/** First desktop launch uses the signed application's Web runtime while the CLI is not installed.
+ * A populated or unexpected Home still has to pass the ordinary Host's preflight. */
+export async function prepareDesktopHome(homeDirectory: string): Promise<void> {
+  await ensureDirectory(homeDirectory);
+  const previous = await readInstalledRelease(homeDirectory);
+  const embedded = previous?.release.node_runtime === "embedded" ? previous.installation : null;
+  prepareMemoryForInstall(homeDirectory, entries => isUninitializedInstall(homeDirectory, embedded, entries));
+}
 
 /** Installs App-owned files and initializes a new Home's memory prefs; external Runtime configuration is separate. */
 
@@ -29,7 +39,9 @@ export async function installMolisWorkHome(
   const projectDirectory = path.join(homeDirectory, "projects");
   const logsDirectory = path.join(homeDirectory, "logs");
   const installManifestPath = path.join(configDirectory, "installation.json");
-  const { previousInstall, existingRelease } = await inspectExistingHomeInstall(homeDirectory, releaseDirectory, source);
+  const previous = await readInstalledRelease(homeDirectory);
+  const previousInstall = previous?.installation ?? null;
+  const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);
   const writtenPaths: string[] = [];
   const preservedPaths: string[] = [];
   const removedPaths: string[] = [];
@@ -38,7 +50,10 @@ export async function installMolisWorkHome(
   let initializedMemory = false;
 
   try {
-    initializedMemory = await prepareInstallHome(homeDirectory, [releasesDirectory, configDirectory, binDirectory, projectDirectory, logsDirectory]);
+    await ensureDirectory(homeDirectory);
+    const embedded = previous?.release.node_runtime === "embedded" ? previousInstall : null;
+    initializedMemory = prepareMemoryForInstall(homeDirectory, entries => isUninitializedInstall(homeDirectory, embedded, entries));
+    await Promise.all([releasesDirectory, configDirectory, binDirectory, projectDirectory, logsDirectory].map(ensureDirectory));
     if (initializedMemory) writtenPaths.push(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE));
 
     let releaseChanged = false;
@@ -125,7 +140,7 @@ export async function installMolisWorkHome(
         : previousInstall
           ? "upgraded"
           : "installed"
-      : installChanged
+      : installChanged || initializedMemory
         ? "repaired"
         : "unchanged";
 
@@ -156,20 +171,6 @@ export async function installMolisWorkHome(
     if (promoted) await rollbackPromotedRelease(promoted);
     throw error;
   }
-}
-
-async function inspectExistingHomeInstall(homeDirectory: string, releaseDirectory: string, source: InspectedSource) {
-  const previous = await readInstalledRelease(homeDirectory);
-  const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);
-  return { previousInstall: previous?.installation ?? null, existingRelease };
-}
-
-/** A failed installation keeps complete Home prefs; only the program files belong to release rollback. */
-async function prepareInstallHome(homeDirectory: string, directories: readonly string[]): Promise<boolean> {
-  await ensureDirectory(homeDirectory);
-  const initializedMemory = (await fs.readdir(homeDirectory)).length === 0 && prepareMemoryHome(homeDirectory);
-  await Promise.all(directories.map(ensureDirectory));
-  return initializedMemory;
 }
 
 async function runStep(options: MolisWorkHomeInstallOptions, step: MolisWorkHomeInstallStep): Promise<void> {

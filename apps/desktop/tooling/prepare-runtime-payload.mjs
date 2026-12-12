@@ -1,3 +1,4 @@
+import { bundleDesktopWeb } from "./bundle-web.mjs";
 import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,9 +25,10 @@ try {
   const profile = process.env.MOLIS_WORK_RELEASE_PROFILE ?? "dev";
   const bundledPackages = execFileSync(process.execPath, [packBundled, sourceDirectory, path.join(temporary, "bundled-plugins")], { encoding: "utf8" }).trim() || undefined;
   const name = releaseProfile(profile).accountEnvironment;
-  const settings = name ? JSON.parse(execFileSync(process.execPath, [accountEnvironments, name, sourceDirectory], { encoding: "utf8" })) : undefined;
+  const settings = JSON.parse(execFileSync(process.execPath, [accountEnvironments, name, sourceDirectory], { encoding: "utf8" }));
   await createMolisWorkRuntimePayload({ sourceDirectory, destinationDirectory: staged, nodeExecutablePath,
     desktopDistribution: { profile, bundledPackages, ...settings } });
+  await bundleDesktopWeb(staged);
   const node = path.join(staged, "runtime", "node");
   // Resolve from the payload, never the checkout's node_modules. No install scripts or network here.
   // Project libraries run on the bundled Node's own SQLite, and every plugin statement is refused unless it is the version the statement
@@ -34,7 +36,7 @@ try {
   // read from the payload's plugin runtime, the same constant the Host compares at run time. Nothing may bring a second SQLite back
   // (specs/sqlite-driver-switch §6, §7).
   execFileSync(node, ["--input-type=module", "-e", `
-    const { readFileSync } = await import('node:fs');
+    const { readFileSync, writeFileSync } = await import('node:fs');
     const { openSqliteConnection } = await import('@molis-ai/molis-work-storage');
     const { PLUGIN_STATEMENT_SQLITE_VERSION } = await import('@molis-ai/molis-work-plugin-runtime');
     const db = openSqliteConnection(':memory:'); db.exec('SELECT 1');
@@ -47,8 +49,14 @@ try {
     const drivers = Object.keys({ ...storage.dependencies, ...storage.optionalDependencies }).filter(name => /sqlite/.test(name));
     if (drivers.length > 0) throw new Error('The storage package brings its own SQLite driver: ' + drivers.join(', '));
     await import('node-pty'); await import('ws');
-    await import('@molis-ai/molis-work-app-local-host');
+    // The arrival sheet is independent of locale, account, and Home. Generate it with
+    // the shipped renderer while the staged runtime is isolated from the checkout.
+    const { createLocalHostWorkbenchRenderer, tightenServedCss } = await import('@molis-ai/molis-work-app-local-host');
+    const renderer = createLocalHostWorkbenchRenderer({ bootstrapScript: "" });
+    writeFileSync("node_modules/@molis-ai/molis-work-app-local-host/dist/arrival.css",
+      await tightenServedCss(renderer.renderMolisWorkArrivalStylesheet()), { flag: "wx" });
   `], { cwd: staged, stdio: "pipe" });
+  execFileSync(node, ["--input-type=module", "-e", "await import('./dist/web/server.js')"], { cwd: staged, stdio: "pipe" });
   execFileSync(node, [path.join(staged, "dist", "cli", "main.js"), "--help"], { cwd: staged, stdio: "pipe" });
   try { await fs.rename(destination, previous); movedPrevious = true; }
   catch (error) { if (error.code !== "ENOENT") throw error; }

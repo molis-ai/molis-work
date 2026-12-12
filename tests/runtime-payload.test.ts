@@ -10,8 +10,10 @@ import test from "node:test";
 import { createMolisWorkRuntimePayload, exists, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";
+import { workSettings } from "../scripts/account-environments.mjs";
 
 const exec = promisify(execFile);
+const devDistribution = { profile: "dev", ...workSettings("dev", undefined, { publicOnly: true, installed: true }) };
 
 // CSL-03: both the Desktop payload and the installed release must be self-contained.
 async function assertLicenseMaterials(directory: string): Promise<void> {
@@ -34,7 +36,7 @@ test("AC-03 payload creation preserves a dangling destination link and propagate
   const link = join(root, "destination");
   await symlink(target, link);
   const prepare = (destinationDirectory: string) => createMolisWorkRuntimePayload({
-    sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath, desktopDistribution: { profile: "dev" },
+    sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution,
   });
   assert.equal(await exists(link), false);
   await assert.rejects(prepare(link), { code: "installer.source.invalid", message: /输出已存在/ });
@@ -81,7 +83,7 @@ test("real release payload installs offline, preserves vendor sources and ignore
     }
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);
-    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: { profile: "dev" } }), /输出已存在/);
+    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), /输出已存在/);
     assert.deepEqual(await readFile(join(payload, "release.json")), marker);
     const home = join(directory, "home");
     const node = join(payload, "runtime", "node");
@@ -114,6 +116,32 @@ test("real release payload installs offline, preserves vendor sources and ignore
     `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "", MOLIS_WORK_HOME: home,
       MOLIS_WORK_RELEASE_PROFILE: "dev", MINIMAX_API_KEY: "fixture-minimax", TYPESAFE_API_KEY: "fixture-typesafe" } });
     assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function", text: false, judgment: { has_credential: false, source: "none" } });
+    // Start the relocated server after its source has gone. This exercises the same
+    // import.meta URLs, login page and prebuilt assets as the packaged desktop.
+    await exec(join(installed.release_directory, "runtime", "node"), ["--input-type=module", "-e", `
+      import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      import { once } from "node:events";
+      import { createMolisWorkWebServer } from "./dist/web/server.js";
+      const server = createMolisWorkWebServer({ homeDirectory: process.env.MOLIS_WORK_HOME });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      try {
+        const url = "http://127.0.0.1:" + server.address().port;
+        assert.equal((await (await fetch(url + "/health")).json()).status, "ok");
+        const page = await fetch(url + "/");
+        assert.equal(page.status, 200);
+        assert.ok((await page.text()).includes("data-account-entry"));
+        const css = await fetch(url + "/assets/molis-work-arrival.css");
+        assert.equal(css.status, 200);
+        const sheet = readFileSync("./node_modules/@molis-ai/molis-work-app-local-host/dist/arrival.css", "utf8");
+        assert.ok(sheet.length > 0);
+        assert.equal(await css.text(), sheet);
+      } finally {
+        server.close();
+        await once(server, "close");
+      }
+    `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "", MOLIS_WORK_HOME: home } });
     assert.ok((await stat(join(installed.skill_directory, "molis-plugin-dev", "SKILL.md"))).isFile());
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -214,6 +242,21 @@ async function fixtureScopedRuntimeSource(root: string, version: string): Promis
   return { source, workspacePackage };
 }
 
+test("the dev desktop requires local sign-in and rejects a different environment before staging", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "payload-dev-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const create = (account?: unknown, syncOrigin?: string) => createMolisWorkRuntimePayload({
+    sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"),
+    nodeExecutablePath: process.execPath, desktopDistribution: { profile: "dev", account, syncOrigin },
+  });
+  await assert.rejects(create(), /Invalid account configuration/u);
+  await assert.rejects(create(workSettings("dev", undefined, { publicOnly: true, installed: false }).account), /account configuration does not match/u);
+  await assert.rejects(create(workSettings("test", undefined, { publicOnly: true, installed: true }).account), /account configuration does not match/u);
+  for (const sync of ["https://sync.molis.example", devDistribution.account.authOrigin])
+    await assert.rejects(create(devDistribution.account, sync), /sync origin does not match/u);
+  assert.equal(await exists(join(directory, "payload")), false);
+});
+
 test("runtime payload keeps declared workspace assets and native files, not desktop caches or nested payloads", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-runtime-payload-scope-"));
   try {
@@ -223,11 +266,15 @@ test("runtime payload keeps declared workspace assets and native files, not desk
       sourceDirectory: fixture.source,
       destinationDirectory: payload,
       nodeExecutablePath: process.execPath,
-      desktopDistribution: { profile: "dev" },
+      desktopDistribution: devDistribution,
     });
     assert.equal(created.directory, payload);
     // R7: the packaged Host reads the profile it was built for, never a default.
     assert.equal(await readFile(join(payload, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist", "selected-release-profile"), "utf8"), "dev\n");
+    const { account } = JSON.parse(await readFile(join(payload, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist", "selected-account-config.json"), "utf8"));
+    assert.equal(account.environmentKind, "LOCAL");
+    assert.equal(account.authOrigin, "http://127.0.0.1:8787");
+    assert.deepEqual(account.redirectAllowlist, ["http://127.0.0.1:4173/account/callback"]);
     // CSL-03: a fixture without a declared license must not gain an invented grant.
     assert.equal(JSON.parse(await readFile(join(payload, "package.json"), "utf8")).license, undefined);
     const desktop = join(payload, "node_modules", "fixture-desktop");
@@ -252,7 +299,7 @@ test("R7 a payload without a release profile is refused before anything is writt
     for (const desktopDistribution of [undefined, { profile: "" }]) {
       await assert.rejects(createMolisWorkRuntimePayload({
         sourceDirectory: fixture.source, destinationDirectory: payload, nodeExecutablePath: process.execPath,
-        desktopDistribution: desktopDistribution as unknown as { profile: string },
+        desktopDistribution: desktopDistribution as unknown as { profile: string; account: unknown },
       }), { code: "installer.source.invalid", message: /desktopDistribution\.profile/u });
       assert.equal(await exists(payload), false);
     }

@@ -344,8 +344,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         button.dataset.artifactFileOpen = "";
         button.dataset.handlerSurface = entry.surface_id;
         button.dataset.handlerMode = mode;
-        const labelKey = mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin";
-        button.textContent = globalThis.t.text(labelKey, { plugin });
+        button.textContent = globalThis.t.text(mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin", { plugin });
         nodes.push(button);
       }
     }

@@ -13,7 +13,8 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => type
 const withLocales = (locales: unknown, ui: Record<string, unknown> = {}, parts: Record<string, unknown> = {}) =>
   declarationManifest({ ui: { contributions: [], locales: isPlainObject(locales) && !("text_prefix" in locales) ? { ...locales, text_prefix: PREFIX } : locales, ...ui }, ...parts });
 const LOCALES = { default: "zh", available: ["zh"], text_prefix: PREFIX };
-const TAG_PROBLEM = "不是语言标记（如 zh、en、zh-Hant、pt-BR，大小写和连字符照这样写）";
+/** A refusal is read by what it names (the field, the value), never by its sentence (PRM-10 4c). */
+const names = (problem: string, ...parts: string[]) => assert.ok(problem !== "" && parts.every(part => problem.includes(part)), `${JSON.stringify(parts)} in ${JSON.stringify(problem)}`);
 
 test("AC-02 manifest localization preserves unmapped declarations, order and permission declarations", () => {
   const original = defineArtifactPreviewAction("notes.preview", "Preview", []);
@@ -53,7 +54,8 @@ test("FSS-52 a Manifest may omit ui.locales, but neither removed field is accept
   for (const field of ["messages", "translations"] as const) {
     for (const locales of [undefined, LOCALES]) {
       const problem = manifestProblems(declarationManifest({ ui: { contributions: [], ...(locales ? { locales } : {}), [field]: {} } }));
-      assert.match(problem, new RegExp(`ui\\.${field} 已取消：界面文字请放在 locales/<语言>\\.json 并声明 ui\\.locales，请删掉这一项`, "u"), `${field} is named, not merged with the other removed field`);
+      names(problem, `ui.${field}`);
+      assert.ok(!problem.includes(`ui.${field === "messages" ? "translations" : "messages"}`), `${field} is named, not merged with the other removed field`);
     }
   }
 });
@@ -61,22 +63,22 @@ test("FSS-52 a Manifest may omit ui.locales, but neither removed field is accept
 test("FSS-52 a language tag of the wrong shape is refused, in the list and as the default", () => {
   // `../en` and `en/zh` matter beyond tidiness: a tag becomes the file name `locales/<tag>.json`.
   for (const tag of ["", "e", "english", "ZH", "zh_CN", "zh-cn", "en-us", "zh-hans", "zh-CN-Hans", "../en", "en/zh", "en.json", "en\n", " en", 7, null]) {
-    assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", tag] })), `ui.locales.available[1] ${TAG_PROBLEM}`, `listed ${JSON.stringify(tag)}`);
-    assert.equal(manifestProblems(withLocales({ default: tag, available: ["zh"] })), `ui.locales.default ${TAG_PROBLEM}`, `default ${JSON.stringify(tag)}`);
+    names(manifestProblems(withLocales({ default: "zh", available: ["zh", tag] })), "ui.locales.available[1]");
+    names(manifestProblems(withLocales({ default: tag, available: ["zh"] })), "ui.locales.default");
   }
 });
 
 test("FSS-52 ui.locales of the wrong shape is refused", () => {
   for (const locales of [null, "zh", ["zh"], 1]) {
-    assert.equal(manifestProblems(withLocales(locales)), "ui.locales 必须为对象", JSON.stringify(locales));
+    names(manifestProblems(withLocales(locales)), "ui.locales");
   }
   for (const available of [undefined, null, "zh", { zh: true }]) {
-    assert.equal(manifestProblems(withLocales({ default: "zh", available })), "ui.locales.available 必须为数组", JSON.stringify(available));
+    names(manifestProblems(withLocales({ default: "zh", available })), "ui.locales.available");
   }
 });
 
 test("FSS-52 a missing default is named as missing", () => {
-  assert.equal(manifestProblems(withLocales({ available: ["zh"] })), "缺少 ui.locales.default");
+  names(manifestProblems(withLocales({ available: ["zh"] })), "ui.locales.default");
 });
 
 test("FSS-52 P1-15: unknown evolution fields on ui.locales are tolerated rather than blocking plugin startup", () => {
@@ -88,14 +90,16 @@ test("FSS-52 P1-15: unknown evolution fields on ui.locales are tolerated rather 
 });
 
 test("FSS-52 a default outside available is refused", () => {
-  assert.equal(manifestProblems(withLocales({ default: "en", available: ["zh"] })), "ui.locales.default en 必须列在 ui.locales.available 里");
-  assert.equal(manifestProblems(withLocales({ default: "zh", available: [] })), "ui.locales.default zh 必须列在 ui.locales.available 里");
-  assert.equal(manifestProblems(withLocales({ default: "zh-Hans", available: ["zh"] })), "ui.locales.default zh-Hans 必须列在 ui.locales.available 里");
+  names(manifestProblems(withLocales({ default: "en", available: ["zh"] })), "ui.locales.default en", "ui.locales.available");
+  names(manifestProblems(withLocales({ default: "zh", available: [] })), "ui.locales.default zh", "ui.locales.available");
+  names(manifestProblems(withLocales({ default: "zh-Hans", available: ["zh"] })), "ui.locales.default zh-Hans", "ui.locales.available");
 });
 
 test("FSS-52 a language listed twice is refused by name", () => {
-  assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", "en", "zh"] })), "ui.locales.available 里有重复的语言：zh");
-  assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", "en", "zh", "en", "zh"] })), "ui.locales.available 里有重复的语言：zh、en");
+  const once = manifestProblems(withLocales({ default: "zh", available: ["zh", "en", "zh"] }));
+  names(once, "ui.locales.available", "zh");
+  assert.ok(!once.includes("en", once.indexOf("ui.locales.available") + "ui.locales.available".length), "only the repeated language is named");
+  names(manifestProblems(withLocales({ default: "zh", available: ["zh", "en", "zh", "en", "zh"] })), "ui.locales.available", "zh", "en");
 });
 
 test("FSS-52 an owner can publish more than 32 valid locale tags", () => {
@@ -103,14 +107,13 @@ test("FSS-52 an owner can publish more than 32 valid locale tags", () => {
   assert.equal(manifestProblems(withLocales({ default: tags[0], available: tags })), "");
 });
 
-test("FSS-52 with ui.locales, text_prefix is required and has to be able to start a key; each problem says why", () => {
+test("FSS-52 with ui.locales, text_prefix is required and has to be able to start a key; each problem names it", () => {
   const raw = (locales: Record<string, unknown>) => declarationManifest({ ui: { contributions: [], locales } });
   // Condition 4 of the batch 113 H ruling: a Manifest that declares languages names the first segment of its keys.
-  assert.equal(manifestProblems(raw({ default: "zh", available: ["zh"] })),
-    "ui.locales.text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title）");
-  assert.equal(manifestProblems(withLocales({ ...LOCALES, text_prefix: "common" })), "ui.locales.text_prefix 不能是 common，它留给通用词");
+  names(manifestProblems(raw({ default: "zh", available: ["zh"] })), "ui.locales.text_prefix");
+  names(manifestProblems(withLocales({ ...LOCALES, text_prefix: "common" })), "ui.locales.text_prefix", "common");
   for (const text_prefix of ["", "-x", "Notes", "notes.page", "a_b", 7]) {
-    assert.match(manifestProblems(withLocales({ ...LOCALES, text_prefix })), /^ui\.locales\.text_prefix 要以小写字母或数字开头/u, JSON.stringify(text_prefix));
+    names(manifestProblems(withLocales({ ...LOCALES, text_prefix })), "ui.locales.text_prefix");
   }
   for (const text_prefix of ["3d-tool", "7", "tool-3d", "commons", "a", "x".repeat(300), DECLARATION_PLUGIN_ID]) {
     assert.deepEqual(parsePluginManifest(withLocales({ ...LOCALES, text_prefix })).ui.locales, { ...LOCALES, text_prefix });
@@ -134,20 +137,20 @@ test("FSS-35 FSS-38 a produced Artifact type may name one short word from its ow
   assert.deepEqual(parsePluginManifest(withLocales(LOCALES, {}, withTitle(reference))).artifacts.produces,
     [{ ...type, title_text: reference }]);
   assert.deepEqual(parsePluginManifest(declarationManifest({ actions: [action], artifacts: { produces: [type], consumes: [] } })).artifacts.produces, [type]);
-  const refusal = /artifacts\.produces\[0\]\.title_text 只能写本插件在 ui\.locales 声明的无参 \{ key \}/u;
-  assert.match(manifestProblems(declarationManifest(withTitle(reference))), refusal);
-  assert.equal(manifestProblems(withLocales(LOCALES, {}, withTitle(reference, " "))), "成果类型 035522cd-33c9-4d5f-ae3e-8fc03e5baf87@1 缺少显示名（title）");
+  const refusal = (problem: string) => names(problem, "artifacts.produces[0].title_text");
+  refusal(manifestProblems(declarationManifest(withTitle(reference))));
+  names(manifestProblems(withLocales(LOCALES, {}, withTitle(reference, " "))), "035522cd-33c9-4d5f-ae3e-8fc03e5baf87@1", "title");
   for (const invalid of [
     { key: "notes.artifacts.type-title" }, { key: "common.control.retry" }, { literal: "Original" },
     { ...reference, owner: "b442d637-76e3-4d7f-b123-87f99b193c4b" }, { ...reference, args: [] }, { ...reference, fallback: "Original" }, null,
-  ]) assert.match(manifestProblems(withLocales(LOCALES, {}, withTitle(invalid))), refusal, JSON.stringify(invalid));
+  ]) refusal(manifestProblems(withLocales(LOCALES, {}, withTitle(invalid))));
   const inheritedKey = Object.assign(Object.create(reference), { args: undefined });
-  assert.match(manifestProblems(withLocales(LOCALES, {}, withTitle(inheritedKey))), refusal);
-  const wrongSlot = /title_text 只用于 artifacts\.produces/u;
+  refusal(manifestProblems(withLocales(LOCALES, {}, withTitle(inheritedKey))));
+  const wrongSlot = (problem: string) => names(problem, "title_text", "artifacts.produces");
   const tagged = { ...type, title_text: reference };
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { artifacts: { produces: [], consumes: [tagged] } })), wrongSlot);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { process_items: { produces: [tagged], consumes: [] } })), wrongSlot);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { process_items: { produces: [], consumes: [tagged] } })), wrongSlot);
+  wrongSlot(manifestProblems(withLocales(LOCALES, {}, { artifacts: { produces: [], consumes: [tagged] } })));
+  wrongSlot(manifestProblems(withLocales(LOCALES, {}, { process_items: { produces: [tagged], consumes: [] } })));
+  wrongSlot(manifestProblems(withLocales(LOCALES, {}, { process_items: { produces: [], consumes: [tagged] } })));
 });
 
 test("localized declaration TextRefs on permissions, read_groups and actions parse and refuse malformed shapes", () => {
@@ -199,10 +202,10 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
   })), "");
 
   // Reject args, fallback, owner, multiline, and foreign prefix.
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "declaration-rules.p", args: [] } }] })), /不接收参数/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "other.p" } }] })), /本插件的键/u);
+  names(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "declaration-rules.p", args: [] } }] })), "items:read", "reason_text");
+  names(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "other.p" } }] })), "items:read", "reason_text");
   assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a".repeat(201) } }] })), "");
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a\nb" } }] })), /一行/u);
+  names(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a\nb" } }] })), "items:read", "reason_text");
   assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, title_text: { literal: "t".repeat(81) } } }] })), "");
   assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, description_text: { literal: "d".repeat(401) } } }] })), "");
   assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, title_text: { literal: "g".repeat(81) } }] })), "");

@@ -39,7 +39,8 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
     const buttons: [HTMLButtonElement, string][] = [];
     const cancel = () => { clearTimeout(providerTimer); providerWindow?.close(); providerWindow=null; const old = transaction; transaction = null; challenge = null; generation++; if(old) void request('/auth/transactions/'+old.handle+'/cancel',{}).catch(() => { /* Local page is already closed; Host expiry also fences abandoned attempts. */ }); };
     const field = (label: string,name: string,type: string,autocomplete: string) => { const wrap=node('label', '', 'mw-field'); wrap.append(node('span',readText(label))); const input=node('input','','mw-input'); input.name=name; input.type=type; input.setAttribute("autocomplete",autocomplete); input.required=true; if(type==='password') { input.minLength=mode==='login'?1:12; } if(name==='code') { input.pattern='[0-9]{6}'; input.inputMode='numeric'; } if(name==='address'&&mode==='phone') { input.pattern='1[3-9][0-9]{9}'; input.inputMode='tel'; } wrap.append(input);form.append(wrap);return input; };
-    const button = (text: string, action: () => void | Promise<void>, parent: HTMLElement = form) => { const b=node('button',readText(text),'mw-btn mw-btn--secondary'); b.type='button'; b.onclick=action;parent.append(b);return b; };
+    const labeledButton = (text: string, action: () => void | Promise<void>, parent: HTMLElement = form) => { const b=node('button',text,'mw-btn mw-btn--secondary'); b.type='button'; b.onclick=action;parent.append(b);return b; };
+    const button = (key: string, action: () => void | Promise<void>, parent?: HTMLElement) => labeledButton(readText(key), action, parent);
     function draw() {
       clearInterval(timer);form.replaceChildren();
       if (!methods) return;
@@ -82,8 +83,8 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         button('workbench.account.personal-tenant-spaces',()=>{disposeManagement=openAccountTenants(ui,account,back);});}
       }
       if(account.state==='OFFLINE_CACHED')message.textContent=readText('workbench.account.offline-account-status-cannot-be-confirmed');
-      for(const [scope,label] of (loginNonce?[]:[['CURRENT_LOGIN','workbench.account.sign-out'],['ALL_MOLIS_PRODUCTS','workbench.account.sign-out-on-all-products-and-devices']])) {
-        const exit=button(label!,()=>dialog.close());exit.dataset.personalAction='logout';exit.dataset.accountLogoutScope=scope;
+      for(const [scope,label] of (loginNonce?[]:[['CURRENT_LOGIN',readText('workbench.account.sign-out')],['ALL_MOLIS_PRODUCTS',readText('workbench.account.sign-out-on-all-products-and-devices')]])) {
+        const exit=labeledButton(label!,()=>dialog.close());exit.dataset.personalAction='logout';exit.dataset.accountLogoutScope=scope;
       }
       document.querySelectorAll('[data-unified-account-name]').forEach(el=>el.textContent=account.user?.displayName||readText('workbench.account.signed'));
     }
@@ -136,21 +137,21 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       const result=await submitStep({step:'REQUEST_CHALLENGE',address});if(own!==generation)return;challenge=result.challengeHandle;retryAt=Date.now()+result.retryAfterSeconds*1000;draw();
     });};
     function switchMode(next: string) { cancel(); mode=next; address='';retryAt=0;message.textContent='';draw(); }
-    for (const [next, key] of [
-      ['login', 'workbench.account.sign-in-with-email'],
-      ['signup', 'workbench.account.sign-up-with-email'],
-      ['phone', 'workbench.account.sign-in-with-phone-code'],
+    for (const [next, label] of [
+      ['login', readText('workbench.account.sign-in-with-email')],
+      ['signup', readText('workbench.account.sign-up-with-email')],
+      ['phone', readText('workbench.account.sign-in-with-phone-code')],
     ] as const) {
-      const modeButton = button(key, () => switchMode(next), modes);
+      const modeButton = labeledButton(label, () => switchMode(next), modes);
       modeButton.className = 'mw-toggle';
       buttons.push([modeButton, next]);
       modeButton.hidden = true;
     }
-    for (const [provider, key] of [
-      ['GOOGLE', 'workbench.account.sign-in-with-google'],
-      ['GITHUB', 'workbench.account.sign-in-with-github'],
+    for (const [provider, label] of [
+      ['GOOGLE', readText('workbench.account.sign-in-with-google')],
+      ['GITHUB', readText('workbench.account.sign-in-with-github')],
     ] as const) {
-      const b = button(key, () => startProvider(provider), social);
+      const b = labeledButton(label, () => startProvider(provider), social);
       b.dataset.method = provider;
       b.hidden = true;
     }

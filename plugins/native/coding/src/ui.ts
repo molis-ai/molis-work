@@ -3,7 +3,7 @@ import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitleFor } from "./session-title.js";
 import { CODING_SETTINGS_STYLES } from "./settings-styles.js";
 import { codingUsageSummary } from "./usage.js";
-import { CODING_SESSION_ASKS, CODING_SESSION_MARKS } from "./session-marks.js";
+import { sessionAsk, sessionLabel, CODING_SESSION_MARKS } from "./session-marks.js";
 import type {
   SettingsPageModel,
   UiContribution,
@@ -33,12 +33,28 @@ export type CodingUiSurface = "workbench";
  * the session list, the session's task outline, its Goal, the saved results, or the workspace files. The main area
  * keeps whatever it shows; the full-width TaskBoard is a view of the main area, switched from its own header.
  */
+const FACE_WORD = {
+  sessions: "coding.face.sessions",
+  taskboard: "coding.face.taskboard",
+  goals: "coding.face.goals",
+  artifacts: "coding.face.artifacts",
+  files: "coding.face.files",
+} as const;
+const ROLE_WORD = {
+  reader: "coding.role.reader",
+  planner: "coding.role.planner",
+  reviewer: "coding.role.reviewer",
+  writer: "coding.role.writer",
+  builder: "coding.role.builder",
+  coordinator: "coding.role.coordinator",
+  writers: "coding.role.writers",
+} as const;
 export const CODING_DIRECTORY_FACES = [
-  { face: "sessions", label: "coding.face.sessions", icon: "message" },
-  { face: "taskboard", label: "coding.face.taskboard", icon: "board" },
-  { face: "goals", label: "coding.face.goals", icon: "target" },
-  { face: "artifacts", label: "coding.face.artifacts", icon: "package" },
-  { face: "files", label: "coding.face.files", icon: "folder" },
+  { face: "sessions", label: FACE_WORD.sessions, icon: "message" },
+  { face: "taskboard", label: FACE_WORD.taskboard, icon: "board" },
+  { face: "goals", label: FACE_WORD.goals, icon: "target" },
+  { face: "artifacts", label: FACE_WORD.artifacts, icon: "package" },
+  { face: "files", label: FACE_WORD.files, icon: "folder" },
 ] as const;
 
 export type CodingDirectoryFace = (typeof CODING_DIRECTORY_FACES)[number]["face"];
@@ -133,7 +149,7 @@ function renderCodingFilesFace(p: CodingUiPrimitives): string {
 
 export function renderCodingDirectory(model: CodingUiModel): string {
   const { primitives: p } = model;
-  const faces = CODING_DIRECTORY_FACES.map((face) => `<button type="button" class="mw-toggle coding-face" data-coding-face="${face.face}" aria-pressed="${face.face === model.face}" title="${p.escape(uiText.text(face.label))}" aria-label="${p.escape(uiText.text(face.label))}">${p.icon(face.icon)}<span class="coding-face-name">${p.escape(uiText.text(face.label))}</span></button>`).join("");
+  const faces = CODING_DIRECTORY_FACES.map((face) => `<button type="button" class="mw-toggle coding-face" data-coding-face="${face.face}" aria-pressed="${face.face === model.face}" title="${p.escape(faceLabel(face.face))}" aria-label="${p.escape(faceLabel(face.face))}">${p.icon(face.icon)}<span class="coding-face-name">${p.escape(faceLabel(face.face))}</span></button>`).join("");
   const filters = (["all", "running", "needs-you"] as const).map((filter) => `<button type="button" class="mw-toggle coding-filter" data-coding-filter="${filter}" aria-pressed="${filter === model.filter}">${p.escape(filterLabel(filter, p))}</button>`).join("");
   const groups = groupByGoal(filterSessions(model.sessions, model.filter))
     .map((group) => renderCodingSessionGroup(group.goal_id, group.goal_id === null ? uiText.text("coding.directory.no-goal") : group.title, group.entries, p))
@@ -174,11 +190,11 @@ export function renderCodingDirectory(model: CodingUiModel): string {
  */
 export function renderCodingSessionRow(entry: CodingSessionEntry, p: CodingUiPrimitives): string {
   const mark = CODING_SESSION_MARKS[entry.state], id = p.escape(entry.session_id), shown = sessionTitleFor(entry);
-  const state = p.escape(uiText.text(mark.label)), short = CODING_SESSION_ASKS[entry.state];
+  const state = p.escape(sessionLabel(entry.state)), short = sessionAsk(entry.state);
   return `<a class="mw-dir-row mw-dir-row--meta coding-session-row" href="#session-${p.escape(encodeURIComponent(entry.session_id))}" data-coding-session="${id}" aria-current="false">`
     + `<span class="mw-dir-row__icon">${p.icon(CODING_DIRECTORY_FACES[0].icon)}</span><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">`
     + `<strong class="coding-session-title" title="${p.escape(shown)}">${p.escape(shown)}</strong><time class="mw-dir-row__count coding-session-time" datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time></span>`
-    + `<small class="coding-session-state" data-state="${p.escape(entry.state)}" data-mw-state="${mark.ring}" title="${state}"${short ? ` data-word="${p.escape(uiText.text(short))}"` : ` data-quiet="true"`}><span class="mw-sr-only">${state}</span></small></span></a>`;
+    + `<small class="coding-session-state" data-state="${p.escape(entry.state)}" data-mw-state="${mark.ring}" title="${state}"${short ? ` data-word="${p.escape(short)}"` : ` data-quiet="true"`}><span class="mw-sr-only">${state}</span></small></span></a>`;
 }
 
 /** A Goal's sessions under its heading (or the real group of sessions with no Goal). */
@@ -440,7 +456,7 @@ function renderToolPanel(tool: CodingToolAvailability, p: CodingUiPrimitives): s
 }
 
 function faceLabel(face: CodingDirectoryFace): string {
-  return uiText.text(CODING_DIRECTORY_FACES.find((entry) => entry.face === face)?.label ?? face);
+  return uiText.text(FACE_WORD[face]);
 }
 
 function filterLabel(filter: CodingDirectoryFilter, _p: CodingUiPrimitives): string {
@@ -492,7 +508,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
   const roles = model.roles.map((role) => {
     const id = CODING_ROLE_IDS.find(id => id === role.role_id);
     return renderSettingRow({
-      name: id ? uiText.text(`coding.role.${id}`) : role.name,
+      name: id ? uiText.text(ROLE_WORD[id]) : role.name,
       hint: role.role_id === "writers" ? uiText.text("coding.settings.role.writers") : role.role_id === "coordinator" ? uiText.text("coding.settings.role.coordinator") : executionLabel(role.execution, p),
     });
   }).join("");

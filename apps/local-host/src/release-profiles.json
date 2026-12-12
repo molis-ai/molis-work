@@ -38,7 +38,7 @@
     "dev": {
       "allowEnvironmentModelCredentials": true,
       "defaultProjectPlugins": ["4bf2ba62-9fbf-4992-afb8-a439d8224336"],
-      "accountEnvironment": null,
+      "accountEnvironment": "dev",
       "desktopApplication": null,
       "signingIdentity": "-",
       "notarization": "off",

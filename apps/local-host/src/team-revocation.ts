@@ -6,7 +6,7 @@ import { SHELF_OWNER_FILES, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/mol
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { personalDocumentOptions } from "./personal-document-options.js";
-import { pendingTeamDrafts } from "./team-recovery-drafts.js";
+import { pendingImDrafts, pendingTeamDrafts, type TeamDraft } from "./team-recovery-drafts.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { revokeCachedTeamIm } from "./cloud-im-client.js";
 
@@ -48,10 +48,12 @@ function teamDescriptor(ctx: ReturnType<typeof paths>) {
 export function markTeamRevoked(input: TeamRecovery): void {
   const ctx = paths(input);
   if (!stat(ctx.team)) return;
-  teamDescriptor(ctx);
+  const team=teamDescriptor(ctx);
   mkdirSync(ctx.pending, {recursive: true, mode: 0o700});
   if (realpathSync(ctx.pending) !== ctx.pending) throw new Error("SPACE_DIRECTORY_UNSAFE");
   syncPath(ctx.teams);
+  revokeCachedTeamIm(ctx.team,team.teamId);
+  revokeCachedTeamIm(ctx.personalHome,team.teamId);
 }
 
 function personalShelf(home: string, authorize: () => void) {
@@ -78,9 +80,14 @@ export async function evictTeamReplica(input: TeamRecovery): Promise<void> {
       const team = teamDescriptor(ctx), teamOwner = acquireStorageOwner(agentRuntimeDirectory(ctx.team));
       try {
         if (stat(ctx.purging)) throw new Error("TEAM_RECOVERY_PATH_CONFLICT");
+        revokeCachedTeamIm(ctx.team, team.teamId);
         revokeCachedTeamIm(ctx.personalHome, team.teamId);
         let shelf: ReturnType<typeof personalShelf> | undefined;
-        for (const {text, ...source} of pendingTeamDrafts(ctx.team, team.spaceId)) {
+        const drafts: Iterable<TeamDraft & {confirm?: () => void}>[] = [
+          pendingImDrafts(ctx.team,team.teamId,true), pendingImDrafts(ctx.personalHome,team.teamId,false),
+          pendingTeamDrafts(ctx.team,team.spaceId),
+        ];
+        for (const group of drafts) for (const {text, confirm, ...source} of group) {
           input.assertCurrent();
           shelf ??= personalShelf(ctx.personalHome, input.assertCurrent);
           const saved = await shelf.recoverDraft({source: {...source, teamId: team.teamId, spaceId: team.spaceId, userId: input.userId}, text});
@@ -89,6 +96,12 @@ export async function evictTeamReplica(input: TeamRecovery): Promise<void> {
           if (!file.startsWith(shelf.root + "/") || realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");
           syncPath(file);
           for (let dir = dirname(file); dir !== ctx.personalHome; dir = dirname(dir)) syncPath(dir);
+          if (confirm) {
+            syncPath(join(shelf.root, SHELF_DOCUMENT_PATH));
+            syncPath(shelf.root);
+            input.assertCurrent();
+            confirm();
+          }
         }
         if (shelf) { syncPath(join(shelf.root, SHELF_DOCUMENT_PATH)); syncPath(shelf.root); syncPath(ctx.personalHome); }
         input.assertCurrent();

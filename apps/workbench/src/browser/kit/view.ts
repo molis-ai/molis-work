@@ -29,13 +29,24 @@ export interface View {
   workshop?: Workshop;
 }
 
-const KIND_COUNT: Record<KitKind, [string, string]> = {
-  role: ["workbench.kit.one-role", "workbench.kit.role-count"], prompt: ["workbench.kit.one-prompt", "workbench.kit.prompt-count"], skill: ["workbench.kit.one-skill", "workbench.kit.skill-count"], mcp: ["workbench.kit.one-mcp", "workbench.kit.mcp-count"], tool: ["workbench.kit.one-tool", "workbench.kit.tool-count"],
+const ONE_KIND: Record<KitKind, string> = {
+  role: "workbench.kit.one-role",
+  prompt: "workbench.kit.one-prompt",
+  skill: "workbench.kit.one-skill",
+  mcp: "workbench.kit.one-mcp",
+  tool: "workbench.kit.one-tool",
+};
+const KIND_COUNT: Record<KitKind, string> = {
+  role: "workbench.kit.role-count",
+  prompt: "workbench.kit.prompt-count",
+  skill: "workbench.kit.skill-count",
+  mcp: "workbench.kit.mcp-count",
+  tool: "workbench.kit.tool-count",
 };
 const KIND_HAVE: Record<KitKind, string> = {
   role: "workbench.kit.status-with-roles", prompt: "workbench.kit.status-with-prompts", skill: "workbench.kit.status-with-skills", mcp: "workbench.kit.status-with-mcp", tool: "workbench.kit.status-with-tools",
 };
-const countName = (kind: KitKind, n: number) => n === 1 ? readText(KIND_COUNT[kind][0]) : readText(KIND_COUNT[kind][1], { n });
+const countName = (kind: KitKind, n: number) => n === 1 ? readText(ONE_KIND[kind]) : readText(KIND_COUNT[kind], { n });
 
 export function packViews(kit: Kit, view: View, pluginsHref: string) {
   const kindOf = (pack: KitPack) => view.kind === "all" || countOf(kit, pack, view.kind) > 0;

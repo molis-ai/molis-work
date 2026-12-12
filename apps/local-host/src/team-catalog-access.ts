@@ -67,3 +67,26 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
     },
   };
 }
+
+/** Keep the initiating lease and check fresh policy on every attempt to acquire the catalog transaction. */
+export async function authorizeProjectCreation(home: string, beforeEffect: () => void = () => {}) {
+  beforeEffect();
+  if (readStorageSpace(home)?.kind !== "team") return {check: beforeEffect};
+  const original = await readCatalogAccess(home);
+  let current = original;
+  const check = () => {
+    beforeEffect();
+    original.requireWritable();
+    original.require("createProject");
+    if (current !== original) {
+      current.requireWritable();
+      current.require("createProject");
+    }
+  };
+  check();
+  return {check, async beforeAcquire() {
+    check();
+    current = await readCatalogAccess(home);
+    check();
+  }};
+}

@@ -3,17 +3,34 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
   const dialog = document.querySelector("[data-automation-dialog]");
   if (!dialog) return;
   if (!dialog.openAutomation) dialog.openAutomation = (() => {
-  const text = (key, args) => globalThis.t.text("workbench.automation." + key, args);
+  const CATEGORY = {
+    hooks: "workbench.automation.hooks",
+    skills: "workbench.automation.skills",
+    connections: "workbench.automation.connections",
+    roles: "workbench.automation.roles",
+    commands: "workbench.automation.commands",
+  };
+  const CHOICE = { ignored: "workbench.automation.ignored", "already-have": "workbench.automation.already-have", hidden: "workbench.automation.hidden" };
+  const GAP = {
+    "no-workspace": "workbench.automation.no-workspace",
+    budget: "workbench.automation.budget",
+    unreadable: "workbench.automation.unreadable",
+    "document-buffer": "workbench.automation.document-buffer",
+    "directory-unavailable": "workbench.automation.directory-unavailable",
+    "preferences-unavailable": "workbench.automation.preferences-unavailable",
+    "judgment-unavailable": "workbench.automation.judgment-unavailable",
+  };
+  const CONFIDENCE = { high: "workbench.automation.confidence-high", medium: "workbench.automation.confidence-medium" };
   const part = name => dialog.querySelector("[data-automation-" + name + "]");
   const status = part("progress"), error = part("error"), result = part("result");
   const save = part("save"), retry = part("retry");
   const destination = part("destination"), select = destination.querySelector("select");
-  const saveLabel = key => { save.querySelector("[data-slot=button-label]").textContent = text(key); };
-  const setStatus = key => { status.textContent = key ? text(key) : ""; };
+  const saveLabel = key => { save.querySelector("[data-slot=button-label]").textContent = globalThis.t.text(key); };
+  const setStatus = key => { status.textContent = key ? globalThis.t.text(key) : ""; };
   let request, report, entry, sending = false, navigating = false, saved;
   const node = (tag, textContent, className) => Object.assign(document.createElement(tag), textContent ? { textContent } : {}, className ? { className } : {});
   const actionClass = variant => "mw-btn mw-btn--" + variant + " mw-btn--sm";
-  const link = (label, path, fields) => Object.assign(node("a", text(label), actionClass("secondary")), {
+  const link = (label, path, fields) => Object.assign(node("a", globalThis.t.text(label), actionClass("secondary")), {
     href: path + "?" + new URLSearchParams(fields),
   });
   const button = (label, call) => {
@@ -24,22 +41,22 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
   };
   const prefix = id => "/projects/" + encodeURIComponent(id);
   function nextOf(next) {
-    if (next.kind === "connection") return link("connect", "/settings/connectors", { connector: next.service_id });
+    if (next.kind === "connection") return link("workbench.automation.connect", "/settings/connectors", { connector: next.service_id });
     const path = prefix(entry.project) + "/settings/kit";
     if (next.kind === "skill") {
       const ref = next.ref;
-      return link("open-skill", path, {
+      return link("workbench.automation.open-skill", path, {
         skill: ref.skill_id, install: ref.install_id,
       });
     }
-    return link("open-role", path, {
+    return link("workbench.automation.open-role", path, {
       owner: next.owner_id, role: next.role_id,
     });
   }
   function suggestion(row) {
     const details = node("details"), summary = node("summary", row.title);
     details.dataset.automationSuggestion = row.id;
-    details.append(summary, node("p", row.reason), node("p", row.effect), node("p", text("confidence-" + row.confidence)));
+    details.append(summary, node("p", row.reason), node("p", row.effect), node("p", globalThis.t.text(CONFIDENCE[row.confidence])));
     const evidence = node("ul");
     for (const file of row.evidence) evidence.append(node("li", file.workspace + " / " + file.path));
     details.append(evidence);
@@ -47,34 +64,34 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     details.append(node("p", row.risk));
     const controls = node("div", "", "automation-actions");
     controls.append(nextOf(row.next));
-    if (report.preferences) for (const choice of ["ignored", "already-have", "hidden"]) controls.append(button(text(choice), () => preference(row.id, choice)));
+    if (report.preferences) for (const choice of ["ignored", "already-have", "hidden"]) controls.append(button(globalThis.t.text(CHOICE[choice]), () => preference(row.id, choice)));
     details.append(controls);
     return details;
   }
   function draw() {
     result.replaceChildren();
     for (const group of report.groups) {
-      const section = node("section"), title = node("h3", text(group.category));
+      const section = node("section"), title = node("h3", globalThis.t.text(CATEGORY[group.category]));
       section.append(title);
       for (const row of group.suggestions) section.append(suggestion(row));
-      if (!group.suggestions.length) section.append(node("p", text("empty"), "settings-muted"));
+      if (!group.suggestions.length) section.append(node("p", globalThis.t.text("workbench.automation.empty"), "settings-muted"));
       result.append(section);
     }
     if (report.gaps.length) {
       const gaps = node("details"), list = node("ul");
-      gaps.append(node("summary", text("partial")), list);
+      gaps.append(node("summary", globalThis.t.text("workbench.automation.partial")), list);
       for (const gap of report.gaps) {
-        const at = [gap.category && text(gap.category), gap.workspace, gap.path].filter(Boolean).join(" / ");
-        list.append(node("li", text(gap.code, gap.max_bytes === undefined ? undefined : { bytes: gap.max_bytes }) + (at ? " · " + at : "")));
+        const at = [gap.category && globalThis.t.text(CATEGORY[gap.category]), gap.workspace, gap.path].filter(Boolean).join(" / ");
+        list.append(node("li", globalThis.t.text(GAP[gap.code], gap.max_bytes === undefined ? undefined : { bytes: gap.max_bytes }) + (at ? " · " + at : "")));
       }
       result.append(gaps);
     }
     if (report.preferences?.choices.length) {
       const prefs = node("details");
-      prefs.append(node("summary", text("preferences")));
+      prefs.append(node("summary", globalThis.t.text("workbench.automation.preferences")));
       for (const row of report.preferences.choices) {
         const line = node("div", "", "automation-actions");
-        line.append(node("span", row.title + " · " + text(row.choice)), button(text("show"), () => preference(row.id, "show")));
+        line.append(node("span", row.title + " · " + globalThis.t.text(CHOICE[row.choice])), button(globalThis.t.text("workbench.automation.show"), () => preference(row.id, "show")));
         prefs.append(line);
       }
       result.append(prefs);
@@ -88,9 +105,9 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     const at = entry;
     request?.abort();
     const signal = begin();
-    report = undefined; saved = undefined; saveLabel("save");
+    report = undefined; saved = undefined; saveLabel("workbench.automation.save");
     error.hidden = true; save.hidden = true; retry.hidden = true; destination.hidden = true;
-    setStatus("loading"); result.replaceChildren();
+    setStatus("workbench.automation.loading"); result.replaceChildren();
     try {
       const loaded = await molisWorkRequest(route(), { signal });
       if (stale(signal, at)) return;
@@ -107,7 +124,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     const signal = begin();
     const controls = [...result.querySelectorAll("button"), save];
     sending = true; controls.forEach(button => { button.disabled = true; });
-    error.hidden = true; setStatus("saving");
+    error.hidden = true; setStatus("workbench.automation.saving");
     try {
       const answer = await molisWorkRequest(route() + "/" + action, { body: { ...body, save_token: source.save_token }, signal });
       if (stale(signal, at)) return;
@@ -124,7 +141,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
   }
   const preference = (id, choice) => change("preference", { suggestion_id: id, choice }, async () => {
     await load();
-    if (report) setStatus("preference-saved");
+    if (report) setStatus("workbench.automation.preference-saved");
   });
   retry.onclick = () => { void load(); };
   function saveReport(pluginUuid) {
@@ -133,7 +150,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     save.hidden = false;
     return change("save", pluginUuid ? { plugin_uuid: pluginUuid } : {}, value => {
       if (value.status === "selection_required") {
-        const placeholder = new Option(text("choose-plugin"), "", true, true);
+        const placeholder = new Option(globalThis.t.text("workbench.automation.choose-plugin"), "", true, true);
         placeholder.disabled = true;
         const names = new Set(), repeated = new Set();
         for (const { name } of value.candidates) {
@@ -143,7 +160,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
         const options = document.createDocumentFragment();
         options.append(placeholder);
         for (const { name, plugin_uuid } of value.candidates) {
-          options.append(new Option(repeated.has(name) ? text("plugin-with-id", { name, id: plugin_uuid }) : name, plugin_uuid));
+          options.append(new Option(repeated.has(name) ? globalThis.t.text("workbench.automation.plugin-with-id", { name, id: plugin_uuid }) : name, plugin_uuid));
         }
         select.replaceChildren(options);
         setStatus(); save.hidden = true; destination.hidden = false;
@@ -152,13 +169,13 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
         return;
       }
       saved = value.open;
-      setStatus("saved"); saveLabel("open-document");
+      setStatus("workbench.automation.saved"); saveLabel("workbench.automation.open-document");
     });
   }
   select.onchange = () => { if (select.value) void saveReport(select.value); };
   save.onclick = () => {
     if (saved) {
-      location.href = prefix(entry.project) + "/?" + new URLSearchParams({ openPlugin: saved.surface, openItem: saved.id, openTitle: saved.title || text("title") });
+      location.href = prefix(entry.project) + "/?" + new URLSearchParams({ openPlugin: saved.surface, openItem: saved.id, openTitle: saved.title || globalThis.t.text("workbench.automation.title") });
       return;
     }
     void saveReport();

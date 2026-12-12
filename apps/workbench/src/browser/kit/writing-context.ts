@@ -2,7 +2,7 @@ import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-repor
 import type { SkillCatalogEntry, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SkillWritingLimits } from "./authoring.js";
-import { readText, type Kit } from "./common.js";
+import type { Kit } from "./common.js";
 import type { Fields } from "./editor.js";
 import type { View } from "./view.js";
 
@@ -44,8 +44,6 @@ export interface WritingContext extends WritingPage {
   /** Reads the kit again; what was read for a Skill's detail is read again too. */
   reload(): Promise<void>;
 }
-
-export const written = (key: string, values?: Record<string, string | number>) => readText(`workbench.skill-authoring.${key}`, values);
 
 export function writingContext(page: WritingPage): WritingContext {
   const { root, project } = page;

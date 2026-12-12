@@ -3,7 +3,7 @@ import test from "node:test";
 
 import type { AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
+import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { lingguangHost } from "./fixtures/lingguang-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
@@ -183,7 +183,7 @@ test("The page hands off the selected spark and recent discussion as sourced mat
     await page.part("[data-lingguang-ask]").listeners.submit!({ preventDefault() {} });
     assert.deepEqual(page.offers.map(({ purpose, text }) => [purpose, text]), [["suggest", ""], ["delegate", request]]);
     for (const offer of page.offers) {
-      assert.equal(offer.source.surface, "lingguang");
+      assert.equal(offer.source.surface, LINGGUANG_PLUGIN_ID);
       assert.deepEqual(offer.object, { kind: "lingguang_spark", id: selected.id, title: selected.title, version: selected.updated_at + ":inbox" });
       assert.equal(offer.materials?.length, 2);
       const [idea, discussion] = offer.materials!;

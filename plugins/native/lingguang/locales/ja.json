@@ -148,7 +148,7 @@
     "lingguang.cap.placement-put.description": "別の場所から持ってきたメモをここに置きます。移動では同じもののまま、コピーでは新しい1件になります。",
     "lingguang.cap.placement-remove.title": "移したメモを取り除く",
     "lingguang.cap.placement-remove.description": "メモが別の場所へ移ったあと、ここから取り除きます。運んだときの版のままの場合だけ取り除きます。",
-    "lingguang.cap.revert.description": "書き留めたばかりの Lingguang のメモを取り消して一覧から外します（元のデータは残ります）。保存後に別の場所で編集されていた場合は拒否され、内容は変わりません。",
+    "lingguang.cap.revert.description": "書き留めたばかりのメモを一覧から外し、内容は残します。取り消し時に指定した時刻がメモの最終更新時刻と異なる場合は、一覧に残ります。",
     "lingguang.cap.revert.title": "書き留めたメモを取り消す",
     "lingguang.cap.search-entries.description": "検索インデックスの作成と更新のため、検索対象となる Lingguang のメモをバージョン順にページ単位で一覧表示します。データは変更しません。",
     "lingguang.cap.search-entries.title": "検索対象のメモ一覧",

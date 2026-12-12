@@ -143,7 +143,7 @@
     "lingguang.cap.placement-put.description": "把从另一个位置带来的灵光放进这里：移动时还是原来那一份，复制时成为新的一份。",
     "lingguang.cap.placement-remove.title": "移走已搬走的灵光",
     "lingguang.cap.placement-remove.description": "灵光搬到别处以后，从这里移走；只在它还是被带走时的那一版时才移走。",
-    "lingguang.cap.revert.description": "撤销刚记下的一条灵光，把它移出列表并保留原记录。如果记下之后又在别处改过，这次撤销会被拒绝，原有内容保持不变。",
+    "lingguang.cap.revert.description": "撤销刚记下的灵光，将它移出列表并保留原文。撤销时会核对时间，传入的时间与最近修改时间不一致时，灵光仍保留在列表中。",
     "lingguang.cap.revert.title": "撤销记下的灵光",
     "lingguang.cap.search-entries.description": "按版本分页列出所有可搜索的灵光，用于建立和更新系统搜索索引；不修改内容。",
     "lingguang.cap.search-entries.title": "列出可搜索的灵光",

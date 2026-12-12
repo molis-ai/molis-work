@@ -465,7 +465,7 @@ test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted a
   await fixture(async ({ bound, client, caller }) => {
     const { spark } = await bound.invoke(actions.create, { title: "Noted", body: "As noted" });
     const edited = (await bound.invoke(actions.update, { id: spark.id, title: "Edited elsewhere", expected_updated_at: spark.updated_at })).spark;
-    await assert.rejects(bound.invoke(actions.revert, { id: spark.id, expected_updated_at: spark.updated_at }), { code: "lingguang.conflict" });
+    await assert.rejects(bound.invoke(actions.revert, { id: spark.id, expected_updated_at: spark.created_at }), { code: "lingguang.conflict" });
     assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, edited, "neither discarded nor changed");
     await assert.rejects(client.invoke({ ...caller, permissions: ["lingguang:read"] }, actions.revert, { id: spark.id, expected_updated_at: edited.updated_at }),
       { code: "actions.forbidden" }, "the same permission as discard");

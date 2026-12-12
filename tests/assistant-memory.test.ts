@@ -989,8 +989,10 @@ test("remember keeps what the person wrote and nothing the model changed: a supe
     const again = await gateKept(memory, adapter, store, "先写风险再写进展");
     const sameWordsAgain = await (await toolsFor(service, await start("再说", "先写风险再写进展。")))!.remember!({ text: "先写风险再写进展。", scope: "personal", said: "先写风险再写进展。" }, memoryToolControl());
     assert.equal(sameWordsAgain.memory_id, again.memory!.memory_id);
-    assert.match(sameWordsAgain.note ?? "", /已经记着/);
-    assert.equal((await entries()).find(item => item.memory_id === again.memory!.memory_id)!.source, "said");
+    // ...and it now reads exactly as they typed it, the full stop included (decision 91), so it is not reported as already kept.
+    assert.equal(sameWordsAgain.note, undefined);
+    const restated = (await entries()).find(item => item.memory_id === again.memory!.memory_id)!;
+    assert.deepEqual([restated.text, restated.source], ["先写风险再写进展。", "said"]);
 
     // What is kept is the message as they wrote it, whatever case, width, quotation marks and spacing the model's text has.
     const wrote = "Reply in “Chinese”！";

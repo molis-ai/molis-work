@@ -93,6 +93,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal(await page.evaluate(`document.querySelector('${act("au-applies", "both")}').getAttribute('aria-pressed')`), "true");
   await page.click(act("au-applies", "assistant"));
   await shot("form-new-1440");
+  // The form rises into place (250 ms); where the bar sits is read once nothing is moving.
+  await page.wait("[...document.querySelectorAll('.sk-work, .sk-work *')].every(node => node.getAnimations().every(animation => animation.playState !== 'running'))", { describe: state });
   const gap = await page.evaluate<number>("document.querySelector('.settings-content').getBoundingClientRect().bottom - document.querySelector('[data-sk-bar]').getBoundingClientRect().bottom");
   assert.ok(Math.abs(gap) <= 1, `the save bar sits on the edge, nothing shows under it (gap ${gap}px)`);
 

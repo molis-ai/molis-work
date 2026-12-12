@@ -20,7 +20,6 @@ export function createProbePlugin(): PluginDefinition {
       return payload;
     } }],
     async start(context) {
-      for (const { permission } of probeManifest.permissions) context.requireGrant(permission);
       const { database, storage, background, events, outputs, artifacts, notifications, due } = context.services ?? {};
       if (!database || !storage || !background || !events || !outputs || !artifacts || !notifications || !due) {
         throw new ActionError("actions.unredeemed", "缺少笔记服务");

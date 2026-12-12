@@ -20,7 +20,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.match(dock, /data-discussion-side/, `${locale}: info-rail topic switcher mounted`);
     assert.match(dock, /data-discussion-dock-right/, `${locale}: More menu includes dock-to-right action`);
     assert.match(dock, /data-discussion-jump-source/, `${locale}: jump-to-source action present`);
-    assert.match(dock, /data-discussion-invite/, `${locale}: invite action present`);
+    assert.doesNotMatch(dock, /data-discussion-invite/, `${locale}: project membership is managed by project permissions`);
     assert.match(dock, /data-discussion-search/, `${locale}: discussion search present`);
     assert.match(dock, /data-discussion-name-form>\s*<input[^>]* maxlength="40"/);
     assert.match(dock, /<input(?=[^>]*data-discussion-topic-title)[^>]* maxlength="120"/);

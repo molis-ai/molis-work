@@ -39,7 +39,8 @@ function inputFields(action: Record<string, unknown>): Record<string, unknown> {
 
 /** The part both declarations share: its words, the field that takes the selected text, and which places it applies in. */
 function destinationValid(value: Record<string, unknown>): boolean {
-  return nonEmptyText(value.title) && nonEmptyText(value.verb) && nonEmptyText(value.describe)
+  const key = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
+  return nonEmptyText(value.title) && nonEmptyText(value.verb) && key(value.verb_text) && nonEmptyText(value.describe)
     && (value.material_field === undefined || typeof value.material_field === "string")
     && (value.prepare === undefined || reference(value.prepare)) && placesValid(value.places);
 }
@@ -72,7 +73,7 @@ export const DRAFT_PART_SHAPES = {
 const DELIVERED: ReadonlySet<string> = new Set(DELIVERED_MATERIAL_KINDS);
 /** Delivered kinds the platform gives to one action of a plugin: every station has its own `handoff`, so that one is not counted. */
 const ONE_PER_MANIFEST: ReadonlySet<string> = new Set(DELIVERED_MATERIAL_KINDS.filter(kind => kind !== "handoff"));
-const PERSON_ONLY_FIELDS = ["title", "title_text", "verb", "describe", "examples", "start", "material_field", "prepare", "places", "effect", "multiple"] as const;
+const PERSON_ONLY_FIELDS = ["title", "title_text", "verb", "verb_text", "describe", "examples", "start", "material_field", "prepare", "places", "effect", "multiple"] as const;
 const isArtifactMaterial = (material: unknown) => isRecord(material) && material.kind === "artifact"
   && Object.keys(material).every(field => ["kind", "artifact_types", "file"].includes(field))
   && Array.isArray(material.artifact_types) && material.artifact_types.length > 0 && material.artifact_types.length <= 20

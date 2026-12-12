@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
@@ -18,6 +19,9 @@ import { createContextualJudgmentService } from "../apps/local-host/src/contextu
 import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/src/contextual/contextual-http.js";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
+import { LINGGUANG_PLUGIN_ID } from "../plugins/native/lingguang/dist/contract.js";
+import { installHostUiText } from "../apps/local-host/src/ui-text-provider.js";
+import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import {
   applyToPagesFrozen, freezePagesFocus, pagesFocusPlugin, readPagesFocus, releasePagesFrozen, resolvePagesFrozen,
@@ -682,6 +686,39 @@ test("RAC-2167 the labels and the occurrence reported to memory are cut at 40, 4
 });
 
 // ---- P1: Host transport ------------------------------------------------------------------------------------------
+test("decision 97: the bar says a destination's button and its provider's name in the page's language, read from the plugin's own words", async () => {
+  installHostUiText();
+  const lingguang = { provider_id: LINGGUANG_PLUGIN_ID, plugin_id: LINGGUANG_PLUGIN_ID, kind: "plugin", title: "灵光", title_text: { owner: LINGGUANG_PLUGIN_ID, key: "lingguang.directory.name" } } as ActionView["provider"];
+  const create = lingguangActions.create;
+  const views: ActionView[] = [{ capability_id: create.capability_id, provider_id: LINGGUANG_PLUGIN_ID, operation: "command", provider: lingguang, availability: { available: true }, action: create.action } as ActionView];
+  const actions = { discover: async () => views, invoke: async () => ({}) };
+  const server = createServer((request, response) => {
+    const locale = request.headers["x-test-locale"] as string;
+    void runWithLocale(locale, () => handleContextualHttp(request, response, new URL(request.url!, "http://local"), { scope: "project-words", actor_id: "user", actions: () => actions }))
+      .then(handled => { if (!handled) { response.statusCode = 404; response.end(); } });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const entry = async (locale: string) => {
+    const response = await fetch(base + "/api/contextual/candidates", { method: "POST", headers: { "content-type": "application/json", "x-test-locale": locale },
+      body: JSON.stringify({ pane_id: "main", focus: focus({ context_id: "ctx-" + locale }) }) });
+    const body = await response.json() as { plan: { candidates: ContextualCandidate[] } };
+    return body.plan.candidates.find(item => item.origin === "intake")!;
+  };
+  try {
+    const english = await entry("en"), chinese = await entry("zh");
+    // Whatever Lingguang's own dictionary says in each language; the bar adds nothing of its own.
+    const words = (locale: string) => (JSON.parse(readFileSync(new URL(`../plugins/native/lingguang/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+    const said = (locale: string) => [words(locale)[create.action.intake!.verb_text!.key], words(locale)[lingguang.title_text!.key]];
+    assert.deepEqual([english.title, english.provider_title], said("en"));
+    assert.deepEqual([chinese.title, chinese.provider_title], said("zh"));
+    assert.notDeepEqual(said("en"), said("zh"));
+    assert.equal(english.key, chinese.key, "the words are not the identity: one entry, the same key in each language");
+  } finally {
+    server.close();
+  }
+});
+
 test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own input for exactly this fragment; stale or unoffered refuse", async () => {
   const views = [view(pages, "pages.fragment.offers", { ...pagesActions.fragmentOffers.action }), view(pages, "pages.ai")];
   let prepares: (input: FragmentOffersInput) => unknown = input => ({ offers: preparePagesFragmentOffers(input, "pages_document", pages.provider_id) });

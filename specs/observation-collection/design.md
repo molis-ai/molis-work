@@ -1,4 +1,6 @@
-# 观测和采集层：设计（第 21 批）
+# 观测和采集层设计
+
+新能力先看 [§11 平台化与长期演进](#platform-evolution)和[现行接入说明](../../docs/horizontal/observation.md)。§1～10 保留第 21 批的设计依据，历史批号与当时的缺口不能用来判断今天的交付状态。
 
 状态：设计稿（2026-11-04，第 21 批），已随 #1773 合入；界面四块用户已定（2026-11-04），D1 用户 2026-11-05 定（[spec.md §9](spec.md#9-决策记录)）。不写采集实现，也不定表结构；合同设计稿与合同代码是第 28 批的第一片（用户 2026-11-05 定），先单独开小 PR。依据是 [盘点](inventory-2026-11.md)（main `aac9cfeec`）和[需求](spec.md)；评测案例见 [eval-cases.md](eval-cases.md)，界面原型见 [`docs/design/archive/work-records/`](../../docs/design/archive/work-records/README.md)。2026-11-14 合后复核：第 28 批已按 §4 接入写入面，未接或只到部分的接入点与理由见[批次文件「本次复核整改」](../post-anticorruption-roadmap/reference/batches/28.md#batch-28-audit-2026-11-14)；读取与保留在 29、评测在 30。
 
@@ -72,7 +74,7 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 
 ## 5 主线、智能呈现与观察试用：后续接入点与判定方法
 
-这三类现在都没有代码，接入随第 36、53、64 批与主动助理落地。本批先把**独立预期**与**判定方法**定下来，后面接入时照着验，不由实现者看着自己的输出决定对不对。案例编号见 [eval-cases.md](eval-cases.md)。
+第 21 批先定独立预期与判定方法，案例编号见 [eval-cases.md](eval-cases.md)。现行接入分工见 [§11](#platform-evolution)。
 
 ### 5.1 主线（MLN-18）
 
@@ -88,7 +90,7 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 
 ### 5.3 观察试用（PWA-142～143）
 
-试用的记录和正式执行**分开记**：
+以下仅保留原案。[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)已取消观察试用，现行主动场景见 [117-7、117-8](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-7)。仍需区分正式工作与隔离评测。
 
 | 分开记的 | 内容 | 不能变成 |
 | --- | --- | --- |
@@ -111,12 +113,11 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 
 ## 7 保留、清理、占用与缺口
 
-照需求 §2.6 与 OCL-12（用户 2026-10-27 已定），这里只补落地细节：
+现行默认期限和磁盘上限见[需求 §2.6](spec.md#26-覆盖保留与性能)。
 
-- **保留**：默认一直保留。用户可选自动清理期限或「不自动清理，我自己清」。期限短于已开启的报告周期、跨周期比较或评测所需范围时，指出会失去哪些依据，不悄悄延长。
-- **清理**：只清工作记录，可按时间、项目、记录种类选范围；清之前给出大小和影响。原文、插件版本、已存简报按各自规则，不连带删除。评测样本有自己的用途与期限，不随清理删除，到期前问用户。清掉的时间段在覆盖登记里标「到期清除」，不用当前内容顶替，也不从旧副本重新纳入。
-- **占用**：显示工作记录的实际占用（记录库加证据快照），默认没有上限；用户可设、可改提醒线。到线只提醒、不删除；到期清理与提醒线分开呈现。
-- **缺口**：覆盖登记按入口、插件、工作阶段、版本给出九种状态：完整、未接入、暂不可用、丢失、截断、已脱敏、到期清除、不适用、按规则不记。写入失败（含磁盘满）记成「丢失」的时间段和条数，已发生的业务效果照常生效、照常显示。「按规则不记」（被拒调用的内容、未发送的草稿）和「本应记却缺失」分开。
+- 用户调整期限或按时间、项目、种类手动清理时，说明对报告、比较和样本的影响。提醒线只提醒。达到磁盘上限时，即使未到期也可能清理。
+- 只清记录和无引用快照。有效的评测样本留存按用途与期限豁免普通清理，不阻止删除项目或清除插件数据。原文、版本、已存简报按各自规则处理。
+- 缺口按[合同](../../packages/contracts/src/services/observation.ts)区分。例如按规则不取草稿、写入丢失、到期清理和主动清除有不同含义。原业务照常反映真实结果，缺失的历史不能用当前内容顶替。
 
 ## 8 界面：先定样的四块
 
@@ -159,3 +160,55 @@ Onboarding 采用现在以本人身份写入（盘点 §6）。接入时由入�
 | 12 | 页面与外壳 | 界面挂在全局设置「工作记录」一节，不出整页；界面行为上报用登记的事件与平台动作 |
 | 13 | 错误 | 新错误码用 `defineErrorCodes("observation", …)` |
 | 14 | 冲突面 | 动作网关（kernel）与宿主装配是共享核心，归 C 轨；设置页分区归 D 轨，第 29 批界面接入时由 D 轨落或叠在后面 |
+
+<a id="platform-evolution"></a>
+
+## 11 平台化与长期演进
+
+**目标**　接入一个新插件时，平台记录谁从哪个入口调用了什么。若只有插件能确认某个版本已经发布，就由它补这一项。新增一种评测或助理能力时，优先读取已获准的事实，无需回头给所有插件加代码。需求见 [§4.1](spec.md#platform-requirements)。
+
+### 11.1 现有能力能支持到哪一步
+
+下表按 `main 0baf79bdb6` 的合同、生产路径与消费者核对。能表达一种事实、真实入口已产生事实、下游能正确使用，分别判断。这里不认定全部业务已覆盖。
+
+| 想知道什么 | 现在可以复用 | 仍需补齐或验证 |
+| --- | --- | --- |
+| 哪次尝试实际改变了结果 | [动作出口](../../horizontal/observation/src/exit.ts)区分调用与父子关系，[Agent 适配器](../../horizontal/agent-host/src/adapters/prologue-run-observation.ts)记录运行和工具尝试。插件可按业务工作和版本补回执 | 多次尝试并发时，工具编号尚不能在动作侧直接逐次核对。模型答复、动作成功和最终落地分别计量 |
+| 做法改变后有没有改善 | 已有生效的 Skill 正文、模型请求、记忆引用、对象版本与[采用和撤销回执](../../apps/local-host/src/automation-adoption.ts)等证据 | 仍需把纠正、实际生效的改动和后续同类任务连起来，独立比较效果、返工和成本。材料只有引用却读不到当时版本时，标缺证 |
+| 主动帮忙是否合时宜 | 记录可表达不行动、等待和未知。[工作台](../../apps/workbench/src/scripts/client/work-records.ts)已能区分部分候选的实际展示和选择 | 需从获准来源独立选机会样本，涵盖漏掉的机会、应保持安静、准备后没展示、被打断及最终获益。预置判定样本不能证明真实触达 |
+| 新插件和平台服务是否同样容易统计 | [插件声明](../../packages/contracts/src/platform/plugin-registration.ts)可随装卸进入覆盖表，平台有按服务绑定的记录器。共用查询、快照、授权和清理 | [评测计数](../../horizontal/evaluation/src/unknown-and-funnel.ts)默认只对插件和 `assistant` 服务按工作统计执行与完成。任意服务写出 `completed` 不会自动具有业务证明力 |
+
+当前[覆盖登记](../../horizontal/observation/src/coverage-plan.ts)另有四类不可用信息。图片原件影响复评，子代理内部事件不全影响委托复盘，沙箱连接器回调会丢失首读或补读范围，外壳看不到隔离插件页内滚动。优先解决影响实际判断的缺证。隔离边界内无法获得的信息如实说明，不为凑覆盖而扩大读取。
+
+### 11.2 把共性放回平台
+
+以下是后续设计方向，沿用[三条现行写入路径](../../docs/horizontal/observation.md#三条写入路)。尚未实现的关联、声明与统计能力不能作为当前插件接口使用。
+
+1. **一次工作可以有多次尝试。** 平台在动作、模型、工作流和后台任务交接处传递可信上下文。保留工作、运行、调用、工具尝试各自的身份。跨进程回调或重启后只能从原任务、持久回执恢复已有联系。同一次工具尝试可能没有发出动作，也可能调用多个动作。逐次归因所需的编号与可复用的正文分开保留。重试保留每次结果，同一份生效回执重复到达只计一次。无法唯一关联时分别保留两边的事实。
+2. **同一个事实由最了解它的一方提供。** 公共交互由工作台记录，调度与推理由执行服务记录，插件或平台业务服务确认最终对象、版本和回执。当公共发布、输入、通知等能力已能确认结果时，在公共能力处处理一次。同一交付只由确认它生效的一方提供最终回执，其他参与方保留引用。保留原业务归属，不按插件名写分支，不为采集额外唤醒插件。
+3. **统一可复用的含义。** 平台合同维护跨场景阶段及其计量单位，SDK 与平台记录器复用同一约定。插件沿用可选 `observation.coverage` 和公开上报动作，专有步骤留在各自命名空间。对新的业务服务，先明确它能证明哪些结果，再考虑把可信的阶段与业务归属在平台登记一次，供评测和统计共用。不能让写入方仅靠自选阶段名获得资格。若多处重复组装同一种回执，才将组装和失败处理提到 SDK。
+4. **证据只保存一处。** 优先引用可回读的固定版本，缺历史时按 D1 留获准的只读快照。大文件和多媒体先核对可用的版本引用、授权、清理和容量，再决定是否需要新承载方式。按代表性工作量测写入开销、占用增长、实际可追溯天数和缺口。比较窗口不够时缩小结论，不能让统计或记忆服务私存原文绕开删除。
+5. **读取和判断分开演进。** 平台提供有权限的增量读取、批量证据和缺口查询，规划中的聚合沿用同样的项目、用途、来源和去重规则。消费方按记录身份处理重复与迟到，区分本次操作和旧内容的导入。评测留独立预期，改进实验保留尝试过的改动和反例，助理在行动前重新确认当前状态与授权。评价与推断不能回写成原始行为。
+
+**怎样知道覆盖够不够。** 专项核查从需求里的真实工作列出应能回答的问题，逐步对应到入口、事实主人、证据和使用者。区分已验证、可表达但未接入、需要平台扩展、按规则不采与尚未验证。以需要验证的场景为分母，按用途分别说明缺口。例如比较建议在约定时间内的采用率，先找出真正展示且已到反馈截止时间的建议。衡量漏报则对照独立标注的应发现机会。未知和排除原因单列，不能用登记条数推算全系统覆盖率。
+
+### 11.3 用后续批次检验分工
+
+按[路线书](../post-anticorruption-roadmap/spec.md)归并相同问题。下表的 PR 是 2026-12-12 核对设计时的在途样例，供说明接口需要，合入状态只查[交付表](../post-anticorruption-roadmap/reference/delivery-status.json)和对应 PR。这里不增加批次前置，也不要求在途变更补接。
+
+| 场景和来源 | 平台统一解决 | 业务方保留的判断 |
+| --- | --- | --- |
+| [111 发布与引用](../post-anticorruption-roadmap/reference/batches/111.md)、[129 插件统一](../post-anticorruption-roadmap/reference/batches/129.md)、[114 创作台](../post-anticorruption-roadmap/reference/batches/114.md)和 118 场景包。见 [#3120](https://github.com/molis-ai/molis-work/pull/3120)、[#3123](https://github.com/molis-ai/molis-work/pull/3123) | 以插件 UUID、安装、分区和固定版本引用追踪发布与引用，按声明发现覆盖，预演与正式工作分开 | 哪个对象产生版本、是否复用了旧版本、何时确实交付。引用已有版本不能多算一份新成果 |
+| [62 执行底座](../post-anticorruption-roadmap/reference/batches/62.md)、91 运行流、104 单次推理、105 恢复、[115 Coding](../post-anticorruption-roadmap/reference/batches/115.md)、127 提示词。见 [#3064](https://github.com/molis-ai/molis-work/pull/3064)、[#3124](https://github.com/molis-ai/molis-work/pull/3124) | 关联实际生效的提示词标识、运行和用量，区分原轮次、分支、重试与恢复。沿用提示词主人提供的指纹或修订依据 | 哪次交付修改了文件、测试验证了什么、哪次决定接纳了结果。不能把刷新、重放或旧窗口的回调挂到新任务 |
+| [119 情境](../post-anticorruption-roadmap/reference/batches/119.md)、[120 输入与回执](../post-anticorruption-roadmap/reference/batches/120.md)、121 呈现、122 主线、125 提醒、128 动效 | 关联候选、所见对象、交互和原回执。区分已准备、发出、实际展示、点选和撤销 | 是否真正生效、被纠正、再次办理。动画结束、刷新和通知送达都不能证明用户采用 |
+| [123 文稿与数据](../post-anticorruption-roadmap/reference/batches/123.md)、124 外部连接、工作流与定时执行。见 [#3119](https://github.com/molis-ai/molis-work/pull/3119) | 保持来源时间和版本身份，区分首读、补读、导入、真实修改及执行尝试 | 哪个版本被引用、变更是否生效、哪些材料真正用于交付。插入历史版本后仍指向原来的内容 |
+| [个人同步](../post-anticorruption-roadmap/reference/batches/srv-2.md)、[团队协作](../post-anticorruption-roadmap/reference/batches/srv-6.md)与[团队记忆](../post-anticorruption-roadmap/reference/batches/srv-7.md)。见 [#2260](https://github.com/molis-ai/molis-work/pull/2260)、[#3097](https://github.com/molis-ai/molis-work/pull/3097) | 本地工作记录和评测库默认不随业务同步。每次读证据核对当前成员、项目和用途。换机、恢复、诊断与可选崩溃上报遵循各自授权 | 区分本地变更与同步副本，只用共享项目中当前获准的来源。撤权后的历史不可借缓存继续使用 |
+
+动作输入整理、翻译、外观、打包与 CI 等改动若保持上述行为与证据不变，无需添加记录。显示文字、排序位置和控件名称均不能用作业务身份。
+
+### 11.4 实施顺序与验证
+
+- **工作台搜索可独立修复。** [91B-1](../post-anticorruption-roadmap/reference/batches/91b.md#search-observation)负责长列表的候选与点选关联，可复用先行修复的证据。其他批次沿用原有前置。
+- **先补平台关联。** 依照[既定依赖](../post-anticorruption-roadmap/reference/dependencies.md#recall-delivery-order)，在 [62-1A](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 的工具执行和 [104-1a](../post-anticorruption-roadmap/reference/batches/104.md#batch-104-item-1a) 的用量依据就绪后，结合 [63-1 的剩余工作和前置](../post-anticorruption-roadmap/reference/batches/63.md#observation-attribution)推进。复用已合入的批量读取，重点补运行事件、工具与动作归因、反馈关联及公共聚合。用两次尝试、一次真实写入验证明细和汇总，刻意去掉关联后应显示缺证。
+- **再验证不同消费者。** [63-2](../post-anticorruption-roadmap/reference/batches/63.md#batch-63-item-2)与 [75-A](../post-anticorruption-roadmap/reference/batches/75.md#usage-consent)各自满足前置后可并行，按各自用途复用已获准的证据，对照本地改进实验与经同意的用量统计。用一个按需声明的插件和一个平台能力检验接入成本。看能否只改事实所属模块、暂停采集后业务仍能办理、同一回执未重复计量。若接入需要逐个消费者新增插件分支，先查公共合同缺了什么。
+- **用跨周工作验证效果。** [116 记忆](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-4)、[117 主动助理](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-7)与 [121 智能呈现](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3)沿各自前置接入。[共用周报样本](../proactive-assistant/spec.md#recall-workflow)第一周纠正一次受众偏好，撤掉一项来源并重启。第二周更换材料和收件人，核对纠正是否只在适用范围生效、被撤回内容是否停止使用、建议是否有帮助。由 [76](../post-anticorruption-roadmap/reference/batches/76.md)验证持续效果，[89-C](../post-anticorruption-roadmap/reference/batches/89.md#batch-89-item-3)复用结果检验 Skill。工程回读、隔离评测与真实连续工作分别给结论。

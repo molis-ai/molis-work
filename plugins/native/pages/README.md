@@ -25,7 +25,7 @@ Pages 不读旧库，也不自动迁移：错版的库直接拒绝，开发期�
 
 Pages 的业务和标准动作由 `PAGES_ACTIONS` 声明，通过同一组处理器供 HTTP、工作流和已授权的 MCP 客户端调用。工作流内容交接沿用调用者的身份和权限。
 
-`pages.list`、`pages.folders.list`、`pages.comments.list`、`pages.generations.list`、`pages.templates` 和 `pages.versions.list` 接受可选的 `cursor` 与 `page_size`，每页默认 50 项。结果含 `items` 和 `next_cursor`。从首页读起，将收到的游标传给下一次调用，直到它为 `null`。评论带 `page_id`，固定版本号列表带文档 `id`。目录、文件夹和侧栏评论按需读完，固定版本选择器可点「显示更早版本」续读。
+`pages.list`、`pages.folders.list`、`pages.comments.list`、`pages.generations.list`、`pages.templates` 和 `pages.versions.list` 接受可选的 `cursor` 与 `page_size`，每页默认 50 项。结果含 `items` 和 `next_cursor`。从首页读起，将收到的游标传给下一次调用，直到它为 `null`。评论带 `page_id`，固定版本列表带文档 `id`。每项返回 `version_uuid` 与显示用的 `ordinal`，按版本 UUID 翻页和保持选择。`pages.artifacts.diff` 的 `before_version`、`after_version` 及比较路由的 `before`、`after` 均传版本 UUID，避免多设备同步重排后选错内容。目录、文件夹和侧栏评论按需读完，固定版本选择器可点「显示更早版本」续读。
 
 目录重新可见或获得焦点、评论侧栏重新可见时，宿主通过 `host.onRefresh` 交给页面处理。文档实际改变会刷新该文档及搜索，文件夹改名只刷新目录，评论只刷新该文档的侧栏。条件写入在事务提交后发出通知。编辑中的草稿保留原来的版本基线，已保存文档在当前编辑器内接收变化。
 

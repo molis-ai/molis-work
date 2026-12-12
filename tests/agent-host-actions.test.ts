@@ -464,10 +464,10 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   for (const ref of [rA1.ref, rA2.ref, rB1.ref]) assert.equal((await settle(ref)).phase, "completed");
 
   assert.equal(seenByTag.A1!.length, 2, "A1 never received a steer from Plugin B");
-  assert.doesNotMatch(seenByTag.A1!.join("\n"), /标成了优先/);
+  assert.doesNotMatch(seenByTag.A1!.join("\n"), /session-priority/);
   assert.equal(seenByTag.B1!.length, 1, "B1 never received a steer from Plugin A");
-  assert.doesNotMatch(seenByTag.B1!.join("\n"), /标成了优先/);
-  assert.match(seenByTag.A2!.at(-1)!, /标成了优先/, "A2 received Plugin A's own legitimate prioritize steer");
+  assert.doesNotMatch(seenByTag.B1!.join("\n"), /session-priority/);
+  assert.match(seenByTag.A2!.at(-1)!, /session-priority/, "A2 received Plugin A's own legitimate prioritize steer");
 });
 
 /*

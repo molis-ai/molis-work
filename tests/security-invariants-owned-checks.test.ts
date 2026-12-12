@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -38,7 +39,7 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
     resolveCredential: () => "fixture-model", checks: { owned: [checker] } });
   let adapter = await open();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Owner checks" }); sessionId = session.session_id;
   const start = async () => {

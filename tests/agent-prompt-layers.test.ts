@@ -1,5 +1,5 @@
 import { codingPrompts, schedulePrompts } from "./fixtures/shipped-prompts.js";
-import { agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -98,7 +98,7 @@ test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async ()
 });
 
 function hostFor(projectPrompts?: readonly AgentPromptText[]) {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const authority = {
     manifest: codingAgentManifest,
     authorizedDirectories: ["/tmp/ws"],

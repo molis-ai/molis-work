@@ -1,4 +1,4 @@
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { offeredChild, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createHash } from "node:crypto";
@@ -55,7 +55,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
-    const host=new AgentHost({reviews:queue});host.register(adapter);
+    const host=new AgentHost({ prompts: declaredPrompts, reviews:queue});host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate one read-only inspection.'},
@@ -174,11 +174,11 @@ test('a named child role brings its own tools: an empty tools list still gives t
     if(parentCalls===1){
       const system=JSON.stringify(body.system);parentTools=names;
       assert.doesNotMatch(system,/完整 tools 清单|显式提供/,'the host no longer asks the model to restate the role\'s tools');
-      const character=/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 代码调查/.exec(system)?.[1];assert.ok(character,system);
+      const character = offeredChild(body.system, tools => !tools.includes("run-command"));assert.ok(character,system);
       return response('',{name:'dispatch-subagent',input:{instruction:'TOOLS_CHILD_A: report done.',tools:[],character,idempotencyKey:'tools-a',maxTurns:2}});
     }
     if(parentCalls===2){
-      const character=/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 代码调查/.exec(JSON.stringify(body.system))![1];
+      const character = offeredChild(body.system, tools => !tools.includes("run-command"));
       // write and edit: the coordinator does not hold them. run-command: it does (for the reviewer), but this role does not declare it.
       return response('',{name:'dispatch-subagent',input:{instruction:'TOOLS_CHILD_B: report done.',tools:['read','write','edit','run-command'],character,idempotencyKey:'tools-b',maxTurns:2}});
     }
@@ -252,7 +252,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   let adapter = await make();
   try {
-    let host = new AgentHost({ reviews: queue }); host.register(adapter);
+    let host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
     const manifest = structuredClone(codingAgentManifest);
     manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === (indexed ? "coding-reviewer" : "coding-reader"));
@@ -275,7 +275,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     assert.deepEqual(await adapter.subagents!.list(parent.ref), children, "the original parent's body-free generation fact restores the exact child task");
     assert.equal(requests.length, before);
     if (indexed) {
-      host = new AgentHost({ reviews: queue }); host.register(adapter);
+      host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
       const childSession = { runtime_id: "prologue", session_id: child.child_run!.session_id };
       const next = await host.start("prologue", { ...owner, session: childSession, directory, role_id: "reader", task: "NEXT_CHILD_TASK" }, { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
       for (const deadline = Date.now() + 10000; ;) {
@@ -318,7 +318,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
       assert.ok(conversation.messages.some(turn => turn.notice === "task-unavailable" && turn.text === ""), change);
       assert.ok(conversation.messages.some(turn => turn.kind === "assistant" && turn.text === "CHILD_DONE"), "the child result remains readable");
       if (indexed) {
-        host = new AgentHost({ reviews: queue }); host.register(adapter);
+        host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
         const count = requests.length;
         await assert.rejects(host.start("prologue", { ...owner, session: { runtime_id: "prologue", session_id: child.child_run!.session_id }, directory, role_id: "reader", task: "UNPROVEN_CHILD_FOLLOWUP" },
           { manifest, prompts: codingPrompts, authorizedDirectories: [root] }), (error: unknown) => error instanceof Error && "code" in error && error.code === "agent.capability_unavailable");
@@ -366,7 +366,7 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     resolveCredential: () => "test-only",
   });
   try {
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };

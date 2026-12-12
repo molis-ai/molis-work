@@ -1,5 +1,7 @@
+import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { COMPACTION } from "../run-prompts.js";
 import { randomUUID } from "node:crypto";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createPrologueError, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
 import { windowOutputCeiling } from "./prologue-frozen.js";
 import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
@@ -87,11 +89,13 @@ export function createPrologueCompactor(input: {
   runtime: Pick<Runtime, "sessions">;
   connection: Pick<StartRunInput, "protocol" | "endpoint" | "model" | "credentialRef" | "promptCache">;
   prompt: string;
+  selectPrompt?(prompt: OwnedPrompt): void;
   /** Output token ceiling derived from the parent model's context window (`windowOutputCeiling`), replacing the old 4096 cap. */
   maxOutputTokens?: number;
 }): ContextCompactor {
   // Copy the connection now: later settings changes must not alter this Run.
-  const connection = { ...input.connection }, prompt = input.prompt, maxOutputTokens = input.maxOutputTokens ?? windowOutputCeiling(undefined);
+  const connection = { ...input.connection }, maxOutputTokens = input.maxOutputTokens ?? windowOutputCeiling(undefined);
+  const prompt = composePrompt(fillPrompt(COMPACTION.body, { bytes: MAX_COMPACTION_SUMMARY_BYTES }), input.prompt);
   const route = structuredRoute(connection.protocol, { schema: SELECTION_SCHEMA, name: "compaction_selection" }, { tool: false });
   return async request => {
     const cancelled = () => request.signal?.aborted === true;
@@ -109,6 +113,8 @@ export function createPrologueCompactor(input: {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (cancelled()) throw stopped();
         run = undefined; cancelling = undefined;
+        input.selectPrompt?.(COMPACTION);
+        if (repair) input.selectPrompt?.(MATERIALS_NOTICE);
         run = await session.startRun({ ...connection, params: { maxOutputTokens, ...route.params }, messages: [
           ...toolFreeInstructions(prompt, route),
           { role: "user", text: JSON.stringify({ instructions: request.instructions ?? [], retained: request.retained ?? [],

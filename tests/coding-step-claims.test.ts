@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -48,7 +49,7 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Claims" });
   const start = () => host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "按计划执行。", execution_plan: plan, text_materials: [material],

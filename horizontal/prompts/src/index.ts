@@ -1,4 +1,4 @@
-export { composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
+export { REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 export { PROMPT_BASELINE, PROMPT_HOME_TABLES, PROMPT_TABLES_SQL } from "./schema.js";
 export { PROMPT_USES_KEPT, PromptRegister, promptKey, type PreparedPrompt, type PromptDatabase, type PromptEditor, type PromptInForce, type PromptRegisterPorts, type PromptRequest, type PromptWords } from "./register.js";
 export { openOwnPromptTexts } from "./own-texts.js";

@@ -1,0 +1,43 @@
+import { readFileSync } from "node:fs";
+import type { AgentRoleExecution } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
+/** A Character's model-facing responsibility follows the Host's admitted role, never its UI name or machine id. */
+export const DUTIES = {
+  "read-only": internalPrompt("system:agent-host", "duty.read-only", "Investigate and report findings without changing the workspace."),
+  "text-edit": internalPrompt("system:agent-host", "duty.text-edit", "Read and revise the authorized text, preserving the person's intent."),
+  "workspace-write": internalPrompt("system:agent-host", "duty.workspace-write", "Carry out and verify the requested work in the authorized workspace."),
+  operate: internalPrompt("system:agent-host", "duty.operate", "Assist the person using the capabilities granted for this task. Respect the Host's permission decisions."),
+} as const satisfies Record<AgentRoleExecution, OwnedPrompt>;
+
+export const CHILD_BUSINESS = internalPrompt("system:agent-host", "children.business",
+  "Subtasks have no directory. Use only granted business actions, with changes confirmed through the existing flow. No file access, commands or MCP.");
+
+export const CHILD_ISOLATED = internalPrompt("system:agent-host", "children.isolated",
+  "Assign each child a distinct workspace id. The parent workspace is read-only. Each child operates only in its assigned directory, subject to Host review. Verify results with read, list or search and the workspace id. Omitting it selects the parent directory. Parent inspection never replaces a child reading before editing. Do not write or run commands in child directories.");
+
+export const CHILD_SHARED = internalPrompt("system:agent-host", "children.shared",
+  "No separate directory is assigned. Omit workspace. Subtasks share the current authorized directory within the parent’s grants. All changes and commands remain subject to Host permissions and review.");
+
+export const CHILD_ROLES = internalPrompt("system:agent-host", "children.roles",
+  "Use only the listed character references and their granted tools. The default subtask budget is {{turns}} turns. Children cannot delegate again. If information is missing, use ask-user when granted, otherwise report the blocker to the parent. Ordinary messages cannot answer a questionnaire or grant approval.");
+
+export const ROLE_POINTER = internalPrompt("system:agent-host", "role.read",
+  "Read this role instruction using {{reader}} with prompt {{id}}, starting at offset 0 and following next_offset.");
+
+export const TASK_POINTER = internalPrompt("system:agent-host", "task.read",
+  "Use {{reader}} to read the complete request in {{id}} before acting on the original wording.");
+
+export const UNMARKED_IMAGES = internalPrompt("system:agent-host", "images.unmarked",
+  "This request includes images. Your image capability is unspecified. If you cannot see an image, say so directly. Do not guess its contents.");
+
+export const COMPACTION = internalPrompt("system:agent-host", "compaction", readFileSync(new URL("../prompts/compaction.md", import.meta.url), "utf8").trimEnd());
+
+export const CONTINUATION_RESUME = internalPrompt("system:agent-host", "continuation-resume",
+  "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. Do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
+
+export const RUN_PROMPTS = [
+  CONTINUATION_RESUME,
+  COMPACTION,
+  ...Object.values(DUTIES), CHILD_BUSINESS, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, UNMARKED_IMAGES,
+];

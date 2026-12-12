@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -12,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
@@ -93,7 +94,7 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
   const modelEndpoint = await loopbackModel(t, () => { throw new Error("this round sends no model request"); });
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attachments-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attachments-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -128,7 +129,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     return reply();
   }));
   let vision: boolean | undefined, configured = true;
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-images-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => configured ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) } : null,
     resolveCredential: () => "fixture-only" });
@@ -152,7 +153,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.ok(first.includes(bytes), "the model call carries the picture itself");
     assert.match(first, /"type":"image"/);
     assert.ok(first.includes("看不到图片内容就直接说看不到"), "the model is told not to guess");
-    assert.ok(first.includes(UNMARKED_IMAGES_NOTE), "the platform tells an unmarked model too, as it does every caller's round (decision 51)");
+    assert.ok(first.includes(UNMARKED_IMAGES.body), "the platform tells an unmarked model too, as it does every caller's round (decision 51)");
     assert.equal((await service.read(sent.work.work_id)).rounds[0]!.materials[0]!.kind, "image");
     // The picture can be looked at again from the work (the side panel shows it), exactly as it was brought.
     assert.deepEqual(await service.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });

@@ -97,6 +97,7 @@ export interface PrologueStartInput {
   beforeStart?: AgentStartExecution["beforeStart"];
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
+  selectPrompt?: import("../model-dispatch.js").SelectPrompt;
   onModelDispatch?(sidePrompt?: string): void;
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
   revocationSignal?: AgentStartExecution["revocationSignal"];

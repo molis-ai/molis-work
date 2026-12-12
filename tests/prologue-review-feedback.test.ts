@@ -47,7 +47,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'original\n');assert.equal(second.run?.run_id,first.run?.run_id);
     assert.ok(JSON.stringify(requests[2].messages).includes(note),'real next provider request must contain the complete rejection feedback');
     assert.ok(JSON.stringify(requests[2].messages).includes(first.review_id),'feedback remains tied to its exact original review');
-    assert.ok(JSON.stringify(requests[2].messages).includes('新的操作仍须经过原宿主审查'));
+    assert.ok(JSON.stringify(requests[2].messages).includes('New actions remain subject to Host review'));
     assert.equal(second.document.kind,'text-edit');assert.equal((second.document as any).after_text,'revised\n');
     await assert.rejects(queue.respond({review_id:first.review_id, version: first.reference.version,decision:'approve',actor_id:'user'}), { code: "agent.review_already_decided" });
     await queue.respond({review_id:second.review_id, version: second.reference.version,decision:'approve',actor_id:'user'});

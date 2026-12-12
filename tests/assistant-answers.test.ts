@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -58,7 +59,7 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     requests.push(body);
     return (script[requests.length - 1] ?? (() => reply(undefined, "再说一次。")))(body);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-answers-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -365,7 +366,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
   const finished: string[] = [];
   let parentRejected = false;
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
-  const host = new AgentHost({ reviews: queue });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   host.register({
     descriptor: { runtime_id: "prologue", title: "Prologue", capabilities: { pause: true, stop: true, cancel: true, steer: true } },
     openSession: async () => { throw new Error("unused"); },
@@ -451,7 +452,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
 });
 
 test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 or sending a false rejection steer", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const run = { session_id: "session-deliv", run_id: "run-deliv" };
   const steers: string[] = [];
   host.register({

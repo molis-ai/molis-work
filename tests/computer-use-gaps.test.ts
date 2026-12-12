@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -99,7 +100,7 @@ function pending(reviewId: string, projectId: string, sessionId: string): AgentR
 }
 
 test("the review HTTP follows the holding round", async () => {
-  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 5_000;
   const holder = { sessionId: "hold", projectId: "project-a" };
   const server = createServer((request, response) => {
@@ -145,7 +146,7 @@ test("switching a desktop app is asked about, not denied before a confirm card e
 });
 
 test("no project selected still lists and decides the personal round's confirm", async () => {
-  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 10_000;
   const holder = { sessionId: "hold", projectId: null as string | null };
   const server = createServer((request, response) => {
@@ -448,7 +449,7 @@ test("a refused picture is not saved or exposed after a confirmed action", async
   const steps: { kind?: string }[] = [];
   const clicked = desktop(seen("com.apple.TextEdit", "TextEdit", "Notes"), probe, shot, { steps });
   const receipt = await performSurface(new ComputerDriver(clicked).surface(), { what: "pointer", x: 1, y: 1, button: "left", clicks: 1 }, surfaceContext("s"));
-  assert.deepEqual(receipt, { tree: "操作已完成，请重新观察窗口。" });
+  assert.deepEqual(receipt, { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   assert.equal(steps.filter(step => step.kind === "act").length, 1);
   assert.equal(steps.filter(step => step.kind === "refused").length, 0);
   assert.equal((clicked as DeskContext & { injected(): number }).injected(), 1);

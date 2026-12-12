@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -237,7 +238,7 @@ test("a plugin start DTO cannot claim person without the protected Host authorit
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "coding.original.authority", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => { models++; throw new Error("not reached"); } });
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installation", actor_id: "person" };
     const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Original authority" });
     const original = { input_id: randomUUID(), text: "原话", written_by: "person" as const, occurred_at: new Date().toISOString() };

@@ -1,3 +1,4 @@
+import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash } from "node:crypto";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 
@@ -22,14 +23,14 @@ export function fillPrompt(body: string, params: Readonly<Record<string, string 
   });
 }
 
-/**
- * The one reply-language rule (specs/prompt-governance §3.3). `language` is the language's own name (`languages.json`). It goes last in
- * the instructions, so changing the language changes nothing before it and the cached prefix stays.
- */
+/** A single template at the end of the dynamic system segment (specs/prompt-governance §3.3). */
+export const REPLY_LANGUAGE = internalPrompt("system:agent-host", "reply-language",
+  "Reply language: {{language}}. Write every reply to the person in {{language}}, including short progress notes before and after tool calls, "
+  + "even when they type in another language or the materials and methods you were given are in another language. "
+  + "If the person explicitly asks for another language, use that one. Do not translate the person's own content or earlier conversation unless they ask.");
+
 export function replyLanguageLine(language: string): string {
   const name = language.trim();
   if (!name) throw promptErrors.invalid("The reply language has no name");
-  return `Reply language: ${name}. Write every reply to the person in ${name}, including short progress notes before and after tool calls, `
-    + "even when they type in another language or the materials and methods you were given are in another language. "
-    + "If the person explicitly asks for another language, use that one. Do not translate the person's own content or earlier conversation unless they ask.";
+  return fillPrompt(REPLY_LANGUAGE.body, { language: name });
 }

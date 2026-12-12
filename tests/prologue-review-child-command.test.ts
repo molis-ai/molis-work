@@ -1,3 +1,4 @@
+import { offeredChild, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -36,7 +37,7 @@ test("packed SDK: the collaborate reviewer runs a reviewed command and cannot wr
     parentCalls++;
     if (parentCalls === 1) {
       // Picked by name: another child role may share its version.
-      const character = JSON.stringify(body.system).match(/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 独立评审/)?.[1]; assert.ok(character, "the independent reviewer is offered");
+      const character = offeredChild(body.system, tools => tools.includes("run-command")); assert.ok(character, "the independent reviewer is offered");
       return response("", { name: "dispatch-subagent", input: { instruction: "CHECK_WITH_COMMAND: run the check and report.", tools: ["read", "list", "search", "run-command", "command-output", "await-commands", "write"], character, idempotencyKey: "review-child" } });
     }
     const ref = JSON.stringify(body.messages).match(/sub-[a-z0-9-]+/)?.[0];
@@ -47,7 +48,7 @@ test("packed SDK: the collaborate reviewer runs a reviewed command and cannot wr
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "5e669fe2-4e48-4164-98ee-86a4824d66b1", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Collaborate" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Have the reviewer run a check." },

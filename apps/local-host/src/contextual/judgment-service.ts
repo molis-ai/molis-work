@@ -4,7 +4,7 @@ import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
-  contextualDigest, contextualCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentWording,
+  contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentWording,
 } from "@molis-ai/molis-work-kernel/contextual";
 
 /**
@@ -33,10 +33,10 @@ export interface ContextualJudgmentPorts<Caller> {
   screen?(text: string): { text: string; notes: readonly string[] };
   /**
    * The wording of the two questions as the person left it in 设置 › 提示词. `revision()` is a cheap read that changes when they save or restore
-   * it; the service checks it on every judgment and reads `text()` only when it really asks Jev. Absent means the kernel's default wording.
+   * it; the service checks it on every judgment and reads `text()` only when it really asks Jev. Without a register this service never evaluates.
    */
-  readonly wording?: { revision(): string; text(): { words: JudgmentWording; recordUse(): void } };
-  /** Active framing locale (`"zh"` / `"en"`). Absent keeps the default Chinese framing. */
+  readonly wording?: { revision(): string; text(focus: SurfaceFocus): { words: JudgmentWording; recordUse(): void } };
+  /** Keep results of directories in different page languages apart. */
   locale?(): string | undefined;
   now?(): number;
   /** Upper bound for one judgment; the bar never waits on it (spec §8). */
@@ -190,7 +190,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (cached && cached.wording === wording && JSON.stringify(cached.candidates.map(item => [item.key, item.available])) === JSON.stringify(candidates.map(item => [item.key, item.available]))) {
           return respond(request, candidates, cached.judgment, { digest: cached.digest, screened: cached.screened });
         }
-        if (!ports.evaluate || ports.configured?.() === false) return respond(request, candidates, null, { digest: null, screened: [], fallback: "unconfigured" });
+        if (!ports.evaluate || !ports.wording || ports.configured?.() === false) return respond(request, candidates, null, { digest: null, screened: [], fallback: "unconfigured" });
 
         let memory: readonly { kind: string; text: string }[] = [];
         const screened: string[] = [];
@@ -205,7 +205,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         }
         if (controller.signal.aborted) return respond(request, candidates, null, { digest: null, screened, fallback: "aborted" });
 
-        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, ...(locale ? { locale } : {}) });
+        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, options: judgedCandidates(candidates, request.focus) });
         const cleaned = ports.screen ? ports.screen(state.text) : { text: state.text, notes: [] };
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
@@ -213,9 +213,9 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const signal = ports.timeoutMs === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(ports.timeoutMs)]);
         let evaluation: ContextualEvaluation;
         try {
-          const prepared = ports.wording?.text();
-          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared?.words, locale),
-            signal, recordUse: prepared?.recordUse ?? (() => {}) });
+          const prepared = ports.wording.text(request.focus);
+          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words),
+            signal, recordUse: prepared.recordUse });
         } catch {
           const fallback: Fallback = controller.signal.aborted ? "aborted" : signal.aborted ? "timeout" : "failed";
           return respond(request, candidates, null, { digest, screened, fallback });

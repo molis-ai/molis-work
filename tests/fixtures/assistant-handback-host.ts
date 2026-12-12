@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./agent-prompts.js";
 import { personalSpace } from "./assistant-partition.js";
 // The Host of tests/assistant-delegation-handback.test.ts's restart case: a work hands one part out and ends its round;
 // once that is over, the part's round answers, and this process is killed at the first task-graph write after it — so
@@ -39,7 +40,7 @@ const modelEndpoint = await loopbackModel({ after() {} }, async (_url: unknown, 
 });
 
 const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
 const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
 host.register(adapter);

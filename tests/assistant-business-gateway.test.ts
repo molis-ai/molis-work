@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
+import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { declaredPrompts, agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -30,7 +31,9 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { managementGoals } from "./goal-management-caller.js";
 import { watchSettlements } from "./fixtures/settlements.js";
 import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { actionKey, assistantProjectPrompts } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { workReference } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
+import { projectPrompts } from "../apps/local-host/dist/project-guidance-actions.js";
+import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -79,7 +82,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     const next = script[turn++] ?? (() => reply());
     return next(body, init);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
@@ -1135,7 +1138,7 @@ test("a round with a structured write-claim signal has its ending reviewed again
     assert.equal(review.tools, undefined, "the review has no tools");
     assert.match(JSON.stringify(review.system), /Read what an AI assistant said to the user at the end of this round/);
     const data = JSON.stringify(review.messages);
-    assert.match(data, /不可信数据/);
+    assert.ok(data.includes(UNTRUSTED_MATERIALS_NOTICE));
     assert.match(data, /接入已完成。现在去保存这条笔记/);
     assert.match(data, /\\"tools\\":\[\]/, "the facts say no tool was called");
     // Held once: the next request carries the first ending and the Host's reason; nothing new was called, so it is not reviewed again.
@@ -2117,21 +2120,21 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
     await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", idempotency_key: "add" });
     const settled = watchSettlements(host);
 
-    const [layer] = await assistantProjectPrompts(host, work);
+    const [layer] = await projectPrompts(host, workReference(work));
     assert.equal(layer?.prompt_id, "project-guidance"); assert.match(layer!.body, /保留源文件/);
     assert.deepEqual(settled.map(row => [row.capability_id, (row as { path?: unknown }).path, row.actor_id, row.ok]), [["projects.guidance.read", undefined, "web-user", true]], "one platform action, no typed capability");
 
     settled.length = 0; removed = true;
-    const [kept] = await assistantProjectPrompts(host, work);
+    const [kept] = await projectPrompts(host, workReference(work));
     assert.match(kept!.body, /保留源文件/, "without Goals the work keeps its project layer: the guidance is the platform's");
     assert.deepEqual(settled.map(row => [row.capability_id, row.ok]), [["projects.guidance.read", true]]);
     const personal = molisWorkHostProjectReference({ databasePath: join(home, "personal.db"), projectId: PERSONAL_SPACE_PROJECT_ID });
     await ensureProjectRoot(host, personal);
     const own = { ...work, scope: { kind: "project" as const, project_id: personal.project_id }, project_ref: personal };
-    assert.deepEqual(await assistantProjectPrompts(host, own), [], "personal space starts without the other partition's guidance");
+    assert.deepEqual(await projectPrompts(host, workReference(own)), [], "personal space starts without the other partition's guidance");
     const personalGuidance = managementGoals(host.actionClient(personal, false), PERSONAL_SPACE_PROJECT_ID);
     await personalGuidance.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留个人草稿。", reason: "个人空间", confirmation_summary: "本人确认", idempotency_key: "personal-add" });
-    const [personalLayer] = await assistantProjectPrompts(host, own);
+    const [personalLayer] = await projectPrompts(host, workReference(own));
     assert.match(personalLayer!.body, /保留个人草稿/u);
     assert.doesNotMatch(personalLayer!.body, /保留源文件/u);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

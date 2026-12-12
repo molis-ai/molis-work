@@ -1,6 +1,6 @@
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -62,7 +62,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     app: { appId: "io.molis.character-material-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
     const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
@@ -92,7 +92,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter: Awaited<ReturnType<typeof make>> | undefined;
   try {
-    adapter = await make(); const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    adapter = await make(); const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character freeze" });
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
@@ -143,7 +143,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     }
     return completionResponse();
   }));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const instructionChars = 58_000;
   const adapter = await createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, instructionChars }, permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: host.reviews,

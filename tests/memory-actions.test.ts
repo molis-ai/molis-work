@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { AgentHost, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
@@ -63,7 +64,7 @@ test("the production learning Host queues original identities only, and respects
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID };
     }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+  const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
   const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, ready: async () => {}, executes: () => true, projectExists: async () => true });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(async () => { memory.close(); await adapter.close(); db.close(); await localHost.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
@@ -303,7 +304,7 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
     const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost),
       modelConfiguration: async () => { throw new Error("no model in memory regression"); }, resolveCredential: () => { throw new Error("no credentials in memory regression"); } });
-    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+    const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let holding = true, revoked = false;
     const barrier = async () => { if (holding) { entered.resolve(); await release.promise; } };
@@ -352,7 +353,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in cleanup regression"); },
       resolveCredential: () => { throw new Error("no credentials in cleanup regression"); } });
-    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+    const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let failedResponse = false, holding = true, revoked = false;
     const sdk = adapter.memory!, withCaller = sdk.withCaller.bind(sdk);
@@ -409,7 +410,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in duplicate regression"); },
       resolveCredential: () => { throw new Error("no credentials in duplicate regression"); } });
-    const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
+    const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
     const originalRegistry = localHost.actionRegistry.bind(localHost);
     t.mock.method(localHost, "actionRegistry", (...args: Parameters<typeof originalRegistry>) => {

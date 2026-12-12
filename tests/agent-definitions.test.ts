@@ -23,7 +23,8 @@ import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-con
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
+import { shippedQuestions } from "./fixtures/contextual-prompts.js";
+import { fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
@@ -118,20 +119,20 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
     assert.equal(view.effective, "default");
     assert.deepEqual(view.used_by, ["选区旁推荐"]);
   }
-  assert.equal(next.body, DEFAULT_JUDGMENT_WORDING.next);
-  assert.equal(surface.body, DEFAULT_JUDGMENT_WORDING.surface);
+  assert.equal(next.body, shippedQuestions.next);
+  assert.equal(surface.body, shippedQuestions.surface);
   assert.deepEqual([next.title, surface.title], ["选区推荐：下一步", "选区推荐：助手要不要出面"]);
 
   assert.equal(judgmentWordingRevision(home), "-.-", "the default is in force");
   assert.deepEqual(definitions.prompts.uses(NEXT_KEY), [], "reading the revision records no use");
-  assert.deepEqual(judgmentWording(home), DEFAULT_JUDGMENT_WORDING);
+  assert.deepEqual(judgmentWording(home), shippedQuestions);
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "reading the text sends no question");
   assert.deepEqual(definitions.prompts.uses(SURFACE_KEY), []);
 
   definitions.prompts.save(NEXT_KEY, "只看内容。\n\n选一个。", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.-");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "and still none for the revision");
-  assert.deepEqual(judgmentWording(home), { next: "只看内容。\n\n选一个。", surface: DEFAULT_JUDGMENT_WORDING.surface });
+  assert.deepEqual(judgmentWording(home), { next: "只看内容。\n\n选一个。", surface: shippedQuestions.surface });
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0);
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.1");
@@ -185,11 +186,16 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(first.status, 200);
   assert.equal(first.body.plan.basis, "judgment", JSON.stringify(first.body.receipt));
   const defaultNext = instructionsOf(asked[0]!, "next");
-  assert.ok(defaultNext.endsWith(DEFAULT_JUDGMENT_WORDING.next), "the registered wording is sent verbatim");
-  assert.equal(instructionsOf(asked[0]!, "surface"), DEFAULT_JUDGMENT_WORDING.surface);
+  assert.ok(defaultNext.endsWith(shippedQuestions.next), "the registered wording is sent verbatim");
+  assert.equal(instructionsOf(asked[0]!, "surface"), shippedQuestions.surface);
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "the question that was really asked records one use");
   assert.equal(definitions.prompts.uses(NEXT_KEY)[0]!.caller, "contextual.judgment");
   assert.equal(definitions.prompts.uses(SURFACE_KEY).length, 1);
+  const call = definitions.prompts.uses(NEXT_KEY)[0]!.call_id;
+  assert.ok(call);
+  for (const key of [SURFACE_KEY, "system:contextual/contextual.passage", "system:contextual/contextual.preview", "system:agent-host/untrusted-materials"]) {
+    assert.equal(definitions.prompts.uses(key)[0]?.call_id, call, key);
+  }
   await judge();
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "and a cached judgment records no use");
@@ -207,7 +213,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 2);
-  assert.equal(instructionsOf(asked[1]!, "next"), `用户在文档里选中了一段内容，想对它做一件事。\n\n${revisedNext}`, "the person's words whole, with the opening in their language");
+  assert.equal(instructionsOf(asked[1]!, "next"), defaultNext.replace(shippedQuestions.next, revisedNext), "only the editable clause changes");
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
   assert.equal(definitions.prompts.uses(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");
 
@@ -229,7 +235,9 @@ test("the person's edit is kept apart from the default: saved, the last save win
   assert.equal(second.user?.revision, 2);
 
   // The run's text is the person's version, marked so its record can say so; an unregistered prompt (a forged reply-language among them) is refused.
-  const effective = definitions.prompts.inForce(ASSISTANT_PLUGIN_ID, "assistant-base", agentPrompt("assistant-base", "default", { layer: "base" }));
+  assert.throws(() => definitions.prompts.inForce(ASSISTANT_PLUGIN_ID, "assistant-base", agentPrompt("assistant-base", "default", { layer: "base" })),
+    { code: "prompts.not_found" }, "a forged declaration cannot stand in for a registered key, even with a user override");
+  const effective = definitions.prompts.inForce(ASSISTANT_PLUGIN_ID, "assistant-base", ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base"));
   assert.deepEqual([effective.body, effective.use.user_revision], ["只用中文回答，简短。", 2]);
   definitions.prompts.recordUse(effective.use, `agent:${ASSISTANT_PLUGIN_ID}`);
   assert.throws(

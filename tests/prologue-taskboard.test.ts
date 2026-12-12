@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -78,7 +79,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
   });
   let adapter = await boardAdapter(root, endpoint);
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Progress" });
@@ -160,7 +161,7 @@ test("after compaction drops the board version, a report on the held step is ref
   const manifest = { ...codingAgentManifest, compaction: { prompt_id: codingAgentManifest.compaction!.prompt_id, above_tokens: 4_000 } };
   let adapter = await boardAdapter(root, endpoint);
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Compacted" });
@@ -250,7 +251,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const plan={source:{version_uuid:randomUUID()},title:'Original plan',steps:[{id:'step-1',title:'读取 sample.txt',acceptance:'内容为 ORIGINAL PLAN EVIDENCE'},{id:'step-2',title:'核对材料',acceptance:'记录结果，不修改文件'}]};
   const material={material_id:'plan',source_version_uuid:plan.source.version_uuid,title:plan.title,text:JSON.stringify(plan)};
   try{
-    const host=new AgentHost({ permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
+    const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
     const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
     const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};

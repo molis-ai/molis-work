@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./agent-prompts.js";
 import { codingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   const ownModel = options.modelEndpoint ? undefined : await loopbackModel(t, (url, init) => modelAnswer(url, init));
   const makeAdapter = () => createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: options.modelEndpoint ?? ownModel!, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  let adapter = await makeAdapter(), agentHost = new AgentHost({ reviews }); agentHost.register(adapter);
+  let adapter = await makeAdapter(), agentHost = new AgentHost({ prompts: declaredPrompts, reviews }); agentHost.register(adapter);
   const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits }), reference = { project_id: DEMO_PROJECT_ID, storage_key: file };
   const service = { ...local.actionRegistry(reference), ...local.actionClient(reference), ...local.syncActionClient(reference) };
@@ -77,7 +78,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   const call = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => runWithLocale("zh", () =>
     router.dispatch({ method, pathname: prefix + path, actor_id: "web-user", ...(body === undefined ? {} : { body }) }));
   const create = (id: string) => sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() });
-  const reopenSdk = async () => { await adapter.close(); adapter = await makeAdapter(); agentHost = new AgentHost({ reviews }); agentHost.register(adapter); };
+  const reopenSdk = async () => { await adapter.close(); adapter = await makeAdapter(); agentHost = new AgentHost({ prompts: declaredPrompts, reviews }); agentHost.register(adapter); };
   return { home, store, artifacts, sessions, service, reviews, platform, call, create, reopenSdk, answerModel: (answer: LoopbackModelAnswer) => { modelAnswer = answer; }, get adapter() { return adapter; } };
 }
 

@@ -1,9 +1,12 @@
+import { promptDispatch } from "./model-dispatch.js";
+import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
+import { DUTIES } from "./run-prompts.js";
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
+import { REPLY_LANGUAGE, promptKey } from "@molis-ai/molis-work-service-prompts";
 import { modelDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
@@ -58,7 +61,10 @@ export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput,
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
 export { takeImagesIn } from "./adapters/prologue-run-start.js";
-export { attachedImages, UNMARKED_IMAGES_NOTE } from "./run-images.js";
+export { COORDINATION_PROMPTS } from "./coordination-prompts.js";
+export { SURFACE_PROMPTS } from "./surface-prompts.js";
+export { RUN_PROMPTS, UNMARKED_IMAGES, CONTINUATION_RESUME } from "./run-prompts.js";
+export { attachedImages } from "./run-images.js";
 export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
 export type { AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export type { AgentHostWorktree } from "./run-start.js";
@@ -264,6 +270,10 @@ export interface AgentStartAuthority {
    * which is different from stating an empty one and is shown differently.
    */
   project_prompts?: readonly AgentPromptText[];
+  /** Fixed directives for this start alone. Placed in the dynamic tail, before the language and never inherited by a child. */
+  round_instructions?: readonly OwnedPrompt[];
+  /** Registered frames carried by this round's data, without another copy in system. */
+  material_prompts?: readonly OwnedPrompt[];
   /**
    * The language this round replies in, with the language's own name. Only the Host gives it, like `call_id`: no start request carries a
    * language, so a Plugin cannot set it. The Agent Host says it in its one fixed sentence (`replyLanguageLine`), and the language is
@@ -312,7 +322,7 @@ function wholeCharacterParts(text: string, size: number): string[] {
 export interface AgentPromptResolver {
   /** `declared` is the calling installation's own declaration. A prompt its owner never registered is refused, declared or not. */
   inForce(ownerId: string, promptId: string, declared?: PromptDefinition): { readonly body: string; readonly use: PromptUse };
-  recordUse(use: PromptUse, caller: string): void;
+  recordUse(use: PromptUse, caller: string, call_id?: string): void;
 }
 
 /**
@@ -337,7 +347,7 @@ export class AgentHost implements AgentHostApi {
   readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }>();
   readonly reviews: AgentReviewQueue;
 
-  /** The Home's prompt register, read when a run starts. The product's composition always has one; an Agent Host made without (a test's) runs the prompts its caller declares. */
+  /** The Home's prompt register, read when a run starts. A Host without a register cannot run any prompt. */
   readonly #prompts: AgentPromptResolver | undefined;
 
   constructor(options:
@@ -364,17 +374,19 @@ export class AgentHost implements AgentHostApi {
     // A child can continue after a restart, without starting its parent again. Keep the frozen version it actually sends.
     const register = this.#prompts;
     if (register) adapter.bindChildPromptDispatch?.((pluginId, role) => {
-      // The child shares the base and has its own role prompt. Project guidance and reply language aren't registered prompts.
-      const pending = new Map<string, PromptUse>();
-      for (const { owner_id, prompt_id, layer, hash, user_revision } of role.prompts) {
-        if (layer !== "base" && prompt_id !== role.role_id) continue;
-        const key = promptKey(owner_id ?? pluginId, prompt_id);
-        pending.set(key, { key, hash, user_revision: user_revision ?? null });
+      const dispatch = promptDispatch(register, pluginId);
+      dispatch.select(DUTIES[role.execution]);
+      dispatch.select(TASKBOARD_PROMPT);
+      for (const { owner_id, prompt_id, layer, hash, user_revision, position } of role.prompts) {
+        if (position === "round_tail") { dispatch.select(REPLY_LANGUAGE); continue; }
+        // The project text is a user document, never a registered prompt owned by the calling plugin.
+        if (layer === "project") {
+          if (owner_id) dispatch.add(register.inForce(owner_id, prompt_id).use);
+          continue;
+        }
+        dispatch.add({ key: promptKey(owner_id ?? pluginId, prompt_id), hash, user_revision: user_revision ?? null });
       }
-      return () => {
-        for (const use of pending.values()) register.recordUse(use, `agent:${pluginId}`);
-        pending.clear();
-      };
+      return dispatch;
     });
     this.#adapters.set(runtimeId, adapter);
   }
@@ -474,7 +486,7 @@ export class AgentHost implements AgentHostApi {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
-    const resolve = this.#prompts, promptCaller = `agent:${request.plugin_id}`;
+    const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, authority.call_id);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     const resolvedTextMaterials = request.text_materials?.flatMap(material => {
       if (!material.instruction_prompt_id) return [material];
@@ -494,7 +506,7 @@ export class AgentHost implements AgentHostApi {
     const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
       const layer = prompt.layer ? { layer: prompt.layer } : {};
       const origin = owner_id ? { owner_id } : {};
-      if (!resolve) return { ...origin, prompt_id: prompt.prompt_id, body: prompt.body, hash: promptHash(prompt.body), ...layer };
+      if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
       const { body, use } = resolve.inForce(owner_id ?? request.plugin_id, prompt.prompt_id, prompt);
       uses.set(use.key, use);
       return { ...origin, prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
@@ -547,14 +559,31 @@ export class AgentHost implements AgentHostApi {
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw new Error("请先选择包含导入 Skills 的 Character");
     const prompts = composeRolePrompts(role, promptAuthority);
     // Compaction and ending review have their own dispatch. A retry never spends a prompt twice.
-    for (const prompt of prompts) roundPrompts.add(promptKey(prompt.owner_id ?? request.plugin_id, prompt.prompt_id));
-    const recordUses = (sidePrompt?: string) => {
-      for (const id of sidePrompt ? [promptKey(request.plugin_id, sidePrompt)] : roundPrompts) {
-        const use = uses.get(id);
-        if (use) resolve?.recordUse(use, promptCaller);
-        uses.delete(id);
-      }
-    };
+    for (const prompt of prompts) {
+      if (prompt.position === "round_tail") dispatch.select(REPLY_LANGUAGE);
+      else if (prompt.layer === "project" && prompt.owner_id) {
+        if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
+        dispatch.add(resolve.inForce(prompt.owner_id, prompt.prompt_id).use);
+      } else roundPrompts.add(promptKey(prompt.owner_id ?? request.plugin_id, prompt.prompt_id));
+    }
+    for (const part of authority.material_prompts ?? []) dispatch.select(part);
+    const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
+    const directives = (authority.round_instructions ?? []).map(part => {
+      if (part.class !== "internal") throw promptErrors.invalid("A round directive must be internal");
+      const text = resolvePart(part, part.owner_id);
+      roundPrompts.add(promptKey(part.owner_id, part.prompt_id));
+      return { ...text, layer: "task" as const, position: "round_tail" as const };
+    });
+    prompts.splice(tailAt, 0, ...directives);
+    for (const key of roundPrompts) {
+      const use = uses.get(key);
+      if (use) dispatch.add(use);
+    }
+    for (const side of [compaction?.prompt, endingReview]) {
+      if (!side) continue;
+      const use = uses.get(promptKey(request.plugin_id, side.prompt_id));
+      if (use) dispatch.add(use, side.prompt_id);
+    }
     const images = await attachedImages(request, authority);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
@@ -590,7 +619,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, recordUses), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

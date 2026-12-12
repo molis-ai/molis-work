@@ -11,7 +11,7 @@ import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, see
 import { functionsConnectionStatus } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
-import { UNMARKED_IMAGES_NOTE, windowOutputCeiling, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
+import { UNMARKED_IMAGES, windowOutputCeiling, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { recordInstallConsent, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -265,12 +265,12 @@ test("configured image input goes to an unmarked or vision model and is refused 
   };
   // Unmarked: the picture goes, as it does to an Agent round, with the line telling the model not to guess (decision 51).
   await complete("Describe the original.", options); assert.equal(f.requests.length, 1);
-  assert.ok(JSON.stringify(f.requests[0]!.body).includes(UNMARKED_IMAGES_NOTE), "an unmarked model is told to say so rather than guess");
+  assert.ok(JSON.stringify(f.requests[0]!.body).includes(UNMARKED_IMAGES.body), "an unmarked model is told to say so rather than guess");
   setVision(false);
   await assert.rejects(complete("Describe the original.", options), /标为不能看图/); assert.equal(f.requests.length, 1, "nothing was sent to a model marked as not seeing");
   setVision(true);
   await complete("Describe the original.", options);
-  assert.ok(!JSON.stringify(f.requests.at(-1)!.body).includes(UNMARKED_IMAGES_NOTE), "a model marked as seeing images is not told");
+  assert.ok(!JSON.stringify(f.requests.at(-1)!.body).includes(UNMARKED_IMAGES.body), "a model marked as seeing images is not told");
   const parts = f.requests.at(-1)!.body.messages.at(-1).content;
   assert.equal(parts.find((part: any) => part.type === "image_url").image_url.url, `data:image/png;base64,${png.toString("base64")}`);
   // The pictures already went and the answer is paid for: marking the model as not seeing changes what is sent next time, not this answer.

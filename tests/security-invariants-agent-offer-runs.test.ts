@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // SECURITY-INVARIANTS: a plugin runs a round's suggestion only through `agent.offers.run`, and that runs exactly the action
 // the suggestion names, under the round's own grant as it reads now, with input the action itself accepts. Each case
 // asserts the refusal itself and that nothing ran (specs/ai-interaction-experience D25, D27).
@@ -20,7 +21,7 @@ const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:0
 
 /** `agent.offers.run` as the Host registers it, over a runtime holding one finished round with one suggestion. */
 function registered(options: { views?: ActionView[]; sessionOwner?: typeof owner; frozen?: ExactActionReference[] } = {}) {
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, (source: unknown, input: unknown, invocation: unknown) => Promise<unknown>>();
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, (source: unknown, input: unknown, invocation: unknown) => Promise<unknown>>();
   const counts = { checked: 0, invoked: [] as Array<{ reference: ExactActionReference; input: unknown }> };
   const run: Pick<AgentRunView, "offers"> & { frozen: Pick<AgentRunView["frozen"], "action_tools"> } = { offers: [offer], frozen: { action_tools: options.frozen ?? [refOf(WRITE), refOf(DELETE)] } };
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },

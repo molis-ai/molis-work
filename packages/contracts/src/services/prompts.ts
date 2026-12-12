@@ -39,6 +39,8 @@ export interface PromptView {
 
 /** What a model call used: the registered prompt, and whether it was the person's version. */
 export interface PromptUseRecord {
+  /** Shared by every clause actually sent in this logical call, including transport retries. */
+  call_id: string;
   key: string;
   hash: string;
   user_revision: number | null;

@@ -1,3 +1,6 @@
+import { PRIORITY, hostNote } from "../coordination-prompts.js";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
@@ -182,12 +185,12 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.
-    const text = `（宿主代用户发出）用户把会话「${mine.title}」标成了优先。它要改 ${paths.join("、")}：请让出这些文件——先别再改它们，手头和它们有关的修改先停下，说明你停在哪里；等它做完或用户另行安排再继续。和这些文件无关的部分照常做。（标记人：${actorId}）`;
+    const text = hostNote(PRIORITY, { source: "session-priority", title: mine.title, paths, actor_id: actorId });
     const notified: string[] = [];
     for (const target of targets) {
       const run = state.liveSessions.get(target), active = run ? state.activeRuns.get(run) : undefined;
       if (!active?.live()) continue;
-      await active.steer(text).then(() => notified.push(target), () => undefined);
+      await active.steer(text, PRIORITY).then(() => notified.push(target), () => undefined);
     }
     return { notified, paths };
   };
@@ -546,7 +549,9 @@ async function continueSubagentAttempt(
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const onModelDispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
+  const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
+  if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
+  const onModelDispatch = dispatch?.sent;
   const continued = await deps.dispatchGuards.run({ ...control, onModelDispatch }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
@@ -581,7 +586,11 @@ async function continueSubagentAttempt(
     stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
     ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,
-    steer: async text => { await continued.control.steer({ text, source: "app" }); },
+    steer: async (text, prompt) => {
+      dispatch?.select(prompt);
+      dispatch?.select(MATERIALS_NOTICE);
+      await continued.control.steer({ text, source: "app" });
+    },
   });
   state.liveSessions.set(child.session.id, newRunId);
   state.runSessions.set(newRunId, child.session.id); state.runRefs.set(newRunId, continued.run.ref);

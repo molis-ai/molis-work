@@ -2,7 +2,8 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { composePrompt } from "@molis-ai/molis-work-service-prompts";
+import { ROLE_POINTER } from "../run-prompts.js";
+import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { windowOutputCeiling } from "./prologue-frozen.js";
 
@@ -30,7 +31,7 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
   let tokens = candidates.reduce((total, part) => total + part.tokens, counter.count(parts.filter(p => !p.on_demand_id).map(p => p.body).join("\n\n")).tokens + 2 * parts.length);
   for (const part of candidates.sort((a, b) => b.tokens - a.tokens)) {
     const id = originals.has(part.id) ? `${part.id} [${part.index + 1}]` : part.id;
-    const pointer = `Read this role instruction using ${READ_ROLE_PROMPT} with prompt ${JSON.stringify(id)}, starting at offset 0 and following next_offset.`;
+    const pointer = fillPrompt(ROLE_POINTER.body, { reader: READ_ROLE_PROMPT, id: JSON.stringify(id) });
     if (part.body.length <= pointer.length) continue;
     originals.set(id, part.body);
     bodies[part.index] = pointer;

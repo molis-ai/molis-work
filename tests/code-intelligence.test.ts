@@ -1,3 +1,4 @@
+import { offeredChild, declaredPrompts } from "./fixtures/agent-prompts.js";
 // Code intelligence on the Host side (specs/coding-plugin/next-requirements.md A4/A4-1，用户 2026-11-12 定宿主侧):
 // the executor behind the official coding pack's `coding.find-symbol`，按文件类型按需起语言服务器、会话结束关闭。
 
@@ -298,7 +299,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     }
     if (parentStep === 2) {
       parentSymbolResult = JSON.stringify(body.messages);
-      const readerRef = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=:\s*代码调查)/)?.[0];
+      const readerRef = offeredChild(body.system, tools => !tools.includes("run-command"));
       assert.ok(readerRef, "coding-reader character ref is published in system prompt");
       return callTool("dispatch-subagent", {
         instruction: "CHILD_READ_CHECK: inspect src/a.ts.",
@@ -321,7 +322,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     resolveCredential: () => "test-only",
   });
   try {
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const owner = { project_id: "proj-sym", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1", actor_id: "user" };
     const directory = { canonical_path: home.root, realpath_verified: true };

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -171,7 +172,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
     resolveCredential: () => "test-only",
   });
   try {
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const owner = { project_id: "proj-card", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-card", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
@@ -322,7 +323,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
   });
   try {
     await adapter.writeCheckers.save(owner.project_id, "app", 0, [kept(nodeChecker)]);
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: mainDir, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Parallel writers after-write" });

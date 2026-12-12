@@ -1,4 +1,5 @@
-import { ROUND_TEXT_READER, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { CONTINUATION_RESUME, ROUND_TEXT_READER, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -370,9 +371,12 @@ export class AssistantDispatch {
         dispatchHanded = true;
         const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
         // D-13 / AST-29: toggling Personal Space cross-space permissions governs subsequent reads only (C-09) and never wipes conversation history.
-        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task: text, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
+        const task = intent?.resume_wait ? fencedMaterials({ source: "wait", reason: text }, "WAIT_" + randomUUID()) : text;
+        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
-          { ...authority, ...(delegation ? { delegation } : {}), handing: () => intent?.handed?.() });
+          { ...authority, ...(delegation ? { delegation } : {}),
+            ...(intent?.resume_wait ? { round_instructions: [CONTINUATION_RESUME], material_prompts: [MATERIALS_NOTICE] } : {}),
+            handing: () => intent?.handed?.() });
         handoff.accepted(); return started;
       });
     } catch (error) {

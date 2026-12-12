@@ -1,6 +1,10 @@
-import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { PROJECT_GUIDANCE } from "@molis-ai/molis-work-module-projects";
+import { DRAFT_RESULT, DRAFT_READ } from "../draft-instructions.js";
+import { CONTEXTUAL_RULES } from "@molis-ai/molis-work-kernel/contextual";
+import { REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
+import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TEAM_AI_REPLY, ASSISTANT_WORK_TITLE, AUTOMATION_FIT, COMPUTER_ACTION_RISK, CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
-import { TASKBOARD_PROMPT, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
+import { TASKBOARD_PROMPT, COORDINATION_PROMPTS, SURFACE_PROMPTS, RUN_PROMPTS, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 
 /**
  * Every prompt of the Host's own modules: what their direct model calls are told, and the fixed text the Agent Host gives a round itself
@@ -8,12 +12,13 @@ import { TASKBOARD_PROMPT, WORK_POLICIES } from "@molis-ai/molis-work-service-ag
  */
 export const PLATFORM_PROMPTS: readonly OwnedPrompt[] = [
   ONBOARDING_NOTES, ONBOARDING_PROPOSAL, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY,
-  CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, SKILL_REVISE, SESSIONS_SUGGEST, AUTOMATION_FIT, COMPUTER_ACTION_RISK, ASSISTANT_WORK_TITLE, TEAM_AI_REPLY,
-  TASKBOARD_PROMPT, ...WORK_POLICIES,
+  ...CONTEXTUAL_RULES, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, SKILL_REVISE, SESSIONS_SUGGEST, AUTOMATION_FIT, COMPUTER_ACTION_RISK, ASSISTANT_WORK_TITLE, TEAM_AI_REPLY,
+  PROJECT_GUIDANCE, DRAFT_RESULT, DRAFT_READ, TASKBOARD_PROMPT, ...COORDINATION_PROMPTS, ...SURFACE_PROMPTS, ...RUN_PROMPTS, ...WORK_POLICIES, REPLY_LANGUAGE, MATERIALS_NOTICE,
 ];
 
 /** The platform's own owners of instructions and Agents, by owner id: the Host's modules. */
 export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: string; title: string }>> = {
+  "system:projects": { module: "projects", title: "项目长期说明" },
   "system:team-ai": { module: "team-ai", title: "团队 AI" },
   "system:onboarding": { module: "onboarding", title: "项目上手" },
   "system:memory": { module: "memory", title: "记忆" }, "system:contextual": { module: "contextual", title: "选区推荐" },

@@ -1,3 +1,7 @@
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF } from "../coordination-prompts.js";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { ROLE_POINTER, TASK_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -47,7 +51,8 @@ import { runModelParams } from "./prologue-run-params.js";
 import { placeOf, type PlanPlace, type createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
 import { type InstructionPart, READ_ROLE_PROMPT, rolePromptDelivery, rolePromptReader } from "./prologue-role-materials.js";
 import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
-import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
+import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE } from "../surface-prompts.js";
+import { emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
 import type { createPrologueWaits } from "./prologue-waits.js";
 import { prologuePhaseOf, type PrologueEvent, type PrologueUsageReceipt } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
@@ -169,19 +174,35 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
   // The plan as it stands travels with this round's task, where it reads as newer than the conversation before it.
   const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
   const blocks = (input.text_materials ?? []).map(item => ({ text: agentTextMaterialContent(item, deps.options.budgets?.untrustedChars), label: "agent-material" }));
-  if (digest) blocks.push({ text: digest, label: "agent-board-digest" });
+  if (digest) {
+    input.selectPrompt?.(PLAN_SNAPSHOT);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    if (!stepBoard) input.selectPrompt?.(PLAN_OPEN);
+    blocks.push({ text: digest, label: "agent-board-digest" });
+  }
   // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
   // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
   if (onBoard && !index.parent_run) {
     const ids = await conversationBoards.ids(session.ref.id);
-    blocks.push({ text: `本对话的任务板：${ids.conversation}。所在项目的任务板：${ids.project}（只读；每段还有事没办完的对话在上面有一格，格的编号就是那段对话的任务板）。`, label: "agent-boards" });
+    input.selectPrompt?.(BOARD_IDS);
+    blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation: ids.conversation, project: ids.project }), label: "agent-boards" });
   }
   const project = index.owner.project_id;
   const projectDirectory = !none && !index.parent_run ? input.root_path : undefined;
   if (projectDirectory) {
     // Messages other sessions left for this one while it was not running.
     const inbox = await messages.inbox(session.ref.id, project).catch(() => "");
-    if (inbox) blocks.push({ text: inbox, label: "agent-session-inbox" });
+    if (inbox) {
+      input.selectPrompt?.(SESSION_HANDOFF);
+      input.selectPrompt?.(MATERIALS_NOTICE);
+      blocks.push({ text: inbox, label: "agent-session-inbox" });
+    }
+  }
+  const rewinds = !none && input.workspace !== "business" ? await deps.checkpoints?.context(input.session_id) : undefined;
+  if (rewinds) {
+    input.selectPrompt?.(CHECKPOINT);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    blocks.push({ text: rewinds, label: "agent-rewinds" });
   }
   const textResources: Array<{ ref: ExactRef<"resource">; as: "original" }> = [];
   try {
@@ -196,7 +217,7 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
     if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
     throw error;
   }
-  return { textResources, stepBoard, projectDirectory };
+  return { textResources, stepBoard, projectDirectory, rewinds: Boolean(rewinds) };
 }
 
 /**
@@ -221,7 +242,7 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
       if (error instanceof AggregateError) throw error;
-      return emptySurfaceAttachment(`界面控制这一轮不可用：${error instanceof Error ? error.message : String(error)}`);
+      return emptySurfaceAttachment(SURFACE_UNAVAILABLE);
     });
 }
 
@@ -232,7 +253,7 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
  * into the instructions, so the cached prefix stays byte for byte the same.
  */
 async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
-  readonly mode: Mode; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
+  readonly rewinds: boolean; readonly mode: Mode; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
   readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
   readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
   readonly toolOverrides?: ReadonlyMap<string, string>;
@@ -240,15 +261,18 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
 }, deferPrompts = false) {
   const { runtime, stepBoards, mcpLibrary } = deps;
   const { mode: { none, business }, surface, stepBoard, onBoard, childRoles } = parts;
-  const additional: InstructionPart[] = [
-    ...(onBoard ? [TASKBOARD_PROMPT] : []), ...parts.methods,
-    ...(surface.surfaces.includes("browser") ? [{ body: SURFACE_GUIDANCE }] : []), ...(surface.surfaces.includes("desktop") ? [{ body: DESKTOP_GUIDANCE }] : []),
-  ];
+  if (onBoard) input.selectPrompt?.(TASKBOARD_PROMPT);
+  const surfaces = surface.surfaces.map(kind => kind === "browser" ? SURFACE_GUIDANCE : DESKTOP_GUIDANCE);
+  for (const part of [...surfaces, ...surface.notices]) input.selectPrompt?.(part);
+  const additional: InstructionPart[] = [...(onBoard ? [TASKBOARD_PROMPT] : []), ...parts.methods, ...surfaces];
   // Each child reference is new for this run. It cannot be part of the stable instructions.
-  const tail = [parts.childInstructions, ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
-    (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? ""), ...(input.round_tail ?? [])].filter(Boolean);
+  if (stepBoard) input.selectPrompt?.(CONFIRMED_PLAN);
+  const tail = [parts.childInstructions, ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...surface.notices.map(notice => notice.body),
+    (parts.rewinds ? CHECKPOINT.body : ""), ...(input.round_tail ?? [])].filter(Boolean);
   const delivery = rolePromptDelivery([...input.character.instructions, ...additional],
     input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)), ...tail], deferPrompts, deps.options.budgets);
+  if (delivery.materials.length) input.selectPrompt?.(ROLE_POINTER);
+  if (input.task_material_id) input.selectPrompt?.(TASK_POINTER);
   const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
   const resolvedMcpTools = !none && !business
     ? await mcpLibrary.validate(index.owner, input.mcp_tools ?? [])
@@ -331,16 +355,16 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     verifySubagentStart(runtime, children.roles, children.roots)(observed);
     const registered = runtime.subagents.list().find(child => child.run.id === observed.run.ref.id && child.session.id === observed.childSession.ref.id)!;
     const role = children.roles.get(exactCharacterKey(registered.character!))!;
-    let sent = state.childPromptDispatch?.(index.owner.plugin_id, role);
+    const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
+    if (children.materials.has(registered.character!.id)) dispatch?.select(ROLE_POINTER);
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
     unsubSubagent = observed.run.subscribe(event => {
       // The first attempt inherits its parent's network fence. Only this child's own model events prove which run sent.
-      if (sent && (event.type === "model-reported" || event.type === "text-delta" || event.type === "reasoning-delta" || event.type === "tool-call"
+      if (dispatch && (event.type === "model-reported" || event.type === "text-delta" || event.type === "reasoning-delta" || event.type === "tool-call"
         || event.type === "usage-recorded" || (event.type === "retry-waiting" && event.reason !== "not-sent"))) {
-        sent();
-        sent = undefined;
+        dispatch.sent();
       }
       for (const changed of state.subagentListeners) changed(observed.parentRun.id);
       if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
@@ -359,7 +383,11 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
         if (input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("原轮次授权已撤回");
         requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
       },
-      steer: async text => { await observed.control.steer({ text, source: "app" }); } });
+      steer: async (text, prompt) => {
+        dispatch?.select(prompt);
+        dispatch?.select(MATERIALS_NOTICE);
+        await observed.control.steer({ text, source: "app" });
+      } });
     let endedDone = false;
     let unsubEnded: (() => void) | undefined;
     unsubEnded = observed.run.subscribe(event => {
@@ -514,6 +542,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     } } : {}),
     ...(input.compaction ? {
       compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt,
+        selectPrompt: clause => input.selectPrompt?.(clause, input.provenance.frozen.compaction!.prompt_id),
         maxOutputTokens: windowOutputCeiling(input.provenance.frozen.model_context?.window_tokens),
         connection: {
           protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef, ...cache } }),
@@ -529,7 +558,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       // The round's own words ride at the tail of the dynamic system part, after the cached instructions (decision 92 ⑤).
       messages: [...parts.tail.map(text => ({ role: "system" as const, zone: "dynamic" as const, text })),
-        { role: "user", text: input.task_material_id ? `请用 ${ROUND_TEXT_READER} 读取 ${input.task_material_id} 中的本轮请求，再按原文处理。` : input.task }],
+        { role: "user", text: input.task_material_id ? fillPrompt(TASK_POINTER.body, { reader: ROUND_TEXT_READER, id: input.task_material_id }) : input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
       ...(input.image_materials?.length ? { attachments: input.image_materials.map(image => ({ ref: { kind: "resource" as const, id: image.resource.id, revision: image.resource.revision }, as: "original" as const })) } : {}),
       // `off` sends no field, so a Run with caching turned off is byte for byte the request it would have been before caching existed.
@@ -596,7 +625,11 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
       if (at.stopping()) throw agentErrors.review_not_permitted("原轮次正在停止");
       requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
     },
-    steer: async text => { await started.control.steer({ text, source: "app" }); } });
+    steer: async (text, prompt) => {
+      input.selectPrompt?.(prompt);
+      input.selectPrompt?.(MATERIALS_NOTICE);
+      await started.control.steer({ text, source: "app" });
+    } });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
   // A main round is live in its conversation until it ends, and what it covers is its conversation's scope; a subtask's is its parent's.
   if (at.projectDirectory) {
@@ -977,7 +1010,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         "你没有等，直接开始了这一轮").catch(() => undefined);
     }
     const binding = await roundBinding(deps, index, session, onBoard);
-    const roleParts = { mode, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
+    const roleParts = { rewinds: materials.rewinds, mode, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     const prepareRole = async (defer: boolean) => {
       const { character, runTools, pinnedMemory, delivery, tail } = await roundCharacter(deps, input, index, roleParts, defer);
       for (const material of delivery.materials) {

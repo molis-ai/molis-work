@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./agent-prompts.js";
 // A per-action Agent round (frozen action_tools) whose role may suggest, against the real Prologue SDK with a scripted
 // model: the round's two actions are plain views served by a counting client, so a test sees exactly what ran.
 import { mkdtemp, rm } from "node:fs/promises";
@@ -53,7 +54,7 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
     requests.push(body);
     return turns.shift()?.(body) ?? reply();
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const make = () => createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, ...budgets }, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);

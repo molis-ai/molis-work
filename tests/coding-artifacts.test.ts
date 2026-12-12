@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseCodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -116,7 +117,7 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
 
   const seen: string[][] = [];
   const capabilities = emptyCapabilityMatrix();
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register({
     descriptor: { runtime_id: "probe", display_name: "probe", provider_version: "1", capabilities },
     async health() { return { ok: true, status: "ready", message: "ok" }; },

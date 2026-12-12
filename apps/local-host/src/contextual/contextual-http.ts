@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { draftReferenceActions } from "./draft-references.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -6,7 +8,7 @@ import { ActionError, type ActionReference, type ActionView, type FragmentAction
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ContextualJudgeRequest, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
-import { contextualCandidates, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
+import { contextualCandidates, judgmentFraming, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
 import { modelDispatch, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
@@ -160,9 +162,13 @@ const WORDING_CALLER = "contextual.judgment";
 export const judgmentWordingRevision = (home: string): string =>
   `${promptRevision(home, CONTEXTUAL_NEXT) ?? "-"}.${promptRevision(home, CONTEXTUAL_SURFACE) ?? "-"}`;
 
-function prepareQuestions(home: string) {
-  const next = platformPrompt(home, CONTEXTUAL_NEXT, "", WORDING_CALLER), surface = platformPrompt(home, CONTEXTUAL_SURFACE, "", WORDING_CALLER);
-  return { words: { next: next.system, surface: surface.system }, recordUse: () => { next.recordUse(); surface.recordUse(); } };
+function prepareQuestions(home: string, focus?: SurfaceFocus) {
+  const read = (prompt: typeof CONTEXTUAL_NEXT) => platformPrompt(home, prompt, "", WORDING_CALLER);
+  const next = read(CONTEXTUAL_NEXT), surface = read(CONTEXTUAL_SURFACE);
+  const { opening, hint, forms } = judgmentFraming(focus);
+  const parts = [next, surface, read(opening), ...(hint ? [read(hint)] : []), ...Object.values(forms).map(read), read(MATERIALS_NOTICE)];
+  const callId = randomUUID();
+  return { words: { next: next.system, surface: surface.system }, recordUse: () => { for (const part of parts) part.recordUse(callId); } };
 }
 
 export const judgmentWording = (home: string): JudgmentWording => prepareQuestions(home).words;
@@ -175,7 +181,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
   service = createContextualJudgmentService<Caller>({
     directory,
     ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
-      wording: { revision: () => judgmentWordingRevision(home), text: () => prepareQuestions(home) },
+      wording: { revision: () => judgmentWordingRevision(home), text: focus => prepareQuestions(home, focus) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: (focus, caller, signal) => recallForJudgment(focus, caller, signal),
     screen: screenModelMaterial,

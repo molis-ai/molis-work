@@ -47,8 +47,14 @@ function newestHeld(installation: Installation): HeldVersion | undefined {
 
 function showDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {
   const registry = homeAgentDefinitions(home.directory);
-  if (registration) registry.register(registration, installId);
-  else registry.unregister(owner, installId);
+  if (!registration) { registry.unregister(owner, installId); return; }
+  const concurrent: PromptDefinition[] = [];
+  for (const content of holders.get(installationKey(home, installId))?.versions.values() ?? []) {
+    if (content.registration && content.registration !== registration && [...content.holds].some(hold => hold.pendingGeneration === undefined)) {
+      concurrent.push(...content.registration.prompts);
+    }
+  }
+  registry.register(registration, installId, concurrent);
 }
 
 function rememberDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {
@@ -114,9 +120,11 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   const revision = contentOf(definition);
   const row = installation.versions.get(revision) ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
   if (hold.pendingGeneration === undefined && newerThan(row, previous)) activateHeld(home, installId, installation, row);
+  const firstActive = hold.pendingGeneration === undefined && ![...row.holds].some(h => h.pendingGeneration === undefined);
   row.holds.add(hold);
   installation.versions.set(revision, row);
   holders.set(key, installation);
+  if (firstActive && previous && previous !== row && !newerThan(row, previous)) showDeclaration(home, owner, installId, previous.registration);
 
   return () => {
     const before = newestHeld(installation);
@@ -124,7 +132,13 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
     if (!row.holds.size) installation.versions.delete(revision);
     if (!installation.versions.size) holders.delete(key);
     const remaining = newestHeld(installation);
-    if (before !== row || remaining === before) return;
+    if (remaining === before) {
+      // An older content's last running instance has left. Its default can no longer stand in for the survivor.
+      if (remaining && row !== remaining && hold.pendingGeneration === undefined && ![...row.holds].some(h => h.pendingGeneration === undefined)) {
+        showDeclaration(home, owner, installId, remaining.registration);
+      }
+      return;
+    }
     // The departing instance has stopped even when the durable write fails. Uninstall retries the surviving declaration.
     if (remaining) showDeclaration(home, owner, installId, remaining.registration);
     else if (row.registration) showDeclaration(home, owner, installId, notRunning(row.registration));
@@ -173,6 +187,8 @@ export function updatePluginAgentDefinitions(home: PluginPlatformHome, definitio
       const pending = [...row.holds].filter(hold => hold.pendingGeneration === generation);
       if (pending.length && newerThan(row, newestHeld(installation))) activateHeld(home, installId, installation, row);
       for (const hold of pending) delete hold.pendingGeneration;
+      const active = newestHeld(installation);
+      if (pending.length && active && active !== row) showDeclaration(home, owner, installId, active.registration);
     }
     // A retried disable may name the version whose last hold already left before its fallback could be saved.
     const remaining = newestHeld(installation);

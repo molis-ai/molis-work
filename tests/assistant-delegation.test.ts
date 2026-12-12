@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -49,7 +50,7 @@ const { materialChars: ONE_TEXT } = DEFAULT_ASSISTANT_BUDGETS;
 const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
 
 test("P1FX3-02 stopping the parent as the child settles still withdraws that child round's pending reviews", async t => {
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ permissions: testPermissionService() });
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
     authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
   t.after(() => { service.continuations.close(); db.close(); });
@@ -92,7 +93,7 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
 
 test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-delegation-stop-"));
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ permissions: testPermissionService() });
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), storageRoot: root, boardPermission: sameProjectBoards,
     app: { appId: "molis.delegation.stop", appVersion: "1.0.0" },
     modelConfiguration: async () => assert.fail("a child reached model selection"), resolveCredential: () => assert.fail("unexpected credential request") });
@@ -141,7 +142,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     parentTools.push(names);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -229,7 +230,7 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
     if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -260,7 +261,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     requests.push({ system: JSON.stringify(body.system ?? ""), messages: JSON.stringify(body.messages) });
     return reply(undefined, "这一部分做完了。");
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegated-role-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -313,7 +314,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
     }
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-stop-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -358,7 +359,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     parentBodies.push(text);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-takeback-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -415,7 +416,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
     partBeforeStart: undefined as (() => Promise<void>) | undefined };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const openHost = async () => {
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-fixture-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue, questionTypes: QUESTION_CARD_TYPES,
       modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
     host.register(adapter); return { host, adapter };

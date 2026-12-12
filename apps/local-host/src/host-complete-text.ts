@@ -1,3 +1,5 @@
+import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -6,7 +8,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
@@ -25,6 +27,7 @@ interface HostTextRequestBase {
   assertDispatchCurrent?: PrologueTextInput["assertDispatchCurrent"];
   readText?: PrologueTextInput["readText"];
   system?: string;
+  withInternal?: import("@molis-ai/molis-work-service-prompts").PreparedPrompt["withInternal"];
   /** Trusted Host sources; refused only for a configured model marked as not seeing images (decision 51 ③). */
   images?: readonly PrologueInputImage[];
   text_materials?: readonly AgentOnDemandTextMaterial[];
@@ -137,7 +140,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           const before = current();
           if (!before) throw unavailable();
           assertVisionInput(request, before.model.vision);
-          const sent = withUnmarkedImagesNote(request, before.model.vision);
+          const sent = withUnmarkedImagesNote(home, request, before.model.vision);
           const config = { ...before.provider, model_id: before.model.model_id,
             ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
           // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
@@ -267,9 +270,11 @@ function assertVisionInput(request: HostTextRequestOptions | undefined, vision: 
 }
 
 /** An unmarked model sent pictures is told, as an Agent round's is, to say so if it cannot see them rather than guess. */
-function withUnmarkedImagesNote(request: HostTextRequestOptions | undefined, vision: boolean | undefined): HostTextRequestOptions | undefined {
+function withUnmarkedImagesNote(home: string, request: HostTextRequestOptions | undefined, vision: boolean | undefined): HostTextRequestOptions | undefined {
   if (!request?.images?.length || vision !== undefined) return request;
-  return { ...request, system: request.system ? `${request.system}\n\n${UNMARKED_IMAGES_NOTE}` : UNMARKED_IMAGES_NOTE };
+  if (request.withInternal) return { ...request, system: request.withInternal(UNMARKED_IMAGES) };
+  const note = platformPrompt(home, UNMARKED_IMAGES, "");
+  return { ...promptRequest(note, request), system: composePrompt(request.system ?? "", note.system) };
 }
 
 function validatePrompt(prompt: string): void {

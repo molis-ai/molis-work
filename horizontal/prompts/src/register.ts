@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
-import { composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
+import { REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
 /** The Home SQLite handle, as the storage package opens it. */
 export type PromptDatabase = ReturnType<typeof openHomeBlockDatabase>;
@@ -54,6 +54,10 @@ export interface PromptRequest {
   readonly caller: string;
   /** The reply language's own name (`languages.json`), used when the prompt follows the person's language. */
   readonly language: string;
+  /** Internal clauses selected by Host code, never by a plugin's input. */
+  readonly internal?: readonly OwnedPrompt[];
+  /** Fixed clauses already present in a material, schema or tool. Do not copy them into the system message. */
+  readonly accompanying?: readonly OwnedPrompt[];
   /** More of the same owner's instruction prompts, sent first, in order. */
   readonly before?: readonly string[];
   /** Values the program computes for the bodies' `{{name}}` places. */
@@ -67,7 +71,9 @@ export interface PromptRequest {
 
 /** A resolved call, and the record of it: written once, when the caller says the call was dispatched. */
 export interface PreparedPrompt extends ResolvedPrompt {
-  recordUse(): void;
+  /** Add a fixed runtime clause before the language tail, on the same dispatch. */
+  withInternal(prompt: OwnedPrompt): string;
+  recordUse(call_id?: string): void;
 }
 
 /**
@@ -77,7 +83,8 @@ export interface PreparedPrompt extends ResolvedPrompt {
  */
 export class PromptRegister {
   private readonly owners = new Map<string, PromptOwnerRegistration>();
-  private readonly scopes = new Map<string, Map<string, PromptOwnerRegistration>>();
+  // One visible declaration per installation. Older contents can still be running for another project.
+  private readonly scopes = new Map<string, Map<string, { current: PromptOwnerRegistration; concurrent: readonly PromptDefinition[] }>>();
   private readonly hashes = new WeakMap<object, string>();
   private readonly words: PromptWords;
   private readonly edits: PromptEdits;
@@ -94,7 +101,7 @@ export class PromptRegister {
   }
 
   /** Renew one owner's declaration. An installation registers in its own scope, so another one cannot withdraw it. */
-  register(registration: PromptOwnerRegistration, scope = ""): void {
+  register(registration: PromptOwnerRegistration, scope = "", concurrent: readonly PromptDefinition[] = []): void {
     const problems: string[] = [], ids = new Set<string>();
     const origin = registration.source.kind === "plugin" ? "plugin" : "platform";
     for (const prompt of registration.prompts) {
@@ -104,8 +111,8 @@ export class PromptRegister {
       ids.add(prompt.prompt_id);
     }
     if (problems.length) throw promptErrors.invalid(`${registration.owner_id}: ${problems.join("; ")}`, { owner_id: registration.owner_id });
-    const scopes = this.scopes.get(registration.owner_id) ?? new Map<string, PromptOwnerRegistration>();
-    scopes.set(scope, registration);
+    const scopes = this.scopes.get(registration.owner_id) ?? new Map();
+    scopes.set(scope, { current: registration, concurrent });
     this.scopes.set(registration.owner_id, scopes);
     this.refresh(registration.owner_id);
   }
@@ -118,11 +125,18 @@ export class PromptRegister {
   /** Settings share one editable key across installations: the running ones' declarations come first, then whatever only a stopped one has. */
   private refresh(ownerId: string): void {
     this.generation = randomUUID();
-    const declared = [...(this.scopes.get(ownerId)?.values() ?? [])];
+    const scopes = [...(this.scopes.get(ownerId)?.values() ?? [])];
+    const declared = scopes.map(scope => scope.current);
     if (!declared.length) { this.scopes.delete(ownerId); this.owners.delete(ownerId); return; }
     const running = declared.filter(owner => owner.source.kind !== "plugin" || owner.source.state !== "disabled");
     const preferred = running.length ? running : declared, prompts = new Map<string, PromptDefinition>();
-    for (const owner of [...declared, ...preferred]) for (const prompt of owner.prompts) prompts.set(prompt.prompt_id, prompt);
+    for (const owner of [...declared, ...preferred]) for (const prompt of owner.prompts) {
+      // A second installation must not expose an internal key in settings or sync.
+      if (prompts.get(prompt.prompt_id)?.class !== "internal" || prompt.class === "internal") prompts.set(prompt.prompt_id, prompt);
+    }
+    for (const { concurrent } of scopes) for (const prompt of concurrent) {
+      if (prompt.class === "internal" && prompts.has(prompt.prompt_id)) prompts.set(prompt.prompt_id, prompt);
+    }
     this.owners.set(ownerId, { ...preferred.at(-1)!, prompts: [...prompts.values()] });
   }
 
@@ -190,7 +204,9 @@ export class PromptRegister {
    */
   inForce(ownerId: string, promptId: string, declared?: PromptDefinition): PromptInForce {
     const key = promptKey(ownerId, promptId), registered = this.find(ownerId, promptId), prompt = declared ?? registered;
-    if (!registered || !prompt) throw promptErrors.not_found("没有登记这段 Prompt", { key });
+    if (!registered || !prompt || (declared && !this.isRegisteredDefault(ownerId, promptId, declared))) {
+      throw promptErrors.not_found("没有登记这段 Prompt", { key });
+    }
     // Internal by either account: an installation cannot open to edits what another one of the same owner keeps closed, nor the reverse.
     const closed = prompt.class === "internal" || registered.class === "internal";
     const edited = closed ? null : this.edit(key);
@@ -209,29 +225,48 @@ export class PromptRegister {
       if (prompt.kind !== "instruction") throw promptErrors.invalid("这段 Prompt 不是模型调用的指令", { key: promptKey(request.owner_id, promptId) });
       return { prompt, text: this.inForce(request.owner_id, promptId, declared) };
     };
-    const before = (request.before ?? []).map(read), own = read(request.prompt_id);
-    const parts = [...before, own];
-    const bodies = parts.map(part => request.params ? fillPrompt(part.text.body, request.params) : part.text.body);
-    const system = composePrompt("", ...bodies, ...(own.prompt.reply_language === "follow" ? [replyLanguageLine(request.language)] : []));
-    let recorded = false;
-    return { system, user: request.data, use: own.text.use, recordUse: () => {
-      // The hook that calls this may be asked more than once (a retried dispatch): one call, one use.
-      if (recorded) return;
-      recorded = true;
-      for (const part of parts) this.recordUse(part.text.use, request.caller);
+    const own = read(request.prompt_id);
+    const parts = [...(request.internal ?? []).map(prompt => {
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
+      return { prompt, text: this.inForce(prompt.owner_id, prompt.prompt_id, prompt) };
+    }), ...(request.before ?? []).map(read), own];
+    const uses = new Map(parts.map(({ text }) => [text.use.key, text.use]));
+    if (uses.size !== parts.length) throw promptErrors.invalid("A prompt cannot appear twice in one call");
+    for (const prompt of request.accompanying ?? []) {
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may accompany data");
+      const { use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
+      uses.set(use.key, use);
+    }
+    const bodies = parts.map(({ text }) => request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body);
+    const tail: string[] = [];
+    if (own.prompt.reply_language === "follow") {
+      const { use } = this.inForce(REPLY_LANGUAGE.owner_id, REPLY_LANGUAGE.prompt_id, REPLY_LANGUAGE);
+      uses.set(use.key, use);
+      tail.push(replyLanguageLine(request.language));
+    }
+    const system = composePrompt("", ...bodies, ...tail);
+    const withInternal = (prompt: OwnedPrompt) => {
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
+      const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
+      uses.set(use.key, use);
+      return composePrompt("", ...bodies, body, ...tail);
+    };
+    return { system, withInternal, user: request.data, use: own.text.use, recordUse: (call_id = randomUUID()) => {
+      for (const use of uses.values()) this.recordUse(use, request.caller, call_id);
+      uses.clear();
     } };
   }
 
-  recordUse(use: PromptUse, caller: string): void {
+  recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {
     try {
-      this.db.prepare("INSERT INTO prompt_calls(key,at,hash,user_revision,caller) VALUES (?,?,?,?,?)").run(use.key, this.now().toISOString(), use.hash, use.user_revision, caller);
+      this.db.prepare("INSERT INTO prompt_calls(key,at,hash,user_revision,caller,call_id) VALUES (?,?,?,?,?,?)").run(use.key, this.now().toISOString(), use.hash, use.user_revision, caller, call_id);
       this.db.prepare("DELETE FROM prompt_calls WHERE key = ? AND rowid NOT IN (SELECT rowid FROM prompt_calls WHERE key = ? ORDER BY at DESC, rowid DESC LIMIT ?)").run(use.key, use.key, PROMPT_USES_KEPT);
     } catch (error) { this.useUnrecorded(use.key, error); }
   }
 
   uses(key: string, limit = 20): PromptUseRecord[] {
-    return this.db.prepare("SELECT key, hash, user_revision, caller, at FROM prompt_calls WHERE key = ? ORDER BY at DESC, rowid DESC LIMIT ?").all(key, limit).map(row => ({
-      key: String(row.key), hash: String(row.hash), user_revision: row.user_revision === null ? null : Number(row.user_revision), caller: String(row.caller), at: String(row.at) }));
+    return this.db.prepare("SELECT key, hash, user_revision, caller, call_id, at FROM prompt_calls WHERE key = ? ORDER BY at DESC, rowid DESC LIMIT ?").all(key, limit).map(row => ({
+      key: String(row.key), call_id: String(row.call_id), hash: String(row.hash), user_revision: row.user_revision === null ? null : Number(row.user_revision), caller: String(row.caller), at: String(row.at) }));
   }
 
   /** How many uses each prompt has on record and the last one, by key: one read for a whole list. */
@@ -271,6 +306,17 @@ export class PromptRegister {
 
   private find(ownerId: string, promptId: string): PromptDefinition | undefined {
     return this.owners.get(ownerId)?.prompts.find(prompt => prompt.prompt_id === promptId);
+  }
+
+  /** A caller can select another installation's registered default, never supply a replacement. */
+  private isRegisteredDefault(owner: string, id: string, selected: PromptDefinition): boolean {
+    if (selected.prompt_id !== id) return false;
+    const matches = (p: PromptDefinition) => p.prompt_id === id && p.kind === selected.kind && p.body === selected.body
+      && p.layer === selected.layer && p.reply_language === selected.reply_language && p.role_id === selected.role_id && p.class === selected.class;
+    for (const { current, concurrent } of this.scopes.get(owner)?.values() ?? []) {
+      if (current.prompts.some(matches) || concurrent.some(matches)) return true;
+    }
+    return false;
   }
 
   private hashOf(prompt: PromptDefinition): string {

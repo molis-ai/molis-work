@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
 import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { promptHash } from "@molis-ai/molis-work-service-prompts";
 
 /**
  * How a round uses the task board: one English text the Agent Host owns (prompt governance G-3), written once and given to every round
@@ -16,6 +14,3 @@ export const TASKBOARD_PROMPT = definePlatformPrompt({
   title: { key: "workbench.agent-agent-host-prompt.taskboard.title" }, purpose: { key: "workbench.agent-agent-host-prompt.taskboard.purpose" },
   body: readFileSync(new URL("../prompts/taskboard.md", import.meta.url), "utf8").trimEnd(),
 });
-
-/** The same text as a child round is composed from. */
-export const TASKBOARD_PROMPT_TEXT: AgentPromptText = Object.freeze({ prompt_id: TASKBOARD_PROMPT.prompt_id, body: TASKBOARD_PROMPT.body, hash: promptHash(TASKBOARD_PROMPT.body), layer: "base" });

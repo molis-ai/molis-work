@@ -241,7 +241,7 @@ test("invalid complete selections receive exactly one repair without accepting i
   assert.equal(inputs[1].model,connection.model);
   assert.equal(inputs[1].tools,undefined);
   // How to answer a repair is the registered prompt's: the system text is the same on both attempts, nothing appended in code.
-  assert.equal(inputs[1].messages[0].text,"只选原文");
+  assert.equal(inputs[1].messages[0].text.split("\n\n").at(-1), "只选原文");
   // The repair is facts under the fixed notice, fenced: what the check found and the previous output, as data (S-13).
   const [notice, begin, data, end] = inputs[1].messages.at(-1).text.split("\n");
   assert.equal(notice,UNTRUSTED_MATERIALS_NOTICE);

@@ -4,7 +4,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PromptOwnerRegistration } from "@molis-ai/molis-work-contracts/services/prompts";
-import { PROMPT_TABLES_SQL, PROMPT_USES_KEPT, PromptRegister, composePrompt, fillPrompt, promptEditsReplica, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { REPLY_LANGUAGE, PROMPT_TABLES_SQL, PROMPT_USES_KEPT, PromptRegister, composePrompt, fillPrompt, promptEditsReplica, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 
 const PLUGIN = "11111111-1111-4111-8111-111111111111", ACTOR = "web-user";
 const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({ prompt_id, kind: "instruction", class: "editable", reply_language: "follow",
@@ -18,6 +18,7 @@ function open() {
   let tick = 0;
   const register = new PromptRegister(db, { now: () => new Date(Date.UTC(2026, 11, 11) + tick++ * 1000),
     words: (_owner, item) => ({ title: item.prompt_id, purpose: "", used_by: [] }) });
+  register.register({ owner_id: REPLY_LANGUAGE.owner_id, source: { kind: "system", module: "agent-host", title: "Runtime" }, prompts: [REPLY_LANGUAGE] });
   return { db, register };
 }
 const call = (prompt_id: string, data = "DATA", extra: object = {}) => ({ owner_id: PLUGIN, prompt_id, data, caller: "test", language: "日本語", ...extra });
@@ -112,7 +113,10 @@ test("S-protected-prompt-override an internal prompt is not shown and refuses sa
   }
   assert.equal(register.edit(key), null);
   // Either account closes it: another installation of the same owner that calls it editable does not open it.
+  register.register(owner([prompt("gate")]), "other");
   assert.equal(register.inForce(PLUGIN, "gate", prompt("gate")).body, "Do gate.");
+  assert.equal(register.views().some(view => view.key === key), false);
+  assert.throws(() => register.save(key, "still closed", allowedEditor(ACTOR)), code("prompts.internal"));
 });
 
 test("only someone who may change a prompt saves, resets or brings in an edit of it, and a refusal leaves everything as it was", () => {
@@ -133,7 +137,12 @@ test("what is not registered is refused, and an installation sends only what it 
   assert.throws(() => register.prepare(call("missing")), code("prompts.not_found"));
   assert.throws(() => register.prepare(call("role")), code("prompts.invalid"), "a role's prompt is not a direct call's instruction");
   assert.throws(() => register.prepare(call("write", "", { declared: [prompt("other")] })), code("prompts.not_found"));
-  assert.equal(register.prepare(call("write", "", { declared: [prompt("write", { body: "Older." })] })).system.startsWith("Older."), true);
+  const older = prompt("write", { body: "Older." });
+  assert.throws(() => register.prepare(call("write", "", { declared: [older] })), code("prompts.not_found"));
+  register.register(owner([older]), "other");
+  assert.ok(register.prepare(call("write", "", { declared: [older] })).system.startsWith("Older."));
+  register.unregister(PLUGIN, "other");
+  assert.throws(() => register.prepare(call("write", "", { declared: [older] })), code("prompts.not_found"));
   assert.throws(() => register.register(owner([prompt("write", { class: "user-owned" })])), code("prompts.invalid"));
   assert.throws(() => register.register(owner([prompt("write", { layer: "base" })])), code("prompts.invalid"));
   assert.equal(register.has(PLUGIN, "write"), true, "a refused declaration leaves the earlier one in force");
@@ -159,6 +168,8 @@ test("a use is recorded once a call is dispatched, once however often it is aske
   assert.deepEqual(register.uses(key), [], "reading the text records nothing");
   prepared.recordUse(); prepared.recordUse();
   assert.equal(register.uses(key).length, 1);
+  assert.ok(register.uses(key)[0]!.call_id);
+  assert.equal(register.uses(key)[0]!.call_id, register.uses("system:agent-host/reply-language")[0]!.call_id);
   assert.equal(register.uses(key)[0]!.hash, promptHash("Do write."));
   for (let i = 0; i < PROMPT_USES_KEPT + 5; i++) register.prepare(call("write")).recordUse();
   assert.equal(register.useCounts().get(key)!.count, PROMPT_USES_KEPT);

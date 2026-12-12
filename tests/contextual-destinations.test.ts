@@ -1,4 +1,5 @@
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
+import { questionPort, selectionData } from "./fixtures/contextual-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineFragmentOffersAction, defineSubjectContextAction, defineSubjectOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -334,8 +335,10 @@ test("W1-05 AC-P05: what is in a person's own space reaches the judgment as shap
     surroundings: { heading_path: ["SECRET-HEADING"], before: "SECRET-BEFORE", after: "SECRET-AFTER" }, belongs_to: { plugin_id: "ef5be640-8624-45a8-8206-e738eef2d8ce", kind: "goal", id: "g", title: "SECRET-GOAL" } });
   const text = judgmentState(mine, { personal: true, landing: landing({ surroundings: { heading_path: ["计划"], before: "左边的前文" } }) }).text;
   assert.equal(text.includes("SECRET"), false, text);
-  assert.ok(text.includes("【对象】shelf_item · （仅本人可见，不进判断）") && text.includes("【选中内容 1（paragraph）】（仅本人可见，不进判断）"));
-  assert.ok(text.includes('【落点前文】"左边的前文"'), "the open document on the left is the project's own and is still material");
+  const data = selectionData(text);
+  assert.deepEqual(data.object, { kind: "shelf_item", private: true });
+  assert.deepEqual(data.selection, [{ role: "paragraph" }]);
+  assert.equal(data.landing.surroundings.before, "左边的前文");
   assert.ok(judgmentState(mine).text.includes("SECRET-WORDS"), "and anything else is read as before");
 });
 
@@ -344,7 +347,7 @@ test("W1-05 AC-P05: the service keeps a person's own space out of the model and 
     { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "h", action: { capability_id: "shelf.ai" }, granularities: ["block"] }]).action }, "query"), view(shelf, "shelf.ai")];
   const states: string[] = []; let recalls = 0;
   const key = contextualCandidates(dir, hand())[0]!.key;
-  const service = createContextualJudgmentService<string>({
+  const service = createContextualJudgmentService<string>({ wording: questionPort,
     directory: async () => dir,
     recall: async () => { recalls += 1; return { state: "ok", items: [] }; },
     evaluate: async ({ state }) => { states.push(state); return { basis: "jev", body: { answers: { next: { choice: key, probabilities: { [key]: 0.6 }, confidence: 0.7 }, intent: { choice: "understand", probabilities: { understand: 0.7 } }, surface: { choice: "none" }, speak_up: { noul: 0.1 } } } }; },

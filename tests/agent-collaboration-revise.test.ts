@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // P4-C2 (specs/prologue-adoption §6.0j): a person's change to a round's plan is the Agent Host's action
 // `agent.collaboration.revise` (v1, v2 since receipts 3d-3 added `origin`), in place of the typed `agent.run.step-board.amend.v1`.
 import assert from "node:assert/strict";
@@ -13,7 +14,7 @@ const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c
 const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做📝".repeat(100) + "\n原因的结尾" }, expected_version: 4 };
 
 function registered() {
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
   const revised: Array<{ run: unknown; amendment: AgentStepAmendment; version: number | undefined; actor: string }> = [];
   // The round's own record: one supplement it read, one taken back, one it has received and not read yet.
   const turns = [{ turn_id: "t1", kind: "user", text: "顺便覆盖注册", steer: { id: "in-read", state: "read" } }, { turn_id: "t2", kind: "user", text: "算了", steer: { id: "in-withdrawn", state: "withdrawn" } },

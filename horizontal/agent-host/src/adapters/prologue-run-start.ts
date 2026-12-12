@@ -13,7 +13,7 @@ import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-
 import { RunMemoryBinding } from "./prologue-run-memory.js";
 import { runStreamState } from "./prologue-stream.js";
 import { promptInstruction } from "./prologue-role-materials.js";
-import { UNMARKED_IMAGES_NOTE } from "../run-images.js";
+import { DUTIES, UNMARKED_IMAGES } from "../run-prompts.js";
 
 /** What starting a round needs from the adapter (prologue.ts). */
 export interface RunStartContext {
@@ -86,7 +86,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
   ] : role.prompts.filter(prompt => prompt.position !== "round_tail").map(promptInstruction);
   // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing
   // them never starts. Like the reply language, which comes last, it is about this round only.
-  const roundTail = [...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : []),
+  const roundTail = [...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES.body] : []),
     ...role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.body)];
   return {
     beforeStart: execution?.beforeStart,
@@ -104,7 +104,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     ...(request.model_selection ? { model_selection: structuredClone(request.model_selection) } : {}),
     character: {
       id: role.role_id,
-      name: role.role_id,
+      name: DUTIES[role.execution].body,
       instructions: instructionBodies,
       tools: [...role.host_tools],
       ...(role.host_tools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: role.result_schema } : {}),
@@ -167,14 +167,16 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
   const images = await takeImagesIn(runtime, imageMaterials, execution);
-  const { check, sent } = dispatchParts(execution?.beforeDispatch);
+  const { check, sent, select } = dispatchParts(execution?.beforeDispatch);
   const held = { ...execution, beforeDispatch: check, disposeDispatch: () => { execution?.disposeDispatch?.(); images.release(); } };
   try {
+    select?.(DUTIES[role.execution]);
+    if (images.materials.length && model.vision === undefined) select?.(UNMARKED_IMAGES);
     await execution?.beforeStart?.();
     requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, check);
-  const input = { onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
+  const input = { selectPrompt: select, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
     { frozen, started_at: at }, held), ...(taskMaterialId ? { task_material_id: taskMaterialId } : {}), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {

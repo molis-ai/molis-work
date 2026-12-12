@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -37,7 +38,7 @@ test("conversations in one project see each other on the project board: overlaps
     if (first.startsWith("A_TASK")) { await holdA; return response("A 做完了。"); }
     if (first.startsWith("B_TASK")) {
       turnsB++;
-      if (turnsB === 1) { bOpening = messages; return response("", { name: "board-read", input: { board: messages.match(/所在项目的任务板：(\S+?)（/)![1] } }); }
+      if (turnsB === 1) { bOpening = messages; return response("", { name: "board-read", input: { board: messages.match(/Project board: (\S+) \(read only\)/)![1] } }); }
       if (turnsB === 2) { bRead = messages; return response("", { name: "read", input: { path: "src/label.ts" } }); }
       if (turnsB === 3) return response("", { name: "write", input: { path: "src/label.ts", text: "export const label = 2;\n" } });
       return response("B 做完了。");
@@ -48,7 +49,7 @@ test("conversations in one project see each other on the project board: overlaps
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     const sessionA = await adapter.createSession({ ...owner, directory, title: "新编码会话" });
@@ -126,7 +127,7 @@ test("case A and case B: a round queued behind another conversation sees how tha
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     const [sessionA, sessionB, sessionC, sessionD] = await Promise.all(["甲", "乙", "丙", "丁"].map(title => adapter.createSession({ ...owner, directory, title })));
@@ -189,7 +190,7 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root],
       async beforeStart() {
@@ -250,7 +251,7 @@ test(`C-09 S-18: a round ${ending} writes nothing more to the project board: its
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   try {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     let withdrawn = false;

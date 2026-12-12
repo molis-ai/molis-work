@@ -1,6 +1,7 @@
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -62,7 +63,7 @@ test("a round that finishes while the person is elsewhere raises one notice; the
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const modelEndpoint = await loopbackModel(t, async () => { await gate; return reply(); });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -109,7 +110,7 @@ test("a new work whose round fails at once, before anything looked, still raises
   const project = { project_id: "board", storage_key: "memory:project" };
   // The model cannot be reached: the round fails straight away (seen with an unreachable model address).
   const modelEndpoint = await loopbackModel(t, async () => { throw new TypeError("fetch failed"); });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-fail-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -193,7 +194,7 @@ test("P1-10 / localhost-05 assistant attention rules persist past 50 without sil
   const service = new AssistantService(store, {
     personalSpace,
     pages: async () => ["home", PAGES_PLUGIN_ID],
-    host: async () => new AgentHost({ reviews: new AgentReviewQueue() }),
+    host: async () => new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue() }),
     authority: async () => { throw new Error("unused"); },
     projectTitle: async () => "项目",
   }, "web-user");

@@ -1,3 +1,4 @@
+import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
 import { isDeepStrictEqual } from "node:util";
 import { WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -327,7 +328,9 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
           : document.kind === "command" ? [document.command, ...document.args].join(" ")
           : document.kind === "tool-operation" ? `${document.tool}：${document.summary}`
           : document.kind === "mcp" ? `${document.server} / ${document.tool}` : request.kind;
-        await active.steer(`用户拒绝了这一次待审操作，并给出修改意见。原审查：${JSON.stringify(receipt.review_id)}；对象：${JSON.stringify(target)}。\n用户意见：\n${receipt.note}\n\n这条意见不批准任何写入，也不撤销已发生的其他操作。请结合当前任务核对并修改提案；新的操作仍须经过原宿主审查。`);
+        await active.steer(hostNote(REJECTED_EDIT, {
+          source: "review", review_id: receipt.review_id, target, feedback: receipt.note,
+        }), REJECTED_EDIT);
       }
     },
   });

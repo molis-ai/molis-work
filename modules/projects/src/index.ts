@@ -222,7 +222,7 @@ export { matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PE
 export { createTeamProjectTitleDraftSchema, pendingTeamProjectTitleRevisions } from "./project-title-drafts.js";
 export { PROJECT_ROOT_SCHEMA_SQL, SINGLE_PROJECT_ROOT_SQL, writeProjectRoot, listProjectRoots, type ProjectRootDatabase, type ProjectRootRow } from "./project-root.js";
 export {
-  createProjectGuidance, projectGuidanceContentHash, projectGuidancePromptPrefix, PROJECT_GUIDANCE_EVENT_PREFIX, PROJECT_GUIDANCE_OBJECT_TYPE,
+  PROJECT_GUIDANCE, createProjectGuidance, projectGuidanceContentHash, projectGuidancePromptPrefix, PROJECT_GUIDANCE_EVENT_PREFIX, PROJECT_GUIDANCE_OBJECT_TYPE,
   PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_GUIDANCE_TABLES, type ProjectGuidanceJournal, type ProjectGuidancePorts, type ProjectGuidance,
 } from "./project-guidance.js";
 export { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica, pendingTeamGuidanceRevisions } from "./project-guidance-replica.js";

@@ -25,9 +25,9 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
  * Reading the text for comparison or a cache lookup never records a use.
  */
 export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
-  const { owner_id, prompt_id, data, before, params, declared, locale = modelRoundLocale(homeDirectory), caller = prompt_id } = request;
+  const { owner_id, prompt_id, data, before, params, internal, accompanying, declared, locale = modelRoundLocale(homeDirectory), caller = prompt_id } = request;
   return homePrompts(homeDirectory).prepare({ owner_id, prompt_id, data, caller, language: replyLanguage(locale).name,
-    ...(before ? { before } : {}), ...(params ? { params } : {}), ...(declared ? { declared } : {}) });
+    ...(internal ? { internal } : {}), ...(accompanying ? { accompanying } : {}), ...(before ? { before } : {}), ...(params ? { params } : {}), ...(declared ? { declared } : {}) });
 }
 
 /** The same for one of the Host's own prompts. */
@@ -37,7 +37,7 @@ export function platformPrompt(homeDirectory: string, prompt: OwnedPrompt, data:
 
 /** The instruction travels with its use. A retry checks authority again, but the prepared prompt counts only once. */
 export function promptRequest(prompt: PreparedPrompt, options: HostTextRequestOptions = {}) {
-  return { ...options, system: prompt.system, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
+  return { ...options, system: prompt.system, withInternal: prompt.withInternal, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
     options.signal?.throwIfAborted();
     prompt.recordUse();
   }) };

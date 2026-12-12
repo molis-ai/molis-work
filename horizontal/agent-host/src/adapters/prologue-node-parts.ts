@@ -1,3 +1,4 @@
+import { SESSION_HANDOFF, PLAN_UPDATE } from "../coordination-prompts.js";
 import { createHash } from "node:crypto";
 import type { Runtime } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
@@ -48,7 +49,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
   const steerSession = async (sessionId: string, text: string) => {
     const run = state.liveSessions.get(sessionId), active = run ? state.activeRuns.get(run) : undefined;
     if (!active?.live()) return false;
-    await active.steer(text);
+    await active.steer(text, SESSION_HANDOFF);
     return true;
   };
   const messages = createSessionMessages(runtime, {
@@ -109,7 +110,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
     // Only a round still running hears about changes; a settled one reads the graph when it next starts.
     const active = state.activeRuns.get(run.run_id);
     if (!active?.live()) return false;
-    await active.steer(text);
+    await active.steer(text, PLAN_UPDATE);
     return true;
   }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
   return { messages, waitsPort, stepBoards };

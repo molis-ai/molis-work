@@ -1,5 +1,6 @@
+import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DatabaseSync } from "node:sqlite";
 import { PROMPT_TABLES_SQL, PromptRegister, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
@@ -50,7 +51,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
-  let adapter = await make(), host = new AgentHost({ reviews: queue, prompts }); host.register(adapter);
+  let adapter = await make(), host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts }); host.register(adapter);
   const until = async (done: () => boolean | Promise<boolean>) => {
     for (const deadline = Date.now() + 25_000; !await done();) {
       if (errors.length) throw errors[0];
@@ -60,7 +61,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     }
   };
   return { root, requests, errors, until, get adapter() { return adapter; }, get host() { return host; },
-    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts }); host.register(adapter); },
+    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts }); host.register(adapter); },
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
 
@@ -71,6 +72,7 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
   const register = new PromptRegister(db, { words: (_owner, item) => ({ title: item.prompt_id, purpose: "", used_by: [] }) });
   const prompts = [agentPrompt("base", "Shared rule.", { layer: "base" }), agentPrompt("parent", "Coordinate."),
     agentPrompt("worker", "Check the facts."), agentPrompt("idle", "Unused specialist.")];
+  for (const builtin of builtinRegistrations()) register.register(builtin);
   register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Test", state: "enabled" }, prompts });
   const key = (id: string) => `${owner.plugin_id}/${id}`;
   const counts = () => prompts.map(prompt => register.uses(key(prompt.prompt_id)).length);

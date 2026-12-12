@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -98,7 +98,7 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
         ...(request.action_tools?.length ? { action_tools: [...request.action_tools] } : {}) } };
     },
   };
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY],
     // Coding's declared scene, as the Host's composition passes it (`skillConsumerOf`, BL-b44-coding-scene-enum).
     skillCatalog: { workspaceConsumer: "coding", named: [named], list: async (_consumer, refs) => refs.map(entry), readBodies: async (_consumer, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })) },

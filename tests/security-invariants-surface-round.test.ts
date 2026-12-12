@@ -123,7 +123,7 @@ test("APR-11: browser exclusivity starts at attach, before either Run is named",
   const one = f.attach("one"), two = f.attach("two"); gate.resolve();
   const [first, second] = await Promise.all([one, two]);
   assert.equal(f.attached.length, 1); assert.deepEqual(first.surfaces, ["browser"]); assert.deepEqual(second.tools, []);
-  assert.match(second.note!, /另一项工作/);
+  assert.deepEqual(second.notices.map(note => note.prompt_id), ["browser.busy"]);
 });
 
 test("APR-11: temporary authority refusal keeps browser exclusivity until explicit release", async t => {
@@ -131,7 +131,7 @@ test("APR-11: temporary authority refusal keeps browser exclusivity until explic
   const first = await f.attach("old", old.control); first.noteRun("old-run"); old.expire();
   assert.throws(() => f.attached[0]!.surface.assertCurrent!(), /original authority expired/);
   const waiting = await f.attach("waiting");
-  assert.deepEqual(waiting.surfaces, []); assert.match(waiting.note!, /另一项工作/);
+  assert.deepEqual(waiting.surfaces, []); assert.deepEqual(waiting.notices.map(note => note.prompt_id), ["browser.busy"]);
   assert.equal(page.releases.length, 0); assert.equal(f.targets.size, 1);
   old.restore(); await f.attached[0]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget);
   assert.equal(page.inputs.length, 1);

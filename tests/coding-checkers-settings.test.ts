@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // The person's after-write checkers (specs/prologue-adoption §6.0p.2): PA-25, and the saving half of PA-26 and PA-28.
 // WLHR-04: the public Agent Host contract is the first value import from contracts.
 // Running them, the "未检查：工作区授权已撤回" observation and the `./` prefix belong to the executor (A2-2).
@@ -92,7 +93,7 @@ test("PA-25 a plugin's own route reaching the Host as the plugin is refused, and
   };
   const workspace = { workspace_id: "app", canonical_path: "/tmp/app", realpath_verified: true, display_name: "app" };
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler as never); return () => {}; } },
-    { agentHost: () => new AgentHost({ permissions: testPermissionService() }), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
+    { agentHost: () => new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
       writeCheckers: async () => ({ workspaces: [workspace], store }) });
   const call = (invocation: Record<string, unknown>) => handlers.get(save.capability_id)!({}, { workspace_id: "app", expected_version: 0, checkers: [NODE] },
     { beforeEffect: async () => {}, assertAuthorityCurrent() {}, ...invocation });

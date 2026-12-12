@@ -92,7 +92,7 @@ export class AgentDefinitions {
   }
 
   /** Renew one declaration. Installed plugins supply a Host-owned scope so another installation cannot withdraw it. */
-  register(registration: AgentDefinitionRegistration, scope = ""): void {
+  register(registration: AgentDefinitionRegistration, scope = "", concurrent: readonly PromptDefinition[] = []): void {
     const ids = new Set(registration.prompts.map(prompt => prompt.prompt_id));
     for (const role of registration.roles) {
       const missing = role.prompt_ids.filter(id => !ids.has(id));
@@ -107,7 +107,7 @@ export class AgentDefinitions {
     const declarations = this.scopes.get(registration.owner_id) ?? new Map();
     const kept = cloneAgentRegistration(registration);
     // The prompts first: a declaration the prompt register refuses leaves this owner as it was.
-    this.prompts.register({ owner_id: kept.owner_id, source: kept.source, prompts: kept.prompts }, scope);
+    this.prompts.register({ owner_id: kept.owner_id, source: kept.source, prompts: kept.prompts }, scope, concurrent);
     declarations.set(scope, kept);
     this.scopes.set(registration.owner_id, declarations);
     this.refreshOwner(registration.owner_id);

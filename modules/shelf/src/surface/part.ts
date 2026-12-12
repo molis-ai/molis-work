@@ -118,12 +118,12 @@ export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, ava
 export function createShelfPart(): PluginDefinition {
   return { manifest: shelfManifest, instructions: SHELF_INSTRUCTIONS, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3).
-    const { store, model, actions, projects } = shelfServices(context);
+    const { store, model, actions, projects, extract } = shelfServices(context);
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
     await store().initialize();
     const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects, context.services?.materials?.ocrLanguages);
     const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
-    const handlers = [...createShelfActionHandlers(ports, context.services?.materials?.extract), ...bindShelfPreferences(context, store, ports.remember)];
+    const handlers = [...createShelfActionHandlers({ ...ports, extract }), ...bindShelfPreferences(context, store, ports.remember)];
     return { kind: "app", dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
@@ -174,5 +174,6 @@ function shelfServices(context: PluginStartContext) {
   const scope=context.sync;
   if(scope&&!scope.documents?.copies)throw new ActionError("actions.unredeemed","Shelf 同步文档服务未提供");
   const sync=scope?{spaceId:scope.spaceId,storage:scope.documents!.copies!,authorize:()=>scope.assertActive()}:undefined;
-  return { actions, model, projects: services?.projects, store: (localPages = false) => openShelfStore(files.rootPath(), files, localPages ? localPageReaders : readers, ai, sync) };
+  return { actions, model, projects: services?.projects, extract: readers.extract,
+    store: (localPages = false) => openShelfStore(files.rootPath(), files, localPages ? localPageReaders : readers, ai, sync) };
 }

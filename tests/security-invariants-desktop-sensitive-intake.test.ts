@@ -311,7 +311,7 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
       "sensitive Shelf items cannot be saved into project materials",
     );
 
-    // Agent and Workflow callers are refused with C-03 on read, edit, and subject, refused on fileContent/files, and see nothing in search.
+    // Agent and Workflow callers are refused with C-03 on read, edit and both paged readers.
     for (const nonHuman of [agentClient, workflowClient]) {
       for (const item of [envItem, keyItem, sshConfigItem]) {
         await assert.rejects(nonHuman.invoke(a.readText, { item_id: item.item_id }), isC03ShelfForbidden);
@@ -319,10 +319,9 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
           nonHuman.invoke(a.edit, { item_id: item.item_id, text: "tampered", expected_content_hash: "0".repeat(64) }),
           isC03ShelfForbidden,
         );
-        await assert.rejects(
-          nonHuman.invoke(a.subject, { subject_id: item.item_id }),
-          isC03ShelfForbidden,
-        );
+        for (const reader of [a.subject, a.readDocument]) {
+          await assert.rejects(nonHuman.invoke(reader, { subject_id: item.item_id }), isC03ShelfForbidden);
+        }
         // `shelf.files.content` is already restricted to local user at the capability boundary too.
         await assert.rejects(
           nonHuman.invoke(a.fileContent, { subject: { kind: "shelf_item", id: item.item_id } }),
@@ -425,7 +424,7 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
         project_id: null,
         audience: "mcp",
         principal: { kind: "mcp_client", client_id: "runtime:mcp-reader" },
-        // Grant both read capabilities so the sensitive-item check itself must refuse the full document.
+        // Grant both readers so C-03 inside Shelf is what refuses the sensitive item.
         permissions: ["shelf:read", "materials:read"],
       }),
     });
@@ -436,12 +435,14 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
     assert.match(JSON.stringify(mcpSensitiveRead), /shelf\.forbidden/u);
     assert.doesNotMatch(JSON.stringify(mcpSensitiveRead), /dummy-env-secret-value/u);
 
-    const mcpSensitiveSubject = await handleMcpMessage(
-      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.subject.read", arguments: { subject_id: keyItem.item_id } } },
-      mcp,
-    );
-    assert.match(JSON.stringify(mcpSensitiveSubject), /shelf\.forbidden/u);
-    assert.doesNotMatch(JSON.stringify(mcpSensitiveSubject), /TOPSECRETKEYDATA/u);
+    for (const name of ["shelf.subject.read", "shelf.documents.read"]) {
+      const response = await handleMcpMessage(
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: { subject_id: keyItem.item_id } } },
+        mcp,
+      );
+      assert.match(JSON.stringify(response), /shelf\.forbidden/u);
+      assert.doesNotMatch(JSON.stringify(response), /TOPSECRETKEYDATA/u);
+    }
 
     const mcpTemplateRead = await handleMcpMessage(
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "shelf.items.read", arguments: { item_id: templateItem.item_id } } },

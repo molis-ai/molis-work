@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, actionReachesAudience, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, bindActionClient, findSubjectReader, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createExtractablePdf, isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
@@ -25,6 +25,9 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const panel = directory.filter(row => !row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(panel.map(row => row.capability_id).sort(), SHELF_ACTIONS.map(row => row.capability_id).sort());
     assert.ok(panel.every(row => row.action.scheduling === "concurrent"));
+    const subjectReader = findSubjectReader(panel, "shelf_item");
+    assert.equal(subjectReader.found, "one");
+    assert.equal(subjectReader.view.capability_id, "shelf.subject.read");
     // Batch 113 P3 (统筹 12-05 ruling c): a plugin working in a space reaches nothing of the person's Shelf but putting a copy in; admit returns only what it put.
     // A settings read is listed to plugins by the settings protocol itself (`defineSettingsActions`); Shelf's handler refuses every caller but the local person (below).
     // 统筹 12-05 ruling (not the user's words): Shelf's own actions declare `space: "home"`, refused to a project's plugin by the permission service
@@ -52,7 +55,9 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const pdfText = "The PDF keeps its extracted evidence";
     const { item: pdf } = await bound.invoke(a.admit, { filename: "evidence.pdf", bytes_base64: createExtractablePdf(pdfText).toString("base64") });
     assert.ok(pdf.preview_text?.includes(pdfText));
-    assert.equal((await agent.invoke(a.subject, { subject_id: pdf.item_id })).content, pdf.preview_text);
+    const note = await agent.invoke(a.subject, { subject_id: pdf.item_id });
+    assert.ok(note.content.includes("shelf.documents.read"));
+    assert.ok(!note.content.includes(pdfText));
     await rm(join(testShelfRoot(home), longer.relative_path));
     const fallback = await agent.invoke(a.subject, { subject_id: longer.item_id, page_size: 20_000 });
     const tail = fallback.next_cursor ? await agent.invoke(a.subject, { subject_id: longer.item_id, cursor: fallback.next_cursor }) : undefined;
@@ -95,14 +100,22 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     // External clients see the shared actions only, and only with the permissions their grant carries.
     const mcp = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
       context: () => ({ actor_id: "runtime:reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:reader" }, permissions: ["shelf:read"] }) });
-    const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, mcp) as { result: { tools: { name: string }[] } };
-    const names = tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf."));
-    // Full subject reads can now invoke the document extractor. Plain text and search still need only shelf:read.
-    assert.deepEqual(names.sort(), ["shelf.items.list", "shelf.items.read", "shelf.search.entries"]);
-    const extractor = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
-      context: () => ({ actor_id: "runtime:extract", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:extract" }, permissions: ["shelf:read", "materials:read"] }) });
-    const allowed = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }, extractor) as typeof tools;
-    assert.deepEqual(allowed.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf.")).sort(), [...names, "shelf.subject.read"]);
+    const shelfTools = async (ports: typeof mcp) => {
+      const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ports) as { result: { tools: { name: string }[] } };
+      return tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf.")).sort();
+    };
+    const names = ["shelf.items.list", "shelf.items.read", "shelf.search.entries", "shelf.subject.read"];
+    assert.deepEqual(await shelfTools(mcp), names);
+    const subject = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.subject.read", arguments: { subject_id: item.item_id } } }, mcp) as { result: { structuredContent: { content: string } } };
+    assert.equal(subject.result.structuredContent.content, "会议纪要：周五前定稿");
+    const pdfCall = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "shelf.documents.read", arguments: { subject_id: pdf.item_id } } };
+    const denied = await handleMcpMessage(pdfCall, mcp) as { result: { isError: boolean } };
+    assert.equal(denied.result.isError, true);
+    const documents = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
+      context: () => ({ actor_id: "runtime:docs", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:docs" }, permissions: ["shelf:read", "materials:read"] }) });
+    assert.deepEqual(await shelfTools(documents), ["shelf.documents.read", ...names]);
+    const document = await handleMcpMessage(pdfCall, documents) as { result: { structuredContent: { content: string } } };
+    assert.equal(document.result.structuredContent.content, pdfText);
     const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
     assert.equal(read.result.structuredContent.text, "会议纪要：周五前定稿");
     const writer = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },

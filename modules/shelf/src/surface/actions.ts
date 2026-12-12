@@ -4,12 +4,12 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfSnapshot,
-  ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput,
+  ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput, ShelfMaterialPorts,
 } from "../contract.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
 import { hashBytes, isHttpUrl, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
-import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
+import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1, maxLength: 200 };
@@ -93,6 +93,7 @@ export const shelfActions = {
     [...write, "materials:read", "materials:fetch", "materials:fetch_local"], LOCAL),
   searchEntries: shelfSearchEntriesAction,
   subject: shelfSubjectAction,
+  readDocument: shelfDocumentsReadAction,
   files: shelfFileEntriesAction,
   fileContent: shelfFileContentAction,
   clipboardSearchEntries: shelfClipboardSearchEntriesAction,
@@ -132,6 +133,7 @@ export interface ShelfActionPorts {
   writeCopy(itemId: string, text: string, expectedContentHash?: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
+  extract?: ShelfMaterialPorts["extract"];
 }
 
 function isDirectShelfHuman(caller: ActionCallContext): boolean {
@@ -153,7 +155,7 @@ async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<She
   return [...materials, ...results].find(entry => entry.item_id === itemId);
 }
 
-export function createShelfActionHandlers(ports: ShelfActionPorts, extract?: import("../contract.js").ShelfMaterialPorts["extract"]): ActionHandlerBinding[] {
+export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandlerBinding[] {
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
     capability_id: definition.capability_id, handle: (caller, input) => handle(input as I, caller),
     ...(definition.capability_id === shelfActions.generate.capability_id && ports.aiAvailability ? { availability: () => ports.aiAvailability!() } : {}),
@@ -267,7 +269,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts, extract?: imp
     bind(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bind(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
     bind(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) })),
-    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), extract),
+    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), ports.extract),
   ];
 }
 

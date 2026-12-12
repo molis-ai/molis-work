@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import ts from "typescript";
-import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
+import { SHIPPED_PARTS, BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
 import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { PLATFORM_PROMPTS } from "../apps/local-host/dist/agent-definitions/builtin-instructions.js";
 
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
-import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { AgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
+import { shippedIntegrationManifests } from "../apps/local-host/dist/shipped-integrations.js";
+import { homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -23,25 +26,21 @@ function sources(directory: string): string[] {
     const path = join(directory, name);
     if (name === "node_modules" || name === "dist") return [];
     if (statSync(join(ROOT, path)).isDirectory()) return sources(path);
-    return name.endsWith(".ts") && !name.endsWith(".d.ts") ? [path] : [];
+    return /\.[mc]?[jt]sx?$/u.test(name) && !name.endsWith(".d.ts") ? [path] : [];
   });
 }
 
 function subPackageSources(directory: string): string[] {
-  return readdirSync(join(ROOT, directory)).flatMap(name => {
-    try {
-      return sources(`${directory}/${name}/src`);
-    } catch {
-      return [];
-    }
+  return readdirSync(join(ROOT, directory), { withFileTypes: true }).flatMap(entry => {
+    const source = join(directory, entry.name, "src");
+    return entry.isDirectory() && existsSync(join(ROOT, source)) ? sources(source) : [];
   });
 }
 
-const HOST = sources("apps/local-host/src");
-const PLUGINS = subPackageSources("plugins/native");
+const PLUGINS = [...subPackageSources("plugins/native"), ...subPackageSources("plugins/official-integrations")];
 const MODULES = subPackageSources("modules");
 const HORIZONTALS = subPackageSources("horizontal");
-const RUNTIME_SOURCES = [...HOST, ...PLUGINS, ...MODULES, ...HORIZONTALS];
+const RUNTIME_SOURCES = [...subPackageSources("apps"), ...subPackageSources("packages"), ...PLUGINS, ...MODULES, ...HORIZONTALS];
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 /** The built-in plugins' definitions, each declaring its prompts in its Manifest and carrying their bodies (PG-051). */
 const DEFINITIONS = BUILTIN_DEFINITIONS;
@@ -57,21 +56,63 @@ const registeredPrompts = () => new Map<string, PromptDefinition>([
  * connectivity health check. Every entry must actually contain a monitored model call site and carry an explicit
  * justification; product callers must never be added here.
  */
-const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, string>> = {
-  "apps/local-host/src/host-complete-text.ts": "Host 文字模型的传输层，发送调用方已解析好的文字",
-  "apps/local-host/src/agent-host-composition.ts": "Prologue 运行时与推理的宿主装配层，转发已由 AgentHost 或调用方解析的提示词",
-  "apps/local-host/src/typesafe-prologue.ts": "TypeSafe 判断服务提供方工厂，调用方题面由 TYPESAFE_CALLERS 单独审计",
-  "apps/local-host/src/plugin-image-generation-service.ts": "Host 生图模型传输端口，转发用户或插件的生图请求",
-  "apps/local-host/src/model-provider-test.ts": "模型连通性探针（role.model-check@1，prompts: []），仅发送无业务指令的最小连通测试",
-  "apps/local-host/src/model-provider-setup.ts": "模型向导连通性检测入口，仅调用 testConfiguredModel 验证配置",
-  "apps/local-host/src/web-model-settings.ts": "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
-  "horizontal/agent-host/src/adapters/prologue-inference.ts": "Prologue 单次推理底层协议适配器，执行 Host 已解析的请求",
-  "horizontal/agent-host/src/adapters/prologue-node.ts": "Prologue Node 运行时底层适配器，执行经 AgentHost.start 与提示词登记处解析后冻结的角色提示词",
-  "horizontal/agent-host/src/adapters/prologue-run.ts": "Prologue Agent 运行循环底层适配器，消费已冻结的角色与提示词",
-  "horizontal/agent-host/src/adapters/prologue-run-start.ts": "Prologue Agent 启动桥接底层适配器，消费已冻结的角色与提示词",
-  "horizontal/agent-host/src/adapters/prologue-effects.ts": "Prologue 副作用钩子底层包装器，仅转发底层 startRun 调用",
-  "horizontal/agent-host/src/adapters/prologue-compaction.ts": "Prologue 上下文整理底层适配器，执行经 AgentHost 登记解析的整理提示词",
-  "horizontal/agent-host/src/adapters/ending-review.ts": "Prologue 收尾核对底层适配器，执行经 AgentHost 登记解析的收尾核对提示词",
+const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly string[]; reason: string }>> = {
+  "apps/local-host/src/agent-host-composition.ts": {
+    sites: ["composeAgentHost -> createPrologueNodeAdapter", "inferenceClient -> .completeText", "inferenceClient -> .completeTextResult", "inferenceClient -> .generateImages", "inferenceClient -> .evaluateTypeSafe"],
+    reason: "Prologue 运行时与推理的宿主装配层，转发已由 AgentHost 或调用方解析的提示词",
+  },
+  "apps/local-host/src/host-complete-text.ts": {
+    sites: ["hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "hostHasTextModel -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
+    reason: "Host 文字模型的传输层，发送调用方已解析好的文字",
+  },
+  "apps/local-host/src/model-provider-setup.ts": {
+    sites: ["verifyModelConnection -> testConfiguredModel"],
+    reason: "模型向导连通性检测入口，仅调用 testConfiguredModel 验证配置",
+  },
+  "apps/local-host/src/model-provider-test.ts": {
+    sites: ["testConfiguredModel -> resolvePrologueInference"],
+    reason: "模型连通性探针（role.model-check@1，prompts: []），仅发送无业务指令的最小连通测试",
+  },
+  "apps/local-host/src/plugin-image-generation-service.ts": {
+    sites: ["generate -> resolvePrologueInference", "generate -> .generateImages"],
+    reason: "Host 生图模型传输端口，转发用户或插件的生图请求",
+  },
+  "apps/local-host/src/typesafe-prologue.ts": {
+    sites: ["createPrologueTypeSafeProvider -> .evaluateTypeSafe"],
+    reason: "TypeSafe 判断服务提供方工厂，调用方题面由 TYPESAFE_CALLERS 单独审计",
+  },
+  "apps/local-host/src/web-model-settings.ts": {
+    sites: ["handleModelSettingsHttp -> testConfiguredModel"],
+    reason: "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
+  },
+  "horizontal/agent-host/src/adapters/ending-review.ts": {
+    sites: ["reviewEnding -> .startRun"],
+    reason: "62-4A 退役前的 Prologue 收尾核对底层适配器，执行经 AgentHost 登记解析的收尾核对提示词",
+  },
+  "horizontal/agent-host/src/adapters/prologue-compaction.ts": {
+    sites: ["createPrologueCompactor -> .startRun"],
+    reason: "Prologue 上下文整理底层适配器，执行经 AgentHost 登记解析的整理提示词",
+  },
+  "horizontal/agent-host/src/adapters/prologue-effects.ts": {
+    sites: ["prologueEffects -> .startRun"],
+    reason: "Prologue 副作用钩子底层包装器，仅转发底层 startRun 调用",
+  },
+  "horizontal/agent-host/src/adapters/prologue-inference.ts": {
+    sites: ["createPrologueInference -> .startAgentRun", "createPrologueInference -> .startRun"],
+    reason: "Prologue 单次推理底层协议适配器，执行 Host 已解析的请求",
+  },
+  "horizontal/agent-host/src/adapters/prologue-node.ts": {
+    sites: ["initializePrologueNodeAdapter -> .startAgentRun"],
+    reason: "Prologue Node 运行时底层适配器，执行经 AgentHost.start 与提示词登记处解析后冻结的角色提示词",
+  },
+  "horizontal/agent-host/src/adapters/prologue-run-start.ts": {
+    sites: ["startPrologueRun -> .startAgentRun"],
+    reason: "Prologue Agent 启动桥接底层适配器，消费已冻结的角色与提示词",
+  },
+  "horizontal/agent-host/src/adapters/prologue-run.ts": {
+    sites: ["startBoundRound -> .startAgentRun"],
+    reason: "Prologue Agent 运行循环底层适配器，消费已冻结的角色与提示词",
+  },
 };
 
 /** Modules that only build a TypeSafe provider factory and hand it to callers audited in `TYPESAFE_CALLERS`. */
@@ -123,6 +164,15 @@ function namedPromptCalls(path: string): Array<{ where: string; prompt_id: strin
   const visit = (node: ts.Node) => {
     const call = promptCallObject(node), prompt_id = call && literalString(objectProperty(call, "prompt_id"));
     if (call && prompt_id) found.push({ where: `${path}:${source.getLineAndCharacterOfPosition(call.getStart(source)).line + 1}`, prompt_id });
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && ["complete", "completeText", "completeJson"].includes(node.expression.name.text)) {
+      const options = node.arguments[1] && unwrapExpression(node.arguments[1]);
+      const system = options && ts.isObjectLiteralExpression(options) && objectProperty(options, "system");
+      if (system) for (const part of ts.isArrayLiteralExpression(system) ? system.elements : [system]) {
+        const id = literalString(part);
+        if (id) found.push({ where: `${path}:${source.getLineAndCharacterOfPosition(part.getStart(source)).line + 1}`, prompt_id: id });
+      }
+    }
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -130,16 +180,11 @@ function namedPromptCalls(path: string): Array<{ where: string; prompt_id: strin
 }
 
 test("every prompt a built-in plugin's call names is one its own Manifest declares, so the person can see and edit it", () => {
-  const packages = new Set(PLUGINS.map(path => path.split("/").slice(0, 4).join("/")));
-  const calls = [...packages].flatMap(source => {
-    const files = PLUGINS.filter(path => path.startsWith(`${source}/`)), texts = files.map(read).join("\n");
-    // The package's own id is a constant its manifest is built from; another plugin's it only refers to, so each call must still find its id there.
-    const declared = new Set(DEFINITIONS.filter(definition => new RegExp(`(?:plugin_uuid: |PLUGIN_ID = )"${definition.manifest.plugin_uuid}"`).test(texts))
-      .flatMap(definition => definition.manifest.prompts ?? []).map(prompt => prompt.prompt_id));
-    return files.flatMap(namedPromptCalls).map(call => ({ ...call, declared: declared.has(call.prompt_id) }));
-  });
-  assert.ok(calls.length >= 10, `only ${calls.length} calls found, check the scan`);
-  assert.deepEqual(calls.filter(call => !call.declared).map(call => `${call.where} ${call.prompt_id}`), [], "these calls name a prompt their plugin does not declare");
+  for (const { directory, manifest } of SHIPPED_PARTS) {
+    const declared = new Set(manifest.prompts?.map(item => item.prompt_id));
+    const calls = sources(relative(ROOT, join(directory, "src"))).flatMap(namedPromptCalls);
+    assert.deepEqual(calls.filter(call => !declared.has(call.prompt_id)), [], manifest.plugin_uuid);
+  }
 });
 
 test("RAC-194 a Plugin's prompts reach the register through its own Manifest, each once with one body, and only the platform's own sit in the Host list", () => {
@@ -147,13 +192,46 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
   assert.deepEqual(keys.filter((row, index) => keys.indexOf(row) !== index), [], "a prompt is registered once");
   assert.deepEqual(PLATFORM_PROMPTS.filter(prompt => !prompt.owner_id.startsWith("system:")).map(prompt => prompt.prompt_id), [],
     "a plugin's prompts are declared in its Manifest, not named in the Host list");
-  let declared = 0;
-  for (const definition of DEFINITIONS) {
-    const ids = (definition.manifest.prompts ?? []).map(prompt => prompt.prompt_id);
-    assert.deepEqual(Object.keys(definition.prompt_bodies ?? {}).sort(), [...ids].sort(), `${definition.manifest.name}: one body for each declaration, and none besides`);
-    declared += ids.length;
+  const db = new DatabaseSync(":memory:");
+  try {
+    const definitions = new AgentDefinitions(db);
+    for (const registration of builtinRegistrations()) definitions.register(registration);
+    for (const { directory, definition, manifest } of SHIPPED_PARTS) {
+      const owner = manifest.plugin_uuid, ids = (manifest.prompts ?? []).map(prompt => prompt.prompt_id).sort();
+      const path = join(directory, "prompts");
+      const files = existsSync(path) ? readdirSync(path, { recursive: true }).filter(name => name.endsWith(".md")).sort() : [];
+      assert.deepEqual(files, ids.map(id => `${id}.md`).sort(), `${owner}: undeclared files or missing sources`);
+      assert.deepEqual(Object.keys(definition.prompt_bodies ?? {}).sort(), ids, `${owner}: packaged bodies`);
+      const registration = pluginAgentRegistration(definition);
+      if (registration) definitions.register(registration, owner);
+      for (const id of ids) {
+        const source = readFileSync(join(path, `${id}.md`), "utf8").trim();
+        assert.ok(source, `${owner}/${id} is empty`);
+        assert.equal(definitions.prompts.inForce(owner, id).body.trim(), source, `${owner}/${id}: shipped body differs from the registered one`);
+      }
+      const methods = [...(manifest.agent?.skills ?? []), ...(manifest.methods ?? [])];
+      const bodies = [...(definition.agent_skills ?? []), ...(definition.methods ?? [])];
+      assert.deepEqual(bodies.map(row => row.skill_id).sort(), methods.map(row => row.skill_id).sort(), `${owner}: method catalog`);
+      const methodPath = join(directory, "methods");
+      const filesOnDisk = existsSync(methodPath) ? readdirSync(methodPath, { recursive: true }).filter(name => name.endsWith(".md")).sort() : [];
+      assert.deepEqual(filesOnDisk, methods.map(row => `${row.skill_id}.md`).sort(), `${owner}: method sources`);
+      for (const method of methods) {
+        const body = bodies.find(row => row.skill_id === method.skill_id)?.body;
+        assert.ok(body?.trim(), method.skill_id);
+        assert.equal(body, readFileSync(join(methodPath, `${method.skill_id}.md`), "utf8"), method.skill_id);
+      }
+    }
+    for (const { owner_id, prompt_id, body } of PLATFORM_PROMPTS) {
+      assert.equal(definitions.prompts.inForce(owner_id, prompt_id).body, body, `${owner_id}/${prompt_id}`);
+    }
+  } finally { db.close(); }
+});
+
+test("a bundled integration declaring model text also needs a registered definition with its packaged bodies", () => {
+  for (const manifest of shippedIntegrationManifests()) {
+    if (!manifest.prompts?.length && !manifest.agent && !manifest.methods?.length) continue;
+    assert.ok(SHIPPED_PARTS.some(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid), manifest.plugin_uuid);
   }
-  assert.ok(declared >= 12, `only ${declared} plugin prompts found, check the scan`);
 });
 
 test("no shipped prompt carries a hand-written version or a second language: its body alone says which text ran", () => {
@@ -246,6 +324,7 @@ const DIRECT_MODEL_CALLS = new Set([
 const METHOD_MODEL_CALLS = new Set([
   "complete",
   "completeText",
+  "completeJson",
   "completeTextResult",
   "evaluateTypeSafe",
   "generateImages",
@@ -270,7 +349,7 @@ const INSTRUCTIONS_OWNER_MODULE = join(ROOT, "apps/local-host/src/agent-definiti
 interface ModelCallSite {
   kind: string;
   line: number;
-  isTypedCompleteText: boolean;
+  named?: boolean;
 }
 
 interface CallableUnit {
@@ -278,7 +357,6 @@ interface CallableUnit {
   exported: boolean;
   modelCalls: ModelCallSite[];
   callsRegistryResolver: boolean;
-  namesPrompt: boolean;
   calledLocalUnits: Set<string>;
 }
 
@@ -296,23 +374,52 @@ function collectLocalBindingNames(node: ts.Node, out: Set<string>): void {
   ts.forEachChild(node, child => collectLocalBindingNames(child, out));
 }
 
+/** Check the returned value, not an unrelated declaration somewhere in the same function. */
+function buildsPrompt(node: ts.Node): boolean {
+  if (ts.isVariableDeclaration(node)) return !!node.initializer && buildsPrompt(unwrapExpression(node.initializer));
+  const result = (value: ts.Expression): boolean => {
+    const item = unwrapExpression(value);
+    return ts.isConditionalExpression(item) ? result(item.whenTrue) && result(item.whenFalse) : !!promptCallObject(item);
+  };
+  if (!ts.isFunctionDeclaration(node) && !ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return ts.isExpression(node) && result(node);
+  if (!node.body) return false;
+  if (!ts.isBlock(node.body)) return result(node.body);
+  const returns: ts.ReturnStatement[] = [];
+  const collect = (child: ts.Node) => {
+    if (ts.isFunctionLike(child)) return;
+    if (ts.isReturnStatement(child)) returns.push(child);
+    else ts.forEachChild(child, collect);
+  };
+  collect(node.body);
+  return returns.length > 0 && returns.every(row => row.expression && result(row.expression));
+}
+
 const promptHelperCache = new Map<string, boolean>();
-/** Whether a module exports this name as something that builds a `PromptCall`. */
 function exportsPromptHelper(filePath: string, exportName: string): boolean {
   const cacheKey = `${filePath}#${exportName}`, cached = promptHelperCache.get(cacheKey);
   if (cached !== undefined) return cached;
-  let text: string;
-  try { text = readFileSync(filePath, "utf8"); } catch { return false; }
-  const names = (node: ts.Node): boolean => promptCallObject(node) !== undefined || (ts.forEachChild(node, names) ?? false);
-  const found = ts.createSourceFile(filePath, text, ts.ScriptTarget.ES2022, true).statements.filter(isExportedStatement).some(statement =>
-    ts.isFunctionDeclaration(statement) ? statement.name?.text === exportName && names(statement)
+  if (!existsSync(filePath)) return false;
+  const source = ts.createSourceFile(filePath, readFileSync(filePath, "utf8"), ts.ScriptTarget.ES2022, true);
+  const found = source.statements.filter(isExportedStatement).some(statement =>
+    ts.isFunctionDeclaration(statement) ? statement.name?.text === exportName && buildsPrompt(statement)
       : ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration =>
-        ts.isIdentifier(declaration.name) && declaration.name.text === exportName && names(declaration)));
+        ts.isIdentifier(declaration.name) && declaration.name.text === exportName && buildsPrompt(declaration)));
   promptHelperCache.set(cacheKey, found);
   return found;
 }
 
-function isThinTypedModelForwarder(callNode: ts.CallExpression): boolean {
+function acceptsPromptCallback(path: string, name: string, index: number): boolean {
+  if (!existsSync(path)) return false;
+  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.ES2022, true);
+  return file.statements.some(row => {
+    if (!ts.isFunctionDeclaration(row) || !isExportedStatement(row) || row.name?.text !== name) return false;
+    const callback = row.parameters[index]?.type;
+    const parameter = callback && ts.isFunctionTypeNode(callback) ? callback.parameters[0]?.type : undefined;
+    return !!parameter && ts.isTypeReferenceNode(parameter) && parameter.typeName.getText(file) === "PromptCall";
+  });
+}
+
+function isThinTypedModelForwarder(callNode: ts.CallExpression, imported: ReadonlyMap<string, { path: string; name: string }>): boolean {
   if (callNode.arguments.length === 0) return false;
   const firstArg = unwrapExpression(callNode.arguments[0]!);
   if (!ts.isIdentifier(firstArg)) return false;
@@ -325,6 +432,13 @@ function isThinTypedModelForwarder(callNode: ts.CallExpression): boolean {
           ? current.name
           : ts.isPropertyAssignment(current.parent) ? current.parent.name : undefined;
         const propName = hostProp && (ts.isIdentifier(hostProp) || ts.isStringLiteral(hostProp)) ? hostProp.text : "";
+        const parent = current.parent;
+        const argument = ts.isConditionalExpression(parent) ? parent : current;
+        const call = argument.parent;
+        if (ts.isCallExpression(call) && ts.isIdentifier(call.expression) && ts.isExpression(argument)) {
+          const origin = imported.get(call.expression.text);
+          if (origin && acceptsPromptCallback(origin.path, origin.name, call.arguments.indexOf(argument))) return true;
+        }
         if (propName === "complete" || propName === "completeText" || propName === "completeJson") return true;
       }
     }
@@ -340,10 +454,26 @@ function isThinTypedModelForwarder(callNode: ts.CallExpression): boolean {
  * sharing a file with a registered caller can never bypass this check.
  */
 function inspectModelCallSites(filePath: string, sourceText: string): { calls: string[]; unregistered: string[] } {
+  // Avoid walking the majority of modules twice. The filter includes the method names even on a renamed import.
+  if (![...DIRECT_MODEL_CALLS, ...METHOD_MODEL_CALLS].some(name => sourceText.includes(name))) return { calls: [], unregistered: [] };
   const source = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.ES2022, true);
   const absFile = join(ROOT, filePath);
   const registryResolvers = new Set<string>();
-  const promptHelpers = new Set<string>();
+  const direct = new Map([...DIRECT_MODEL_CALLS].map(name => [name, name]));
+  const builders = new Set<string>();
+  const constants = new Map<string, ts.Expression[]>();
+  const bindings = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isVariableDeclarationList(node.parent)
+      && (node.parent.flags & ts.NodeFlags.Const)) {
+      const name = node.name.text;
+      constants.set(name, [...(constants.get(name) ?? []), node.initializer]);
+      if (buildsPrompt(node)) builders.add(name);
+    }
+    if (ts.isFunctionDeclaration(node) && node.name && buildsPrompt(node)) builders.add(node.name.text);
+    ts.forEachChild(node, bindings);
+  };
+  bindings(source);
+  const imported = new Map<string, { path: string; name: string }>();
 
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.importClause?.isTypeOnly) continue;
@@ -355,10 +485,11 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
       if (element.isTypeOnly) continue;
       const importedName = (element.propertyName ?? element.name).text;
       const localName = element.name.text;
+      if (DIRECT_MODEL_CALLS.has(importedName)) direct.set(localName, importedName);
       if (resolved === INSTRUCTIONS_OWNER_MODULE && INSTRUCTIONS_RESOLVERS.has(importedName)) {
         registryResolvers.add(localName);
-      } else if (spec.startsWith(".") && exportsPromptHelper(resolved.replace(/\.js$/u, ".ts"), importedName)) {
-        promptHelpers.add(localName);
+      } else if (spec.startsWith(".")) {
+        imported.set(localName, { path: resolved.replace(/\.js$/u, ".ts"), name: importedName });
       }
     }
   }
@@ -408,7 +539,7 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
   const getUnit = (id: string, exported: boolean): CallableUnit => {
     let existing = units.get(id);
     if (!existing) {
-      existing = { id, exported, modelCalls: [], callsRegistryResolver: false, namesPrompt: false, calledLocalUnits: new Set() };
+      existing = { id, exported, modelCalls: [], callsRegistryResolver: false, calledLocalUnits: new Set() };
       units.set(id, existing);
     } else if (exported) {
       existing.exported = true;
@@ -429,8 +560,23 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
       collectLocalBindingNames(entry.node, shadowed);
     }
 
+    const named = (argument: ts.Expression | undefined, seen = new Set<string>()): boolean => {
+      if (!argument) return false;
+      const value = unwrapExpression(argument);
+      if (ts.isConditionalExpression(value)) return named(value.whenTrue, seen) && named(value.whenFalse, seen);
+      if (ts.isIdentifier(value)) {
+        const assignments = constants.get(value.text);
+        return !seen.has(value.text) && !!assignments?.length && assignments.every(init => named(init, new Set(seen).add(value.text)));
+      }
+      if (ts.isObjectLiteralExpression(value)) {
+        if (promptCallObject(value)) return true;
+        return value.properties.some(part => ts.isSpreadAssignment(part) && named(part.expression, seen));
+      }
+      if (!ts.isCallExpression(value) || !ts.isIdentifier(value.expression)) return false;
+      const name = value.expression.text, ref = imported.get(name);
+      return builders.has(name) || (!!ref && !shadowed.has(name) && exportsPromptHelper(ref.path, ref.name));
+    };
     const visit = (node: ts.Node) => {
-      if (promptCallObject(node)) unit.namesPrompt = true;
       if (ts.isCallExpression(node)) {
         const callee = unwrapExpression(node.expression);
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
@@ -439,11 +585,10 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
           if (!shadowed.has(name) && registryResolvers.has(name)) {
             unit.callsRegistryResolver = true;
           }
-          if (!shadowed.has(name) && promptHelpers.has(name)) {
-            unit.namesPrompt = true;
-          }
-          if (DIRECT_MODEL_CALLS.has(name)) {
-            unit.modelCalls.push({ kind: name, line, isTypedCompleteText: false });
+          const kind = direct.get(name);
+          if (kind) unit.modelCalls.push({ kind, line });
+          if ((name === "complete" || name === "completeText" || name === "completeJson") && filePath.startsWith("plugins/")) {
+            unit.modelCalls.push({ kind: name, line, named: named(node.arguments[0]) });
           }
           if (knownUnitIds.has(name) && name !== unit.id) {
             unit.calledLocalUnits.add(name);
@@ -456,9 +601,12 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
             && node.arguments.length > 0
             && receiver.kind !== ts.SyntaxKind.ThisKeyword
             && !NON_MODEL_COMPLETE_RECEIVERS.has(receiverName)
-            && !isThinTypedModelForwarder(node);
+            && !isThinTypedModelForwarder(node, imported);
           if ((method === "complete" ? isModelComplete : METHOD_MODEL_CALLS.has(method)) && (method !== "completeText" || node.arguments.length > 0)) {
-            unit.modelCalls.push({ kind: `.${method}`, line, isTypedCompleteText: method === "completeText" || method === "complete" });
+            const typed = method === "completeText" || method === "complete" || method === "completeJson";
+            // The public client validates PromptCall before forwarding (uuid, call, options) to its Host port.
+            const payload = filePath === "packages/plugin-runtime/src/model-service.ts" && receiverName === "port" ? 1 : 0;
+            unit.modelCalls.push({ kind: `.${method}`, line, ...(typed ? { named: named(node.arguments[payload]) } : {}) });
           }
           if (entry.className) {
             if (receiver.kind === ts.SyntaxKind.ThisKeyword || (ts.isIdentifier(receiver) && receiver.text === entry.className)) {
@@ -499,18 +647,17 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
     }
   }
 
-  const unitBoundFor = (unitId: string, isTypedCompleteText: boolean, seen = new Set<string>()): boolean => {
+  const unitBoundFor = (unitId: string, seen = new Set<string>()): boolean => {
     if (seen.has(unitId)) return false;
     seen.add(unitId);
     const unit = units.get(unitId);
     if (!unit) return false;
     if (reaches(unitId, item => item.callsRegistryResolver)) return true;
-    if (isTypedCompleteText && reaches(unitId, item => item.namesPrompt)) return true;
     if (unit.exported) return false;
     const callers = callersOf.get(unitId);
     if (!callers || callers.size === 0) return false;
     for (const callerId of callers) {
-      if (!unitBoundFor(callerId, isTypedCompleteText, new Set(seen))) return false;
+      if (!unitBoundFor(callerId, new Set(seen))) return false;
     }
     return true;
   };
@@ -521,7 +668,7 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
     for (const call of unit.modelCalls) {
       const label = `${filePath}:${call.line} (${unit.id} -> ${call.kind})`;
       calls.push(label);
-      if (!unitBoundFor(unit.id, call.isTypedCompleteText)) {
+      if (!(call.named ?? unitBoundFor(unit.id))) {
         unregistered.push(label);
       }
     }
@@ -531,21 +678,21 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
 
 test("Host, Plugin, Module and Horizontal call sites reach a model only through verified prompt-registry resolvers, apart from the low-level allowlist", () => {
   const offenders: string[] = [];
-  const allowlistHits = new Set<string>();
+  const pending = new Map(Object.entries(LOW_LEVEL_MODEL_CALL_ALLOWLIST).map(([path, entry]) => {
+    assert.ok(entry.reason.trim(), path);
+    return [path, [...entry.sites]] as const;
+  }));
   for (const path of RUNTIME_SOURCES) {
     const inspected = inspectModelCallSites(path, read(path));
-    if (inspected.calls.length === 0) continue;
-    if (LOW_LEVEL_MODEL_CALL_ALLOWLIST[path]) {
-      allowlistHits.add(path);
-      continue;
+    for (const label of inspected.calls) {
+      const sites = pending.get(path), name = label.slice(label.lastIndexOf("(") + 1, -1);
+      const index = sites?.indexOf(name) ?? -1;
+      if (sites && index >= 0) sites.splice(index, 1);
+      else if (inspected.unregistered.includes(label)) offenders.push(label);
     }
-    offenders.push(...inspected.unregistered);
   }
-  assert.deepEqual(offenders, [], "这些模型调用点未在所属函数内绑定到已登记的指令解析器");
-  for (const [path, reason] of Object.entries(LOW_LEVEL_MODEL_CALL_ALLOWLIST)) {
-    assert.ok(allowlistHits.has(path), `${path} 已不再包含底层模型调用点，请从 LOW_LEVEL_MODEL_CALL_ALLOWLIST 中移除`);
-    assert.ok(reason.replace(/\s+/g, "").length >= 12, `${path}: 请写明底层豁免原因`);
-  }
+  assert.deepEqual(offenders, [], "a model call must resolve the actual payload it sends");
+  assert.deepEqual([...pending].filter(([, sites]) => sites.length), [], "delete obsolete transport entries");
 });
 
 test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions, and unimported fake resolvers", () => {
@@ -609,6 +756,17 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
   assert.equal(classResult.unregistered.length, 1, JSON.stringify(classResult));
   assert.match(classResult.unregistered[0]!, /MixedService\.rogue -> hostTextForCommit/);
 
+  const mixed = inspectModelCallSites("plugins/native/example/src/mixed.ts", `
+    const legal = { prompt_id: "example.ask", data: input };
+    function build() { const decoy = { prompt_id: "example.ask", data: input }; return "inline"; }
+    export function run(model: any) {
+      model.complete(legal);
+      model.complete("second raw request");
+      model.complete(build());
+      model.completeText({ system: "unregistered", prompt: input });
+    }
+  `);
+  assert.equal(mixed.unregistered.length, 3, JSON.stringify(mixed));
   const rogueComplete = `
     export async function roguePluginCall(model: any) {
       return model.complete("raw unregistered prompt");

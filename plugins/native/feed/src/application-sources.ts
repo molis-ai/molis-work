@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SourceMissedPulls, SourceRecord } from "./contract/sources.js";
+import { sourceDeletedAt, type SourceMissedPulls, type SourceRecord } from "./contract/sources.js";
 import { feedErrors } from "./contract/feed.js";
 import type { FeedSourceRunRecord, FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
 import { assertSourceHistoryDecision } from "./application-errors.js";
@@ -39,13 +39,10 @@ export class FeedSources {
     }
   }
 
-  find(
-    projectId: string,
-    syncKind: FeedSourceRecord["sync_kind"],
-    definitionId: string | null,
-    configFingerprint?: string,
-  ): FeedSourceRecord | null {
-    const source = this.ports.sources.query.find(projectId, syncKind, definitionId, configFingerprint);
+  /** Re-adding a retired subscription restores its history. A live match always takes precedence. */
+  registration(projectId: string, matches: (source: SourceRecord) => boolean): FeedSourceRecord | null {
+    const rows = this.ports.sources.query.list(projectId, true).filter(matches);
+    const source = rows.find(row => !sourceDeletedAt(row)) ?? rows[0];
     return source ? this.record(source) : null;
   }
 

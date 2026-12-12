@@ -42,14 +42,8 @@ export interface SourceRecord {
 }
 
 export interface SourceQuery {
-  list(projectId: string): SourceRecord[];
+  list(projectId: string, includeDeleted?: boolean): SourceRecord[];
   get(projectId: string, sourceId: string): SourceRecord;
-  find(
-    projectId: string,
-    syncKind: SourceSyncKind,
-    definitionId: string | null,
-    configFingerprint?: string,
-  ): SourceRecord | null;
 }
 
 export interface SourceCommands {

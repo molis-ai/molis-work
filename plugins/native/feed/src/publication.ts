@@ -2,17 +2,18 @@ import { objectOrMissing } from "@molis-ai/molis-work-contracts/platform/actions
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
+import { isHandInSource } from "./hand-in-sources.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedSourceRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedWriter } from "./runtime-writes.js";
 
 /** Only public pull settings travel. An account's scope, credentials, cursor and schedule belong to the subscriber. */
 function sourceSnapshot(source: FeedSourceRecord) {
-  if (sourceDeletedAt(source)) return null;
+  if (sourceDeletedAt(source) || isHandInSource(source.source_id)) return null;
   const { name, description, kind, definition_id, sync_kind } = source;
   const config: Record<string, unknown> = {};
   if (sync_kind === "public_source") {
-    for (const field of ["feed_url", "feed_url_input", "channel_id", "channel_input", "repository", "repository_input", "research_source", "query", "config_fingerprint"]) {
+    for (const field of ["feed_url", "feed_url_input", "channel_id", "channel_input", "repository", "repository_input", "research_source", "query"]) {
       if (typeof source.config[field] === "string") config[field] = source.config[field];
     }
   }

@@ -1,4 +1,4 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageSchema } from "./pagination.js";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalPolicySchema, goalRelationSchema, goalRelationEndpoints } from "./contract/goal-actions.js";
@@ -29,17 +29,17 @@ const policy = goalPolicySchema;
 const endpoints = goalRelationEndpoints;
 const relation = goalRelationSchema;
 export const goalsConfigurationActions = {
-  relations: goalAction<PageRequest & { goal_id?: string }, Page<GoalRelationRecord> & { observed_event_cursor: number }>("goals.relations.list", "读取目标关系",
+  relations: goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
     "读取当前项目或指定目标的入向及出向关系，保留 proposed、active、inactive 状态和原方向；不会重新启用历史关系", "query",
     object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })),
-  relationAdd: affectsGoalSlices(userOperation(goalAction<AddGoalRelationInput & { idempotency_key: string }, ReturnType<GoalsCommandApi["addRelation"]>>("goals.relations.add", "建立目标关系",
+  relationAdd: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
     "按明确的起点、终点和类型建立关系，可附原因；默认 active，也可保存 proposed。拒绝重复、自关联、已丢弃目标及结构循环，重试保留原幂等键", "local_write",
     object({ ...endpoints, state: enumeration(["proposed", "active"]), reason: text, idempotency_key: identifier },
       ["from_goal_id", "to_goal_id", "type", "idempotency_key"]), object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count }))), "home"),
-  relationDeactivate: affectsGoalSlices(userOperation(goalAction<{ relation_id: string; reason?: string; idempotency_key: string }, ReturnType<GoalsCommandApi["deactivateRelation"]>>("goals.relations.deactivate", "解除目标关系",
+  relationDeactivate: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["deactivateRelation"]>>()("goals.relations.deactivate", "解除目标关系",
     "解除指定的 active 关系并保留原记录和历史；可附原因，重试返回原回执", "local_write",
     object({ relation_id: identifier, reason: text, idempotency_key: identifier }, ["relation_id", "idempotency_key"]), object({ relation, replayed: boolean, observed_event_cursor: count }))), "home"),
-  policyResolve: goalAction<{ goal_id: string }, { policy: GoalPolicy; observed_event_cursor: number }>("goals.policy.resolve", "读取目标生效规则",
+  policyResolve: goalAction<{ policy: GoalPolicy; observed_event_cursor: number }>()("goals.policy.resolve", "读取目标生效规则",
     "合并项目默认规则、上级最低要求与目标覆盖，返回指定目标当前生效的规则（是否需要人工确认）；只读，不改变规则历史", "query",
     object({ goal_id: identifier }), object({ policy, observed_event_cursor: count })),
 } as const;

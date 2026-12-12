@@ -1,4 +1,8 @@
 import type { ActionSubject } from "./action-subjects.js";
+import { UUID_PATTERN } from "./uuid.js";
+
+/** A Manifest id or the key of a page owned by the workbench. */
+export const WORK_SURFACE = new RegExp(String.raw`${UUID_PATTERN}|^[a-z][a-z0-9-]{0,100}$|^system\.[a-z][a-z0-9-]{0,93}$`, "u");
 
 /** A place a workbench address may name: a surface, an item on it and its name, and what the surface itself reads from the address. */
 export interface ObjectLinkPlace { surface: string; id?: string | null; title?: string; params?: Readonly<Record<string, string>>; fragment?: string }

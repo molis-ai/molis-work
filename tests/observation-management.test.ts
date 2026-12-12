@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CLEANUP_BATCH_ROWS, enforceDiskCap, measureStoredBytes } from "../horizontal/observation/dist/cleanup.js";
 import { readStoredSettings } from "../horizontal/observation/dist/management-state.js";
 import { RECORD_ROW_BYTES_SQL } from "../horizontal/observation/dist/queries.js";
@@ -10,7 +10,7 @@ import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import {
   ObservationLayer,
   observationKeys,
@@ -319,7 +319,7 @@ test("OCL-01 OCL-02 OCL-04 OCL-06 OCL-14: records.query filters by work, subject
 
 test("OCL-05: real Host resolves live, rewritten and deleted subjects on records.query and owner refs on evidence.get without copying plugin tables", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Subject resolution", [builtinPluginUuid("todo")]);
+  const project = await served.createProject("Subject resolution", [TODO_PLUGIN_ID]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -456,12 +456,12 @@ test("OCL-08: coverage.get merges declared plan with measured counts, scopes ver
   clockMs = Date.parse("2026-11-14T09:00:00.000Z");
   f.layer.observed(agent({ project_id: "p2" }), writeAction, exitDone(clockMs - 5, clockMs, { body: "p2-v29" }, { ok: true }));
   await f.service.invoke(
-    pluginCaller("pages", "pages-install", {
+    pluginCaller(PAGES_PLUGIN_ID, "pages-install", {
       project_id: "p2",
-      host_plugin: { plugin_id: "pages", install_id: "pages-install", actor_id: "plugin:pages", project_id: "p2", declaration: { manifest: {} as never }, assertActive: () => {} },
+      host_plugin: { plugin_id: PAGES_PLUGIN_ID, install_id: "pages-install", actor_id: `plugin:${PAGES_PLUGIN_ID}`, project_id: "p2", declaration: { manifest: {} as never }, assertActive: () => {} },
     }),
     observationActions.report,
-    { facts: [{ fact: "pages.saved", outcome: "succeeded" }] },
+    { facts: [{ fact: `${PAGES_PLUGIN_ID}.saved`, outcome: "succeeded" }] },
   );
   f.layer.flush();
 
@@ -649,7 +649,7 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
 
   // Real Host verification: cleaning up all work records in a project leaves the Todo business item intact!
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Cleanup keeps business", [builtinPluginUuid("todo")]);
+  const project = await served.createProject("Cleanup keeps business", [TODO_PLUGIN_ID]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const caller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -676,8 +676,8 @@ test("OCL-12 OCL-15: space.get breaks down 5 record kinds, files and projects, a
   f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(clock - 20, clock - 15, { grant: "mcp-1" }, { ok: true }));
   // 2) `content`: plugin write command (`notes.save`) + plugin fact (`pages.saved`)
   f.layer.observed(person({ project_id: "p1" }), writeAction, exitDone(clock - 10, clock - 5, { text: "content-write-payload" }, { ok: true }));
-  await f.service.invoke(pluginCaller("pages", "pages-install", { project_id: "p1" }), observationActions.report, {
-    facts: [{ fact: "pages.saved", outcome: "succeeded" }],
+  await f.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "pages-install", { project_id: "p1" }), observationActions.report, {
+    facts: [{ fact: `${PAGES_PLUGIN_ID}.saved`, outcome: "succeeded" }],
   });
   // 3) `ai`: Agent round fact
   f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })

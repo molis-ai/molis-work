@@ -11,6 +11,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 export interface ShippedIntegrationRecord {
   readonly plugin_uuid: string;
   readonly manifest: PluginManifest;
+  readonly iconDataUris?: Readonly<Record<string, string>>;
   readonly locales: Readonly<Record<string, string>>;
 }
 

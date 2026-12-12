@@ -40,7 +40,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
   const fresh = await detail(pinned.version_uuid);
   assert.doesNotMatch(fresh, /原文已改|原对象已经删除/);
   assert.match(fresh, /在 Pages 打开原对象/);
-  assert.ok(fresh.includes("openPlugin=pages") && fresh.includes(`openItem=${created.id}`), "the way back opens the pinned document in Pages");
+  assert.ok(fresh.includes(`openPlugin=${builtinPluginUuid("pages")}`) && fresh.includes(`openItem=${created.id}`), "the way back opens the pinned document in Pages");
   // No Goal uses it yet.
   assert.match(fresh, /被谁引用[\s\S]*还没有引用这一版的对象/);
 
@@ -68,8 +68,8 @@ test("a pinned document shows when the original changed or was deleted, and whic
   const linked = await detail(pinned.version_uuid);
   const v1 = coordinator.goalQueries.getGoal(DEMO_PROJECT_ID, "V1")!.title, platform = coordinator.goalQueries.getGoal(DEMO_PROJECT_ID, "PLATFORM")!.title;
   const html = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-  const goalLink = (id: string, title: string) => `<a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="${id}" data-workbench-item-title="${html(title)}" translate="no">${html(title)}</a>`;
-  assert.ok(linked.includes(`<h3 class="artifact-links-heading">Goals</h3><ul data-artifact-linked-plugin="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891">`), "listed under Goals");
+  const goalLink = (id: string, title: string) => `<a href="#" data-workbench-item-plugin="${builtinPluginUuid("goals")}" data-workbench-item-id="${id}" data-workbench-item-title="${html(title)}" translate="no">${html(title)}</a>`;
+  assert.ok(linked.includes(`<h3 class="artifact-links-heading">Goals</h3><ul data-artifact-linked-plugin="${builtinPluginUuid("goals")}">`), "listed under Goals");
   assert.ok(linked.includes(`${goalLink("V1", v1)}<span>交付物</span>`), "the Goal that hands it in");
   assert.ok(linked.includes(`${goalLink("PLATFORM", platform)}<span>输入</span>`), "the Goal that takes it as input");
   assert.ok(!linked.includes(`/projects/${DEMO_PROJECT_ID}/goals/`), "no row is a Goals address");
@@ -81,7 +81,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
   const citing = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "周报", markdown: `本周交了[季度计划](${origin}${path})。` })).document as { id: string };
   await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "别的版本", markdown: `见[第 2 版](/artifacts/versions/${next.version_uuid})。` });
   const cited = await detail(pinned.version_uuid);
-  assert.ok(cited.includes(`data-workbench-item-plugin="pages" data-workbench-item-id="${citing.id}" data-workbench-item-title="周报" translate="no">周报</a><span>Pages · 链接了这一版</span>`),
+  assert.ok(cited.includes(`data-workbench-item-plugin="${builtinPluginUuid("pages")}" data-workbench-item-id="${citing.id}" data-workbench-item-title="周报" translate="no">周报</a><span>Pages · 链接了这一版</span>`),
     "the document that links to this version, opening in Pages");
   assert.doesNotMatch(cited, /别的版本/);
 

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -561,7 +562,7 @@ test("§3.1: the program is one shared file fetched on the first mount; one that
 test("§3.1: a sandboxed plugin frame fetches the program only once its page mounts a composer; one it cannot fetch keeps the first screen and says so", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome: sharedGoal });
   if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   const handlers = browser.server.listeners("request");
   let asked = 0, refuse = false;
   browser.server.removeAllListeners("request");
@@ -577,8 +578,8 @@ test("§3.1: a sandboxed plugin frame fetches the program only once its page mou
   const lingguang = async () => {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
     await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
-    await browser.click("[data-plugin-picker-popover] [data-work-surface-open=lingguang]");
-    await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+    await browser.click(`[data-plugin-picker-popover] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
+    await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   };
   // The plugin draws the first screen itself (renderComposer, from its own SDK) and mounts on it, as a plugin page does.
   const first = renderComposer({ kind: "plain", labels: COMPOSER_PLAIN_LABELS, placeholder: "写评论…" });
@@ -596,7 +597,7 @@ test("§3.1: a sandboxed plugin frame fetches the program only once its page mou
   await child.waitFor("document.querySelector('#probe .mw-composer__status')?.textContent === '评论 现在用不了'");
   assert.equal(await child.evaluate("document.querySelector('#probe [data-composer-send]').disabled"), true, "send waits");
   assert.equal(await child.evaluate("typeof globalThis.molisComposerProgram"), "undefined");
-  assert.equal(await child.evaluate("document.querySelector('[data-work-surface=lingguang]').hidden"), false, "the plugin's page goes on");
+  assert.equal(await child.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`), false, "the plugin's page goes on");
 });
 
 const AI_EN: MwComposerAiLabels = {
@@ -779,11 +780,11 @@ const barReceiverProbe = () => {
 test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's AI composer is the bar's receiver, carried as plain data, and acts on the bar only while in front", { timeout: 180_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome: sharedGoal });
   if (!browser) return;
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
-  await browser.click("[data-plugin-picker-popover] [data-work-surface-open=lingguang]");
-  await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+  await browser.click(`[data-plugin-picker-popover] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
+  await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   await child.evaluate(barReceiverProbe());
 
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page'`);
@@ -852,9 +853,9 @@ test("QEA-41 S-composer-source-call: only a person's parent-bar send discloses a
   const store = openTodoStore(browser.homeDirectory, undefined, browser.projectId!);
   const item = (() => { try { return store.create({ title: "只在本人发送时交出的待办", notes: "尚未交给收件人" },
     { actor: "user", actorId: "web-user" }).item; } finally { store.close(); } })();
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=lingguang` }, browser.sessionId));
-  await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("lingguang")}` }, browser.sessionId));
+  await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   await child.evaluate(barReceiverProbe());
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page'`);
   assert.equal(await browser.evaluate("globalThis.molisBarReceivers.front().options.sources"), true);
@@ -899,11 +900,11 @@ test("S-composer-source-call item 5: a framed page's markup in an icon is never 
   if (!browser) return;
   const errors: unknown[] = [];
   t.after(browser.on("Runtime.exceptionThrown", (event, session) => { if (session === browser.sessionId) errors.push(event.exceptionDetails); }));
-  const child = await pluginFrameBrowser(t, browser, "lingguang");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
-  await browser.click("[data-plugin-picker-popover] [data-work-surface-open=lingguang]");
-  await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
+  await browser.click(`[data-plugin-picker-popover] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
+  await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   const EVIL = 'x"></use></svg><img data-injected src=x onerror="globalThis.pwned=1"><svg><use href="#';
   const mount = (extra: string) => child.evaluate(`(() => {
     let root = document.querySelector('#probe');

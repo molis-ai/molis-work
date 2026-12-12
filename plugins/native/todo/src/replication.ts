@@ -1,6 +1,6 @@
 import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { TODO_STATUSES } from "./contract.js";
+import { TODO_PLUGIN_ID, TODO_STATUSES } from "./contract.js";
 import { removeTodoOverview, writeTodoOverview } from "./overview.js";
 import { fromRow, isTodoMarks, itemRows } from "./store-support.js";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -182,6 +182,6 @@ export const todoSync: PluginSyncDeclaration = {
   protocol_version: 1,
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "todo_items",
-      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "todo", project: true, record: 2 } },
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: TODO_PLUGIN_ID, project: true, record: 2 } },
       title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking }],
 };

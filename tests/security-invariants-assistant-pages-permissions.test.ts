@@ -14,9 +14,9 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type A
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentDelegationActions, type AgentDelegationActionChoice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
-import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
-import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
@@ -75,8 +75,8 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "Permission project", actor_id: person });
     catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: person });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid(PAGES_PROJECT_PLUGIN_ID), actor_id: person });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid(TODO_PROJECT_PLUGIN_ID), actor_id: person });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: PAGES_PLUGIN_ID, actor_id: person });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: TODO_PLUGIN_ID, actor_id: person });
     return created;
   });
   const projectId = project.project_id;
@@ -91,7 +91,7 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     const host = local, catalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const agents = ensureSystemAgentService(host, home, catalog);
     const { service, store } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: agents.agentHost, agentReady: () => agents.ready,
-      pages: async () => ["pages"], projectTitle: async () => "Permission project", projectReference: async () => reference });
+      pages: async () => [PAGES_PLUGIN_ID], projectTitle: async () => "Permission project", projectReference: async () => reference });
     const caller: ActionCallContext = { actor_id: person, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
       user_action: { source: "web", conversation_ref: `web:${projectId}`, message_ref: "web:test:work-permission" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
     const actions = host.actionClient(reference);

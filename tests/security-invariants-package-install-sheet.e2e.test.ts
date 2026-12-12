@@ -61,9 +61,9 @@ async function open(t: TestContext) {
   const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   // Any plugin page may ask for the sheet; Feed's stands in for one here.
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
-  const child = atLeast(await pluginFrameBrowser(t, browser, "feed"));
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=feed` }, browser.sessionId));
+  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
+  const child = atLeast(await pluginFrameBrowser(t, browser, builtinPluginUuid("feed")));
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("window.pageHost");
   /** An empty element in the plugin's document at a fixed place, and the sheet asked for on it with the package the page holds. */
   const ask = async (id: string, style: string, bundle: unknown) => {
@@ -284,7 +284,7 @@ test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved no
     await p.client.post(base + "/installed/uninstall", { plugin_id: SHEET_PLUGIN_ID, keep_data: true, target: row.uninstall_target });
     const next = bundle(++revision);
     // The language is chosen before the sheet is asked for: a change loads the page again (rule 93), and the plugin page with it.
-    await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${ref.project_id}/?openPlugin=feed`)}` }, browser.sessionId));
+    await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${ref.project_id}/?openPlugin=${builtinPluginUuid("feed")}`)}` }, browser.sessionId));
     await browser.waitFor(`document.documentElement.lang.startsWith(${JSON.stringify(lang)})`);
     await p.child.waitFor("window.pageHost");
     // Putting the reinstall off leaves nothing installed and the kept note untouched.

@@ -1,5 +1,6 @@
+import { LINGGUANG_PLUGIN_ID } from "./contract.js";
 export const LINGGUANG_STYLES = `
-  [data-work-surface="lingguang"] { --plugin-tint: var(--ink-soft); }
+  [data-work-surface="${LINGGUANG_PLUGIN_ID}"] { --plugin-tint: var(--ink-soft); }
   .lingguang-stage-chrome { pointer-events: auto; }
   .lingguang-selection-bar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; max-width: 100%;

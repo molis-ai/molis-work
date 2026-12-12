@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { Ajv, type AnySchemaObject, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -313,6 +314,18 @@ export function assertActionInput(schema: ActionSchema, value: unknown): unknown
 
 const frozenSchemaAccepts = new WeakMap<object, WeakMap<object, boolean>>();
 const immutableDeclarations = new WeakSet<object>();
+
+const snapshots = new WeakMap<object, object>();
+
+/** An author can reuse a declaration across providers, and can also edit it between registrations. */
+export function snapshotActionDeclaration<T extends object>(value: T): T {
+  if (immutableDeclarations.has(value)) return value;
+  const previous = snapshots.get(value);
+  if (previous && isDeepStrictEqual(previous, value)) return previous as T;
+  const snapshot = freezeActionDeclaration(structuredClone(value));
+  snapshots.set(value, snapshot);
+  return snapshot;
+}
 
 /** Freeze and track the kernel's private clones, including every nested schema. */
 export function freezeActionDeclaration<T>(value: T): T {

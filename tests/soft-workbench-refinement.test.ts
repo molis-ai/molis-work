@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -87,7 +88,7 @@ const NATURAL_HEIGHT_ROWS = [/\.mw-collapsible::details-content$/,
 test("motion never animates layout properties", () => {
   const layout = /^(?:width|height|min-width|max-width|min-height|max-height|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|top|left|right|bottom|inset|gap|grid-template-(?:columns|rows)|flex-basis|font-size|letter-spacing|border-width)$/;
   const folds = new Set<RegExp>();
-  const codingCss = pluginFrameServedStylesheet("coding");
+  const codingCss = pluginFrameServedStylesheet(builtinPluginUuid("coding"));
   assert.ok(codingCss, "Coding plugin stylesheet is served");
   for (const [name, css] of [...sheets(), ["coding", codingCss] as const]) {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {

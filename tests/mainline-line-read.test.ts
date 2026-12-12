@@ -7,7 +7,7 @@ import { MAINLINE_READ_PERMISSION, mainlineActions } from "@molis-ai/molis-work-
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { gatherWorkEvents, isWorkEventSource, workLineContains } from "@molis-ai/molis-work-service-mainline";
-import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /*
@@ -16,7 +16,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
  * plugin the Host has never heard of: it is on the line by the same registration as the built-in ones.
  */
 
-const SOURCE = { surface: "example", title: "示例", icon: "list" };
+const SOURCE = { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" };
 const WINDOW = { from: "2026-11-14T00:00:00.000Z", to: "2026-11-15T00:00:00.000Z", now: "2026-11-14T10:00:00.000Z" };
 const at = (hour: number) => `2026-11-14T${String(hour).padStart(2, "0")}:00:00.000Z`;
 const event = (id: string, placement: "occurred" | "active" | "today", hour: number, extra: Record<string, unknown> = {}) => ({ event_id: id, subject: { kind: "homebg_item", id }, title: `事件 ${id}`, summary: "", content: "",
@@ -145,7 +145,7 @@ test("WLN-37 the mainline service and its Host wiring name no plugin: a registra
 test("WLN-39 attention.waiting.read counts what waits on the person once per object, from the same line and task table: the number at the head of the line, the marks on events and the panel's waiting rows agree", { timeout: 60_000 }, async t => {
   const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [
     task("t-wait", ["e-task"], { waiting: true, state: "answer", updated_at: at(9) }), task("t-wait-2", ["e-task"], { waiting: true, state: "approval", updated_at: at(8) }),
-    task("t-free", [], { waiting: true, state: "answer", updated_at: at(7), open: { kind: "item", surface: "example", id: "t-free", title: "任务", label: "打开" } }),
+    task("t-free", [], { waiting: true, state: "answer", updated_at: at(7), open: { kind: "item", surface: BACKGROUND_PLUGIN_ID, id: "t-free", title: "任务", label: "打开" } }),
     task("t-off-line", ["not-on-the-line"], { waiting: true, state: "answer", updated_at: at(6) }), task("t-run", ["e-own"]),
   ] }));
   plugin.state.events = () => ({ source: SOURCE, events: [event("e-task", "occurred", 5), event("e-own", "today", 4, { needs_attention: true }), event("e-both", "active", 3, { needs_attention: true }), event("e-quiet", "active", 2)] });
@@ -159,7 +159,7 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
     ["e-own", "event", undefined], ["e-both", "event", undefined],  // events their owner says wait
   ]);
   assert.deepEqual(waiting.counts, { total: 5 });
-  assert.deepEqual(waiting.items[1]!.open, { kind: "item", surface: "example", id: "t-free", title: "任务", label: "打开" });
+  assert.deepEqual(waiting.items[1]!.open, { kind: "item", surface: BACKGROUND_PLUGIN_ID, id: "t-free", title: "任务", label: "打开" });
   // The same call's line and table say the same: every waiting event of the line is in it, and every waiting row of the panel is behind one of its items.
   const line = await client.invoke(me, mainlineActions.line, WINDOW), table = await client.invoke(me, mainlineActions.tasks, {});
   assert.deepEqual(line.events.filter(row => row.waiting).map(row => row.id).sort(), waiting.items.flatMap(item => item.event_id ? [item.event_id] : []).sort());

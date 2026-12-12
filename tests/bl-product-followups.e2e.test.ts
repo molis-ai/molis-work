@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -29,7 +30,7 @@ test("BL Goals: generic search, selection, persisted references and visible owne
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b.projectId!, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...LOCAL_OWNER_PERMISSIONS, "risk:read", "risk:write", "search:manage"] };
   const { risk } = await client.invoke(person, riskActions.create, { title: "供应商交付延期", statement: "演示设备晚两周到货", impact: "high", likelihood: "medium" }) as { risk: { risk_id: string } };
   await client.invoke(person, searchActions.rebuild, {});
-  const route = prefix + "/goals/" + goalId + "?openPlugin=goals&openItem=" + goalId + "&openView=work";
+  const route = prefix + "/goals/" + goalId + `?openPlugin=${builtinPluginUuid("goals")}&openItem=` + goalId + "&openView=work";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await b.openGoalWork(goalId);
   const g = b.goals;
@@ -163,10 +164,10 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1", 20000);
   const tree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");
   await writeFile(join(tree, "unfinished.txt"), "preserve until confirmed\n");
-  const route = `/projects/${b.projectId}/?openPlugin=coding&openItem=${owner}`;
+  const route = `/projects/${b.projectId}/?openPlugin=${builtinPluginUuid("coding")}&openItem=${owner}`;
   for (const locale of ["zh", "en"]) {
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
-    await b.surfaceReady("coding");
+    await b.surfaceReady(builtinPluginUuid("coding"));
     await c.waitFor(`document.querySelector('[data-coding-session][aria-current=true]')?.dataset.codingSession === ${JSON.stringify(owner)} && document.querySelector('[data-coding-workspace-label]')?.textContent.includes('coding-first-read')`);
     await openDirectories();
     try { await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1"); } catch (error) { t.diagnostic(await c.evaluate("document.querySelector('[data-coding-writer-directories-dialog]').innerText")); throw error; }

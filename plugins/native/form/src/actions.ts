@@ -5,7 +5,7 @@ import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } fr
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { bindActionHandler, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource, type FormQuestion } from "./contract.js";
+import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource, type FormQuestion } from "./contract.js";
 import type { promoteForm } from "./promote.js";
 import { formErrors } from "./error.js";
 import { createInput, id, identity, text, updateInput, version, answers, FORM_DRAFT_INPUT_SCHEMA, importAnswersInput, optionFields, questionFields, submitInput, type FormSubmit } from "./action-schema.js";
@@ -166,7 +166,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       // A version the editor cannot take leaves no empty 问卷 behind.
       try { store.update(created.id, Object.fromEntries(["description", "questions"].filter(field => payload[field] !== undefined).map(field => [field, payload[field]]))); }
       catch (error) { store.delete(created.id); throw error; }
-      return { surface: FORM_PROJECT_PLUGIN_ID, id: created.id, title: created.title };
+      return { surface: FORM_PLUGIN_ID, id: created.id, title: created.title };
     })),
     // Questions are compared without the store's stamps, on the form and on the version alike.
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => read(store => formContent(store.get(id)))),

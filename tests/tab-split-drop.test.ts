@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { TAB_WORKSPACE_FACTORY_SCRIPT } from "../apps/workbench/src/scripts/client/tab-workspace.js";
 import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/linear-density.js";
 import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
@@ -93,7 +95,7 @@ test("already-split later drags preview the pane that exists after drop", () => 
   const left = state.focusedPaneId;
   // 07-S2 口径 3: the project home is no tab. The left pane holds one tab and stands on the project home (the Dock's
   // home was clicked), so moving that tab leaves nothing in it, as moving the old home tab did, and the pane closes.
-  const first = ops.openItem(state, "pages", "P1", "Page one");
+  const first = ops.openItem(state, PAGES_PLUGIN_ID, "P1", "Page one");
   ops.openPlugin(state, "home");
   ops.splitPane(state, left, "right", "copy", left, first.id);
   const right = state.focusedPaneId;
@@ -154,7 +156,7 @@ test("already-split later drags preview the pane that exists after drop", () => 
   ops.normalizeLayout(single);
   const singleId = single.focusedPaneId;
   // A pane whose one tab stands on the project home: moving that tab to its own edge changes nothing.
-  const singleHome = ops.openItem(single, "pages", "P1", "Page one");
+  const singleHome = ops.openItem(single, PAGES_PLUGIN_ID, "P1", "Page one");
   ops.openPlugin(single, "home");
   const singleMove = focusedPaneBoxAfterDrop(single, ops, { paneId: singleId, edge: "left" }, false, singleId, singleHome.id);
   assert.equal(singleMove?.w, 100);
@@ -162,8 +164,8 @@ test("already-split later drags preview the pane that exists after drop", () => 
   assert.equal(singleCopy?.w, 50);
 
   const twoTab = ops.create();
-  const twoHome = ops.openItem(twoTab, "pages", "P1", "Page one");
-  const goal = ops.openItem(twoTab, "goals", "CORE", "Core");
+  const twoHome = ops.openItem(twoTab, PAGES_PLUGIN_ID, "P1", "Page one");
+  const goal = ops.openItem(twoTab, GOALS_PLUGIN_ID, "CORE", "Core");
   const twoLeft = twoTab.focusedPaneId;
   ops.splitPane(twoTab, twoLeft, "right", "copy");
   const twoRight = twoTab.focusedPaneId;

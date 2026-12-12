@@ -1,3 +1,4 @@
+import { ISSUES_PLUGIN_ID } from "./actions.js";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { icon, renderPluginStageShell, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ISSUES_UI_CONTRIBUTION_ID } from "./manifest.js";
@@ -5,7 +6,7 @@ import { ISSUES_UI_CONTRIBUTION_ID } from "./manifest.js";
 export { ISSUES_STYLES } from "./styles.js";
 
 export const issuesUiContribution: UiContribution<unknown> = {
-  descriptor: { contribution_id: ISSUES_UI_CONTRIBUTION_ID, kind: "primary-page", navigation_id: "issues", label: "Issue",
+  descriptor: { contribution_id: ISSUES_UI_CONTRIBUTION_ID, kind: "primary-page", label: "Issue",
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "capture", target_slot_id: "workbench.side", format: "declarative-html" }], slots: [] },
   render: renderIssuesWorkbench,
@@ -21,7 +22,7 @@ const shots = (key: string) => `<div class="issues-shots" data-issue-${key}></di
  * list when opened. A capture needs words or a picture and one keystroke; the Assistant names it after it is sent.
  */
 export function renderIssuesWorkbench(): string {
-  return renderPluginStageShell({ surface: "issues", label: "Issue", dataset: "issues", body: `<div class="issues" data-issue-root>
+  return renderPluginStageShell({ surface: ISSUES_PLUGIN_ID, label: "Issue", dataset: "issues", body: `<div class="issues" data-issue-root>
     <section class="issues-home" data-issue-home>
       <p class="mw-alert mw-alert--info issues-gone" data-issue-gone role="status" hidden></p>
       <form class="issues-composer" data-issue-composer>

@@ -22,7 +22,7 @@ const agent = (projectId: string, change: Partial<ActionCallContext> = {}): Acti
 const REQUIREMENTS = [{ id: "r1", statement: "三档并排", requires_person: false }];
 
 async function rig(t: Parameters<typeof backgroundRig>[0], options: { reader: boolean; relay?: boolean }) {
-  const built = await backgroundRig(t, backgroundPlugin(() => ({ source: { surface: "example", title: "示例", icon: "list" }, tasks: [] }), options), ["A"]);
+  const built = await backgroundRig(t, backgroundPlugin(() => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" }, tasks: [] }), options), ["A"]);
   const a = built.project("A"), client = built.host.actionClient(a);
   const provider = (await client.discover(person(a.project_id))).find(view => view.provider.plugin_id === BACKGROUND_PLUGIN_ID)!.provider.provider_id;
   const subject: AcceptanceSubject = { provider_id: provider, subject: { kind: "homebg_task", id: "j1" } };

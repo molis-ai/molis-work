@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -7,7 +7,7 @@ import {
   islandEntries, pluginMarketCards, railEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PROJECT_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
+import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -93,7 +93,7 @@ test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光�
   const entry = islandEntries([...enabled]).find((item) => item.id === lingguangManifest.plugin_uuid);
   assert.equal(entry?.label, "灵光");
   assert.equal(entry?.glyph, "idea");
-  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "lingguang");
+  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === LINGGUANG_PLUGIN_ID);
   assert.equal(market?.id, lingguangManifest.plugin_uuid);
   assert.equal(market?.copy, "先记下想法，再决定留下或丢掉。");
   parsePluginManifest(lingguangManifest);
@@ -106,7 +106,7 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
     ...emptyView(),
     enabled_plugins: ["goals", "lingguang", "issues"].map(builtinPluginUuid),
     plugin_stage_surfaces: [{ contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, surface: "workbench" }],
-    plugin_stages: ['<section data-work-surface="lingguang" data-stage="host"></section>'],
+    plugin_stages: [`<section data-work-surface="${LINGGUANG_PLUGIN_ID}" data-stage="host"></section>`],
   } as MolisWorkWebView;
   const owner = renderMolisWorkWeb(hostFacts(view));
   const html = owner + pluginDocuments(owner).join("\n");
@@ -123,7 +123,7 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
 test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 Manifest 的 stage view 渲染", () => {
   const owner = renderMolisWorkWeb(hostFacts(emptyView()));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-work-surface-open="lingguang"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`));
   // Top strip (WLN-16, 第 32 批): the start page behind ＋ lists every entry of the project, then the person's own tray and
   // the project button; the Assistant sits in the work line at the foot. 灵光 is a tab of the side panel, right after
   // Shelf, the platform part, and still opens as a full stage from the start page.
@@ -139,8 +139,8 @@ test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 
   const tabsAt = html.search(/data-side-tabs[ >]/);
   const strip = html.slice(tabsAt, html.indexOf("</div></div>", tabsAt));
   const tabs = [...strip.matchAll(/data-side-tab="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(tabs.slice(0, 6), ["plugin:shelf/side", "plugin:lingguang/side", "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
-  assert.match(stack.slice(stripAt, sideAt), /data-work-surface-open="lingguang"/, "插件切换列表是项目的全部入口，灵光也在其中");
+  assert.deepEqual(tabs.slice(0, 6), [`plugin:${SHELF_PLUGIN_ID}/side`, `plugin:${LINGGUANG_PLUGIN_ID}/side`, "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
+  assert.match(stack.slice(stripAt, sideAt), new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`), "插件切换列表是项目的全部入口，灵光也在其中");
   assert.match(stack, /data-assistant-island/);
   assert.doesNotMatch(stack, /data-assistant-toggle/, "助手是 Dock 里的一个容器，不再是浮窗开关");
   assert.match(stack, /data-assistant-composer/);

@@ -27,10 +27,10 @@ import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import type { InstalledRelease } from "./installed-release.js";
-import { installedRepairStage, installedStageSurface } from "./installed-stage-section.js";
+import { installedRepairStage } from "./installed-stage-section.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
-import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
+import { INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
 /**
@@ -202,8 +202,8 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     if (repair) return [{ pluginId: item.plugin_id, surface: repair.unavailable.surface, label: repair.directory.name, ...repair }];
     const release = installed.releaseFor(item.plugin_id);
     if (!release) return [];
-    const surface = installedStageSurface(release), words = installedPluginWords(release), label = words.name;
-    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...pluginDirectoryMarks(item.plugin_id, release.packaged.manifest, catalog), ...words };
+    const surface = release.pluginId, words = installedPluginWords(release), label = words.name;
+    const directory: PluginDirectoryEntry = { plugin_id: item.plugin_id, chosen: false, ...pluginDirectoryMarks(item.plugin_id, release.packaged.manifest, catalog), ...words };
     const tables = release.packaged.manifest.databases;
     if ((item.state === "disabled" || item.state === "crashed") && item.last_error_code && tables?.partition &&
         release.packaged.manifest.ui.views?.some(view => view.slot === "stage")) {
@@ -223,7 +223,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     }
     if (item.state !== "running" || installed.recoveryErrors.has(item.plugin_id)
         || !installedStageReleaseMatches(item, release, installed.platformFor(item.plugin_id).supervisor.manifest(item.plugin_id))) return [];
-    return [{ pluginId: item.plugin_id, surface, label, directory, stage: installedStageSection({ pluginId: item.plugin_id, surface, label, prefix, installation: installedStageIdentity("project", item) }) }];
+    return [{ pluginId: item.plugin_id, surface, label, directory, stage: installedStageSection({ pluginId: item.plugin_id, label, prefix, installation: installedStageIdentity("project", item) }) }];
   });
 }
 
@@ -309,7 +309,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       return refuse(404, "workbench.installed-plugin.not-found");
     }
     if (!framed) {
-      response.writeHead(302, { location: prefix + "/?openSurface=" + encodeURIComponent(installedStageSurface(release)), "cache-control": "no-store" });
+      response.writeHead(302, { location: prefix + "/?openSurface=" + encodeURIComponent(release.pluginId), "cache-control": "no-store" });
       response.end();
       return true;
     }
@@ -317,7 +317,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (recoveryError) return sendHtml(recoveryHtml(recoveryError));
     assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
     const platform = installed.platformFor(pluginId);
-    const entry = manifest && { project_plugin_id: installedStageSurface(release), manifest };
+    const entry = manifest && { manifest };
     const viewId = url.searchParams.get("side");
     const side = entry && viewId !== null ? runtimeSideView(platform, entry, viewId) : undefined;
     const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : side?.owner;
@@ -330,7 +330,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       sendLocalWebJson(response, 200, document);
       return true;
     }
-    return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, id: pluginId, plugin_id: pluginId, bundle: INSTALLED_PLUGIN_BUNDLE, lang: htmlLang(),
+    return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, lang: htmlLang(),
       title: installedPluginWords(release).name, html: renderInstalledPluginBody(pluginId), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {

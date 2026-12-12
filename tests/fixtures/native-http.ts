@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import assert from "node:assert/strict";
 
 export interface NativeHttpAnswer {
   readonly status: number;
@@ -12,6 +12,7 @@ export interface NativeHttpAnswer {
  * escaped the dispatcher" as a wrong status, not as a hung request.
  */
 export async function serveNativeHttp(handle: (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<boolean>): Promise<{
+  readonly origin: string;
   post(path: string, body: string): Promise<NativeHttpAnswer>;
   /** The answer as text: for a route that streams lines (NDJSON) instead of one JSON document. */
   postText(path: string, body: string): Promise<{ readonly status: number; readonly text: string }>;
@@ -26,8 +27,10 @@ export async function serveNativeHttp(handle: (request: IncomingMessage, respons
     });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
   return {
+    origin: base,
     async post(path, body) {
       const response = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body });
       return { status: response.status, body: await response.json() as Record<string, unknown> };

@@ -112,7 +112,7 @@ async function prepare(kind: Kind, client: ReturnType<typeof bindActionClient>):
   }
   if (kind === "ppt") return { id: (await client.invoke(pptActions.create, { title: "Original" })).presentation.id, text: "Points to outline" };
   if (kind === "cognia") return { material_ids: [(await client.invoke(cogniaActions.createMaterial, { title: "Original", body: "Evidence" })).material.id] };
-  return { request_id: "request-1", request_hash: "hash-1", title: "Research", instructions: "Write a draft", inputs: [{ entry_id: "inbox-1", item_id: "material-1", revision: 1,
+  return { request_id: "request-1", request_hash: "hash-1", title: "Research", instructions: "Write a draft", inputs: [{ entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "inbox-1", item_id: "material-1", revision: 1,
     title: "Source", body: "Original evidence", url: null, source_label: "Manual", captured_at: "2026-09-26T00:00:00Z", provenance: [] }] };
 }
 

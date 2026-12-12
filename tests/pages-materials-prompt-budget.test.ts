@@ -1,3 +1,4 @@
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +14,7 @@ import { pagesTestPorts } from "./fixtures/pages-actions.js";
 // The plugin text model has no size limit of its own: Pages hands it every material whole, and keeps every material whole in the
 // document it writes. The one real limit is the size one document can hold.
 const PROJECT = "prompt-budget-project";
-const snapshot = (body: string): PagesInputSnapshot => ({ entry_id: "entry", item_id: "item", revision: 1, title: "材料", body,
+const snapshot = (body: string): PagesInputSnapshot => ({ entry_plugin_uuid: INBOX_PLUGIN_ID, entry_id: "entry", item_id: "item", revision: 1, title: "材料", body,
   url: null, source_label: "来源", captured_at: "initial", provenance: [] });
 
 async function fixture(t: test.TestContext) {

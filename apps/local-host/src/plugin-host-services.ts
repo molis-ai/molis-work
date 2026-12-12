@@ -24,6 +24,7 @@ import {
   createPluginOutputsClient,
   currentPluginInvocation,
   inPluginInstance,
+  isFrozenRegisteredManifest,
   type StoppedServiceCalls,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
@@ -314,7 +315,10 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
   return Object.freeze({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: options.actor_id,
     project_id: options.actions.project_id,
-    declaration: structuredClone({ manifest, prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+    declaration: {
+      manifest: isFrozenRegisteredManifest(manifest) ? manifest : structuredClone(manifest),
+      ...structuredClone({ prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+    },
     signal,
     assertActive: () => {
       assertActive();

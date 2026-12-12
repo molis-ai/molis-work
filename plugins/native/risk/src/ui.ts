@@ -1,3 +1,4 @@
+import { RISK_PLUGIN_ID } from "./identity.js";
 import type { UiContribution, UiContributionDeclaration, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderPluginStageShell, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -10,7 +11,6 @@ const RISK_LINKS_SLOT = "risk.links";
 const riskUiDescriptor: UiContributionDeclaration = {
   contribution_id: RISK_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "risk",
   label: "Risk",
   surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "record", target_slot_id: "workbench.side", format: "declarative-html" }],
@@ -26,7 +26,7 @@ export const riskUiContribution: UiContribution = {
   render(request: UiRenderRequest): string {
     if (request.surface !== "workbench" && request.surface !== "record") throw new Error(`Unknown Risk UI surface: ${String(request.surface)}`);
     const side = request.surface === "record";
-    return renderPluginStageShell({ surface: "risk", label: uiText("risk.view.overview"), dataset: "risk", extraAttrs: side ? "data-risk-side" : undefined,
+    return renderPluginStageShell({ surface: RISK_PLUGIN_ID, label: uiText("risk.view.overview"), dataset: "risk", extraAttrs: side ? "data-risk-side" : undefined,
       body: `<div class="rk mw-layout-primitives" data-risk-body aria-live="polite"><p class="rk-muted" aria-busy="true">${uiText("risk.overview.loading")}</p></div>` });
   },
 };

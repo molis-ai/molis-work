@@ -38,7 +38,6 @@ export interface InboxUiModel {
 export const inboxUiDescriptor: UiContributionDeclaration = {
   contribution_id: INBOX_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "inbox",
   label: "Inbox",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -99,7 +98,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
   const active = model.entries.filter((entry) => isActiveInboxStatus(entry.status));
   const history = model.entries.filter((entry) => !isActiveInboxStatus(entry.status));
   const details = model.entries.map((entry) => renderInboxDetail(entry, p, model.locale ?? null)).join("");
-  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="inbox" data-work-surface-label="Inbox" hidden data-inbox-workbench data-inbox-directory data-inbox-stage-shell data-expanded="false" data-inbox-current-filter="active">
+  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="${INBOX_PLUGIN_ID}" data-work-surface-label="Inbox" hidden data-inbox-workbench data-inbox-directory data-inbox-stage-shell data-expanded="false" data-inbox-current-filter="active">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-inbox-list>
       <header class="plugin-stage-chrome"></header>
       ${model.judgment ? `<details class="inbox-next-config"><summary><span class="mw-collection-caret" aria-hidden="true">${p.icon("chevron-down")}</span>${uiText("inbox.ui.suggested-next-step")}</summary><p>${p.escape(model.judgment.name || uiText.text("inbox.ui.no-rule-selected"))}${model.judgment.name && model.judgment.reason ? ` · ${p.escape(model.judgment.reason)}` : ""}</p><button class="mw-btn mw-btn--secondary" type="button" data-inbox-functions>${uiText("inbox.ui.configure-judgment-rule")}</button><button class="mw-btn mw-btn--secondary" type="button" data-rule-available="${model.judgment.available}" data-inbox-evaluate${model.judgment.available && active.length ? "" : " disabled"}>${uiText("inbox.ui.update-suggestions-first-20-open-items")}</button><p role="status" data-inbox-evaluate-status></p></details>` : ""}

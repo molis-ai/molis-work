@@ -5,7 +5,6 @@ import {
   DATASET_ARTIFACT_SCHEMA_VERSION,
   DATASET_ARTIFACT_TYPE_ID,
   DATASET_PLUGIN_ID,
-  DATASET_PROJECT_PLUGIN_ID,
   DATASET_BODY_BYTES,
   DATASET_TABLE_BODY_BYTES,
 } from "./contract.js";
@@ -15,7 +14,7 @@ import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { DATASET_DATABASE } from "./database.js";
 
-export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
+export { DATASET_PLUGIN_ID };
 
 export const datasetManifest: PluginManifest = {
   prompts: datasetPrompts,

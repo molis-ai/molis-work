@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { CogniaStores } from "./store.js";
-import { cogniaErrors, requireCognia, type SourceKind } from "./types.js";
+import { COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type SourceKind } from "./types.js";
 
 const permissions = { read: ["cognia:read"], write: ["cognia:write"] };
 const domain = definePublishedKind<{ title: string }>({
@@ -26,7 +26,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Co
       preview: value => ({ media_type: "text/plain", text: value.title }),
       save: (value, caller, id) => stores.write(caller, store => {
         const saved = store.createDomain(value.title, id);
-        return { surface: "cognia", id, title: saved.name };
+        return { surface: COGNIA_PLUGIN_ID, id, title: saved.name };
       }),
     }),
     ...source.bind(fixed, {
@@ -37,7 +37,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Co
       preview: value => ({ media_type: "text/plain", text: value.title + "\n" + value.kind }),
       save: (value, caller, id) => stores.write(caller, store => {
         const saved = store.copySource(id, value.title, value.kind);
-        return { surface: "cognia", id, title: saved.name };
+        return { surface: COGNIA_PLUGIN_ID, id, title: saved.name };
       }),
     }),
     ...material.bind(fixed, {
@@ -52,7 +52,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Co
         : { media_type: "text/markdown", text: body },
       save: ({ title, body, attachment }, caller, id) => stores.write(caller, store => {
         const saved = store.createMaterial({ title, body }, id, attachment);
-        return { surface: "cognia", id, title: saved.title };
+        return { surface: COGNIA_PLUGIN_ID, id, title: saved.title };
       }),
     }),
   ];

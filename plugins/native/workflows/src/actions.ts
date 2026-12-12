@@ -277,7 +277,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         text: [title, ...stations.map(station => station.action?.title ?? station.plugin)].join("\n") }),
       save: (definition, caller, copyId) => ports.write(caller, store => {
         const workflow = store.create({ title: definition.title, chain: parseChain(definition) }, copyId);
-        return { surface: "workflows", id: workflow.workflow_id, title: workflow.title };
+        return { surface: WORKFLOWS_PLUGIN_ID, id: workflow.workflow_id, title: workflow.title };
       }),
     }),
     bind(workflowsActions.list, async (input, content, _caller, reach) => {

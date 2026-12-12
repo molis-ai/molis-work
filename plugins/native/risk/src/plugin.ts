@@ -1,3 +1,4 @@
+import { RISK_PLUGIN_ID } from "./identity.js";
 import { riskPublication } from "./publication.js";
 import { riskCollection } from "./replication.js";
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
@@ -50,7 +51,7 @@ export function createRiskPlugin(): PluginDefinition {
           risk = store.create(tx, { ...snapshot, links: [] }, caller.actor_id, now, id);
           for (const note of snapshot.notes) store.addNote(tx, id, note, caller.actor_id, now);
         }
-        return { surface: "risk", id, title: risk.title };
+        return { surface: RISK_PLUGIN_ID, id, title: risk.title };
       }),
     });
     return { views: [riskUiContribution],

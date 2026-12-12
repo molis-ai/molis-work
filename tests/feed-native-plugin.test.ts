@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  FEED_PROJECT_PLUGIN_ID,
+  FEED_PLUGIN_ID,
   FEED_STYLES,
   FEED_UI_CONTRIBUTION_ID,
   createFeedRouteHandlers,
@@ -222,10 +222,10 @@ function persistedDetail(overrides: Partial<PersistedFeedDetailModel["item"]> = 
 
 test("Workbench registers the Feed UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   assert.deepEqual(host.list().map((item) => item.contribution_id), [FEED_UI_CONTRIBUTION_ID]);
   assert.throws(
-    () => host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID)),
+    () => host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID)),
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
@@ -235,7 +235,7 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
     model: model(),
   });
   assert.equal(directory, "");
-  assert.doesNotMatch(directory, /data-directory-panel="feed"/);
+  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${FEED_PLUGIN_ID}"`));
 
   const workbench = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
@@ -250,7 +250,7 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
   assert.match(workbench, /data-feed-add-toggle/);
   assert.match(workbench, /data-feed-source-filter hidden/);
   assert.doesNotMatch(workbench, /接入来源后，消息和 Feed 会出现在这里|选择一项查看详情/);
-  assert.doesNotMatch(workbench, /data-directory-panel="feed"/);
+  assert.doesNotMatch(workbench, new RegExp(String.raw`data-directory-panel="${FEED_PLUGIN_ID}"`));
 
   const failed = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
@@ -287,7 +287,7 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
 
 test("Feed capture rules belong to a task, not the directory", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const sourceA = source({ source_id: "source-a", name: "Design" });
   const sourceB = source({ source_id: "source-b", name: "Release" });
   const uiModel = model({
@@ -337,7 +337,7 @@ test("Feed capture rules belong to a task, not the directory", () => {
 
 test("BL-917: another service's account source is offered for every service the Home can pull, by its name, and not at all when there is none", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const draw = (others?: FeedUiModel["connector_auth"]["others"]) => drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
     model: model({ connector_auth: { github: { bound: false }, gmail: { bound: false }, ...(others ? { others } : {}) } }) });
   const offered = draw([{ service_id: "linear", integration_id: "linear-issues", title: "Linear", bound: true }, { service_id: "notion", integration_id: "notion", title: "Notion", bound: false }]);
@@ -355,7 +355,7 @@ test("BL-917: another service's account source is offered for every service the 
 
 test("Feed capture rule selector loads the shared directory instead of embedding a function list", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const overlays = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -376,13 +376,13 @@ test("outside the personal space Feed does not offer writing a rule by descripti
   // A rule by description writes one of the person's judgment rules, which live in the personal space (统筹 12-05 ruling 2), so a project's
   // Feed offers no way to write one that can never work: keyword rules and judgments already there stay, with an entry to the personal space.
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const panel = (here: boolean) => taskConfigPanel(drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
     model: model({ sources: [source()], rule_authoring_here: here }) }), "source-a");
   const project = panel(false);
   for (const present of [/data-feed-rule-mode="keyword"/, /data-feed-rule-mode="existing"/, /data-feed-out-rule-function-key/]) assert.match(project, present);
   for (const absent of [/data-feed-rule-mode="natural"/, /data-feed-rule-instructions/]) assert.doesNotMatch(project, absent);
-  assert.match(project, /data-feed-rule-elsewhere[^>]*>[^<]*<a href="\/projects\/personal\/\?openPlugin=feed">/);
+  assert.match(project, new RegExp(String.raw`data-feed-rule-elsewhere[^>]*>[^<]*<a href="\/projects\/personal\/\?openPlugin=${FEED_PLUGIN_ID}">`));
   const personal = panel(true);
   for (const present of [/data-feed-rule-mode="natural"/, /data-feed-rule-mode="existing"/, /data-feed-rule-instructions/, /data-feed-out-rule-function-key/]) assert.match(personal, present);
   assert.doesNotMatch(personal, /data-feed-rule-elsewhere/);
@@ -390,7 +390,7 @@ test("outside the personal space Feed does not offer writing a rule by descripti
 
 test("Feed judgment capture rule row renders in-place re-selection controls and trilingual plain copy while keyword rows omit them", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const rules: FeedUiModel["out_rules"] = [
     {
       rule_id: "rule-judgment",
@@ -444,7 +444,7 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
 
 test("the reader has no promotion button where promotion cannot run, and the other entries stay", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const render = (model: PersistedFeedDetailModel) => drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model });
   assert.match(render({ ...persistedDetail(), promote_available: true }), /data-feed-action="promote"/);
   assert.match(render(persistedDetail()), /data-feed-action="promote"/, "a model that says nothing keeps the button");
@@ -459,7 +459,7 @@ test("the reader has no promotion button where promotion cannot run, and the oth
 
 test("Feed suggestions retain an explicit manual Inbox override", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const defaults = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
     surface: "persisted-detail",
@@ -503,7 +503,7 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
 
 test("Gmail source detail opens Connectors with the current project", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const gmail = source({
     source_id: "gmail-account",
     kind: "gmail",
@@ -526,7 +526,7 @@ test("Gmail source detail opens Connectors with the current project", () => {
 
 test("RING-05 Feed pull history separates running, interrupted, failed and completed receipts", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const receipt = { outcome: null, error_code: null, created_count: 2, deduped_count: 1, started_at: "2026-10-13T00:00:00Z", completed_at: null };
   const html = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "source-workbench", model: model({ sources: [source({ runs: [
     { ...receipt, phase: "running" },
@@ -555,7 +555,7 @@ test("RING-05 Feed pull history separates running, interrupted, failed and compl
 // per-source folds became a source menu. Attribution, counts, empty sources and source state are still checked here.
 test("Feed stage list is one timeline and the source menu keeps each source's count and state", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const sourceA = source({ source_id: "source-a", name: "GitHub · adeptify", ui_kind: "github" });
   const sourceB = source({ source_id: "source-b", name: "Gmail · product", ui_kind: "gmail" });
   const emptySource = source({ source_id: "source-empty", name: "空任务", ui_kind: "rss" });
@@ -610,7 +610,7 @@ test("Feed stage list is one timeline and the source menu keeps each source's co
 test("Feed draws only what its model holds: an inbox-bound entry keeps the stage's row anatomy, and nothing of the old demo is left", () => {
   const entry = { ...itemEntry({ entry_id: "entry-inbox", source_id: "source-a", title: "Review request", provider: "github", source_label: "GitHub · design" }), disposition: "inbox" };
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const real = model({ entries: [entry], sources: [source({ source_id: "source-a", name: "GitHub · design", ui_kind: "github" })] });
   const detail = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench", model: real });
   const sourceStage = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "source-workbench", model: real });
@@ -677,7 +677,7 @@ test("The Feed stylesheet keeps every rule whole: no selector list runs into the
 
 test("Feed with nothing to show says so: no sources, or a source with no messages, never fabricated rows", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const none = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench", model: model() });
   assert.match(none, /<strong data-feed-empty-title>还没有来源<\/strong>/);
   assert.equal(none.match(/data-feed-entry-id=/g)?.length ?? 0, 0);

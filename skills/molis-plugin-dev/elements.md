@@ -95,7 +95,7 @@ const bindings = note.bind(fixedVersions, {
       tx.run("INSERT INTO notes (id, title, body) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING", [copyId, title, body]);
       return tx.get("SELECT title FROM notes WHERE id = ?", [copyId])!;
     });
-    return { surface: "notebook", id: copyId, title: String(saved.title) };
+    return { surface: context.plugin_id, id: copyId, title: String(saved.title) };
   },
 });
 ```

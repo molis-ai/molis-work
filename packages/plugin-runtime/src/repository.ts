@@ -4,6 +4,8 @@ import { advanceReadCheckGeneration } from "./action-scope.js";
 import { pluginManifestDigest } from "./identity.js";
 
 export interface PluginRuntimeDatabase {
+  readonly isTransaction?: boolean;
+  readonly inTransaction?: boolean;
   exec(sql: string): unknown;
   prepare(sql: string): {
     get(...parameters: unknown[]): unknown;
@@ -104,49 +106,62 @@ export function qualifyRuntimeTable(schema: string, table: string): string {
   return `"${schema}".${table}`;
 }
 
-function cloneInstallRecord(record: PluginInstanceRecord): PluginInstanceRecord {
-  return { ...record, grants: [...record.grants] };
+// Decode only the requested rows. An unreadable record must not stop another installation from closing.
+type InstallRows = Map<string, string | PluginInstanceRecord>;
+
+function recordIn(rows: InstallRows, installId: string): PluginInstanceRecord | null {
+  const row = rows.get(installId);
+  if (typeof row !== "string") return row ?? null;
+  const record = deepFreeze(JSON.parse(row) as PluginInstanceRecord);
+  rows.set(installId, record);
+  return record;
 }
 
 /** Installation records owned by Plugin Runtime; no Goal/Artifact/Provider tables are read here. */
 export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
-  /** Every action's availability reads its installation's record: the statements are prepared once, the row read live each time. */
-  private byId?: ReturnType<PluginRuntimeDatabase["prepare"]>;
+  private readonly table: string;
+  private readonly version: ReturnType<PluginRuntimeDatabase["prepare"]>;
+  private readonly changes: ReturnType<PluginRuntimeDatabase["prepare"]>;
   private allRows?: ReturnType<PluginRuntimeDatabase["prepare"]>;
   private saveStmt?: ReturnType<PluginRuntimeDatabase["prepare"]>;
-  private readonly parsed = new Map<string, { raw: string; record: PluginInstanceRecord }>();
-  private readonly table: string;
-  constructor(private readonly db: PluginRuntimeDatabase, schema = "") { this.table = qualifyRuntimeTable(schema, "plugin_runtime_installs"); }
+  private snapshot?: { version: number; changes: number; records: InstallRows };
 
-  private decode(installId: string, raw: string): PluginInstanceRecord {
-    const cached = this.parsed.get(installId);
-    if (cached && cached.raw === raw) return cloneInstallRecord(cached.record);
-    const record = JSON.parse(raw) as PluginInstanceRecord;
-    this.parsed.set(installId, { raw, record });
-    return cloneInstallRecord(record);
+  constructor(private readonly db: PluginRuntimeDatabase, schema = "") {
+    this.table = qualifyRuntimeTable(schema, "plugin_runtime_installs");
+    this.version = db.prepare(`PRAGMA ${qualifyRuntimeTable(schema, "data_version")}`);
+    this.changes = db.prepare("SELECT total_changes() AS writes");
+  }
+
+  private records(): InstallRows {
+    // data_version sees other connections' commits, total_changes sees our own writes. Neither
+    // moves on ROLLBACK, so never publish a transaction's view (including a nested savepoint).
+    const version = (this.version.get() as { data_version: number }).data_version;
+    const changes = (this.changes.get() as { writes: number }).writes;
+    const committed = (this.db.isTransaction ?? this.db.inTransaction) === false;
+    if (committed && this.snapshot?.version === version && this.snapshot.changes === changes) return this.snapshot.records;
+    const rows = (this.allRows ??= this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`)).all() as Array<{ install_id: string; record_json: string }>;
+    const records: InstallRows = new Map();
+    for (const row of rows) records.set(row.install_id, row.record_json);
+    if (committed) this.snapshot = { version, changes, records };
+    return records;
   }
 
   get(installId: string): PluginInstanceRecord | null {
-    const row = (this.byId ??= this.db.prepare(`SELECT record_json FROM ${this.table} WHERE install_id = ?`)).get(installId) as { record_json: string } | undefined;
-    if (!row) {
-      this.parsed.delete(installId);
-      return null;
-    }
-    return this.decode(installId, row.record_json);
+    return recordIn(this.records(), installId);
   }
 
   list(): PluginInstanceRecord[] {
-    const rows = (this.allRows ??= this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`)).all() as Array<{ install_id: string; record_json: string }>;
-    return rows.map(row => this.decode(row.install_id, row.record_json));
+    const rows = this.records();
+    return Array.from(rows.keys(), id => recordIn(rows, id)!);
   }
 
   save(record: PluginInstanceRecord, manifest?: PluginManifest): void {
     const raw = JSON.stringify(record);
     const manifestJson = manifest ? JSON.stringify(manifest) : null;
     (this.saveStmt ??= this.db.prepare(`INSERT INTO ${this.table} (install_id, record_json, manifest_json) VALUES (?, ?, ?)
-      ON CONFLICT (install_id) DO UPDATE SET record_json = excluded.record_json, manifest_json = COALESCE(excluded.manifest_json, ${this.table}.manifest_json)`))
+      ON CONFLICT (install_id) DO UPDATE SET record_json = excluded.record_json, manifest_json = COALESCE(excluded.manifest_json, ${this.table}.manifest_json)
+      WHERE record_json != excluded.record_json OR (excluded.manifest_json IS NOT NULL AND manifest_json IS NOT excluded.manifest_json)`))
       .run(record.install_id, raw, manifestJson);
-    this.parsed.set(record.install_id, { raw, record: cloneInstallRecord(record) });
     advanceReadCheckGeneration();
   }
 }

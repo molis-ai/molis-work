@@ -4,7 +4,6 @@ import {
   PPT_ARTIFACT_SCHEMA_VERSION,
   PPT_ARTIFACT_TYPE_ID,
   PPT_PLUGIN_ID,
-  PPT_PROJECT_PLUGIN_ID,
   PPT_SUBJECT_KIND,
 } from "./contract.js";
 import { PPT_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -16,7 +15,7 @@ import { pptSync } from "./replication.js";
 import { PPT_DATABASE } from "./database.js";
 
 
-export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
+export { PPT_PLUGIN_ID };
 
 const PPT_BODY_BYTES = 1_000_000;
 

@@ -22,8 +22,8 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // others; and the main library keeps every port binding and output row, so a plugin's output in one instance is a source, a default source too,
 // for an input in another.
 
-/** Why an instance is started: the four events that may wake a dormant partition (S-partition-wake-scope). */
-export type PartitionWakeReason = "open" | "due" | "push" | "sync";
+/** A membership refresh can start a plugin only in an already open partition (S-partition-wake-scope). */
+export type PartitionWakeReason = "open" | "refresh" | "due" | "push" | "sync";
 
 /** What a per-partition instance may reach: its own partition's root and the paths under it, nothing above or beside it. */
 export interface PartitionPluginScope {

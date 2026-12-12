@@ -150,6 +150,39 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("the artifact provider exposes only the operations its installation declares", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-artifact-permissions-"));
+  const databasePath = join(directory, "board.db");
+  seedBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const journal = { db: store.db, appendEvent: store.appendEvent.bind(store), eventCursor: store.eventCursor.bind(store) };
+  const api = new ArtifactsModule(journal), processItems = new ProcessItemsModule(journal);
+  const actions = pluginActions(store, DEMO_PROJECT_ID);
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS, actions });
+  for (const permission of [undefined, "artifact:read", "artifact:write"]) {
+    const grants = permission ? [permission] : [];
+    const manifest: PluginManifest = { ...artifactAuthor(permission ?? "none").manifest,
+      permissions: grants.map(permission => ({ permission, reason: "Test" })), artifacts: { produces: [], consumes: [] }, actions: [] };
+    let hosted!: ReturnType<typeof createPluginArtifactClient>;
+    const definition: PluginDefinition = { manifest, async start(context) {
+      hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions,
+        project_id: DEMO_PROJECT_ID, actor_id: "author", plugin_caller: sessionCaller(manifest, context, "author"),
+        assertCallerCurrent: () => assertPluginActionCurrent(context) });
+      return {};
+    }, async stop() { hosted.dispose(); } };
+    const { install } = runtime.install({ definition, deployment: "local", grants });
+    await runtime.start(install.install_id);
+    const offered = actions.registry.discover({ actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin",
+      principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid }, plugin_install_id: install.install_id,
+      permissions: ["artifact:read", "artifact:write"] }).filter(row => row.provider.provider_id === `sdk.artifacts.${install.install_id}`);
+    assert.deepEqual(new Set(offered.flatMap(row => row.action.permissions)), new Set(grants));
+    if (permission === "artifact:read") assert.deepEqual(hosted.client.listConsumable(), []);
+    else assert.throws(() => hosted.client.listConsumable(), { code: "artifacts.plugin_denied" });
+    await runtime.stop(install.install_id);
+  }
+});
+
 test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contracts and preserve real installation authority", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-process-read-"));
   const databasePath = join(directory, "board.db");

@@ -6,7 +6,7 @@ import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInput, id, listInput, sourceInput, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
-import type { LingguangSpark, LingguangSparkSummary } from "./contract.js";
+import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
 import { createLingguangSearchHandlers, lingguangSearchActions } from "./search.js";
 import { lingguangErrors } from "./error.js";
@@ -114,7 +114,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
     preview: spark => ({ media_type: "text/plain", text: spark.body }),
     save: ({ title, body }, caller, copyId) => ports.write(caller, store => {
       const spark = store.create({ title, body, request_id: "publish:" + copyId });
-      return { surface: "lingguang", id: spark.id, title: spark.title };
+      return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title };
     }),
   });
   return [

@@ -9,7 +9,7 @@ import { pageFields, pageOutput } from "./pagination.js";
 import { deleteTopics, notifyingWrites } from "./refresh.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoItem, type TodoView } from "./contract.js";
+import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoItem, type TodoView } from "./contract.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
@@ -180,7 +180,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
       todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on].filter(Boolean).join("\n") }),
     save: (snapshot, caller, copyId) => write(caller, store => {
       const { item } = store.create({ ...publishedTodo(snapshot), request_id: "publish:" + copyId }, todoAccess(caller));
-      return { surface: "todo", id: item.id, title: item.title };
+      return { surface: TODO_PLUGIN_ID, id: item.id, title: item.title };
     }),
   });
   return [

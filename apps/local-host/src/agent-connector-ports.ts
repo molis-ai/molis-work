@@ -1,13 +1,13 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { captureMcpOperationSource, resolveMcpConnectionToken, type StoredMcpConfiguration } from "./connectors/mcp-transport.js";
-import { localMcpServer, oauthRefreshGuard, requiresMcpDeclaration } from "./connectors/oauth.js";
-import { subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols } from "./connectors/store.js";
+import { oauthRefreshGuard } from "./connectors/oauth.js";
+import { CUSTOM_MCP_SERVICE, subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols } from "./connectors/store.js";
 
 export function agentMcpEndpoint(config: StoredMcpConfiguration | null | undefined): string | null {
   // Installed declarations carry authorization pins enforced by the Host transport.
-  if (config?.protocol !== "mcp" || config.declarer || config.transport === "stdio" || !config.endpoint || config.transport === "sse" || localMcpServer(config.serviceId)?.stdio ||
-    (config.mode === "bearer" && config.tokenScheme) || (requiresMcpDeclaration(config.serviceId, config.endpoint, config.transport) && !config.source)) return null;
+  if (config?.protocol !== "mcp" || config.declarer || config.transport === "stdio" || !config.endpoint || config.transport === "sse" || config.source?.stdio ||
+    (config.mode === "bearer" && config.tokenScheme) || (config.serviceId !== CUSTOM_MCP_SERVICE && !config.source)) return null;
   return config.endpoint;
 }
 

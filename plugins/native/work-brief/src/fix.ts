@@ -5,7 +5,7 @@ import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_BRIEF_READ, workBriefActions } from "./actions.js";
 import { briefReader, type BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
-import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND } from "./identity.js";
+import { WORK_BRIEF_PLUGIN_ID, BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND } from "./identity.js";
 import { briefFixed, type BriefVersion } from "./model.js";
 
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
@@ -90,7 +90,7 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
           return { brief, created: true };
         });
         if (saved.created) ports.invalidate(saved.brief, "version");
-        return { surface: "work-brief", id: saved.brief.brief_id, title: saved.brief.title };
+        return { surface: WORK_BRIEF_PLUGIN_ID, id: saved.brief.brief_id, title: saved.brief.title };
       },
     }),
   ];

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -21,10 +22,10 @@ test("W2-18-SEND-01: waiting for A's draft sends A's intent and preserves B's se
   try {
     await putInput(browser, "只给 A 的补充", "A 的材料");
     const draft = await barrier.next();
-    await browser.evaluate("document.querySelector('.chooser').setAttribute('data-assistant-context', JSON.stringify({ plugin_id: 'todo', surface_title: '页面 A' }))");
+    await browser.evaluate(`document.querySelector('.chooser').setAttribute('data-assistant-context', JSON.stringify({ plugin_id: '${builtinPluginUuid("todo")}', surface_title: '页面 A' }))`);
     await browser.click("[data-assistant-composer] [data-composer-send]");
     await openWork(browser, b);
-    await browser.evaluate("document.querySelector('.chooser').setAttribute('data-assistant-context', JSON.stringify({ plugin_id: 'todo', surface_title: '页面 B' }))");
+    await browser.evaluate(`document.querySelector('.chooser').setAttribute('data-assistant-context', JSON.stringify({ plugin_id: '${builtinPluginUuid("todo")}', surface_title: '页面 B' }))`);
     await putInput(browser, "B 的下一条输入", "B 的材料");
     await barrier.release(draft);
     const sent = await barrier.next();

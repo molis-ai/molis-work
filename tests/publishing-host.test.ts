@@ -130,7 +130,10 @@ test("an installed package publishes the same way: large content whole, a new ve
   const second = await publish();
   assert.equal((await me.invoke(publishingActions.reference, here)).reference.state, "newer_available");
   await me.invoke(publishingActions.choose, { ...here, version_uuid: second.publication.version.asset_uuid });
-  for (let again = 0; again < 2; again += 1) await me.invoke(publishingActions.saveCopy, { ...here, request_id: "copy-1" });
+  const save = () => me.invoke(publishingActions.saveCopy, { ...here, request_id: "copy-1" });
+  const copy = await save();
+  assert.deepEqual(copy.open, { project_id: project.project_id, surface: PACKAGE_PLUGIN_ID, id: copy.object.id });
+  assert.deepEqual(await save(), copy);
   assert.deepEqual(await notes(projectRef)(packageNotes.list, {}), [{ id: "copy-1", text: "第二版" }]);
 
   // Turned off in the project, what was published still opens, as it was kept.

@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { renderArtifacts } from "./artifacts.js";
@@ -145,11 +146,11 @@ export async function create(page: Page) {
       s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
     }
   }
-  host.openItem("coding", session.session_id, sessionTitle(session));
+  host.openItem(CODING_PLUGIN_ID, session.session_id, sessionTitle(session));
   await Promise.all([reuse ? Promise.resolve() : refreshState(page), select(page, session.session_id)]);
 }
 
 /** Tells the bottom Assistant this session changed here (its mode, a new round), so a work it shows reads it again. */
 export function surfaceChanged(page: Page, id: string) {
-  if (page.lifetime.alive && id) window.dispatchEvent(new CustomEvent("molis:assistant-surface-changed", { detail: { plugin_id: "coding", object: { kind: "coding-session", id } } }));
+  if (page.lifetime.alive && id) window.dispatchEvent(new CustomEvent("molis:assistant-surface-changed", { detail: { plugin_id: CODING_PLUGIN_ID, object: { kind: "coding-session", id } } }));
 }

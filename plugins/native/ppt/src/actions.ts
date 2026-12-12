@@ -10,7 +10,7 @@ import { ActionError, bindActionHandler, retainActionAuthority, defineArtifactPr
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptOutline, type PptRecord, PPT_SUBJECT_KIND } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, deckContent, type PptOutline, type PptRecord, PPT_SUBJECT_KIND } from "./contract.js";
 import { createInput, id, identity, text, updateInput, version, color, outlineSlide, slideFields } from "./action-schema.js";
 import { fixedDeckContent, type PptStore, type PptStores } from "./store.js";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -172,7 +172,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const deck = fixedDeckContent(value);
       return changedWrite(caller, store => {
         const copy = store.copyDeck(deck, requestId, artifact.version_uuid);
-        return { surface: PPT_PROJECT_PLUGIN_ID, id: copy.id, title: copy.title };
+        return { surface: PPT_PLUGIN_ID, id: copy.id, title: copy.title };
       });
     }, kept),
     bindArtifactCompare(pptActions.artifactCompare, PPT_ARTIFACT_TYPE_ID,

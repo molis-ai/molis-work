@@ -7,7 +7,7 @@ import { DECLARATION_PLUGIN_ID, DECLARATION_UI } from "./fixtures/declaration-ma
 // SSC-06 (words): a word's key has to be under this plugin's own prefix, and the prefix comes from the Manifest's
 // `ui.locales.text_prefix` (its `plugin_uuid` when it declares none). A declaration that writes `label`/`note` while the Manifest carries no plugin_id cannot be checked, so it is
 // refused with a problem naming where the word is (2026-11-09 audit: it used to pass silently).
-const search = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", []);
+const search = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: DECLARATION_PLUGIN_ID }], "笔记", []);
 const values = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记的显示字段", []);
 const overview = definePresentationOverviewAction("notes.presentation.overview", "笔记概况", []);
 // The start is a blank note with a starting point on its intake (contract-design §2.4).

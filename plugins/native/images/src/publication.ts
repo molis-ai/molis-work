@@ -5,7 +5,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { definePublishedKind, publishedCopyId } from "@molis-ai/molis-work-plugin-sdk";
-import { IMAGES_PROJECT_PLUGIN_ID, type ImageJob } from "./contract.js";
+import { IMAGES_PLUGIN_ID, type ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./owner-files.js";
 import { imageExtensions } from "./portable-record.js";
@@ -45,7 +45,7 @@ function checkedRecipe(value: Recipe) {
   return value;
 }
 
-const open = (job: ImageJob) => ({ surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id, title: job.prompt });
+const open = (job: ImageJob) => ({ surface: IMAGES_PLUGIN_ID, id: job.id, title: job.prompt });
 
 export function bindImagePublications(service: ImagesService, projectId: string, fixed: PluginFixedVersionsClient): ActionHandlerBinding[] {
   const readPicture = async (uuid: string) => {

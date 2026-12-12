@@ -1,7 +1,7 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync } from "./directory-pass.js";
-import { freezeActionDeclaration } from "./action-schema.js";
+import { freezeActionDeclaration, snapshotActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 
 export type CapabilityHandler<Context, Input, Output> = (
@@ -37,8 +37,8 @@ function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabil
   return {
     capability_id: capabilityId,
     operation: definition.operation,
-    ...(definition.action ? { action: structuredClone(definition.action) } : {}),
-    ...(definition.action_provider ? { action_provider: structuredClone(definition.action_provider) } : {}),
+    ...(definition.action ? { action: snapshotActionDeclaration(definition.action) } : {}),
+    ...(definition.action_provider ? { action_provider: snapshotActionDeclaration(definition.action_provider) } : {}),
     ...(definition.observation_source ? { observation_source: definition.observation_source } : {}),
   };
 }

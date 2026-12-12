@@ -47,9 +47,9 @@ function keyField(_L: Say, rejected: boolean): string {
   });
 }
 
-function rowsSpecimen(readText: Say): string {
+function rowsSpecimen(readText: Say, markFor: (id: string) => string): string {
   const item = (id: string, service: string, name: string, caption: string, mark: string, body: string, open = true) =>
-    renderConnectionItem({ id: `board-conn-${id}`, mark: renderConnectorMark(service, escapeHtml), name, caption: uiText.text(caption), state: mark, body, open }, readText);
+    renderConnectionItem({ id: `board-conn-${id}`, mark: markFor(service), name, caption: uiText.text(caption), state: mark, body, open }, readText);
   const group = (title: string, rows: string) => `<section class="settings-connector-subgroup"><h3>${escapeHtml(uiText.text(title))}</h3>${rows}</section>`;
   const expired = item("github", "github", "GitHub", "workbench.service-connection-specimens.read-notifications-see-repositories-push-code", state("warning", "reauth", uiText.text("workbench.service-connection-specimens.reauthorization-required")),
     `${renderStatusMark({ label: uiText.text("workbench.service-connection-specimens.sign-expired-since-time", { time: "11-03 21:40" }), state: "reauth", tone: "attention", plain: true })}<p class="mw-field__hint">${escapeHtml(uiText.text("workbench.service-connection-specimens.value-2-pieces-work-waiting-stay-where-they-after"))}</p>${actions(`${primary(uiText.text("workbench.service-connection-specimens.sign-again-account", { account: "yijunw0212" }))}${renderButton({ label: uiText.text("workbench.service-connection-specimens.switch-account"), variant: "secondary" })}`)}`);
@@ -88,8 +88,8 @@ function progressSpecimen(readText: Say): string {
   return `${list}${figure(uiText.text("workbench.service-connection-specimens.try-screen-reader-hears-each-step"), live)}`;
 }
 
-function cardsSpecimen(readText: Say): string {
-  const github = renderConnectorMark("github", escapeHtml), model = renderConnectorMark("model-api", escapeHtml), image = model;
+function cardsSpecimen(readText: Say, markFor: (id: string) => string): string {
+  const github = markFor("github"), model = markFor("model-api"), image = model;
   const connected = uiText.text("workbench.service-connection-specimens.name-connected-account", { name: "GitHub", account: "yijunw0212" });
   const ask = renderConnectionCard({ mark: github, state: "ask", title: uiText.text("workbench.service-connection-specimens.read-git-hub-notifications-connect-git-hub-first"), reason: uiText.text("workbench.service-connection-specimens.carries-once-connected"), connected, action: primary(uiText.text("workbench.service-connection-specimens.connect-name", { name: "GitHub" })) });
   const expired = renderConnectionCard({ mark: github, state: "ask", title: uiText.text("workbench.service-connection-specimens.git-hub-sign-expired-stopped-after-page-2"), reason: uiText.text("workbench.service-connection-specimens.after-signing-carries-page-3-not-start"), connected, action: primary(uiText.text("workbench.service-connection-specimens.sign-again-account", { account: "yijunw0212" })) });
@@ -111,9 +111,9 @@ function cardsSpecimen(readText: Say): string {
 }
 
 /** The use matrix (§13.7 ①B) with sample services: connected ones work, the rest say 「要先连」; narrow the board to see the lists. */
-function usesSpecimen(): string {
+function usesSpecimen(markFor: (id: string) => string): string {
   const uses = ["source_pull", "document_import", "assistant_read", "web_search", "category"].map((id) => ({ id, label: uiText.text(`workbench.connection-uses.${id.replace("_", "-")}`) }));
-  const row = (id: string, name: string, connected: boolean, can: readonly string[]) => ({ id, name, mark: renderConnectorMark(id, escapeHtml),
+  const row = (id: string, name: string, connected: boolean, can: readonly string[]) => ({ id, name, mark: markFor(id),
     cells: Object.fromEntries(can.map((use) => [use, connected ? "ready" as const : "connect" as const])) });
   return renderConnectionUseMatrix({ label: uiText.text("workbench.connection-uses.by-use"), uses, connectHref: (id) => `#svc-${id}`, rows: [
     row("github", "GitHub", true, ["source_pull", "assistant_read", "category"]),
@@ -125,13 +125,14 @@ function usesSpecimen(): string {
 }
 
 /** The section the board places after 插件行视图: three specimens, each part in its states. */
-export function renderServiceConnectionSection(readText: Say): string {
+export function renderServiceConnectionSection(readText: Say, markUri?: (id: string) => string | undefined): string {
+  const markFor = (id: string) => renderConnectorMark(id, escapeHtml, { mark_uri: markUri?.(id) });
   return `<section class="mw-catalog__section" id="service-connections" data-primitive="service-connections"><h2>${escapeHtml(uiText.text("workbench.service-connection-specimens.service-connections"))}</h2>
     <div class="mw-catalog__specimens">
-      ${figure(uiText.text("workbench.service-connection-specimens.service-row-that-opens-place-press-row-button"), rowsSpecimen(readText))}
+      ${figure(uiText.text("workbench.service-connection-specimens.service-row-that-opens-place-press-row-button"), rowsSpecimen(readText, markFor))}
       ${figure(uiText.text("workbench.service-connection-specimens.step-progress-which-step-how-many-doing-what"), progressSpecimen(readText))}
-      ${figure(uiText.text("workbench.service-connection-specimens.place-connect-card-connect-where-connection-missing"), cardsSpecimen(readText))}
-      ${figure(uiText.text("workbench.service-connection-specimens.uses-matrix"), usesSpecimen())}
+      ${figure(uiText.text("workbench.service-connection-specimens.place-connect-card-connect-where-connection-missing"), cardsSpecimen(readText, markFor))}
+      ${figure(uiText.text("workbench.service-connection-specimens.uses-matrix"), usesSpecimen(markFor))}
     </div>
   </section>`;
 }

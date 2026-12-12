@@ -145,7 +145,7 @@ test("S-47 a side-only view grants its own live contribution and loses it when t
   const project = await f.project("Side only");
   await f.host.inspectActions(person(project.project_id), project.reference);
   const { platform, install } = await partitionInstallation(f.host, project, plugin);
-  const entry = { project_plugin_id: plugin, manifest };
+  const entry = { manifest };
   assert.equal(runtimeSideView(platform, entry, "other"), undefined);
   const side = runtimeSideView(platform, entry, "beside");
   assert.ok(side);
@@ -163,7 +163,7 @@ test("S-47 side documents use the resolved partition view and frame, including a
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const manifest = packageManifest("partition-fixture"), plugin = manifest.plugin_uuid;
   manifest.ui = { contributions: [plugin + ".capture"], views: [{ view_id: "aside", slot: "side", title: "Beside", contribution_id: plugin + ".capture" }] };
-  const directory = [{ id: plugin, plugin_id: plugin, chosen: false, ...projectDirectoryWords(manifest) }];
+  const directory = [{ plugin_id: plugin, chosen: false, ...projectDirectoryWords(manifest) }];
   const input = { projectId: "p", routePrefix: "/projects/p", enabled: [plugin], controlToken: "view-test-session" };
   // Stand in for the live renderer and fail if the workbench calls a build registration after selecting that owner.
   t.mock.method(UiHost.prototype, "mount", () => { throw new Error("the build registration ran inside the shell"); });
@@ -180,7 +180,7 @@ test("S-47 side documents use the resolved partition view and frame, including a
     directory: [], resolve() { assert.fail("an unlisted view was resolved"); } })), null);
   assert.equal(runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: plugin, viewId: "aside",
     enabled: [], directory, resolve() { assert.fail("a nonmember view was resolved"); } })), null);
-  const bundled = runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: "issues", viewId: "capture", enabled: [builtinPluginUuid("issues")],
+  const bundled = runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: builtinPluginUuid("issues"), viewId: "capture", enabled: [builtinPluginUuid("issues")],
     resolve(view) { return { html: "<p>Live owner output</p>", producer: "test-activation",
       mount: { contribution_id: view.contribution_id, surface: "capture", target_slot_id: "workbench.side" } }; } }));
   assert.ok(bundled?.includes("Live owner output"));

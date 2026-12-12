@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -31,7 +32,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   const browser = await openGoalBrowser(t, "user", undefined, quickDatesModel, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
-  const child = await pluginFrameBrowser(t, browser, "todo");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   const { evaluate, waitFor, click } = child;
   const all = () => { const store = openTodoStore(homeDirectory, undefined, projectId!); try { return store.list({ actor: "user", actorId: "test" }); } finally { store.close(); } };
   const byTitle = (title: string) => all().find(item => item.title === title);
@@ -51,10 +52,10 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
 
   await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
-  await browser.waitFor("document.body.dataset.desktopSurface === 'todo'");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("todo")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
+  await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("todo")}'`);
   await waitFor("document.querySelector('[data-todo-loading]').hidden && !document.querySelector('[data-todo-empty]').hidden");
   assert.equal(await evaluate("document.querySelector('[data-todo-empty-title]').textContent"), "今天没有要处理的事");
   await noOverflow();
@@ -197,7 +198,7 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, localHost } = browser;
   assert.ok(localHost);
-  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, "todo");
+  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   const access = { actor: "user" as const, actorId: "test" };
   let id: string;
@@ -209,9 +210,9 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
       return item.id;
     });
   } finally { store.close(); }
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("todo")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await click("[data-todo-view=all]");
   const row = `[data-todo-row="${id}"]`;
   await waitFor("!document.querySelector('[data-todo-more]').hidden");
@@ -236,7 +237,7 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
-  const child = await pluginFrameBrowser(t, browser, "todo");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   const { evaluate, waitFor, click } = child;
   const everything = { actor: "user" as const, actorId: "test" };
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -277,9 +278,9 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   assert.doesNotMatch(home.other, /交报销单|逾期的方案/);
   await screenshot("home");
 
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("todo")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await waitFor("!document.querySelector('[data-todo-reminders]').hidden && document.querySelectorAll('[data-todo-reminder]').length === 2");
   assert.match(String(await evaluate("document.querySelector('[data-todo-reminders]').textContent")), /错过：/);
   await screenshot("reminders");
@@ -310,7 +311,7 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, localHost } = browser;
   assert.ok(localHost);
-  const child = await pluginFrameBrowser(t, browser, "todo");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   const { evaluate, waitFor, click } = child;
   const everything = { actor: "user" as const, actorId: "test" };
   const items = () => { const store = openTodoStore(homeDirectory, undefined, projectId!); try { return store.list(everything); } finally { store.close(); } };
@@ -327,9 +328,9 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   };
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("todo")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden && document.querySelector('[data-todo-view=review]').textContent.includes('3')");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 3");
@@ -369,7 +370,7 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, localHost } = browser;
   assert.ok(localHost);
-  const child = await pluginFrameBrowser(t, browser, "todo");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   const { evaluate, waitFor, click } = child;
   for (const name of ["张总", "李主管", "赵经理", "陈老师", "周女士"]) {
     await localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: projectId! })).invoke({ actor_id: "assistant", project_id: projectId, audience: "agent", principal: { kind: "assistant" }, permissions: [...TODO_ACTION_PERMISSIONS] }, todoOrganizeActions.extract,
@@ -377,9 +378,9 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
   }
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("todo")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 5");

@@ -6,7 +6,7 @@ import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } fr
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
+import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formErrors } from "./error.js";
 import { createInput, id, identity, text, updateInput, version, answers, FORM_DRAFT_INPUT_SCHEMA, importAnswersInput, optionFields, questionFields, submitInput, type FormSubmit } from "./action-schema.js";
@@ -181,7 +181,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       const content = readFixedForm(value);
       return changedWrite(caller, store => {
         const copy = store.copyDraft(content, requestId, artifact.version_uuid);
-        return { surface: FORM_PROJECT_PLUGIN_ID, id: copy.id, title: copy.title };
+        return { surface: FORM_PLUGIN_ID, id: copy.id, title: copy.title };
       });
     }, kept),
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID,

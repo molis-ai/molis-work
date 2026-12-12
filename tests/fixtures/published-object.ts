@@ -51,6 +51,7 @@ export async function publishingProject(t: TestContext, manifest: PluginManifest
       const input = { ...here, version_uuid: opened.version.version.asset_uuid, request_id: randomUUID() };
       const copy = await me.invoke(publishingActions.saveCopy, input);
       assert.equal(copy.object.project_id, project_id);
+      assert.deepEqual(copy.open, { project_id, surface: manifest.plugin_uuid, id: copy.object.id });
       assert.notEqual(copy.object.id, id);
       assert.equal((await me.invoke(publishingActions.saveCopy, input)).object.id, copy.object.id);
       return copy.object.id;

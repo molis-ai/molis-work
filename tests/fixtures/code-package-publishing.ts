@@ -21,7 +21,7 @@ const preview = `const content = await services.fixedVersions.readJson(input.art
   return { subject: { kind: "artifact", id: input.artifact.version_uuid }, revision: String(input.artifact.version), title: input.artifact.title, media_type: "text/plain", encoding: "utf8", data: content.text, truncated: false };`;
 const resume = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type), id = input.request_id;
   await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT OR IGNORE INTO notes (id, text) VALUES (?, ?)", [id, content.text]); });
-  return { open: { surface: plugin, id, title: input.artifact.title } };`;
+  return { open: { surface: context.plugin_id, id, title: input.artifact.title } };`;
 
 const compare = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.artifact.origin.subject.id]);
   return { state: !note ? "missing" : services.fixedVersions.matchesJson(input.artifact.version_uuid, type, snapshot(note, input.artifact.origin.subject.id)) ? "same" : "changed" };`;
@@ -36,7 +36,7 @@ export function publishingBundle() {
           audiences: ["user"], permissions, scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", properties } } }))];
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [packageNotes.save]: save, [packageNotes.list]: 'return services.database.all("SELECT id, text FROM notes ORDER BY id").map(row => ({ ...row }));',
       [packageNotes.pin]: pin, [packageNotes.compare]: compare, [packageNotes.resume]: resume, [shown.definition.capability_id]: preview },
-    `const kind = ${JSON.stringify(PACKAGE_NOTE_KIND)}, type = ${JSON.stringify(PACKAGE_NOTE_TYPE)}, plugin = ${JSON.stringify(PACKAGE_PLUGIN_ID)};
+    `const kind = ${JSON.stringify(PACKAGE_NOTE_KIND)}, type = ${JSON.stringify(PACKAGE_NOTE_TYPE)};
     const snapshot = (note, id) => ({ text: note.text, folder_id: "personal-folder", ...(id === "note-1" ? { links: [{ kind, id: "private-peer" }] } : {}) });`);
     return { ...manifest, permissions: permissions.map(permission => ({ permission, reason: "Keep notes" })),
       databases: { partition: { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, text TEXT NOT NULL);" } },

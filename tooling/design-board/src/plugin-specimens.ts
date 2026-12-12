@@ -1,9 +1,9 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SHELF_PROJECT_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { shelfBoardSpecimens } from "@molis-ai/molis-work-module-shelf/board-specimens";
-import { CODING_PROJECT_PLUGIN_ID, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingBoardSpecimens } from "@molis-ai/molis-work-plugin-coding/board-specimens";
-import { DIFF_PROJECT_PLUGIN_ID, diffManifest } from "@molis-ai/molis-work-plugin-diff";
+import { diffManifest } from "@molis-ai/molis-work-plugin-diff";
 import { diffBoardSpecimens } from "@molis-ai/molis-work-plugin-diff/board-specimens";
 
 /** One fixed state of a plugin's own view, drawn by its own renderer from sample data for the dev component board. */
@@ -27,7 +27,6 @@ export interface PluginBoardSpecimenPorts {
 }
 
 export interface BoardPluginSpecimenProvider {
-  readonly project_plugin_id: string;
   readonly manifest: PluginManifest;
   readonly specimens: (ports: PluginBoardSpecimenPorts) => readonly PluginBoardSpecimen[];
 }
@@ -38,7 +37,7 @@ export interface BoardPluginSpecimenProvider {
  * `PluginWorkbenchRegistration` carries no dev-board specimen hooks.
  */
 export const DEV_BOARD_PLUGIN_SPECIMENS: readonly BoardPluginSpecimenProvider[] = [
-  { project_plugin_id: SHELF_PROJECT_PLUGIN_ID, manifest: shelfManifest, specimens: shelfBoardSpecimens },
-  { project_plugin_id: CODING_PROJECT_PLUGIN_ID, manifest: codingManifest, specimens: codingBoardSpecimens },
-  { project_plugin_id: DIFF_PROJECT_PLUGIN_ID, manifest: diffManifest, specimens: diffBoardSpecimens },
+  { manifest: shelfManifest, specimens: shelfBoardSpecimens },
+  { manifest: codingManifest, specimens: codingBoardSpecimens },
+  { manifest: diffManifest, specimens: diffBoardSpecimens },
 ];

@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
 import { JELLY_UNCATEGORIZED_ID } from "./calendar.js";
-import type { JellyNote, JellyItem, JellySeries } from "./contract.js";
+import { JELLY_PLUGIN_ID, type JellyNote, type JellyItem, type JellySeries } from "./contract.js";
 import { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./refresh.js";
 import type { JellyStores } from "./store.js";
 
@@ -45,7 +45,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Je
       preview: value => ({ media_type: "text/markdown", text: [value.title, value.day, value.body].filter(Boolean).join("\n\n") }),
       save: (value, caller, id) => stores.write(caller, store => {
         const row = store.get("note", id) ?? store.insert("note", { ...value, ...created(id), other_title: null, body_marks: [] });
-        return { surface: "jelly", id, title: row.title };
+        return { surface: JELLY_PLUGIN_ID, id, title: row.title };
       }),
     }),
     ...calendar.bind(fixed, {
@@ -61,7 +61,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Je
         const row = "weekdays" in value
           ? store.get("series", id) ?? store.insert("series", { ...value, ...fields })
           : store.get("item", id) ?? store.insert("item", { ...value, ...fields });
-        return { surface: "jelly", id, title: row.title };
+        return { surface: JELLY_PLUGIN_ID, id, title: row.title };
       }),
     }),
   ];

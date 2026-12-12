@@ -133,7 +133,8 @@ test("Dataset: a project can read and save a published table after its original 
   assert.ok(!JSON.stringify(opened).includes(id));
   assert.deepEqual((await a.invoke(datasetActions.list, {})).items, []);
   const save = () => mover.invoke(publishingActions.saveCopy, { ...here, request_id: "save-table" });
-  const copyId = (await save()).object.id;
+  const { object: { id: copyId }, open } = await save();
+  assert.deepEqual(open, { project_id: here.project_id, surface: DATASET_PLUGIN_ID, id: copyId });
   const read = async () => (await a.invoke(datasetActions.get, { id: copyId })).dataset;
   const copy = await read();
   assert.notEqual(copyId, id);
@@ -201,7 +202,8 @@ test("PPT: the project reads a fixed outline after source deletion, saves indepe
   assert.ok(!JSON.stringify(opened).includes(id));
   assert.deepEqual((await a.invoke(pptActions.list, {})).items, []);
   const save = () => mover.invoke(publishingActions.saveCopy, { ...here, request_id: "save-deck" });
-  const copyId = (await save()).object.id;
+  const { object: { id: copyId }, open } = await save();
+  assert.deepEqual(open, { project_id: here.project_id, surface: PPT_PLUGIN_ID, id: copyId });
   const read = async () => (await a.invoke(pptActions.get, { id: copyId })).presentation;
   const copy = await read();
   assert.notEqual(copyId, id);
@@ -281,7 +283,8 @@ test("Form: publishing shares questions only, even when collecting, and saves an
   assert.ok(!JSON.stringify(opened).includes(id));
   assert.deepEqual((await a.invoke(formActions.list, {})).items, []);
   const save = () => mover.invoke(publishingActions.saveCopy, { ...here, request_id: "save-form" });
-  const copyId = (await save()).object.id;
+  const { object: { id: copyId }, open } = await save();
+  assert.deepEqual(open, { project_id: here.project_id, surface: FORM_PLUGIN_ID, id: copyId });
   const read = async () => (await a.invoke(formActions.get, { id: copyId })).form;
   const copy = await read();
   assert.notEqual(copyId, id);

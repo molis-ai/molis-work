@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "./identity.js";
 import { promptBodies } from "./native-markdown.js";
 import { splitStepsHandler } from "./split-steps.js";
 import { goalSections } from "./sync-sections.js";
@@ -247,7 +248,7 @@ export function createGoalsPlugin(): PluginDefinition {
         return window.write(caller, () => {
           const { goal } = application.goalEvents.createIntent({ project_id: projectId, ...goalActor(caller),
             title, outcome, why, business_logic, priority, requirements, idempotency_key: "publish:" + copyId }, { definition });
-          return { surface: "goals", id: goal.goal_id, title: goal.title };
+          return { surface: GOALS_PLUGIN_ID, id: goal.goal_id, title: goal.title };
         });
       },
     });

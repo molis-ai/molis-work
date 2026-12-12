@@ -249,9 +249,9 @@ test("an author's published kind compares kept content and only continues from t
   }, {
     snapshot: () => ({ title: "Original", body }),
     preview: note => ({ text: note.body, media_type: "text/plain" }),
-    async save(note, _caller, id) {
+    async save(note, _caller, copyId) {
       copies.push(note.body);
-      return { surface: "notes", title: note.title, id };
+      return { surface: id, title: note.title, id: copyId };
     },
   });
   const id = "8e43f990-97be-478e-ad91-6fb430fba3e1";

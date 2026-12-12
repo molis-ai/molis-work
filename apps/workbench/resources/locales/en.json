@@ -2916,6 +2916,8 @@
     "workbench.connector-methods.mcp-clients-link": "About MCP clients and servers",
     "workbench.connector-methods.mcp-connected": "Authorize the service here, discover its tools and call them explicitly. Provider eligibility and permissions still apply.",
     "workbench.connector-methods.mcp-connected-with-note": "{note} Authorize the service here, discover its tools and call them explicitly. Provider eligibility and permissions still apply.",
+    "workbench.connector-methods.mcp-desktop": "Connect to a desktop MCP server on this computer",
+    "workbench.connector-methods.mcp-run-program": "Run an MCP program on this computer",
     "workbench.connector-methods.mcp-either": "OAuth or Bearer",
     "workbench.connector-methods.mcp-no-auth": "No authorization required",
     "workbench.connector-methods.model-api": "API keys are saved separately for each model provider. Choose a provider and get the key in its official console.",

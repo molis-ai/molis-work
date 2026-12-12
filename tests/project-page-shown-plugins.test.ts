@@ -28,7 +28,7 @@ test("RAC-712 a project that hid Pages has no Pages create button in its page, r
   });
   const withPages = (all: { page: string; refresh: string; document: string }) => ({
     // Post-SLIM-06 6B, Goals' document renders in a deferred srcdoc surface; the project shell reflects shown plugins via its plugin rail/strip entries.
-    page: all.page.includes('data-work-surface-open="pages"'),
+    page: all.page.includes(`data-work-surface-open="${builtinPluginUuid("pages")}"`),
     refresh: all.refresh.includes(PAGES_CREATE),
     document: all.document.includes(PAGES_CREATE),
   });

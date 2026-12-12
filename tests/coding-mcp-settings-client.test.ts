@@ -82,7 +82,7 @@ function hostEnableFixture(answers: (url: string, method: string) => Answer, loc
     dispatchEvent: () => true,
   });
   const requests: RequestLog[] = [];
-  const location = { origin: "http://127.0.0.1:1", pathname: "/settings/coding-settings", search: "?project=project-1", hash: "", reloads: 0, reload() { this.reloads++; } };
+  const location = { origin: "http://127.0.0.1:1", pathname: `/settings/${builtinPluginUuid("coding")}`, search: "?project=project-1", hash: "", reloads: 0, reload() { this.reloads++; } };
   let rereads = 0;
   const ctx: Record<string, unknown> = {
     document,

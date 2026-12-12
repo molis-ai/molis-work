@@ -1,3 +1,4 @@
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { objectOrMissing } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -45,7 +46,7 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
         const source = prior ?? feed.sources.upsert({ project_id: projectId, source_id: id, name: title, description, kind, definition_id, sync_kind,
           config, status: "paused", enabled: false, origin: "molis_work", schedule: { mode: "manual" }, cursor: {}, item_count: 0,
           credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now });
-        return { surface: "feed", id, title: source.name };
+        return { surface: FEED_PLUGIN_ID, id, title: source.name };
       }),
     }),
     ...rulePublication.bind(versions, {
@@ -54,7 +55,7 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
       save: ({ title, admission, match }, caller, id) => writer.commit(caller, () => {
         const prior = objectOrMissing(() => feed.outRules.get(projectId, id));
         const rule = prior ?? feed.outRules.create(projectId, { name: title, admission, match }, id);
-        return { surface: "feed", id, title: rule.name };
+        return { surface: FEED_PLUGIN_ID, id, title: rule.name };
       }),
     }),
   ];

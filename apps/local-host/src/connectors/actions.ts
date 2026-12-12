@@ -308,7 +308,7 @@ async function selectedPlan(home: string, input: ConnectorSetupPlan): Promise<Co
   if (!input.display_name.trim()) throw setupErrors.invalid("请填写连接名称");
   if (input.method !== "mcp" && [input.endpoint, input.authentication, input.transport].some(value => value !== undefined)) throw setupErrors.invalid("服务地址与 MCP 认证选项只适用于 MCP 接入");
   const registry = input.method === "mcp" ? await homeIntegrationRegistry(home) : undefined;
-  const server = input.method === "mcp" ? mcpServerFor(input.service_id, registry?.mcpOwner(input.service_id)?.method, input.endpoint) : undefined;
+  const server = input.method === "mcp" ? mcpServerFor(registry?.mcpOwner(input.service_id)?.method, input.endpoint) : undefined;
   const endpoint = input.method === "mcp" ? mcpEndpointFor(server ? { [input.service_id]: server } : {}, input.service_id, input.endpoint) : undefined;
   const authentication = server?.auth;
   if (input.authentication && server && (authentication === "none" && input.authentication !== "none" || authentication === "oauth" && input.authentication !== "oauth" || server.stdio && input.authentication === "oauth")) {

@@ -1,4 +1,5 @@
-import { renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, renderMolisWorkInstalledPluginClientScript, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -127,6 +128,7 @@ export function createLocalWebAssets(ports: {
     request: IncomingMessage,
     response: ServerResponse,
     pathname: string,
+    declaresPlugin?: (id: string) => boolean,
   ): boolean | Promise<true> {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     const language = workbenchLanguageResource(pathname);
@@ -144,12 +146,19 @@ export function createLocalWebAssets(ports: {
       response.writeHead(status, headers); response.end(status === 200 && request.method === "GET" ? asset.body : undefined);
       return true;
     }
+    const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
+    const id = plugin?.[1];
+    let packs = BUILTIN_PLUGIN_WORKBENCH;
+    if (isPluginUuid(id) && !packs.some(pack => pack.plugin_uuid === id)) {
+      if (!declaresPlugin?.(id)) return false;
+      // Only the Host's empty page and stylesheet are static. A package's own module is served by its pinned installation.
+      packs = [{ plugin_uuid: id, contributions: [], clientFactory: "() => undefined", stylesheet: renderMolisWorkInstalledPluginStylesheet() }];
+    }
     const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
     let asset = workbenchAssets.get(key);
     if (!asset) {
-      const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9-]+)\.(js|css)$/);
-      const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!) : null;
-      const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!) : null;
+      const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!, packs) : null;
+      const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!, packs) : null;
       const loaded = client ? { body: client, contentType: "text/javascript; charset=utf-8" } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
       ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-base.css"
@@ -181,11 +190,6 @@ export function createLocalWebAssets(ports: {
         // The platform's own pages' programs (角色, 外部会话), from their one registration (44C M15).
         : isSurfaceClientPath(pathname)
         ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
-        // An installed package's page is the platform's: one program for every package, project or Home (47-1).
-        : pathname === "/assets/molis-work-plugins/installed-plugin.js"
-        ? { body: renderMolisWorkInstalledPluginClientScript(), contentType: "text/javascript; charset=utf-8" }
-        : pathname === "/assets/molis-work-plugins/installed-plugin.css"
-        ? { body: renderMolisWorkInstalledPluginStylesheet(), contentType: "text/css; charset=utf-8" }
         : pathname === "/assets/molis-work-arrival.css"
           ? { body: renderMolisWorkArrivalStylesheet(), contentType: "text/css; charset=utf-8" }
         : pathname === "/assets/molis-work-settings.css"

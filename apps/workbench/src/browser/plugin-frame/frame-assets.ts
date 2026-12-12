@@ -1,3 +1,4 @@
+import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
 import { readInputPageDocument, readOwnPageDocument } from "./view.js";
@@ -28,7 +29,7 @@ function project(html: string, source: HTMLElement): FrameAsset[] {
     const d = row.dataset, ref = { kind: d.frameSubjectKind ?? "", id: d.frameAssetId ?? "" };
     const kind = d.frameAsset ?? "";
     if (!reference(ref) || !FRAME_ASSET_KIND.test(kind)) return [];
-    const readingSurface = FRAME_ASSET_KIND.test(d.frameReadingSurface ?? "") ? d.frameReadingSurface! : "";
+    const readingSurface = WORK_SURFACE.test(d.frameReadingSurface ?? "") ? d.frameReadingSurface! : "";
     const readingObject = FRAME_READING_ID.test(d.frameReadingObject ?? "") ? d.frameReadingObject! : "";
     return [{ kind, id: d.frameAssetId!, title: d.frameAssetTitle || row.querySelector("strong")?.textContent || "", caption: d.frameAssetCaption || "",
       readingSurface, readingObject,
@@ -275,7 +276,7 @@ export function pageFrameAssetsConsumer(
         if (!target || typeof target !== "object") throw new Error("Invalid block target");
         let html: string;
         if (target.kind === "stage") {
-          if (!FRAME_ASSET_KIND.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
+          if (!WORK_SURFACE.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
           html = await molisWorkRequest<string>(
             routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
             { as: "text", headers: { "x-molis-plugin-page": pageId }, scope, signal },

@@ -674,7 +674,11 @@ test("decision 97: the bar says a destination's button and its provider's name i
   const lingguang = { provider_id: LINGGUANG_PLUGIN_ID, plugin_id: LINGGUANG_PLUGIN_ID, kind: "plugin", title: "灵光", title_text: { owner: LINGGUANG_PLUGIN_ID, key: "lingguang.directory.name" } } as ActionView["provider"];
   const create = lingguangManifest.actions!.find(item => item.capability_id === lingguangActions.create.capability_id)!;
   assert.ok(create.action.description_text);
-  const views: ActionView[] = [{ capability_id: create.capability_id, provider_id: LINGGUANG_PLUGIN_ID, operation: "command", provider: lingguang, availability: { available: true }, action: create.action } as ActionView];
+  const views: ActionView[] = [{ capability_id: create.capability_id, provider_id: LINGGUANG_PLUGIN_ID, operation: "command", provider: lingguang, availability: { available: true }, action: create.action } as ActionView,
+    offers(lingguang, "example.fragment.offers", [
+      choice("cite", "understand", create.capability_id, { granularities: ["range"] }),
+      choice("compare", "question", create.capability_id, { granularities: ["range"] }),
+    ])];
   const actions = { discover: async () => views, invoke: async () => ({}) };
   const server = createServer((request, response) => {
     const locale = request.headers["x-test-locale"] as string;
@@ -687,6 +691,10 @@ test("decision 97: the bar says a destination's button and its provider's name i
     const response = await fetch(base + "/api/contextual/" + route, { method: "POST", headers: { "content-type": "application/json", "x-test-locale": locale },
       body: JSON.stringify({ pane_id: "main", focus: focus({ context_id: "ctx-" + locale }) }) });
     const body = await response.json() as { plan: { candidates: ContextualCandidate[] } };
+    for (const id of ["cite", "compare"]) {
+      assert.equal(body.plan.candidates.find(item => item.offer_id === id)?.hint, id + " hint",
+        "a fragment's specific purpose survives even when two buttons invoke the same action");
+    }
     return body.plan.candidates.find(item => item.origin === "intake")!;
   };
   try {

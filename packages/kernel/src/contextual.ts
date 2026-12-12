@@ -161,6 +161,8 @@ export interface JudgmentStateExtras {
   readonly landing?: SurfaceLanding;
   /** The thing in hand is in the person's own space: only its shape and kind are material, never its words or title. */
   readonly personal?: boolean;
+  /** A separate destination can be private even when the selected source is public. */
+  readonly privateLanding?: boolean;
   readonly recent?: readonly string[];
   /** Recalled preferences and conventions (data, not instructions). */
   readonly memory?: readonly { readonly kind: string; readonly text: string }[];
@@ -180,10 +182,12 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
     selection: passages.map(target => ({ role: target.role, ...(!mine && { text: target.text }) })),
     ...(!mine && { surroundings: around(focus.surroundings), parent: parent && {
       kind: parent.kind, noun: parent.noun, title: parent.title, state: parent.state,
-    }, recent: extras.recent, memory: extras.memory?.map(({ kind, text }) => ({ kind, text })) }),
+    } }),
+    ...(!mine && !extras.privateLanding && { recent: extras.recent, memory: extras.memory?.map(({ kind, text }) => ({ kind, text })) }),
     ...(focus.place && focus.place !== "main" && { place: focus.place, tab: focus.side_tab }),
-    landing: landing && { kind: landing.object.kind, title: landing.object.title, position: landing.position, surroundings: around(landing.surroundings),
-      ...(landing.position === "selection" && { selection: landing.targets?.map(target => target.text) }) },
+    landing: landing && { kind: landing.object.kind, position: landing.position,
+      ...(extras.privateLanding ? { private: true } : { title: landing.object.title, surroundings: around(landing.surroundings),
+        ...(landing.position === "selection" && { selection: landing.targets?.map(target => target.text) }) }) },
     options: extras.options?.map(item => ({ key: item.key, hint: item.hint })),
   }, "MATERIALS_" + randomUUID()) };
 }

@@ -105,11 +105,11 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
   });
 
   // Cache entries are isolated by caller directory (Home, project scope, actor) and all judgment-relevant context fields.
-  const cacheKey = (request: ContextualJudgeRequest, caller: Caller, personal: boolean) => {
+  const cacheKey = (request: ContextualJudgeRequest, caller: Caller, personal: boolean, privateLanding: boolean) => {
     const { focus, landing, recent } = request;
     return createHash("sha256").update(JSON.stringify({
       caller: callerIdentity(caller),
-      personal,
+      personal, privateLanding,
       focus: {
         context_id: focus.context_id,
         plugin_id: focus.plugin_id,
@@ -180,12 +180,15 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const views = await ports.directory(caller);
         const candidates = contextualCandidates(views, request.focus, request.landing);
         // A person's own space (Shelf and the like): what is in it never goes to the judgment, only its shape and kind.
-        const personal = privateObjectKinds(views).has(request.focus.object.kind);
+        const privateKinds = privateObjectKinds(views);
+        const { object, belongs_to } = request.focus;
+        const personal = privateKinds.has(object.kind) || Boolean(belongs_to && privateKinds.has(belongs_to.kind));
+        const privateLanding = Boolean(request.landing && privateKinds.has(request.landing.object.kind));
         if (!candidates.some(item => item.available)) return respond(request, candidates, null, { digest: null, screened: [], fallback: "no_candidates" });
         // A judgment asked under other words or another locale is not this one's answer: the person may have edited the questions or switched language since.
         const locale = ports.locale?.();
         const wording = `${ports.wording?.revision() ?? ""}\u0000${locale ?? ""}`;
-        const key = cacheKey(request, caller, personal);
+        const key = cacheKey(request, caller, personal, privateLanding);
         const cached = cache.get(key);
         if (cached && cached.wording === wording && JSON.stringify(cached.candidates.map(item => [item.key, item.available])) === JSON.stringify(candidates.map(item => [item.key, item.available]))) {
           return respond(request, candidates, cached.judgment, { digest: cached.digest, screened: cached.screened });
@@ -194,8 +197,8 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
 
         let memory: readonly { kind: string; text: string }[] = [];
         const screened: string[] = [];
-        if (personal) screened.push("仅本人可见：内容不进判断，只按形状和种类");
-        if (ports.recall && !personal) {
+        if (personal || privateLanding) screened.push("仅本人可见：内容不进判断，只按形状和种类");
+        if (ports.recall && !personal && !privateLanding) {
           const recallSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(ports.recallMs ?? 400)]);
           try {
             const recalled = await raceSignal(ports.recall(request.focus, caller, recallSignal), recallSignal);
@@ -205,7 +208,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         }
         if (controller.signal.aborted) return respond(request, candidates, null, { digest: null, screened, fallback: "aborted" });
 
-        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, options: judgedCandidates(candidates, request.focus) });
+        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, privateLanding, options: judgedCandidates(candidates, request.focus) });
         const cleaned = ports.screen ? ports.screen(state.text) : { text: state.text, notes: [] };
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);

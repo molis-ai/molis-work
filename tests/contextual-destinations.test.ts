@@ -7,7 +7,7 @@ import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-a
 import {
   contextualCandidates, judgedCandidates, judgmentState, MAX_JUDGED_DESTINATIONS, planContextualLayout, privateObjectKinds,
 } from "@molis-ai/molis-work-kernel/contextual";
-import { createContextualJudgmentService } from "@molis-ai/molis-work-app-local-host";
+import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host";
 
 /** W1-5 (context-program §18): destinations are candidates derived from declarations, and only ever take a recommended slot. */
 const provider = (id: string, title: string, plugin_id = id) => ({ provider_id: id, title, plugin_id }) as ActionView["provider"];
@@ -358,6 +358,47 @@ test("W1-05 AC-P05: the service keeps a person's own space out of the model and 
   assert.equal(recalls, 0, "recall would send the words as its query");
   assert.ok(out.receipt.screened.includes("仅本人可见：内容不进判断，只按形状和种类"));
   assert.equal(out.plan.basis, "judgment", "the shape alone is enough to rank");
+});
+
+test("AC-P05: private parents and destinations keep their own words out of requests, recall and cache reuse", async () => {
+  const basic = directory();
+  const key = contextualCandidates(basic, hand())[0]!.key;
+  const states: string[] = [], recalls: string[] = [];
+  let isHome = true;
+  const service = createContextualJudgmentService<string>({ wording: questionPort,
+    directory: async () => [...basic, reader(shelf, "private_document", isHome ? "home" : "project")],
+    recall: async focus => { recalls.push(JSON.stringify(focus)); return { state: "ok", items: [] }; },
+    evaluate: async ({ state }) => {
+      states.push(state);
+      return { basis: "jev", body: { answers: { next: { choice: key, probabilities: { [key]: 1 }, confidence: 1 } } } };
+    } });
+  const focus = hand({ object: { kind: "public_item", id: "public", title: "public focus" }, selection_text: "public passage" });
+  const privateRef = { plugin_id: SHELF_PLUGIN_ID, kind: "private_document", id: "private", title: "SECRET TITLE" };
+  const judge = (selected: SurfaceFocus, at?: SurfaceLanding) => service.judge({ pane_id: "p", ...readJudgeRequest({
+    focus: selected, ...(at ? { landing: at } : {}), recent: ["SECRET HISTORY"],
+  }) }, "me");
+  const parent = await judge({ ...focus, belongs_to: { ...privateRef, state: "SECRET STATE", noun: "SECRET TYPE" },
+    selection_text: "SECRET BODY", surroundings: { heading_path: ["SECRET HEADING"] } });
+  assert.equal(parent.plan.basis, "judgment");
+  assert.ok(!states[0]!.includes("SECRET"));
+  assert.ok(parent.receipt.screened.length);
+  assert.equal(recalls.length, 0, "the selected text comes from the private parent");
+  const at = landing({ plugin_id: SHELF_PLUGIN_ID, object: privateRef, position: "selection",
+    targets: [{ kind: "text_range", text: "SECRET TARGET", anchor: 1, head: 3 }],
+    surroundings: { heading_path: ["SECRET HEADING"], before: "SECRET BEFORE", after: "SECRET AFTER" } });
+  const out = await judge(focus, at);
+  assert.ok(out.receipt.screened.length);
+  assert.ok(!states[1]!.includes("SECRET"));
+  const data = selectionData(states[1]!);
+  assert.deepEqual(data.landing, { kind: privateRef.kind, position: "selection", private: true });
+  assert.ok(states[1]!.includes("public passage"));
+  assert.ok(recalls.every(text => !text.includes("SECRET")));
+  await judge(focus, at);
+  assert.equal(states.length, 2);
+  isHome = false;
+  await judge(focus, at);
+  assert.equal(states.length, 3);
+  assert.ok(states[2]!.includes("SECRET TARGET"), "after the scope changes, the public pair gets a fresh judgment");
 });
 
 test("W1-05: the service derives destinations for the landing it is given and counts everything it derived", async () => {

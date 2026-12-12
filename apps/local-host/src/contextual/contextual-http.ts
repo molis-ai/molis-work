@@ -93,6 +93,8 @@ async function displayPlan(caller: Caller, result: ContextualJudgeResponse): Pro
   const { hints } = await caller.catalog();
   if (!hints.size) return result;
   const candidates = result.plan.candidates.map(candidate => {
+    // A fragment choice declares its own purpose. Several choices may invoke the very same action.
+    if (!candidate.origin) return candidate;
     const hint = hints.get(actionKey(candidate.action.provider_id, candidate.action.capability_id));
     return hint ? { ...candidate, hint } : candidate;
   });

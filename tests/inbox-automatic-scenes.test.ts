@@ -16,7 +16,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, registeredBuiltinText, runWithLocale, runWithRegisteredText, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { reminderActions, SCHEDULE_PLUGIN_ID, getScheduleReminder } from "@molis-ai/molis-work-plugin-schedule";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxManifest, inboxNextScene, inboxSceneBindingId, inboxUiContribution, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxManifest, inboxNextScene, inboxSceneBindingId, inboxUiContribution, renderInboxWorkbench, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -397,6 +397,7 @@ class InboxDomNode {
     });
   }
   get parentElement(): InboxDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
+  get attributes() { return Array.from(this.attrs, ([name, value]) => ({ name, value })); }
   get children(): InboxDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get isConnected(): boolean { return this.tagName === "BODY" || Boolean(this.parentNode?.isConnected); }
   get className(): string { return this.attrs.get("class") ?? ""; }
@@ -428,6 +429,21 @@ class InboxDomNode {
         raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
       }
     }
+  }
+  insertBefore(node: InboxDomNode, before: InboxDomNode | null) {
+    if (node === before) return;
+    node.remove();
+    node.parentNode = this;
+    this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, node);
+  }
+  replaceWith(node: InboxDomNode) {
+    if (!this.parentNode || this === node) return;
+    this.parentNode.insertBefore(node, this);
+    this.remove();
+  }
+  replaceChildren(...nodes: InboxDomNode[]) {
+    for (const child of [...this.childNodes]) child.remove();
+    this.append(...nodes);
   }
   insertAdjacentHTML(position: "beforebegin" | "beforeend", html: string) {
     const parsed = parseInboxHtml(html, this.ownerDocument, this.onTextChange);
@@ -490,6 +506,77 @@ function parseInboxHtml(html: string, ownerDocument: { documentElement: { lang: 
   }
   return root.childNodes;
 }
+
+test("Inbox keeps a press on an unchanged history row through a full stage read", async t => {
+  installHostUiText();
+  const words = registeredBuiltinText(inboxManifest)!;
+  const packs = chinesePagePacks("inbox");
+  const stage = (status: "done" | "open", keys = ["one"]) => runWithLocale("zh", () => runWithRegisteredText(words, () => renderInboxWorkbench({
+    route_prefix: "/projects/press", filter: "active",
+    primitives: { escape: escapeHtml, icon, text: pageTextForPacks("zh", packs), formatDate: value => value },
+    entries: keys.map(key => ({
+      entry_id: key, entry_key: key, revision: 1, subject_type: "feed_item", subject_id: key, reason: "manual",
+      status, kind_label: "Inbox", source_label: "Feed", title: key, reason_label: "Manual", relation_label: "Feed", next_action: "Read",
+      status_label: status, updated_at: "2026-09-22T00:00:00Z", available: true, open: null, attention_rank: 2, suggested_behavior_ids: [],
+    })),
+  })));
+  let html = stage("done");
+  const document = { documentElement: { lang: "zh" } };
+  class DOMParser {
+    parseFromString(source: string) {
+      const body = new InboxDomNode("body", document);
+      body.append(...parseInboxHtml(source, document));
+      return body;
+    }
+  }
+  const root = new DOMParser().parseFromString(html).querySelector("[data-inbox-workbench]")!;
+  root.hidden = false;
+  const factory = vm.runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + INBOX_CLIENT_SCRIPT + ")", {
+    document, Element: InboxDomNode, DOMParser, CSS: { escape: (v: string) => v }, AbortController, AbortSignal, DOMException,
+    URLSearchParams, molisWorkRequest: async () => ({ items: [], next_cursor: null }),
+  });
+  const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const signal = new AbortController().signal;
+  let refresh!: () => Promise<void>;
+  factory({
+    root, route: String, pluginRoute: String, showToast: assert.fail,
+    scope: { signal, visible: true, alive: true, own() {}, whenVisible() {}, assertCurrent() {} },
+    onRefresh(handler: (event: { signal: AbortSignal }) => Promise<void>) { refresh = () => handler({ signal }); },
+    view: { async readDocument() { reading.resolve(); await release.promise; return html; },
+      surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }) },
+  });
+
+  const updating = refresh();
+  await reading.promise;
+  const row = '[data-inbox-row][data-inbox-entry-key="one"]';
+  const down = root.querySelector(row)!;
+  assert.equal(down.dataset.inboxStatus, "done");
+  // Blink's MouseEventManager::HandleRemoveSubtree clears the mousedown target even on a temporary removal.
+  const removals = [];
+  for (let node: InboxDomNode | null = down; node; node = node.parentElement) removals.push(t.mock.method(node, "remove"));
+  down.dispatchEvent({ type: "pointerdown" });
+  release.resolve();
+  await updating;
+  const up = root.querySelector(row)!;
+  assert.ok(up === down, "the frame's pointerdown and pointerup receipts agree");
+  up.dispatchEvent({ type: "pointerup" });
+  const detached = removals.some(remove => remove.mock.callCount() > 0);
+  if (!detached) up.click();
+  const detail = () => root.querySelector('[data-inbox-detail="one"]')!;
+  const workspace = root.querySelector("[data-inbox-stage-workspace]")!;
+  assert.ok(detail().querySelector('[data-inbox-action="open"]'));
+  assert.deepEqual({ detached, detailHidden: detail().hidden, workspaceHidden: workspace.hidden },
+    { detached: false, detailHidden: false, workspaceHidden: false });
+  html = stage("done", ["before", "one", "two"]);
+  await refresh();
+  assert.deepEqual(root.querySelectorAll("[data-inbox-row]").map(button => button.dataset.inboxEntryKey), ["before", "one", "two"]);
+  assert.ok(root.querySelector(row) === down && !detail().hidden && !workspace.hidden, "new neighbors keep the selection open");
+  html = stage("open");
+  await refresh();
+  assert.equal(root.querySelectorAll("[data-inbox-row]").length, 1);
+  assert.equal(root.querySelector(row)?.closest("[data-inbox-stage-group]")?.dataset.inboxStageGroup, "active");
+  assert.ok(detail().hidden && workspace.hidden, "reopening moved the entry out of history");
+});
 
 test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entries via targeted reads, never refetches the full page, keeps Host responsive, and writes notice after suggestions render", { timeout: 60_000 }, async t => {
   const TOTAL_ENTRIES = 25, JUDGED_BATCH = 20;

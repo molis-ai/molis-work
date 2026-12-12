@@ -8,13 +8,17 @@ import test from "node:test";
 import { CONTEXT_ONBOARDING_HOME_TABLES, installHostUiText, ownerLabel, PLATFORM_PLUGIN_REGISTRATIONS, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.ts";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 /**
  * The platform's registration list, which the Host reads since W5-02 PR-B (the shell's copy of the catalog is no longer what the
  * deletion reads). It is one array shared by the process: a test that adds entries to it takes them out again.
  */
 const catalog: BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
+
+/** The test's own plugins, by the name the test calls them: a deletion step is named by the plugin's UUID. */
+const uuids = new Map<string, string>();
+const uuidFor = (id: string) => uuids.get(id) ?? uuids.set(id, randomUUID()).get(id)!;
 
 /**
  * An entry for the test: a real entry's other parts with a probe library in each partition that says what its project's deletion shows
@@ -26,7 +30,7 @@ function declaringEntry(id: string, deletion: { label: string; order?: number })
   const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
   return { ...template, project_plugin_id: id,
-    manifest: { ...template.manifest, plugin_uuid: randomUUID(), databases: { partition: library } } } as BuiltinPluginEntry;
+    manifest: { ...template.manifest, plugin_uuid: uuidFor(id), databases: { partition: library } } } as BuiltinPluginEntry;
 }
 
 /** A Home directory that has no registry yet in this process: the registry is made from the catalog the first time it is asked for. */
@@ -53,8 +57,7 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // tables live in `home/home.db` (`HOME_DATABASE_TABLES`), so their `forgetProject` steps run together via `homeBlockProjectOwners`.
     assert.deepEqual(owners.map(owner => owner.id), [
       ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
-        "cognia", "issues", "jelly"].map(builtinPluginUuid),
-      "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
+        "cognia", "issues", "jelly"].map(builtinPluginUuid), "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
       "functions", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
@@ -68,25 +71,23 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.
     const declared = catalog.flatMap(entry => {
       const label = entry.manifest.databases?.partition?.deletion?.label;
-      return label ? [{ projectKey: entry.project_plugin_id, id: entry.manifest.plugin_uuid, label }] : [];
+      return label ? [{ id: entry.project_plugin_id, label }] : [];
     });
-    assert.deepEqual(declared.map(entry => entry.projectKey).sort(), ["coding", "dataset", "feed", "form", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"]);
+    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "feed", "form", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"]);
     assert.deepEqual(catalog.filter(entry => "project_data" in entry).map(entry => entry.project_plugin_id), []);
-    for (const entry of declared) assert.equal(owners.find(owner => owner.id === entry.id)?.label, entry.label, entry.id);
+    for (const entry of declared) assert.equal(owners.find(owner => owner.id === builtinPluginUuid(entry.id))?.label, entry.label, entry.id);
   });
 });
 
 test("a plugin added to the catalog with a declaration is cleared by a project's deletion without the Host naming it", async () => {
-  const entry = declaringEntry("declared-in-test", { label: "声明里的数据", order: 0 });
-  const uuid = entry.manifest.plugin_uuid;
-  catalog.push(entry);
+  catalog.push(declaringEntry("declared-in-test", { label: "声明里的数据", order: 0 }));
   try {
     await withFreshHome(async home => {
       const hooks = projectDeletedHooksFor(home);
       const owners = hooks.owners();
-      assert.equal(owners[0]?.id, uuid, "its declared order puts it first");
+      assert.equal(owners[0]?.id, uuidFor("declared-in-test"), "its declared order puts it first");
       assert.equal(owners[0]?.label, "声明里的数据");
-      assert.equal(await hooks.clear(uuid, "project-1"), true);
+      assert.equal(await hooks.clear(uuidFor("declared-in-test"), "project-1"), true);
       assert.equal(existsSync(join(home, "projects", "project-1")), false, "a library that does not exist yet has nothing to clear and is not made");
     });
   } finally { catalog.pop(); }
@@ -94,14 +95,13 @@ test("a plugin added to the catalog with a declaration is cleared by a project's
 
 test("declarations without an order run after every numbered one, in catalog order", async () => {
   const entry = (id: string, order?: number) => declaringEntry(id, { label: id, ...(order === undefined ? {} : { order }) });
-  const [first, early, second] = [entry("unordered-a"), entry("early", 5), entry("unordered-b")];
-  catalog.push(first, early, second);
+  catalog.push(entry("unordered-a"), entry("early", 5), entry("unordered-b"));
   try {
     await withFreshHome(async home => {
       const ids = projectDeletedHooksFor(home).owners().map(owner => owner.id);
-      assert.equal(ids[0], early.manifest.plugin_uuid);
-      const [a, b, images, host] = [first.manifest.plugin_uuid, second.manifest.plugin_uuid, builtinPluginUuid("images"), "assistant"].map(id => ids.indexOf(id));
-      assert.ok(images < a && a < b && b < host, `${ids.join(",")}`);
+      assert.equal(ids[0], uuidFor("early"));
+      const [a, b, images, host] = [ids.indexOf(uuidFor("unordered-a")), ids.indexOf(uuidFor("unordered-b")), ids.indexOf(builtinPluginUuid("images")), ids.indexOf("assistant")];
+      assert.ok(images >= 0 && images < a && a < b && b < host, `${ids.join(",")}`);
     });
   } finally { catalog.splice(catalog.length - 3, 3); }
 });

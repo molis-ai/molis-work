@@ -86,6 +86,9 @@ async function platform(t: TestContext) {
       async start(value) { return { kind: "app", actions: [{ ...plan, handle: () => work(value.services!) }] }; } };
     const report = await plugins.start([{ definition: own ? registerHostCode(definition) : definition }]);
     assert.deepEqual(report.failed, []);
+    // Running here is not membership: the person turns it on in the project, as for any plugin outside the build catalog.
+    await home.withCatalog({ homeDirectory: home.home }, catalog =>
+      catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: parsed.plugin_uuid, actor_id: "fixture-person" }));
     const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [FEED] };
     return { fingerprint: async (request: SourcePullRequest) => {
       work = async services => services.sourcePull!.plan!(request);

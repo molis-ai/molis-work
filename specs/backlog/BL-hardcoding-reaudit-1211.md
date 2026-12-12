@@ -36,7 +36,7 @@
 | M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 用 `materialFormatOf()` |
 | M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 用 `effectivePluginManifests` |
 
-| M17 | `modules/shelf/src/surface/search.ts:55-64` | Shelf 里的 docx、xlsx 等文件给 AI 读时正文为空；PDF 只给 2 万字预览，不一定标截断（2026-12-12 复查） | 经材料提取登记取全文并分页；读不出时说明原因 已修（12-12 收尾，改判高影响，`shelf.documents.read`） |
+| M17 | `modules/shelf/src/surface/search.ts:55-64` | Shelf 里的 docx、xlsx 等文件给 AI 读时正文为空；PDF 只给 2 万字预览，不一定标截断（2026-12-12 复查） | 经材料提取登记取全文并分页；读不出时说明原因 已合 #3079（12-12 收尾，改判高影响，`shelf.documents.read`） |
 | M18 | `apps/local-host/src/judgment-rules-host.ts:82-83` | 首页规则名与说明写死中文并存进数据，en/ja 看到中文（G#25 只覆盖给模型的部分） | 存词条键，显示时 `t()`；说明进提示词登记 |
 | M19 | `apps/local-host/src/automation-recommender/scan.ts:19` | 只读 `AGENTS.md`、`CLAUDE.md`，用 GEMINI.md、Cursor 规则等的项目判断不到已有配置 | 从外部工具登记表推出说明文件名 |
 | M20 | `apps/local-host/src/extension-host/network-forwarder.ts:50` | 插件网络转发口直连，不走系统代理（129-4 接通后生效） | 复用宿主的代理选择 |

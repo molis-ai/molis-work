@@ -5,7 +5,6 @@
   "messages": {
     "work-brief.artifacts.type-title": "简报",
     "work-brief.attention.none": "现在没有要你处理的。",
-    "work-brief.basis.joiner": "、",
     "work-brief.basis.line": "读了 {count} 个来源，截至 {time}",
     "work-brief.basis.missing": "缺：{names}",
     "work-brief.change.added": "多了 {count} 项",

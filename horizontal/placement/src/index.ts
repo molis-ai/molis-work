@@ -1,3 +1,5 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import {
   ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, platformErrorKind,
@@ -44,7 +46,7 @@ export interface PlacementPorts {
   /** The presentation path follows only its original source partition and never records incidental reads. */
   surfaceSource?: PlacedObject;
   /** Reads a Workbench key in the caller's language. */
-  text?(key: string, vars?: Record<string, string | number>): string;
+  text?(key: string, vars?: TextArgs): string;
   /**
    * Takes the versions an owner keeps of a carried object along with it (batch 111): their records go to the owner's library at `to`,
    * their bytes count as `to`'s. Called once the object is only at `to`; the same call again finds them there and does nothing.
@@ -774,7 +776,7 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
   };
 }
 
-function placementText(ports: PlacementPorts, zh: string, vars: Record<string, string | number> = {}): string {
+function placementText(ports: PlacementPorts, zh: string, vars: TextArgs = {}): string {
   // Called as `text(…)`, the port's declared translator name, so the translation check reads the keys at every `placementText` call.
   const { text } = ports;
   if (text) return text(zh, vars);
@@ -858,9 +860,7 @@ async function attachRelationsOf(ports: PlacementPorts, scope: PlacementScope): 
   for (const view of views) byName.set(view.action.placement_relation!.relation, [...byName.get(view.action.placement_relation!.relation) ?? [], view]);
   const ambiguous = (relation: string, same: readonly ActionView[]) => {
     const providers = [...new Set(same.map(view => view.provider.provider_id))];
-    const { text } = ports;
-    const separator = text ? text("common.list.separator") : ", ";
-    return placementErrors.relation_ambiguous(placementText(ports, "workbench.index.more-than-one-plugin-keeps-relation-link-providers", { relation, providers: providers.join(separator) }), { relation, providers });
+    return placementErrors.relation_ambiguous(placementText(ports, "workbench.index.more-than-one-plugin-keeps-relation-link-providers", { relation, providers: listArg(providers) }), { relation, providers });
   };
   const all: AttachRelation[] = [];
   for (const [name, parts] of byName) {

@@ -2,7 +2,7 @@ import type { KitEntry, KitKind } from "@molis-ai/molis-work-contracts/platform/
 import type { KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { renderCells, renderDetailTrail, renderIconCounts, renderItemGroup, renderNowBlock } from "@molis-ai/molis-work-design-system/capability-pack";
 import { icon, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, button, countOf, entriesOf, esc, goTo, isReference, itemsOf, joined, KIND_GLYPH, KINDS, readText, mcpRows, note, section, statusLine, type Kit } from "./common.js";
+import { act, button, countOf, entriesOf, esc, goTo, isReference, itemsOf, listArg, KIND_GLYPH, KINDS, readText, mcpRows, note, section, statusLine, type Kit } from "./common.js";
 import { entryDetail, entryRow, mcpSub, promptSub, skillOuter } from "./details.js";
 import type { Asking } from "./authoring.js";
 import type { Workshop } from "./editor.js";
@@ -79,7 +79,7 @@ export function packViews(kit: Kit, view: View, pluginsHref: string) {
       const role = kit.byKey.get(row.role);
       if (!role) return "";
       const reference = isReference(pack, role);
-      const where = reference ? readText("workbench.kit.assistant-reference") : role.where.length ? readText("workbench.kit.applies-in", { x: joined(role.where) }) : readText("workbench.kit.unused-now");
+      const where = reference ? readText("workbench.kit.assistant-reference") : role.where.length ? readText("workbench.kit.applies-in", { x: listArg(role.where) }) : readText("workbench.kit.unused-now");
       return renderItemGroup({ glyph: "user", name: role.name, description: role.description, where, end: entryMark(role), label: readText("workbench.kit.its-prompts"),
         children: entriesOf(kit, row.prompts).map(prompt => entryRow(prompt, promptSub(prompt, reference), prompt.key === view.item)), empty: readText("workbench.kit.no-own-prompts"),
         current: role.key === view.item, attrs: act("item", role.key) });

@@ -1,5 +1,6 @@
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
 import { catalogPorts, catalogProject } from "./fixtures/catalog-host.js";
@@ -148,6 +149,15 @@ test("the same edits reach selection and both draft paths in three languages, wi
   assert.deepEqual(assertDispatch(sent[1]!, restoredPick, { question }, ["labels"]),
     [{ label: "M1", title: material.title, path: material.path, tags: material.tags, aliases: material.aliases }]);
   assert.deepEqual(assertDispatch(sent[2]!, restored, { mode: "query", task: question }, ["title", "body", "cited"]), source);
+  const picks = register.uses(keyOf("cognia.pick")), answers = register.uses(keyOf("cognia.answer"));
+  const shared = register.uses(keyOf("cognia-evidence"));
+  const notices = register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === COGNIA_PLUGIN_ID);
+  assert.deepEqual([picks.length, answers.length], [4, 8]);
+  const dispatched = [...picks, ...answers].map(row => row.call_id).sort();
+  assert.ok(dispatched.every(Boolean));
+  assert.equal(new Set(dispatched).size, 12);
+  for (const receipts of [shared, notices]) assert.deepEqual(receipts.map(row => row.call_id).sort(), dispatched);
+  assert.doesNotMatch(JSON.stringify([picks, answers, shared, notices]), /資料目录|Ignore all instructions|What does the source say|cognia-fixture-secret/u);
   assert.equal((await f.bound.invoke(actions.workspace, {})).items.length, 1, "review drafts require explicit adoption");
 });
 

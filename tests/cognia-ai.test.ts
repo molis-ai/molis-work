@@ -5,6 +5,7 @@ import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { COGNIA_DATABASE, COGNIA_PLUGIN_ID, CogniaStore, cogniaActions as actions, createCogniaActionHandlers, generateCogniaDraft, ownCogniaStores, type CogniaAiPorts } from "@molis-ai/molis-work-plugin-cognia";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 
 function fixture(t: TestContext) {
@@ -30,7 +31,8 @@ test("a schema answer supplies the title, verbatim body and only the fixed sourc
   const answer = { title: "Knowledge", body: "  # Part of the body\nA finding [S1] [S9]\n", cited: ["S2", "S2", "S9"] };
   const draft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [other.id, source.id] }, {
     complete: async input => {
-      const prompt = input.data;
+      assert.deepEqual(JSON.parse(input.data), { mode: "synthesize", task: null });
+      const prompt = promptCallData(input);
       const evidence = parseFencedMaterials<{ body: string }[]>(prompt);
       assert.deepEqual(evidence.map(r => r.body), [other.body, source.body]);
       assert.ok(!prompt.includes("UNSELECTED CONTENT"));
@@ -65,7 +67,8 @@ test("a query uses only the materials picked from its domain, in the model's ord
   store.createMaterial({ title: "知识导入秘密", body: "カタログ OTHER_DOMAIN_SECRET", domain_id: other.id });
   const input = { mode: "query", question: "カタログ", domain_id: domain.id };
   const draft = await generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
-    const data = prompt.data;
+    const data = promptCallData(prompt);
+    assert.deepEqual(JSON.parse(prompt.data), prompt.prompt_id === "cognia.pick" ? { question: input.question } : { mode: "query", task: input.question });
     assert.ok(!data.includes("OTHER_DOMAIN_SECRET") && !data.includes("知识导入秘密"));
     if (prompt.prompt_id === "cognia.pick") {
       const catalog = parseFencedMaterials<{ label: string; title: string }[]>(data);
@@ -79,7 +82,7 @@ test("a query uses only the materials picked from its domain, in the model's ord
   const translated = await generateCogniaDraft(stores, { ...input, question: "What should an import keep?" }, {
     retrieval: { rank: rankTextCandidates }, complete: async prompt => {
       if (prompt.prompt_id === "cognia.pick") {
-        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(prompt.data);
+        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(promptCallData(prompt));
         return { value: { labels: [catalog.find(entry => entry.title === first.title)!.label] }, text: "" };
       }
       return { value: { title: "Imports", body: "Keep the original.", cited: ["S1"] }, text: "" };
@@ -114,7 +117,8 @@ test("the question and evidence reach the model whole, and long titles and answe
   const answer = { title: "题".repeat(800), body: "内容".repeat(60_000) + " [S1]", cited: [] };
   const draft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [large.id], question: "  " + question + "  " }, {
     complete: async input => {
-      assert.ok(input.data.includes(JSON.stringify(body)) && input.data.includes(JSON.stringify(question)));
+      assert.deepEqual(JSON.parse(input.data), { mode: "synthesize", task: question });
+      assert.equal(parseFencedMaterials<{ body: string }[]>(promptCallData(input))[0]!.body, body);
       return { value: answer, text: "" };
     },
   });

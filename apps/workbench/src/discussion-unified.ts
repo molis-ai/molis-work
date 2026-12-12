@@ -792,20 +792,20 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     };
     try {
       await imApi(roomPath() + "/messages", payload);
-      try {
-        if (localStorage.getItem(key) === rawText) localStorage.removeItem(key);
-      } catch { /* An unavailable draft store must not turn a sent message into a retry. */ }
-      if (key !== draftKey()) return { state: "sent" };
-      state.error = "";
-      if (state.quote === quote) state.quote = null;
-      state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
-      await refreshMessages();
-      return { state: "sent" };
     } catch (error) {
       const message = errorText(error);
       setError(message);
       return { state: "failed", message };
     }
+    try {
+      if (localStorage.getItem(key) === rawText) localStorage.removeItem(key);
+    } catch { /* An unavailable draft store must not turn a sent message into a retry. */ }
+    if (key !== draftKey()) return { state: "sent" };
+    state.error = "";
+    if (state.quote === quote) state.quote = null;
+    state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
+    scheduleRefresh();
+    return { state: "sent" };
   };
 
   const jumpToSource = async () => {

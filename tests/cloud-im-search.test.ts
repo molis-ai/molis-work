@@ -23,6 +23,7 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
   // 250 matching messages on the service, sequences 1..250; the service pages them newest first.
   const all = Array.from({ length: 250 }, (_, index) => ({ sequence: index + 1, id: `m-${index + 1}`, roomId: "room", threadId: null,
     authorUserId: "author", authorDisplayName: "Author", body: `match ${index + 1}`, quoteId: null, sharedMessageId: null, subjects: [], clientId: `c-${index + 1}`, createdAt: 1_800_000_000 }));
+  const topic = all.slice(0, 3).map(row => ({ ...row, id: "topic-" + row.id, threadId: "topic", body: "topic " + row.sequence }));
   let heldSearch: { arrived: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   let retraction: typeof all[number] | undefined;
   const asked: URLSearchParams[] = [];
@@ -42,9 +43,11 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
       }
       case "/v1/im/rooms/room/messages": {
         const before = Number(url.searchParams.get("beforeSequence")), size = Number(url.searchParams.get("limit"));
+        if (url.searchParams.get("threadId") === "topic") return Response.json({ messages: topic.toReversed() });
         return Response.json({ messages: all.filter(row => row.sequence < before).reverse().slice(0, size) });
       }
       case "/v1/im/rooms/room/search": {
+        if (url.searchParams.get("q") === "topic") return Response.json({ messages: [topic[1]], nextBeforeSequence: null });
         asked.push(url.searchParams);
         const before = Number(url.searchParams.get("beforeSequence") ?? Number.MAX_SAFE_INTEGER), size = Number(url.searchParams.get("limit"));
         const rows = all.filter(row => row.sequence < before).sort((a, b) => b.sequence - a.sequence).slice(0, size + 1);
@@ -76,6 +79,15 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
   assert.ok(pages > 1);
   assert.ok(asked.every(params => params.get("limit") === "80"), "the caller's page size goes to the service");
   assert.equal(asked[0]!.has("beforeSequence"), false);
+
+  await t.test("a single search hit does not stand in for a thread's first page", async () => {
+    const found = await runtime.request(base + "/rooms/room/search?q=topic");
+    assert.deepEqual((await found.json() as ImSearchPage).items.map(item => item.id), [topic[1]!.id]);
+    const response = await runtime.request(base + "/rooms/room/threads/topic/messages");
+    const page = await response.json() as { messages: { id: string }[]; has_more: boolean };
+    assert.deepEqual(page.messages.map(row => row.id), topic.map(row => row.id));
+    assert.equal(page.has_more, false);
+  });
 
   const history = async (before: number) => {
     const response = await runtime.request(base + "/rooms/room/messages?before=" + before);

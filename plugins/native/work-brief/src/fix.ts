@@ -1,20 +1,22 @@
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_BRIEF_READ, workBriefActions } from "./actions.js";
-import type { BriefPorts } from "./briefs.js";
+import { briefReader, type BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND } from "./identity.js";
-import type { BriefVersion } from "./model.js";
+import { briefFixed, type BriefVersion } from "./model.js";
 
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
-interface FixedPayload { title: string; version: number; as_of: string; claims: Array<{ text: string; cites: Array<{ kind: string; title: string; revision: string }>; supplied_by?: "owner" }>;
+type FixedCite = { kind: string; title: string; revision: string } | { gap: "gone" | "unreadable" };
+interface FixedPayload { title: string; version: number; edition_id: string; as_of: string; claims: Array<{ text: string; cites: FixedCite[]; supplied_by?: "owner" }>;
   sources: Array<{ name: string; read: string; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
 
 function payloadOf(title: string, version: BriefVersion): FixedPayload {
-  return { title, version: version.version, as_of: version.as_of,
-    claims: version.claims.map(claim => ({ text: claim.text, cites: claim.cites.map(cite => ({ kind: cite.subject.kind, title: cite.title, revision: cite.revision })),
+  return { title, version: version.version, edition_id: version.edition_id, as_of: version.as_of,
+    claims: version.claims.map(claim => ({ text: claim.text, cites: claim.cites.map((cite): FixedCite => cite.owner_plugin_id
+      ? { kind: cite.subject.kind, title: cite.title, revision: cite.revision } : { gap: cite.gap === "gone" ? "gone" : "unreadable" }),
       ...(claim.supplied_by ? { supplied_by: claim.supplied_by } : {}) })),
     // A fixed version is a document kept as it read when it was fixed (its preview and export are text), so a source's name goes in as words, in the language of the call that fixed it.
     sources: version.sources.map(row => ({ name: say.text(row.name), read: row.read, ...(row.read_at ? { read_at: row.read_at } : {}) })),
@@ -26,7 +28,13 @@ function markdownOf(payload: FixedPayload): string {
   const lines = [`# ${payload.title}`, "", `as of ${payload.as_of} · v${payload.version}`, ""];
   const notes: string[] = [];
   for (const claim of payload.claims) {
-    const marks = claim.cites.map(cite => { notes.push(`${notes.length + 1}. ${cite.title} (${cite.kind}, r${cite.revision})`); return `[${notes.length}]`; }).join("");
+    const marks = claim.cites.map(cite => {
+      const note = "gap" in cite
+        ? cite.gap === "gone" ? t.text("work-brief.cite.gone") : t.text("work-brief.cite.unreadable")
+        : `${cite.title} (${cite.kind}, r${cite.revision})`;
+      notes.push(`${notes.length + 1}. ${note}`);
+      return `[${notes.length}]`;
+    }).join("");
     lines.push(`- ${claim.text}${marks ? " " + marks : ""}`);
   }
   if (payload.attention.length) lines.push("", ...payload.attention.map(item => `- ! ${item.why}`));
@@ -45,28 +53,27 @@ export const briefPublication = definePublishedKind<FixedPayload>({
 export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersionsClient) {
   const read = (id: string, version?: number) => ports.read(store => {
     const brief = store.get(id);
-    const shown = store.version(brief, version);
-    if (!shown) throw workBriefErrors.not_found("这一版已不存在", { brief_id: id, version });
-    return { brief, shown };
+    const stored = store.version(brief, version);
+    if (!stored) throw workBriefErrors.not_found("这一版已不存在", { brief_id: id, version });
+    return briefReader(ports.directory(), stored).then(visibleToCaller => {
+      const shown = visibleToCaller(stored);
+      return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown) };
+    });
   });
   return [
     bindActionHandler(workBriefActions.fix, async ({ brief_id, version }) => {
-      const { brief, shown } = read(brief_id, version);
-      if (shown.fixed) return { brief, version: shown, artifact: { version_uuid: shown.fixed.version_uuid } };
-      const title = brief.title || "Work Brief";
+      const { brief, shown, json } = await read(brief_id, version);
       const { artifact_type_id, schema_version } = briefPublication.produces;
+      // The same edition can now show fewer sources. Let the platform compare what this caller can see.
       const kept = await versions.fix({ artifact_type_id, schema_version, object_kind: BRIEF_KIND, object_id: brief_id,
-        source_revision: String(shown.version), title, content: { json: payloadOf(title, shown) } });
-      const after = read(brief_id, shown.version);
-      if (kept.created) ports.invalidate(after.brief, "pin");
-      return { brief: after.brief, version: after.shown, artifact: { version_uuid: kept.ref.asset_uuid } };
+        source_revision: json.edition_id, title: json.title, content: { json } });
+      if (kept.created) ports.invalidate(brief, "pin");
+      const fixed = briefFixed(kept.version);
+      return { brief: { ...brief, fixed: { ...brief.fixed, [shown.version]: fixed } }, version: { ...shown, fixed }, artifact: { version_uuid: fixed.version_uuid } };
     }),
     ...briefPublication.bind(versions, {
-      snapshot(id) {
-        const { brief, shown } = read(id);
-        return payloadOf(brief.title || "Work Brief", shown);
-      },
-      sourceRevision: value => String(value.version),
+      snapshot: id => read(id).then(({ json }) => json),
+      sourceRevision: value => value.edition_id,
       preview: value => ({ media_type: "text/markdown", text: markdownOf(value) }),
       async save(value, caller, copyId) {
         const saved = await ports.write(caller, store => {

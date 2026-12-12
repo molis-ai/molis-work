@@ -89,7 +89,7 @@ export const workBriefActions = {
     "local_write", PERSON, object({ brief_id: id, proposal_id: id, discard: { type: "boolean" },
       choices: array(object({ claim_id: id, take: { enum: ["mine", "theirs"] } })) }, ["brief_id", "proposal_id"]), saved, { result: "brief", invalidates: [] }),
   fix: define<{ brief: BriefRecord; version: BriefVersion; artifact: { version_uuid: string } }>()("versions.fix", "固定简报版本",
-    "把简报的一版（默认现行版）固定下来并发成成果，供留存、引用和分享；之后这一版只读，后续刷新与修改都不改它。已固定的版本再固定返回原来的成果。",
+    "把简报指定版本（默认现行版）中你现在能看到的内容存为只读成果，供留存、引用和分享。内容与最新未撤回的固定版相同时，返回那一版。",
     "local_write", PERSON, object({ brief_id: id, version: versionNumber }, ["brief_id"]),
     object({ brief, version, artifact: ARTIFACT_REFERENCE_SCHEMA }), { concurrent: true, result: "brief", artifact: true, invalidates: [] }),
   runNext: define<{ brief_id: string; mark: NextMark }>()("next.run", "执行简报的下一步",

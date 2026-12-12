@@ -215,7 +215,7 @@
     "work-brief.actions.proposals-resolve.title": "ブリーフ提案を処理",
     "work-brief.actions.proposals-resolve.description": "競合した各文について自分の表現を残すか下書きを採用するかを選び、すべて決めると新バージョンになります。提案ごと破棄もできます。",
     "work-brief.actions.versions-fix.title": "ブリーフのバージョンを固定",
-    "work-brief.actions.versions-fix.description": "ブリーフのバージョンを固定して成果物として保存します。固定後は読み取り専用になり、再度固定すると同じ成果物を返します。",
+    "work-brief.actions.versions-fix.description": "この版のブリーフで今読める内容を、読み取り専用の成果物として保存します。撤回されていない最新の固定版と内容が同じ場合は、その版を返します。",
     "work-brief.actions.next-run.title": "ブリーフの次のステップを実行",
     "work-brief.actions.next-run.description": "最新ブリーフの次のステップをあなたの権限で 1 回だけ実行し、結果を記録します。対象が変更済み、または操作が使えない場合は実行しません。",
     "work-brief.actions.next-set.title": "ブリーフの次のステップを整理",

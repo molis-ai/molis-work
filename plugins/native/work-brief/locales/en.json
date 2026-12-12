@@ -220,7 +220,7 @@
     "work-brief.actions.proposals-resolve.title": "Resolve brief proposal",
     "work-brief.actions.proposals-resolve.description": "Chooses your wording or the draft’s for each conflicting sentence, or discards the proposal. Resolving every conflict saves a new brief version.",
     "work-brief.actions.versions-fix.title": "Pin brief version",
-    "work-brief.actions.versions-fix.description": "Pins a brief version and saves it as a read-only artifact for keeping, citing, or sharing. Pinning again returns the same artifact.",
+    "work-brief.actions.versions-fix.description": "Saves the content you can currently see in this brief version as a read-only artifact. If it matches the latest pin that hasn’t been withdrawn, you get that version back.",
     "work-brief.actions.next-run.title": "Run brief next step",
     "work-brief.actions.next-run.description": "Runs a prepared next step as you and records the result. Refuses to run if the target changed or the action is unavailable; each step runs only once.",
     "work-brief.actions.next-set.title": "Mark brief next step",

@@ -190,7 +190,7 @@
     "work-brief.actions.proposals-resolve.title": "处理简报提案",
     "work-brief.actions.proposals-resolve.description": "逐句决定保留你的写法还是采用新草稿，或放弃整份提案；全部处理后生成简报新版。",
     "work-brief.actions.versions-fix.title": "固定简报版本",
-    "work-brief.actions.versions-fix.description": "把一版简报固定下来并存入成果库，方便留存、引用和分享；固定后这一版保持只读，重复固定返回原成果。",
+    "work-brief.actions.versions-fix.description": "把这版简报中你现在能看到的内容存为只读成果，方便留存、引用和分享。内容与最新未撤回的固定版相同时，返回那一版。",
     "work-brief.actions.next-run.title": "执行简报的下一步",
     "work-brief.actions.next-run.description": "当你点击现行简报里的下一步时，以你的身份执行对应操作并记下结果；如果原对象已变化或操作不再可用，会拒绝执行，每条只执行一次。",
     "work-brief.actions.next-set.title": "标记简报的下一步",

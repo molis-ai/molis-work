@@ -1,4 +1,5 @@
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { workBriefErrors } from "./error.js";
@@ -9,7 +10,7 @@ import { checkProducer, id, list, object, parse, portableBody, requireBriefSync,
 const collection = "briefs";
 const root = ["id", "scope", "title", "current_version", "created_at", "updated_at"];
 const children = {
-  brief_versions: ["version", "base_version", "as_of", "created_at", "produced_by_json", "body_json"],
+  brief_versions: ["version", "edition_id", "base_version", "as_of", "created_at", "produced_by_json", "body_json"],
   brief_edits: ["id", "claim_id", "text", "base_version", "actor_id", "at"],
   brief_proposals: ["id", "base_version", "created_at", "produced_by_json", "body_json", "conflicts_json"],
   brief_next_marks: ["option_id", "state", "actor_id", "at"],
@@ -52,7 +53,7 @@ function portableChildren(value: unknown, fromLocal: boolean) {
   const data = object(value, childTables, []);
   const versions = list(data.brief_versions).map(value => {
     const row = object(value, children.brief_versions, []);
-    requireBriefSync(version(row.version) && (row.base_version === null || (version(row.base_version) && Number(row.base_version) < Number(row.version)))
+    requireBriefSync(version(row.version) && isUuid(row.edition_id) && (row.base_version === null || (version(row.base_version) && Number(row.base_version) < Number(row.version)))
       && stamp(row.created_at) && stamp(row.as_of));
     checkProducer(parse(row.produced_by_json));
     return { ...row, body_json: portableBody(row.body_json, fromLocal) } as SyncPortableRow;
@@ -87,6 +88,7 @@ function portable(value: unknown, key: BriefKey, spaceId: string, fromLocal = fa
   const record = portableRoot(wire.brief, key);
   const rows = portableChildren(wire.children, fromLocal);
   const kept = new Set(rows.brief_versions.map(row => row.version));
+  requireBriefSync(new Set(rows.brief_versions.map(row => row.edition_id)).size === rows.brief_versions.length);
   requireBriefSync(kept.size === rows.brief_versions.length && (record.current_version === 0 ? !kept.size : kept.has(record.current_version!)));
   return { record, rows };
 }

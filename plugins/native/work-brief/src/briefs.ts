@@ -111,7 +111,7 @@ function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[
 }
 
 /** What this caller may see of a stored version now: a source it cannot read keeps only its name, an object it cannot read only a gap. */
-async function shownTo(version: BriefVersion, views: readonly ActionView[], reads: Map<string, SubjectRead>): Promise<BriefVersion> {
+function shownTo<T extends BriefBody>(version: T, views: readonly ActionView[], reads: Map<string, SubjectRead>): T {
   const offered = overviewReaders(views);
   const readable = (subject: ActionSubject) => reads.get(briefSubjectKey(subject))?.state === "ok";
   // The gap keeps its kind (gone from the owner, or unreadable here); only the title and the frozen words are withheld.
@@ -135,6 +135,13 @@ function keptSources(read: readonly SourceRow[], before: readonly SourceRow[]): 
 }
 const subjectsOf = (version: BriefBody) => [...version.sources.flatMap(row => row.subjects), ...version.claims.flatMap(claim => claim.cites.map(cite => cite.subject)),
   ...version.attention.map(item => item.subject), ...version.next.flatMap(option => option.subject ? [option.subject] : [])];
+
+/** Read and pin through the same current permissions, checking each distinct subject just once per call. */
+export async function briefReader(directory: BriefDirectory, ...bodies: (BriefBody | null | undefined)[]) {
+  const views = await directory.discover();
+  const reads = await readBriefSubjects(directory, views, bodies.flatMap(body => body ? subjectsOf(body) : []));
+  return <T extends BriefBody>(body: T) => shownTo(body, views, reads);
+}
 
 export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
   const { read, write } = ports;
@@ -163,11 +170,10 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       });
       if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
       const { brief, shown, compared, proposal, edits, marks } = stored;
-      const directory = ports.directory(), views = await directory.discover();
-      const reads = await readBriefSubjects(directory, views, [shown, compared, proposal?.body].flatMap(body => body ? subjectsOf(body) : []));
-      const visible = shown && await shownTo(shown, views, reads), before = compared && await shownTo(compared, views, reads);
+      const visibleToCaller = await briefReader(ports.directory(), shown, compared, proposal?.body);
+      const visible = shown && visibleToCaller(shown), before = compared && visibleToCaller(compared);
       return { brief, version: visible, edits, marks,
-        proposal: proposal && { ...proposal, body: await shownTo({ ...shown!, ...proposal.body }, views, reads).then(({ sources, claims, attention, next }) => ({ sources, claims, attention, next })) },
+        proposal: proposal && { ...proposal, body: visibleToCaller(proposal.body) },
         ...(before && visible ? { compared: before, changes: compareBriefBodies(before, visible) } : {}) };
     }),
 

@@ -28,6 +28,7 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
   CREATE TABLE brief_versions (
     brief_id TEXT NOT NULL,
     version INTEGER NOT NULL,
+    edition_id TEXT NOT NULL UNIQUE,
     base_version INTEGER,
     as_of TEXT NOT NULL,
     created_at TEXT NOT NULL,

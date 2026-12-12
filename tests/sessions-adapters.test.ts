@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, realpath, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import type { ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import {
   EXTERNAL_SESSIONS_STORE,
@@ -138,9 +138,9 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
       `${JSON.stringify({ role: "user", content: "Kimi context question", timestamp: "2026-11-10T05:00:00Z" })}\n`,
     );
 
-    const minimaxDir = path.join(userHome, ".minimax", "projects", "p1");
+    const minimaxDir = path.join(userHome, ".minimax", "projects", "config-migration", "tokenizer");
     await mkdir(minimaxDir, { recursive: true });
-    await writeFile(path.join(minimaxDir, "auth-token.jsonl"), `${JSON.stringify({ token: "skip" })}\n`);
+    await writeFile(path.join(minimaxDir, "auth-token.jsonl"), `${JSON.stringify({ sessionId: "credential-fixture", message: { role: "user", content: "must be skipped" } })}\n`);
     await writeFile(
       path.join(minimaxDir, "minimax-1.jsonl"),
       `${JSON.stringify({ sessionId: "minimax-1", cwd: repoDir, timestamp: "2026-11-10T06:00:00Z", message: { role: "user", content: "MiniMax prompt" } })}\n`,
@@ -266,11 +266,51 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
   });
 });
 
+test("external session readers explain the file size limit and keep complete JSONL turns", async () => {
+  await withRoot(async root => {
+    const home = path.join(root, "home"), userHome = path.join(root, "user");
+    const claude = path.join(userHome, ".claude", "projects", "project"), gemini = path.join(userHome, ".gemini", "tmp", "project", "chats");
+    await mkdir(home, { recursive: true });
+    await mkdir(claude, { recursive: true });
+    await mkdir(gemini, { recursive: true });
+    const jsonl = path.join(claude, "project-notes.jsonl"), json = path.join(gemini, "session-project.json");
+    const recorded = "Keep this\r\n\r\nwhole.";
+    await writeFile(jsonl, `${JSON.stringify({ sessionId: "project-notes", message: { role: "user", content: recorded } })}\n`);
+    await writeFile(json, JSON.stringify({ sessionId: "gemini-project", messages: [{ type: "user", content: recorded }], extra: "x".repeat(5 * 1024 * 1024) }));
+    const service = new SessionsService(home, createHostSessionsPorts(home, () => undefined, () => {}, { homeRoot: userHome, env: {} }));
+    try {
+      await service.scopeSet({ sources: (["claude-code", "gemini-cli"] as const).map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" } })) }, PERSON);
+      await service.waitForDiscoveryIdle();
+      const listed = await service.list({ view: "all" }, PERSON);
+      const rows = listed.sessions as ExternalSessionRow[];
+      const claudeKey = rows.find(row => row.identity.native_id === "project-notes")!.session_key;
+      const geminiKey = rows.find(row => row.identity.native_id === "gemini-project")!.session_key;
+      assert.equal((await service.historyRead({ session_key: geminiKey }, PERSON)).entries[0]?.text, recorded);
+
+      await truncate(jsonl, EXTERNAL_SESSION_FILE_MAX_BYTES + 1);
+      await truncate(json, EXTERNAL_SESSION_FILE_MAX_BYTES + 1);
+      const read = await service.historyRead({ session_key: claudeKey, query: "whole" }, PERSON);
+      assert.deepEqual(read.entries.map(entry => entry.text), [recorded]);
+      assert.equal(read.read_state, "partial");
+      assert.deepEqual(read.search, { scanned_all: false, next_cursor: null });
+      assert.deepEqual(read.stopped, { code: "sessions.file_too_large", retryable: false, at: read.entries[0]!.position });
+      await assert.rejects(service.historyRead({ session_key: geminiKey }, PERSON), (error: unknown) =>
+        error instanceof ActionError && error.code === "sessions.file_too_large" && error.details?.max_bytes === EXTERNAL_SESSION_FILE_MAX_BYTES);
+
+      await service.discoveryRun({ entry_id: "gemini-cli" }, PERSON);
+      await service.waitForDiscoveryIdle();
+      const status = (await service.list({ view: "all" }, PERSON)).sources.find(source => source.entry_id === "gemini-cli");
+      assert.deepEqual([status?.state, status?.reason], ["failed", "file_too_large"]);
+    } finally { service.close(); }
+  });
+});
+
 test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subagent forked_from, Copilot via gh CLI, Droid tool.search, Qwen) and partial vs empty read failure", async () => {
   await withRoot(async root => {
     const homeDir = path.join(root, "home");
     const userHome = path.join(root, "user");
     const repoDir = path.join(root, "repo");
+    const copilotPrompt = "Fix CI 📚  \r\n\r\n  Keep this paragraph\nwith its original spacing.";
     await mkdir(homeDir, { recursive: true });
     await mkdir(userHome, { recursive: true });
     await mkdir(repoDir, { recursive: true });
@@ -359,7 +399,7 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
           return {
             exit_code: 0,
             stderr: "",
-            stdout: "2026-11-10T10:00:00Z [user] Fix CI\n2026-11-10T10:01:00Z [assistant] Updated workflow\n",
+            stdout: `2026-11-10T10:00:00Z [user]\r\n  ${copilotPrompt}\r\n2026-11-10T10:01:00Z [assistant] Updated workflow\n`,
           };
         },
       },
@@ -392,6 +432,7 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
       const copilotHist = await svc.historyRead({ session_key: copilotRow.session_key }, PERSON);
       assert.equal(copilotHist.entries.length, 2);
       assert.equal(copilotHist.entries[0]?.role, "you");
+      assert.equal(copilotHist.entries[0]?.text, copilotPrompt);
 
       const droidSource = all.sources.find(s => s.entry_id === "droid")!;
       assert.ok("location_key" in droidSource && droidSource.location_key);

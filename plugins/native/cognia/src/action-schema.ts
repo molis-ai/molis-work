@@ -1,4 +1,5 @@
 import { nullableSchema as nullable, arraySchema as array, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { SKIP_REASON } from "./import-reasons.js";
 export const text = { type: "string" };
 export const id = { type: "string", minLength: 1, maxLength: 500 };
 export const integer = { type: "integer", minimum: 0 };
@@ -18,9 +19,10 @@ export const draftSummary = object({ ...draftRequired, uncited }, Object.keys(dr
 export const draft = object({ ...draftRequired, body: text, references: array(reference), uncited }, [...Object.keys(draftRequired), "body", "references"]);
 const link = object({ target: text, label: text, status: { enum: ["resolved", "missing", "ambiguous", "external", "unsafe"] }, material_id: id }, ["target", "label", "status"]);
 export const detail = object({ material, etag:{...text,pattern:'^[a-f0-9]{64}$'}, outgoing: array(link), incoming: array(material), references: array(reference) });
-const file = object({ path: { ...id, maxLength: 1000 }, data: text, reason: text }, ["path"]);
+const skipReason = { enum: Object.values(SKIP_REASON) };
+const file = object({ path: { ...id, maxLength: 1000 }, data: text, reason: skipReason }, ["path"]);
 export const files = { ...array(file), maxItems: 1000 };
-const entry = object({ path: text, status: { enum: ["new", "update", "unchanged", "kept", "skipped"] }, reason: text, role, bytes: integer }, ["path", "status"]);
+const entry = object({ path: text, status: { enum: ["new", "update", "unchanged", "kept", "skipped"] }, reason: skipReason, role, bytes: integer }, ["path", "status"]);
 export const preview = object({ id, source, entries: array(entry), expires_at: integer });
 export const receipt = object({ id, source_id: id, added: integer, updated: integer, unchanged: integer, kept: integer, skipped: integer, material_ids: array(id), entries: array(entry) });
 export const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, maxLength: 2_000_000 }, domain_id: nullable(text) };

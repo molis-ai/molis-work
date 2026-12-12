@@ -68,8 +68,6 @@ export function listen(page: TodoPage): void {
     const field = targetElement(event)?.closest<HTMLInputElement>("[data-todo-field]");
     if (!field || !state.selected || ["checkbox", "date", "time", "datetime-local"].includes(field.type)) return;
     const name = field.dataset.todoField ?? "";
-    // The title is one line however it arrives, and both writing areas are as tall as what they hold.
-    if (name === "title" && /[\r\n]/.test(field.value)) field.value = field.value.replace(/\s*[\r\n]+\s*/g, " ");
     if (name === "title" || name === "notes") fitArea(field);
     if (name === "notes") page.paintOtherEdits();
     if (name === "title" && field.value.trim()) {
@@ -78,12 +76,6 @@ export function listen(page: TodoPage): void {
     }
     page.queueSave(fieldAttribute(name));
     if (field.type === "hidden") page.paintDraft();
-  });
-  // Enter leaves the title (it is one line); the notes take Enter as a new line.
-  page.field("title").addEventListener("keydown", (event) => {
-    if ((event as KeyboardEvent).key !== "Enter" || (event as KeyboardEvent).isComposing) return;
-    event.preventDefault();
-    page.field("title").blur();
   });
   window.addEventListener("resize", () => {
     if (!state.selected) return;

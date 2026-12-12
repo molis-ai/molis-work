@@ -61,6 +61,8 @@ export interface SurfaceFocus {
   readonly granularity: SurfaceGranularity;
   readonly object: { readonly kind: string; readonly id: string; readonly version?: string | number; readonly title?: string };
   readonly targets: readonly SurfaceFocusTarget[];
+  /** A continuous DOM selection as written, including the whitespace between its targets. */
+  readonly selection_text?: string;
   /** Bounded neighbourhood: the heading path, and at most 300 characters on each side. */
   readonly surroundings?: { readonly heading_path: readonly string[]; readonly before?: string; readonly after?: string };
   readonly unsaved?: boolean;

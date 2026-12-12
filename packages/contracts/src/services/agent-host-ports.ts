@@ -44,7 +44,9 @@ export interface AgentMcpServerInput {
 export interface AgentMcpServerView {
   id: string; version: number; label: string; enabled: boolean;
   transport: "stdio" | "http"; timeout_ms: number;
-  directory?: AgentWorkingDirectory; executable?: string; argv?: string[]; endpoint?: string;
+  directory?: AgentWorkingDirectory; executable?: string; argv?: string[];
+  /** The address as entered by the person, with surrounding whitespace trimmed. */
+  endpoint?: string;
   credential: "none" | "present";
   auth_connection_id?: string;
   health: "connected" | "disconnected" | "unavailable" | "not-reattached";

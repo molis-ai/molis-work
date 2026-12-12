@@ -81,6 +81,7 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
         // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
         // the wait) and a reply sized from the selected model's window (D-30).
         const options: HostTextRequestOptions = { ...(images ? { images } : {}), signal: dispatch.signal, beforeDispatch: dispatch.beforeDispatch,
+          ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window", ...(system === undefined ? {} : { system }),
           onReceipt: observeHostTextUsage(home.directory, dispatch.origin, primary.prompt_id),
           ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };

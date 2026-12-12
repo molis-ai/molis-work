@@ -84,6 +84,10 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
     title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
+    async projectTitle(boardId, sessionId) {
+      const owner = boards.owner(boardId);
+      return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
+    },
   });
   const stepBoards = createConfirmedPlanBoards(runtime, boards, async run => {
     const saved = await index.read(run.session_id), attempt = saved?.attempts.find(item => item.run_id === run.run_id);

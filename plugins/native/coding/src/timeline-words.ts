@@ -79,8 +79,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
    * What a runtime refusal on one tool call means, in words, above its raw output. Only codes whose meaning is fixed:
    * the raw `CODE: message` stays below for the exact path, line and kind.
    */
-  const toolHint = (output: string): string => {
-    const code = /^([A-Z][A-Z0-9_]+):/.exec(output)?.[1];
+  const toolHint = (code: string | undefined): string => {
     return code === "WORKSPACE_SECRET_DETECTED" ? uiText.text("coding.tool-hint.secret")
       : code === "PATCH_BASE_CHANGED" || code === "WORKSPACE_NOT_OBSERVED" ? uiText.text("coding.tool-hint.stale")
       : code === "COMMAND_DENIED" ? uiText.text("coding.tool-hint.denied")

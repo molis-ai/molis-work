@@ -190,7 +190,7 @@ test("WORK-02/UAS-10/26: logout clears durable credentials before contacting Aut
   const first = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()); await entered.promise;
   const second = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control());
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
-  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict" }); release.resolve();
+  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict", details: { reason: "busy" } }); release.resolve();
   assert.deepEqual(await first, { localCleared: true, remoteRevocation: "CONFIRMED" }); assert.deepEqual(await second, await first);
   assert.equal(logouts(h.calls).length, 1); assert.ok(!JSON.stringify(h.store.record).includes(idempotencyKey));
   await h.manager.close(); const restored = h.create(); assert.deepEqual(await restored.logout("CURRENT_LOGIN", idempotencyKey, control()), await first);

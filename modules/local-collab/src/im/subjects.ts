@@ -21,6 +21,6 @@ const validIdentity = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && value.trim().length > 0 && !value.includes("\u0000");
 
 export function messageBody(value: unknown, subjects: readonly ActionSubject[], label: string): string {
-  if (subjects.length && typeof value === "string" && !value.trim() && value.length <= 12_000) return "";
-  return textInput(value, label, 12_000);
+  if (subjects.length && typeof value === "string" && !value.trim()) return "";
+  return textInput(value, label);
 }

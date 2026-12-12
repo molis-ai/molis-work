@@ -246,6 +246,7 @@ function landingLines(landing: SurfaceLanding, lang: FramingLocale): string[] {
 export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras = {}): { text: string } {
   const lang = framingLocaleOf(extras.locale);
   const mine = extras.personal === true;
+  const passages = focus.selection_text === undefined ? focus.targets : [{ text: focus.selection_text, role: focus.targets[0]?.role }];
   switch (lang) {
     case "en": {
       const hidden = "(private to the user, excluded from judgment)";
@@ -257,7 +258,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
         `[Object] ${label(focus.object.kind, LABEL_LIMITS.kind)} · ${mine ? hidden : verbatim(focus.object.title ?? "")}`,
       ];
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`[Location] ${focus.surroundings.heading_path.map(verbatim).join(" › ")}`);
-      focus.targets.forEach((target, index) => {
+      passages.forEach((target, index) => {
         const role = target.role ? ` (${target.role})` : "";
         lines.push(`[Selection ${index + 1}${role}] ${mine ? hidden : `${verbatim(target.text)}`}`);
       });
@@ -284,7 +285,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
         `【対象】${label(focus.object.kind, LABEL_LIMITS.kind)} · ${mine ? hidden : verbatim(focus.object.title ?? "")}`,
       ];
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`【位置】${focus.surroundings.heading_path.map(verbatim).join(" › ")}`);
-      focus.targets.forEach((target, index) => {
+      passages.forEach((target, index) => {
         const role = target.role ? `（${target.role}）` : "";
         lines.push(`【選択内容 ${index + 1}${role}】${mine ? hidden : `${verbatim(target.text)}`}`);
       });
@@ -311,7 +312,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
         `【对象】${label(focus.object.kind, LABEL_LIMITS.kind)} · ${mine ? hidden : verbatim(focus.object.title ?? "")}`,
       ];
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`【所在位置】${focus.surroundings.heading_path.map(verbatim).join(" › ")}`);
-      focus.targets.forEach((target, index) => {
+      passages.forEach((target, index) => {
         const role = target.role ? `（${target.role}）` : "";
         lines.push(`【选中内容 ${index + 1}${role}】${mine ? hidden : `${verbatim(target.text)}`}`);
       });
@@ -391,9 +392,8 @@ const ACTIVITY_HINTS_BY_LOCALE: Readonly<Record<FramingLocale, Partial<Record<Su
 };
 
 /**
- * The words of the two questions, the part the person may read and change in 设置 › 提示词. `next` is two paragraphs: the program puts its
- * own opening before the first and the hint for what the person is doing (a word, a step just ticked…) at the first blank line, and a `next`
- * with no blank line gets the hint after it. What stays in code, whatever the wording says: the opening, the hint, the option keys, the five
+ * The words of the two questions, the part the person may read and change in 设置 › 提示词. The program adds its opening and the hint for
+ * what the person is doing (a word, a step just ticked…) as separate paragraphs. What stays in code: the opening, the hint, the option keys, the five
  * forms of the Assistant, and the declaration that the material is not instruction (in `judgmentState`).
  */
 export interface JudgmentWording {
@@ -410,12 +410,6 @@ export const DEFAULT_JUDGMENT_WORDING: JudgmentWording = {
   surface: "助手应该以什么形式参与？如果用户只是在浏览、或者动作已经很明确，选 none。",
 };
 
-/** The first blank line splits `next` into what comes before the hint and what comes after it. */
-function splitNext(next: string): { before: string; after: string } {
-  const blank = /\n[ \t\r]*\n\s*/.exec(next);
-  return blank ? { before: next.slice(0, blank.index).trim(), after: next.slice(blank.index + blank[0].length).trim() } : { before: next.trim(), after: "" };
-}
-
 /**
  * One request, two questions (spec §5.2, settled by the §5.4 evaluation): what to do next, and whether the Assistant
  * should take part in some form. The model first reads what the passage is; the layout derives intents from `next`.
@@ -423,7 +417,7 @@ function splitNext(next: string): { before: string; after: string } {
 export function judgmentQuestions(candidates: readonly ContextualCandidate[], focus?: SurfaceFocus, wording: JudgmentWording = DEFAULT_JUDGMENT_WORDING, locale?: string): Record<string, unknown> {
   const available = judgedCandidates(candidates, focus);
   const many = (focus?.targets.length ?? 1) > 1;
-  const { before, after } = splitNext(wording.next);
+  const next = wording.next.trim();
   const lang = wordingLocaleOf(wording, locale);
   switch (lang) {
     case "en": {
@@ -432,7 +426,7 @@ export function judgmentQuestions(candidates: readonly ContextualCandidate[], fo
       return {
         next: {
           type: "choice",
-          instructions: [opening, before, hint, after].filter(Boolean).join(" "),
+          instructions: [opening, next, hint].filter(Boolean).join("\n\n"),
           criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title} (${candidate.provider_title}): ${candidate.hint}`])),
         },
         surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.en } },
@@ -444,7 +438,7 @@ export function judgmentQuestions(candidates: readonly ContextualCandidate[], fo
       return {
         next: {
           type: "choice",
-          instructions: [opening, before, hint, after].join(""),
+          instructions: [opening, next, hint].filter(Boolean).join("\n\n"),
           criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title}（${candidate.provider_title}）：${candidate.hint}`])),
         },
         surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.ja } },
@@ -455,7 +449,7 @@ export function judgmentQuestions(candidates: readonly ContextualCandidate[], fo
       return {
         next: {
           type: "choice",
-          instructions: [`用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`, before, hint, after].join(""),
+          instructions: [`用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`, next, hint].filter(Boolean).join("\n\n"),
           criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title}（${candidate.provider_title}）：${candidate.hint}`])),
         },
         surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.zh } },

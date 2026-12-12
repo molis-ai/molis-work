@@ -364,3 +364,4 @@ export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fi
 export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFileHandlerMimeType } from "./file-handler-declarations.js";
 export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";
 export { isSafePackagedSvgPath, sanitizeSvgIcon, svgIconToDataUri, sanitizeSvgDataUri, renderPluginIconImg } from "./ui/svg-sanitize.js";
+export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./chunked-json-route.js";

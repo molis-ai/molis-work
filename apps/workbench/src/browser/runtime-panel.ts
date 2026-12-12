@@ -56,7 +56,10 @@ function renderHomeExpired(expired: Expired, updated = false): string {
 function renderHome(view: Overview, handled: boolean, expiredUpdated: boolean): string {
   const expired = renderHomeExpired(view.expired, expiredUpdated);
   if (!view.missed.length) return (handled ? `<div class="mw-alert mw-alert--success" data-slot="alert" role="status"><strong>${escapeHtml(text("all-handled"))}</strong></div>` : "") + expired;
-  const rows = view.missed.map(run => `<div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="${escapeHtml(run.run_id)}"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline"><strong>${escapeHtml(run.title)}</strong></span><small>${escapeHtml(run.source.title)} · ${escapeHtml(when(run.due_at))}</small></span><span class="runtime-row__actions">${mwButton(text("run-now"), decideAttrs(run, "run_now"), true)}${mwButton(text("skip"), decideAttrs(run, "skip"))}</span></div>`).join("");
+  const rows = view.missed.map(run => {
+    const title = escapeHtml(run.title);
+    return `<div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="${escapeHtml(run.run_id)}"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline"><strong title="${title}">${title}</strong></span><small>${escapeHtml(run.source.title)} · ${escapeHtml(when(run.due_at))}</small></span><span class="runtime-row__actions">${mwButton(text("run-now"), decideAttrs(run, "run_now"), true)}${mwButton(text("skip"), decideAttrs(run, "skip"))}</span></div>`;
+  }).join("");
   return `<div class="mw-alert mw-alert--warning" data-slot="alert"><strong>${escapeHtml(missedTitle(view))}</strong><div class="runtime-rows">${rows}</div></div>${expired}`;
 }
 

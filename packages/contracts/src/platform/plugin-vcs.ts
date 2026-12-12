@@ -64,6 +64,8 @@ export interface PluginVcsRunInput {
   readonly stdin?: string;
   readonly presets?: readonly PluginVcsPreset[];
   readonly scratch_index?: PluginVcsScratchIndex;
+  /** Stream `cat-file blob` or `merge-file -p` stdout to a new file in this call's scratch area instead of returning it in memory. */
+  readonly stdout_to?: { readonly scratch_id: string; readonly name: string };
 }
 
 /** What a run answered. A run the platform stopped (time, size, a cancelled call) is a refusal, not a result. */

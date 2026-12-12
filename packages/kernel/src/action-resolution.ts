@@ -22,7 +22,7 @@ export type ActionResolution =
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */
-  candidates(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[];
+  candidates(reference: { readonly capability_id: string }, projectId?: string | null): readonly HostCapabilityDescriptor[];
   /** Registrations withdrawn because a system provider holds their identity (`CapabilityRegistry`), for saying so to a caller that names them. */
   withdrawn?(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[];
 }
@@ -61,7 +61,7 @@ export type ActionCandidateFilter = (descriptor: HostCapabilityDescriptor) => bo
  */
 export function resolveAction(registry: ActionResolutionSource, context: { readonly project_id?: string | null },
   reference: ActionResolutionReference, seen?: ActionCandidateFilter, registrations?: "offered"): ActionResolution {
-  const all = registry.candidates(reference);
+  const all = registry.candidates(reference, context.project_id);
   const providerId = referencedProviderId(reference);
   const named = providerId === undefined ? all : all.filter(descriptor => descriptor.action_provider?.provider_id === providerId);
   const visible = named.filter(descriptor => visibleIn(descriptor, context.project_id) && !(registrations === "offered" && descriptor.action_provider?.call_refusal));

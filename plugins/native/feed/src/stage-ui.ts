@@ -48,7 +48,7 @@ function buildFeedModel(
     rule_authoring_here: view.data.rule_authoring_here,
     facets: view.data.snapshot.facets,
     page: { next_cursor: view.data.snapshot.next_cursor },
-    entries: feedEntries(view, sources),
+    entries: feedEntries(view),
     sources,
     source_catalog: (view.data.source_catalog ?? []).map((source) => ({
       id: source.id,
@@ -77,8 +77,7 @@ function buildFeedModel(
   };
 }
 
-function feedEntries(view: FeedStageView, sources: readonly FeedUiSource[]): FeedUiEntry[] {
-  const providers = new Map(sources.map(source => [source.source_id, source.ui_kind]));
+function feedEntries(view: FeedStageView): FeedUiEntry[] {
   return [
     ...view.data.snapshot.items.map((item): FeedUiEntry => ({
       entry_id: item.item_id,
@@ -86,7 +85,7 @@ function feedEntries(view: FeedStageView, sources: readonly FeedUiSource[]): Fee
       inbox_entry: null,
       item: itemModel({ ...item, item_type: "feed" }),
       preset: "feed",
-      provider: (item.source_id && providers.get(item.source_id)) || "other",
+      provider: item.provider,
       kind_label: "Feed",
       source_label: item.source_label || item.source_kind,
       disposition: item.disposition === "inbox" ? "feed" : item.disposition,
@@ -113,6 +112,7 @@ function itemModel(item: FeedItemRecord): FeedUiItem {
     body: item.body,
     source_kind: item.source_kind,
     source_label: item.source_label,
+    provider: item.provider,
     external_id: item.external_id,
     url: item.url,
     origin_status: item.origin_status,

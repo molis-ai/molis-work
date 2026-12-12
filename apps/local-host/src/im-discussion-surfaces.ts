@@ -102,7 +102,7 @@ export function discussionSurfaces(host: MolisWorkLocalHost, projectFor: Discuss
       };
       if (Object.keys(body).length === 1 && typeof body.query === "string") {
         const query = body.query.trim();
-        if (!query || query.length > 200) throw invalid();
+        if (!query) throw invalid();
         const reference = await referenceFor(project, roomCurrent);
         const items = await host.surfaceSearch(reference, query, signal, roomCurrent);
         roomCurrent();

@@ -1,11 +1,12 @@
 import { nativeSkill } from "./skill-portability.js";
-import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep, basename, extname } from "node:path";
 import { CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
+import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { directory, inside, sensitive } from "./character-import-paths.js";
 
 /** Parse the scalar metadata used by Skills without interpreting arbitrary YAML tags or objects. */
-function skillFrontmatterScalar(frontmatter: string, key: "name" | "description"): string | undefined {
+function skillFrontmatterScalar(frontmatter: string, key: string): string | undefined {
   const lines = frontmatter.split(/\r?\n/), index = lines.findIndex(line => line.startsWith(`${key}:`));
   if (index < 0) return undefined;
   const value = lines[index]!.slice(key.length + 1).trim();
@@ -48,9 +49,9 @@ export class CharacterScan {
   /** Structured boundary result for one-shot directory imports; never inferred from warning text. */
   outsideSelectedRoots = false;
   private readonly allowed = new Set<string>();
+  private readonly rulePaths = new Set<string>();
   private readonly skillPaths = new Set<string>();
   private totalBytes = 0;
-  private fileCount = 0;
 
   constructor(private readonly runtime: CharacterImportRuntimeId, private readonly options: { followSkillRootLinks?: boolean } = {}) {}
 
@@ -72,10 +73,20 @@ export class CharacterScan {
       if (!before.isFile()) throw new Error("只能导入普通文件");
       fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0));
       const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino || stat.size > LIMITS.fileBytes || this.totalBytes + stat.size > LIMITS.totalBytes) throw new Error("文件类型或大小超过导入限制");
-      const bytes = readFileSync(fd);
-      if (bytes.length > LIMITS.fileBytes || this.totalBytes + bytes.length > LIMITS.totalBytes) throw new Error("文件读取期间超过导入限制");
-      this.totalBytes += bytes.length; return bytes;
+      if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino) throw new Error("读取前文件已被替换，未导入");
+      if (stat.size > LIMITS.fileBytes) throw new Error(`单个文件超过宿主读取缓冲上限（${LIMITS.fileBytes} 字节），未导入该文件`);
+      if (this.totalBytes + stat.size > LIMITS.totalBytes) throw new Error(`读入该文件会超过本次扫描的内存缓冲上限（${LIMITS.totalBytes} 字节），未导入该文件`);
+      // L5-16: bound the synchronous read even if the file grows after fstat. The extra byte detects a changed file.
+      const bytes = Buffer.allocUnsafe(stat.size + 1);
+      let length = 0;
+      while (length < bytes.length) {
+        const count = readSync(fd, bytes, length, bytes.length - length, null);
+        if (!count) break;
+        length += count;
+      }
+      if (length !== stat.size) throw new Error("文件读取期间大小发生变化，未导入，请重新扫描");
+      this.totalBytes += length;
+      return bytes.subarray(0, length);
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warn(`${path}：${(error as Error).message}`); return null; }
     finally { if (fd !== undefined) closeSync(fd); }
   }
@@ -92,12 +103,12 @@ export class CharacterScan {
   };
 
   addRule(path: string, scope: "global" | "project") {
-    if (!existsSync(path) || this.rules.some(rule => rule.path === path)) return;
-    if (this.rules.length >= LIMITS.rules) { this.warn("规则数量达到上限，其余规则未导入"); return; }
+    if (this.rulePaths.has(path) || !existsSync(path)) return;
     if (lstatSync(path).isSymbolicLink()) { this.warn(`${path}：规则文件符号链接未导入，请选择实际配置目录`); return; }
     const content = this.text(path); if (content === null) return;
     const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
     const condition = frontmatter && /^(?:paths|globs|alwaysApply):/m.test(frontmatter) ? frontmatter : undefined;
+    this.rulePaths.add(path);
     this.rules.push({ path, scope, content, ...(condition ? { condition } : {}) });
   }
 
@@ -120,7 +131,6 @@ export class CharacterScan {
     let target: string;
     try { target = this.safeReal(path); } catch (error) { this.warn(`${path}：${(error as Error).message}`); return; }
     if (this.skillPaths.has(target)) return;
-    if (this.skills.length >= LIMITS.skills) { this.warn("技能数量达到上限，其余技能未导入"); return; }
     this.skillPaths.add(target);
     const files: CharacterImportFile[] = [], seen = new Set<string>(), beforeWarnings = this.warnings.length;
     const walk = (dir: string, depth = 0) => {
@@ -137,25 +147,28 @@ export class CharacterScan {
         try { actualFile = this.safeReal(child); } catch (error) { this.warn(`${child}：${(error as Error).message}`); continue; }
         if (!inside(target, actualFile)) { this.warn(`${child}：技能附件符号链接越界，未导入`); continue; }
         if (directory(child)) { walk(child, depth + 1); continue; }
-        if (files.length >= LIMITS.filesPerSkill || this.fileCount >= LIMITS.files) { this.warn(`${path}：技能资源数量达到上限，导入不完整`); break; }
         const bytes = this.read(child); if (bytes === null) continue;
         let encoding: "utf8" | "base64" = "utf8", content: string;
         try { content = new TextDecoder("utf-8", { fatal: true }).decode(bytes); if (content.includes("\0")) throw new Error("binary"); }
         catch { encoding = "base64"; content = bytes.toString("base64"); }
-        files.push({ path: relative(path, child).split(sep).join("/"), encoding, content }); this.fileCount++;
+        files.push({ path: relative(path, child).split(sep).join("/"), encoding, content });
       }
     };
     walk(path);
     const body = files.find(file => file.path === "SKILL.md" && file.encoding === "utf8")?.content;
     if (!body) { this.warn(`${path}：缺少可读取的 SKILL.md，未导入技能`); return; }
     const frontmatter = body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] ?? "";
-    const field = (key: "name" | "description") => skillFrontmatterScalar(frontmatter, key);
-    const native = nativeSkill(body, files.map(file => ({ path: file.path, binary: file.encoding === "base64" })));
+    const field = (key: string) => skillFrontmatterScalar(frontmatter, key);
+    const nativeReason = field("native_only_reason");
+    // A top-level YAML key declares the external runtime's tool requirements, even when its value is a block list.
+    const declaresTools = frontmatter.split(/\r?\n/u).some(line => /^(?:allowed-tools|'allowed-tools'|"allowed-tools")[ \t]*:/u.test(line));
+    const native = Boolean(nativeReason) || declaresTools || nativeSkill(body, files.map(file => ({ path: file.path,
+      script: file.path.startsWith(`${SKILL_RESOURCE_FOLDERS.script}/`), binary: file.encoding === "base64" })));
     const incomplete = this.warnings.length !== beforeWarnings;
-    this.skills.push({ id: `${this.runtime}:${target}`, path, name: (field("name") || basename(path)).slice(0, 200),
-      description: (field("description") || "").slice(0, 8000), files,
+    this.skills.push({ id: `${this.runtime}:${target}`, path, name: field("name") || basename(path),
+      description: field("description") || "", files,
       compatibility: native || incomplete ? "native-only" : "portable", ...(incomplete ? { incomplete: true as const } : {}),
-      ...(native || incomplete ? { reason: incomplete ? "部分资源未读取，详见发现警告；使用前需在原生环境核对。" : "包含脚本、二进制资源或原生工具依赖，内置模式不能等价运行。" } : {}) });
+      ...(native || incomplete ? { reason: incomplete ? "部分资源未读取，详见发现警告；使用前需在原生环境核对。" : nativeReason || "包含脚本、二进制资源或原生工具依赖，内置模式不能等价运行。" } : {}) });
   }
 
   scanSkills(path: string, depth = 0, seen = new Set<string>()) {

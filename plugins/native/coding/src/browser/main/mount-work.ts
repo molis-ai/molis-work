@@ -114,11 +114,8 @@ function mountReview(page: Page) {
       const run = noteChangeTally(page, s.current, runId, files, netGroups) && s.allRuns.find(item => item.ref.run_id === runId);
       if (run) renderRuns(page, [run], s.allRuns);
     },
-    appendDraft: task => refs.draft.append(s.current, text => {
-      const next = text.endsWith(task) ? text : (text ? text + "\n\n" : "") + task;
-      if (next.length > 100000) throw new Error(uiText.text("coding.feedback.too-long"));
-      return next;
-    }, uiText.text("coding.feedback.still-loading")),
+    appendDraft: task => refs.draft.append(s.current, text => text.endsWith(task) ? text : (text ? text + "\n\n" : "") + task,
+      uiText.text("coding.feedback.still-loading")),
     focusDraft: () => { returnFromChange(page); input.focus(); status(page, uiText.text("coding.feedback.added")); },
   });
 }

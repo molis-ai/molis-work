@@ -182,7 +182,7 @@ test("a directory with more files than a batch holds is refused whole as too lar
       const scan = await scanDirectory(t, small);
       assert.deepEqual(scan.files.map(file => file.path).sort(), ["a.md", "link.md"]);
       const link = scan.files.find(file => file.path === "link.md")!;
-      assert.equal(link.reason, "暂不支持此文件类型");
+      assert.equal(link.reason, "unsupported");
       assert.equal(link.data, undefined, "the Host's other entry must not expose symlink target bytes");
       assert.equal(Buffer.from(scan.files.find(file => file.path === "a.md")!.data!, "base64").toString(), "# a");
     } finally { rmSync(small, { recursive: true, force: true }); }
@@ -217,16 +217,17 @@ test("RAC-1665 decision 91: domain names, source names and material titles are t
   assert.equal(store.read(material.id).revision, 2, "the refused update wrote nothing");
 }));
 
-test("RAC-1666 an import path is counted in Unicode characters up to 1000 and the search words up to 500, like the action schema", fixture(store => {
-  // The import file path (src/action-schema.ts) and the search words (src/actions.ts) count characters; one 🟢 is one character but two UTF-16 units.
+test("RAC-1666 import paths retain their bound and long search terms match whole", fixture(store => {
+  // One 🟢 is one character and two UTF-16 units.
   const wide = (count: number) => "🟢".repeat(count);
   const path = wide(997) + ".md";
   const p = preview(store, [text(path, "# 很长的路径")]);
   assert.deepEqual(p.entries.map(entry => [entry.path, entry.status]), [[path, "new"]], "a 1000-character path is read");
   assert.throws(() => preview(store, [text(wide(998) + ".md", "# 多一个字")]), { code: "cognia.invalid", message: "资料路径无效" }, "1001 characters is still past the path limit");
-  const material = store.createMaterial({ title: "很长的正文", body: wide(500) });
+  const material = store.createMaterial({ title: "很长的正文", body: wide(1500) + "尾" });
   assert.deepEqual(store.materials(wide(500)).map(m => m.id), [material.id], "500 characters of search words find the material");
-  assert.throws(() => store.materials(wide(501)), { code: "cognia.invalid", message: "搜索词过长" }, "501 characters is still past the search limit");
+  assert.deepEqual(store.materials(wide(1500) + "尾").map(m => m.id), [material.id]);
+  assert.deepEqual(store.materials(wide(1500) + "别"), []);
 }));
 
 test("F-plugins-rest-07: batch_bytes check does not poison subsequent small files, maps too_large code, and enforces actual read bytes in scanner", fixture(async (store) => {
@@ -255,7 +256,7 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
     },
   }, "grant-1", ".");
   assert.equal(scanned.files.filter(file => file.data).length, 4);
-  assert.equal(scanned.files[4]?.reason, "超过文件或批次大小限制");
+  assert.equal(scanned.files[4]?.reason, "too_large");
   assert.equal(scanned.files[4]?.data, undefined);
 }));
 
@@ -266,16 +267,21 @@ test("Cognia updateMaterial succeeds without etag and validateKnowledgeGraph acc
   const mat3 = cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, cognia.detail(mat.id).etag);
   assert.equal(mat3.revision, 3);
   const bigDraftGraph = validateKnowledgeGraph({
-    domains: [], sources: [], materials: [], versions: [],
+    domains: [cognia.createDomain("领域 🟢".repeat(150))],
+    sources: [{ ...cognia.preview({ name: "来源 🟢".repeat(150), kind: "markdown", locator: "upload", files: [] }).source }],
+    materials: [], versions: [],
     drafts: [{
       archived: 0,
       draft: {
-        id: "draft-1", title: "Long draft", body: "x".repeat(120_000), domain_id: null,
+        id: "draft-1", title: "Long draft 🟢".repeat(80), body: "x".repeat(120_000), domain_id: null,
         references: [], mode: "synthesize", saved_id: null, created_at: new Date().toISOString(),
       },
     }],
   });
   assert.equal(bigDraftGraph.drafts[0]?.draft.body.length, 120_000);
+  assert.equal(bigDraftGraph.drafts[0]?.draft.title, "Long draft 🟢".repeat(80));
+  assert.equal(bigDraftGraph.domains[0]?.name, "领域 🟢".repeat(150));
+  assert.equal(bigDraftGraph.sources[0]?.name, "来源 🟢".repeat(150));
 }));
 
 test("D6 P1-06 updateMaterial saves LWW with a stale etag (including after domain deletion) while retaining prior revisions for undo", fixture(store => {

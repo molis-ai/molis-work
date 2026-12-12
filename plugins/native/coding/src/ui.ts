@@ -518,7 +518,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
         control: `<a class="mw-btn mw-btn--secondary" href="/settings/coding-settings">${p.escape(uiText.text("coding.settings.switch-project"))}</a>`,
       })}<div class="mw-settings-section__block" data-mcp-servers></div>` })}
       ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.add"), titleAttrs: { "data-mcp-form-title": true }, body: `<form data-mcp-config class="mw-settings-section__block coding-mcp-fields">
-          <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.name"))}<input class="mw-input" name="label" required maxlength="128" aria-label="${p.escape(uiText.text("coding.settings.mcp.name-label"))}"></label>
+          <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.name"))}<input class="mw-input" name="label" required aria-label="${p.escape(uiText.text("coding.settings.mcp.name-label"))}"></label>
           <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.transport"))}<select class="mw-select" name="transport" aria-label="${p.escape(uiText.text("coding.settings.mcp.transport-label"))}"><option value="http">${p.escape(uiText.text("coding.settings.mcp.transport.http"))}</option><option value="stdio">${p.escape(uiText.text("coding.settings.mcp.transport.stdio"))}</option></select></label>
           <div data-mcp-stdio class="coding-mcp-fields">
             <label class="mw-field">${p.escape(uiText.text("coding.settings.granted-workspace"))}<select class="mw-select" name="workspace" aria-label="${p.escape(uiText.text("coding.settings.mcp.workspace-label"))}"></select></label>

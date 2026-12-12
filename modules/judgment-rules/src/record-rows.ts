@@ -128,7 +128,7 @@ export type RuleDefinition = {
 
 export function fromRow(row: FunctionRow): JudgmentRuleRecord {
   const primitive = parsePrimitive(row.primitive);
-  const criteria = parseCriteria(primitive, row.criteria_json);
+  const criteria = parseCriteria(primitive, row.criteria_json, declarerOf(row.id, row.function_key) !== null);
   return buildRecord({
     id: row.id,
     name: row.name,
@@ -207,9 +207,12 @@ function parsePrimitive(value: string): JudgmentRulePrimitive {
   return "choice";
 }
 
-function parseCriteria(primitive: JudgmentRulePrimitive, raw: string): JudgmentRuleCriteria {
+function parseCriteria(primitive: JudgmentRulePrimitive, raw: string, declared: boolean): JudgmentRuleCriteria {
   try {
-    return normalizeCriteria(primitive, JSON.parse(raw) as JudgmentRuleCriteria, false);
+    const criteria = JSON.parse(raw) as JudgmentRuleCriteria;
+    // A joined declaration keeps its row and samples when its last contributor leaves.
+    if (declared && primitive === "choice" && Array.isArray(criteria) && !criteria.length) return [];
+    return normalizeCriteria(primitive, criteria, false);
   } catch {
     return defaultCriteria(primitive);
   }

@@ -65,7 +65,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
       gaps.append(node("summary", text("partial")), list);
       for (const gap of report.gaps) {
         const at = [gap.category && text(gap.category), gap.workspace, gap.path].filter(Boolean).join(" / ");
-        list.append(node("li", text(gap.code) + (at ? " · " + at : "")));
+        list.append(node("li", text(gap.code, gap.max_bytes === undefined ? undefined : { bytes: gap.max_bytes }) + (at ? " · " + at : "")));
       }
       result.append(gaps);
     }

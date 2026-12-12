@@ -1,3 +1,4 @@
+import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, errorMessage } from "./dom.js";
@@ -268,7 +269,7 @@ async function prepare(state: Integration) {
     return { path: file.path, revision: file.revision, ...(resolution !== undefined ? { resolution } : {}) };
   });
   try {
-    await api(state.endpoint, "POST", { operation_id: state.operation, files });
+    await postChunkedJson({ operation_id: state.operation, files }, body => api(state.endpoint, "POST", body));
     state.operation = "";
     if (at === state.ticket) {
       message.textContent = uiText.text("coding.integration.prepared");

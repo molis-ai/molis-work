@@ -39,12 +39,12 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   const seenStates: string[] = [];
   let waits = 0;
   let waitSignal: AbortSignal | undefined, releaseWait: (() => void) | undefined;
-  // Coding's own observation job reads every session's standing 5 s after it starts and, as this fake leaves that read unanswered,
-  // records the session as unreadable under its own authority. On a slow machine that tick can land inside the refused call below.
-  // For the refused callers the job's status read is held until the case ends, so the states checked are the caller's and the
-  // follower's and nothing else; it is answered as before (unanswered) once released.
+  // Coding's own observation job reads every session's standing 5 s after it starts and, as this fake cannot answer that read,
+  // records the session as reconcile-required under its own authority (an unreadable ledger). On a slow machine that tick can land
+  // inside the refused call or between two of the follower's waits (seen on CI as running → reconcile-required → waiting-approval).
+  // In every case the job's status read is held until the case ends, so the states checked are the caller's and the follower's and
+  // nothing else; it is answered as before (unanswered) once released.
   const observationHeld = Promise.withResolvers<void>();
-  if (!interruptedReceipt) observationHeld.resolve();
   const view = (phase: string) => ({ ref: { session_id: "sdk", run_id: "r1" }, phase, frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input, options?: { signal?: AbortSignal }): Promise<Output> {
     if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root, display_name: "work" }] as Output;

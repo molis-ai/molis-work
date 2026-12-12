@@ -6,7 +6,7 @@ import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolAct
 import { failedStep } from "./activity-failure.js";
 import type { AssistantActivity, AssistantRecovery, AssistantWorkState, AssistantWorkObject, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
-import { desktopVerb, shownActivityTarget } from "./desktop-activity.js";
+import { desktopVerb } from "./desktop-activity.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "../ui-error-words.js";
 import { listJoin } from "../web-locale.js";
 
@@ -190,6 +190,8 @@ const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
+/** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
+const PLAN_STEP_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => entry.origin === "plan-step").flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
 
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
 export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false): AssistantActivity[] {
@@ -198,10 +200,10 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     // Sub-task traffic, messages to other sessions and task-board steps are not the assistant's own steps: the panel gets
     // their words with the subagent / board surface (43-1), not as raw tool names.
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
-      || item.name === "session-send" || item.name.startsWith("board-")) return [];
+      || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
     const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const named = titles?.get(shownActivityTarget(item.target));
-    const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : shownActivityTarget(item.target);
+    const named = titles?.get(item.target);
+    const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;

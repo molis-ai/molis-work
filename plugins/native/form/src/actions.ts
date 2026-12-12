@@ -18,7 +18,7 @@ const questionFields = { id: text, type: { enum: ["text", "singleChoice", "multi
 const question = object({ ...questionFields, options: array(object(optionFields)), added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(questionFields));
 const questionInput = object({ ...questionFields, options: array(object(optionFields, [])) }, []);
 const recordFields = { id, project_id: id, title: text, description: text, status: { enum: ["draft", "published", "closed"] }, share_id: { type: ["string", "null"] }, questions: array(question), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
-const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
+const record = object({ ...recordFields, source_text: text, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
 const answers = { type: "object", additionalProperties: text };
 const submission = object({ id, form_id: id, request_id: { type: ["string", "null"], maxLength: 200 }, answers, submitted_at: text, form_version: { type: "integer", minimum: 1 }, questions: array(question),
   source: { enum: ["preview", "fill", "file", "agent", "mcp", "workflow", "plugin"] } }, ["id", "form_id", "answers", "submitted_at", "form_version", "questions", "source"]);

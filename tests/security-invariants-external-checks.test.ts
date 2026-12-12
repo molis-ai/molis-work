@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { boardWait, externalChecks, openStep, pause, toolTitled, until } from "./fixtures/external-checks.js";
 
 /**
@@ -15,30 +16,50 @@ import { boardWait, externalChecks, openStep, pause, toolTitled, until } from ".
 const statusParams = (tool: string) => ({ tool, input: { job: "j-1" }, status: { path: ["state"], satisfied: ["done"], pending: ["running"] } });
 
 test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round was not given, an unknown checker or a path outside", { timeout: 60_000 }, async t => {
-  // A round stops after five calls in a row fail (prologue-run.ts), so the action the round was not given is a second round.
-  // Each round first takes up a step of its own: a wait belongs to the step its run holds.
-  const f = await externalChecks(t, (turn, _messages, tools) => [
-    openStep(),
-    boardWait("molis.shell@1", { command: "ls" }),
-    boardWait("molis.file-present@1", { path: "../outside.txt" }),
-    boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Cancel job"))),
-    boardWait("molis.action-query@1", statusParams(toolTitled(tools, "Judge job"))),
-    { text: "没有可以等的。" },
-    openStep("again"),
-    // Not a tool of this round: the status query was not given to it.
-    boardWait("molis.action-query@1", statusParams("molis-action-not-in-this-round")),
-  ][turn - 1] ?? { text: "没有可以等的。" });
-  await f.start("等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
-  assert.equal(f.requests.length, 6);
-  await f.start("再等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
-  assert.equal(f.requests.length, 9);
-  assert.match(f.requests[2]!, /There is no checker molis\.shell@1/, "an unknown checker");
-  assert.match(f.requests[3]!, /does not take these parameters: path is a path inside the round's directory/, "a path outside");
-  assert.match(f.requests[4]!, /只能查只读的查询动作/, "a command is refused");
-  assert.doesNotMatch(f.requests[3]!, /只能查只读的查询动作/);
-  assert.match(f.requests[5]!, /只能查只读的查询动作/, "a judgment is refused");
-  assert.match(f.requests[8]!, /这个动作不在这一轮可调用的动作里/, "an action the round was not given is refused");
-  assert.equal(await f.wait(), undefined, "no wait was registered");
+  let roundTurn = 0;
+  const f = await externalChecks(t, (_turn, _messages, tools) => {
+    // The builder has tools in every turn. A tool-free compaction request has its own reply.
+    if (!tools.length) return { text: JSON.stringify({ selections: [] }) };
+    const waitFor = (title: string) => {
+      const name = toolTitled(tools, title);
+      assert.ok(tools.some(tool => tool.name === name), `${title} is offered`);
+      return boardWait("molis.action-query@1", statusParams(name));
+    };
+    return [
+      openStep(),
+      boardWait("molis.shell@1", { command: "ls" }),
+      boardWait("molis.file-present@1", { path: "../outside.txt" }),
+      waitFor("Cancel job"),
+      waitFor("Judge job"),
+      { text: "没有可以等的。" },
+      openStep("again"),
+      boardWait("molis.action-query@1", statusParams("molis-action-not-in-this-round")),
+    ][roundTurn++] ?? { text: "没有可以等的。" };
+  });
+  const completedActivity = async (ref: AgentRunRef) => {
+    const run = await f.adapter.read(ref);
+    assert.equal(run.phase, "completed");
+    assert.equal(await f.wait(), undefined, "no wait was registered");
+    return run.activity.filter(({ name }) => name === "board-open" || name === "board-wait")
+      .map(({ name, state, error_code }) => [name, state, error_code]);
+  };
+
+  const first = await f.start("等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
+  assert.equal(roundTurn, 6, "the first round answers after its four refusals");
+  assert.deepEqual(await completedActivity(first.ref), [
+    ["board-open", "completed", undefined],
+    ["board-wait", "failed", "WAIT_CHECKER_UNKNOWN"],
+    ["board-wait", "failed", "WAIT_CONDITION_INVALID"],
+    ["board-wait", "failed", "EFFECT_NOT_AUTHORIZED"],
+    ["board-wait", "failed", "EFFECT_NOT_AUTHORIZED"],
+  ]);
+
+  const second = await f.start("再等作业 j-1", { action_tools: [f.refs.cancel, f.refs.judge] });
+  assert.equal(roundTurn, 9, "the second round opens its own step and answers after the remaining refusal");
+  assert.deepEqual(await completedActivity(second.ref), [
+    ["board-open", "completed", undefined],
+    ["board-wait", "failed", "EFFECT_NOT_AUTHORIZED"],
+  ]);
   assert.deepEqual([f.calls.status, f.calls.cancel, f.calls.judge], [0, 0, 0], "registering called no action");
 });
 

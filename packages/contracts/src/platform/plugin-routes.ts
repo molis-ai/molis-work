@@ -49,5 +49,7 @@ export interface PluginRouteResponse {
 
 export interface PluginRouteBinding {
   route_id: string;
+  /** The Host may reassemble an ordered chunked JSON request before calling this handler. */
+  readonly chunked_json?: true;
   handle(request: PluginRouteRequest): PluginRouteResponse | Promise<PluginRouteResponse>;
 }

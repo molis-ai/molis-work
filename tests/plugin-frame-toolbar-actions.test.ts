@@ -4,6 +4,7 @@ import type { ToolbarActionEvent } from "@molis-ai/molis-work-contracts/platform
 import { svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
 import { childToolbarActions, pageToolbarActions } from "../apps/workbench/src/browser/plugin-frame/toolbar-actions.js";
 import { childReviews } from "../apps/workbench/src/browser/plugin-frame/review-slots.js";
+import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/materials-picker.js";
 import type { FrameDown, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
 const PLUGIN_UUID = "9a4b7c1d-2e3f-4a5b-8c6d-1e2f3a4b5c6d";
@@ -92,6 +93,32 @@ function makeFakeScope(): FrameScope {
     },
   };
 }
+
+test("Decision 91: the frame receives a confirmed material's full title after the owner checks access", async t => {
+  const previous = { document: globalThis.document, molisWorkRequest: globalThis.molisWorkRequest };
+  const globals = globalThis as Record<string, unknown>;
+  const document = Object.assign(new FakeEventTarget(), { documentElement: { dataset: { knowledgePicker: "1" } } });
+  const title = "A page with  a descriptive title ".repeat(40) + "ending";
+  const item = { title, ref: { subject: { kind: "pages_document", id: "selected" }, pin: { mode: "current" as const } } };
+  const reads: unknown[] = [];
+  const reply = Promise.withResolvers<FrameDown>();
+  const port = { postMessage: reply.resolve };
+  globals.document = document;
+  globals.molisWorkRequest = async (_path: string, options: { body: unknown }) => { reads.push(options.body); };
+  const scope = makeFakeScope();
+  t.after(() => { scope.dispose(); Object.assign(globals, previous); });
+  document.addEventListener("molis-work:knowledge-pick", event => {
+    const request = (event as CustomEvent).detail;
+    assert.deepEqual(request.selected, [item]);
+    document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", {
+      detail: { request_id: request.request_id, outcome: "confirmed", items: [item] },
+    }));
+  });
+  const pick = pageMaterialsPicker(port as unknown as MessagePort, scope, "test-page", path => path, () => {}, () => true);
+  pick({ type: "knowledge-pick", request_id: "choose", selected: [item] });
+  assert.deepEqual(await reply.promise, { type: "knowledge-picked", request_id: "choose", outcome: "confirmed", items: [item] });
+  assert.deepEqual(reads, [{ reference: { capability_id: "knowledge.read" }, input: { subject: item.ref.subject, max_lines: 1 } }]);
+});
 
 test("S11 plugin-frame bridge: pageToolbarActions renders header buttons with <img> SVG and dispatches event + action_id to child", async () => {
   const prevDoc = (globalThis as Record<string, unknown>).document;

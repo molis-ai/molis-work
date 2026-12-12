@@ -34,7 +34,7 @@ function targetOf(view: ActionView & { action: { intake: Intake } }): DraftTarge
 }
 
 /** The words in hand: every selected part, in order, as the page reported them. */
-const passage = (focus: SurfaceFocus): string => focus.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
+const passage = (focus: SurfaceFocus): string => focus.selection_text ?? focus.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
 
 function sourceOf(focus: SurfaceFocus): NonNullable<DraftMaterial["source"]> {
   const around = focus.surroundings;

@@ -66,6 +66,7 @@ export class CapabilityRegistry<Context> {
   /** Registration order sorted once per change: every capability call looks something up here. */
   private ordered: HostCapabilityDescriptor[] | null = null;
   private registryGeneration = 0;
+  private readonly homeOnly = new WeakSet<HostCapabilityDescriptor>();
 
   /**
    * Identities the platform's own providers will register later, held as theirs from now (batch 113 W1-f ①b). A project's platform
@@ -91,17 +92,23 @@ export class CapabilityRegistry<Context> {
       metadataAvailability?: (context: Context) => ActionAvailability;
       metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
       synchronous?: boolean;
+      homeOnly?: boolean;
     } = {},
   ): () => void {
     const descriptor = freezeActionDeclaration(normalizedDescriptor(definition));
     const key = capabilityKey(descriptor);
-    // Plugins may share a name and version with one another, each under its own provider; a Home registration covers every
-    // project, so it overlaps each of them. A system provider's identity is the platform's alone, whichever registered first.
+    // Plugins may share a name and version with one another, each under its own provider; an unscoped registration overlaps every
+    // project, while a Home-only registration overlaps only callers outside projects and other unscoped registrations. A system provider's identity is the platform's alone, whichever registered first.
     const identity = identityKey(descriptor), system = descriptor.action_provider?.kind === "system";
     const providerId = descriptor.action_provider?.provider_id;
     let siblings = this.byIdentity.get(identity) ?? [];
-    const overlaps = (current: HostCapabilityDescriptor) => !current.action_provider?.project_id || !descriptor.action_provider?.project_id
-      || current.action_provider.project_id === descriptor.action_provider.project_id;
+    if (options.homeOnly) this.homeOnly.add(descriptor);
+    const overlaps = (current: HostCapabilityDescriptor) => {
+      if (this.homeOnly.has(current)) return !descriptor.action_provider?.project_id;
+      if (options.homeOnly) return !current.action_provider?.project_id;
+      return !current.action_provider?.project_id || !descriptor.action_provider?.project_id
+        || current.action_provider.project_id === descriptor.action_provider.project_id;
+    };
     // The same provider twice, or two system providers, in scopes that meet: refused, as before W1-f.
     if (siblings.some(current => overlaps(current) && (current.action_provider?.provider_id === providerId || (system && current.action_provider?.kind === "system")))) {
       throw kernelErrors.capability_duplicate(`Capability 已注册: ${key}`);
@@ -158,16 +165,17 @@ export class CapabilityRegistry<Context> {
    * a reader shares it instead of copying it (the directory is read on every page and call, and Goals alone is about
    * 350 KB of schema) and no reader can change it: a write to it throws. A reader that needs to change one copies it.
    */
-  descriptors(match?: (descriptor: Readonly<HostCapabilityDescriptor>) => boolean, registrations: "offered" | "refused" = "offered"): HostCapabilityDescriptor[] {
+  descriptors(match?: (descriptor: Readonly<HostCapabilityDescriptor>) => boolean, registrations: "offered" | "refused" = "offered", projectId?: string | null): HostCapabilityDescriptor[] {
     // Capability first, then provider and scope, so one capability's providers sit together in the directory.
     this.ordered ??= [...this.entries.entries()].map(([key, entry]) => [`${identityKey(entry.descriptor)}${key}`, entry.descriptor] as const)
       .sort(([left], [right]) => left.localeCompare(right)).map(([, descriptor]) => descriptor);
-    return this.ordered.filter(descriptor => (registrations === "refused") === !!descriptor.action_provider?.call_refusal && (!match || match(descriptor)));
+    return this.ordered.filter(descriptor => (!projectId || !this.homeOnly.has(descriptor)) && (registrations === "refused") === !!descriptor.action_provider?.call_refusal && (!match || match(descriptor)));
   }
 
   /** Every registration of this identity and version, of any provider and scope (`resolveAction` reads it). */
-  candidates(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[] {
-    return this.byIdentity.get(identityKey(reference)) ?? [];
+  candidates(reference: { readonly capability_id: string }, projectId?: string | null): readonly HostCapabilityDescriptor[] {
+    const registered = this.byIdentity.get(identityKey(reference)) ?? [];
+    return projectId && registered.some(item => this.homeOnly.has(item)) ? registered.filter(item => !this.homeOnly.has(item)) : registered;
   }
 
   /**

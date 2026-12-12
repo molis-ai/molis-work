@@ -510,8 +510,8 @@ export class MemoryService {
     this.preferences.assertEnabled(caller.actor_id, where);
     prefs = this.scopeCommands.prefsAt(caller.actor_id, where);
     if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused("你关掉了“允许记住”，这条没有记住，也没有留作建议");
-    const target = input.replaces ? entries.find(located => located.entry.memory_id === input.replaces) ?? null : null;
-    if (target && input.source === "plugin" && target.meta.plugin_id !== caller.plugin_id)
+    const namedTarget = input.replaces ? entries.find(located => located.entry.memory_id === input.replaces) ?? null : null;
+    if (namedTarget && input.source === "plugin" && namedTarget.meta.plugin_id !== caller.plugin_id)
       throw memoryErrors.forbidden("插件只能替换自己保存的记忆");
     if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken } : item) }; // their message whole, not a model's quote of it (decision 91)
     const hold = caller.person ? null : screened?.hold || screenedSaid?.hold || looksLikeInstruction(text) || (input.said ? looksLikeInstruction(input.said) : null)
@@ -519,7 +519,10 @@ export class MemoryService {
       : screened && screened.redacted.split(REDACTED_PATH).length > text.split(REDACTED_PATH).length ? "这段话里有本机文件路径之类的内容，先请你看一下再决定记不记" : unsaid;
     const duplicate = await this.duplicates.settle(caller, { ...input, text }, entries, retrying, unsaid, appliesText);
     if (duplicate) return duplicate;
-    if (input.replaces && !target) throw memoryErrors.not_found("要替换的那条记忆不在这个范围里（可能已删除，或属于别的范围）");
+    if (input.replaces && !namedTarget) throw memoryErrors.not_found("要替换的那条记忆不在这个范围里（可能已删除，或属于别的范围）");
+    const canRestate = !input.replaces && !hold && (input.source === "manual" || input.source === "said" && spoken !== null);
+    const restated = await this.duplicates.restatement(caller, text, entries, canRestate, retrying);
+    const target = restated?.target ?? namedTarget;
     const asCandidate = async (why: string, basis: MemoryBasis | null = input.basis): Promise<MemoryWriteResult> => {
       if (!formationKind) return refused("正式扩展类别不能自动形成候选");
       if (basis === null) return refused("原记忆依据未知，不能替它生成新的候选依据");
@@ -539,7 +542,7 @@ export class MemoryService {
     };
     if (this.operations.find(caller, "candidate-hold")) return asCandidate(hold ?? "等你认可");
     if (hold) return asCandidate(hold, hold === unsaid ? "inferred" : input.basis);
-    if (target && !caller.person && input.source === "said") return asCandidate("替换已有记忆需要你认可");
+    if (target && !restated && !caller.person && input.source === "said") return asCandidate("替换已有记忆需要你认可");
     if (target && input.basis === "inferred" && EXPLICIT_SOURCES.includes(target.meta.source)) return asCandidate("推断出来的内容不能覆盖你明确说过的，先请你看一下");
     if (input.source === "auto") {
       if (!formationKind) return refused("这个正式类别不在自动形成清单中");
@@ -547,13 +550,14 @@ export class MemoryService {
       if (reason) return asCandidate(reason);
       if (!input.candidate_id) return asCandidate("缺少绑定原始来源的候选，不能自动记住");
     }
-    return this.commitApproved(caller, input, { where, text, at, appliesText, target, commitMark });
+    if (restated) input = { ...input, kind: restated.target.meta.kind, applies: restated.target.meta.applies, expires_at: restated.target.meta.expires_at };
+    return this.commitApproved(caller, input, { where, text, at, appliesText, target, commitMark, restatedVersion: restated?.expectedVersion });
   }
 
   /** After admission, preserve the SDK CAS and journal order for new entries and canonical replacements. */
   private async commitApproved(caller: MemoryCaller, input: MemoryCommitInput, prepared: {
     where: ReturnType<typeof placeOf>; text: string; at: string; appliesText: string; target: Located | null;
-    commitMark: ReturnType<MemoryOperations["begin"]>;
+    commitMark: ReturnType<MemoryOperations["begin"]>; restatedVersion?: number;
   }): Promise<MemoryWriteResult> {
     const { where, text, at, appliesText, target, commitMark } = prepared;
     // Approved by a policy rather than the person: the write gate's (automatic) or a plugin's install-time grant (its own namespace).
@@ -567,12 +571,13 @@ export class MemoryService {
     if (where.scope === "character" && caller.character) this.ports.ledger.noteOwner({ scope: "character", owner: where.owner, project_id: where.project, title: caller.character.title, subject: caller.character.id });
     if (target) {
       if (caller.person) this.ports.bindEditTargets?.([target.entry.memory_id]);
-      const before = this.operations.formal(caller, target, "replace").expected_version;
+      const replacement = this.operations.formal(caller, target, "replace", prepared.restatedVersion);
+      const before = replacement.expected_version;
       const meta: MemoryMetaRecord = { ...target.meta, kind: input.kind, applies: input.applies, source: input.source, basis: input.basis, approved_by: input.approved_by,
         evidence: [...new Map([...target.meta.evidence, ...input.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), expires_at: input.expires_at ?? target.meta.expires_at, updated_at: at };
       const settled = requiresPromotion ? await this.settleByPolicy(caller, { ...input, policy }, where, target.entry, text, meta) : undefined;
       const updated = settled?.entry ?? await this.ports.backend.withCaller(caller).update({ scope: input.scope, owner: where.owner, memory_id: target.entry.memory_id,
-          ...this.operations.formal(caller, target, "replace"), change: { text, meta: toEntryMeta(meta, target.entry.meta) } });
+          ...replacement, change: { text, meta: toEntryMeta(meta, target.entry.meta) } });
       if (settled) {
         const recorded = this.ports.ledger.transaction(() => {
           const change = this.promotions.recordPromoted(caller, { operation_id: settled.operation_id, candidate_id: settled.candidate_id,

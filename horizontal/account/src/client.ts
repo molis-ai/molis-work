@@ -36,7 +36,7 @@ class CentralAccountService implements AccountService {
     checkpoint(control);
     let original: AccountCredentialReference | null;
     try { original = await this.ports.currentCredential(); }
-    catch { throw accountErrors.unavailable("Account credential store is unavailable"); }
+    catch { throw accountErrors.unavailable("Account credential store is unavailable", { reason: "credential_store" }); }
     checkpoint(control);
     if (original === null) return null;
     const value = Object.freeze({ secretRef: original.secretRef, issuer: original.issuer, environmentId: original.environmentId,
@@ -50,7 +50,7 @@ class CentralAccountService implements AccountService {
 
   private async recheck(reference: AccountCredentialReference | null, control: AccountCallControl): Promise<void> {
     checkpoint(control);
-    if (!sameReference(reference, await this.credential(control))) throw accountErrors.conflict("Current account changed during the operation");
+    if (!sameReference(reference, await this.credential(control))) throw accountErrors.conflict("Current account changed during the operation", { reason: "changed" });
     checkpoint(control);
   }
 
@@ -58,7 +58,7 @@ class CentralAccountService implements AccountService {
     checkpoint(control);
     let value: string | null;
     try { value = await this.ports.resolveSecret(reference); }
-    catch { throw accountErrors.unavailable("Account credential store is unavailable"); }
+    catch { throw accountErrors.unavailable("Account credential store is unavailable", { reason: "credential_store" }); }
     checkpoint(control);
     if (!validateNamed("OpaqueSecret", value)) throw accountErrors.login_required("Account credential is unavailable");
     return String(value);

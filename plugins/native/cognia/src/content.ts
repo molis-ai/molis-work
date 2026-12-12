@@ -3,7 +3,8 @@ export { ignoredPath } from "./import-file-type.js";
 import { materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { COGNIA_LIMITS, cogniaErrors, requireCognia, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
+import { COGNIA_LIMITS, importSkipped, requireCognia, requireImportFile, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
+import { SKIP_REASON } from "./import-reasons.js";
 export const contentHash = (data: Uint8Array | string): string => createHash("sha256").update(data).digest("hex");
 export function safeRelativePath(value: unknown): string {
   requireCognia(typeof value === "string" && value.length > 0 && [...value].length <= 1000 && !/[\x00-\x1f\\]/u.test(value), "资料路径无效");
@@ -14,10 +15,19 @@ export function fileType(path: string) {
   return type && { ...type, limit: type.text ? COGNIA_LIMITS.text_bytes : COGNIA_LIMITS.attachment_bytes };
 }
 export function decodeFile(file: ImportFile): { bytes: Buffer; body: string; mime: string; text: boolean } {
-  const type = fileType(file.path); requireCognia(type, "暂不支持此文件类型");
-  requireCognia(typeof file.data === "string" && file.data.length <= Math.ceil(type.limit / 3) * 4 && file.data.length % 4 === 0 && !/[^A-Za-z0-9+/=]/u.test(file.data), "文件编码无效或超过大小限制");
-  const bytes = Buffer.from(file.data, "base64"); requireCognia(bytes.toString("base64") === file.data, "文件编码无效"); requireCognia(bytes.length <= type.limit, "文件超过大小限制");
-  let body = ""; if (type.text) { try { body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { throw cogniaErrors.invalid("正文不是有效 UTF-8"); } }
+  const type = fileType(file.path);
+  requireImportFile(type, SKIP_REASON.unsupported, "暂不支持此文件类型");
+  requireImportFile(typeof file.data === "string", SKIP_REASON.unreadable, "文件编码无效");
+  requireImportFile(file.data.length <= Math.ceil(type.limit / 3) * 4, SKIP_REASON.tooLarge, "文件超过大小限制");
+  requireImportFile(file.data.length % 4 === 0 && !/[^A-Za-z0-9+/=]/u.test(file.data), SKIP_REASON.unreadable, "文件编码无效");
+  const bytes = Buffer.from(file.data, "base64");
+  requireImportFile(bytes.toString("base64") === file.data, SKIP_REASON.unreadable, "文件编码无效");
+  requireImportFile(bytes.length <= type.limit, SKIP_REASON.tooLarge, "文件超过大小限制");
+  let body = "";
+  if (type.text) {
+    try { body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+    catch { throw importSkipped(SKIP_REASON.unreadable, "正文不是有效 UTF-8"); }
+  }
   return { bytes, body, ...type };
 }
 export function metadata(body: string, path: string): Metadata {

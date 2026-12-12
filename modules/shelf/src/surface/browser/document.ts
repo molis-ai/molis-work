@@ -53,8 +53,9 @@ async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
   try {
     if (data.files?.length) { await admitFiles(page, [...data.files]); return; }
     const text = (data.getData("text/plain") || data.getData("text/uri-list") || "").trim();
-    if (!text || /^file:/i.test(text)) return;
+    if (!text) return;
     const recorded = await post<SnapshotAnswer>(page, "/clipboard", { text, types });
+    if (!recorded.clip) { applySnapshot(page, recorded.snapshot); return; }
     page.snapshot = recorded.snapshot;
     const admitted = await post<SnapshotAnswer>(page, "/items", { text }, "text");
     applySnapshot(page, admitted.snapshot, admitted.item?.item_id);

@@ -3,11 +3,48 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred } from "./fixtures/home-runtime.js";
 import { streamProbe } from "./fixtures/plugin-stream.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+
+test("the Host shares the chunked JSON buffer across routes and projects for one actor", async () => {
+  const probe = streamProbe(), runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  const received: unknown[] = [];
+  const routes = ["first", "second"];
+  const definition = { ...probe.definition, manifest: { ...probe.definition.manifest, actions: [],
+    routes: routes.map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}` })) },
+    start: async () => ({ kind: "app" as const, routes: routes.map(route_id => chunkedJsonRoute({ route_id, handle(request) {
+      received.push(request.body);
+      return { status: 200, body: request.body };
+    } })) }) };
+  const started = await supervisor.start([{ definition }]);
+  assert.deepEqual(started.running, [probe.id], JSON.stringify(started.failed));
+  const router = new PluginRouteRouter(supervisor, [definition.manifest]);
+  const send = (actor_id: string, pathname: string, project_id: string, id: string, offset: number, text: string, final = false) => router.dispatch({
+    method: "POST", pathname: `/api/plugins/${probe.id}/${pathname}`, actor_id, execution: { project_id }, body: { chunked_json: { id, offset, text, final } },
+  });
+  const first = crypto.randomUUID(), other = crypto.randomUUID();
+  try {
+    assert.equal((await send("person", "first", "p1", first, 0, '"'))?.status, 200);
+    assert.equal((await send("person", "first", "p2", other, 0, '"'))?.status, 409);
+    assert.equal((await send("person", "second", "p1", other, 0, '"'))?.status, 409);
+    assert.deepEqual(await send("another-person", "second", "p2", other, 0, '"unrelated"', true), { status: 200, body: "unrelated" });
+    const piece = "界".repeat(32_000);
+    const limit = 32 * 1024 * 1024;
+    let overflow;
+    for (let offset = 1, count = 1; count <= limit + Buffer.byteLength(piece); offset += piece.length, count += Buffer.byteLength(piece)) {
+      const sent = await send("person", "first", "p1", first, offset, piece);
+      if (sent?.status !== 200) { overflow = sent; break; }
+    }
+    assert.equal(overflow?.status, 413);
+    assert.equal((overflow?.body as { code?: string })?.code, "actions.input_too_large");
+    assert.deepEqual(received, ["unrelated"], "the oversized request never dispatches");
+    assert.deepEqual(await send("person", "second", "p2", other, 0, '"🟢 ready"', true), { status: 200, body: "🟢 ready" });
+  } finally { await runtime.stop(supervisor.state(probe.id)!.install_id!); }
+});
 
 test("W5-01-STREAM-05 repeated success, throw, cancellation and stop release every instance watcher", async () => {
   const probe = streamProbe(), runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);

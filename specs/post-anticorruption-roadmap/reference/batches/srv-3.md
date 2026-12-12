@@ -4,6 +4,8 @@
 
 <a id="srv-3"></a>
 
+**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+
 ## 给人讲清楚
 
 在把多人协作铺开到所有插件之前，本批先挑最难、最核心的一条路径——**多人＋AI 同时编辑同一篇 `Pages` 文档**——分 **2 个严格串行的独立 PR（`SRV-3-A` → `SRV-3-B`）**真刀真枪打通并完成双真实账号实战验收：
@@ -50,6 +52,8 @@
 
 本 PR 交付：
 1. `SRV-3-A` 团队关键协作实现（#srv-3-item-1）：先完成多人在线光标共编、AI 发起人标识、权限变化与恢复定样获我确认（zh/en/ja 三语，保 Pages 私有样式预算不涨）；在 contracts/plugin-sdk 落地通用实时协同能力并由 Pages 基于 SRV-1-2/SRV-2-B 统一 snapshot+delta 格式首个声明接入（严禁在宿主写死 Pages 分支）；按决定 84 R-19 一次落地最小共享项目成员增删 API ＋ 单套三档 UnifiedPermissionService ACL 内核 ＋ 单套在途撤权通道供 SRV-3-B 直接实测及 SRV-6 增量扩展；落实真实身份与项目三档拦截、严禁泄露 personal 分区与 personSettings（R17，附拒绝测试）、在途撤权即时阻断、断网重启恢复，以及共享项目 AI 严格使用发起人模型／授权、绑定所见版本防覆盖并标明「AI（发起人）」；同步承接 66 交接落地共享项目多人真人批准票数门（经 UnifiedPermissionService 与 modules/acceptance 核对独立真实成员票数，AI 永不计真人票数）。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `SRV-3-B`（PR 2：双真实独立身份端到端协作验证与未覆盖对象清账）
@@ -61,6 +65,8 @@
 
 本 PR 交付：
 1. `SRV-3-B` 双身份真实协作验证（#srv-3-item-2）：用两个真实独立线上身份与双客户端实测 Pages 同改合并、人与 AI 交错修改、实时广播撤权、断网重连与重启收敛一致，明确列出其余尚未覆盖的插件对象缺口台账移交 SRV-4／SRV-6（严禁以单机合成替身冒充双真账号验收）。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 [TEAM]: ../../../team-collaboration/spec.md

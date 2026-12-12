@@ -73,7 +73,7 @@ function batch(id, hard = [], partial = []) {
     nodes: [{ id, hard, partial, items: [0] }] };
 }
 
-test('only verified whole-item merges or moved tasks clear blockers; uncertain dependencies and progress cannot unlock work', () => {
+test('whole-item dependencies wait for a verified merge or move; uncertainty cannot unlock work', () => {
   const data = {
     state: {}, progress: {}, batches: [batch('01'), batch('02', ['01']), batch('03', [], ['01']),
       batch('04'), batch('05'), batch('06', ['05']), batch('07', ['04'])],
@@ -186,7 +186,7 @@ test('the public revision and all batch source links refer to the checkout used 
 });
 
 // Exercise the actual functions embedded in the site with changes to the same
-// recorded delivery. Publishing a partial result must never clear its child.
+// recorded delivery. A partial result only clears explicitly named slices.
 const orderScript = section(html, 'function deliveryPlan(', 'function goalControl(');
 function plan(data) {
   const D = structuredClone(data);
@@ -224,6 +224,30 @@ test('a copied goal points at its own canonical row and current PR, never a sibl
   assert.equal(after.itemGoal(after.at('91')), '');
 });
 
+test('progress stays visible as a prerequisite changes and the batch is only partly complete', () => {
+  const source = batch('201');
+  const b = batch('202', ['201']);
+  b.items.push({anchor:'other', id:'2', t:'finished delivery'});
+  b.nodes.push({id:'202.2',items:[1],hard:[],partial:[]});
+  const progress = {'item-201':{s:'待认领'},'item-202':{s:'部分合入',prs:['42'],note:'只差联调'},
+    other:{s:'已合入',prs:['41']}};
+  const data = {state:{},batches:[source,b],progress};
+  const before = plan(data).at('202');
+  assert.equal(before.i.progressText, progress['item-202'].s);
+  assert.ok(before.i.condition.includes('201-1'));
+  assert.equal(before.b.merged, 1);
+  progress['item-201'].s='已合入';
+  const ready = plan(data).at('202');
+  assert.equal(ready.i.progressText, before.i.progressText);
+  assert.equal(ready.group,'ready');
+  assert.notEqual(ready.i.condition, before.i.condition);
+  progress['item-202']={s:'已合入',prs:['42','43']};
+  const done = plan(data).at('202');
+  assert.equal(done.i.progressText, progress['item-202'].s);
+  assert.equal(done.i.condition, '');
+  assert.equal(done.b.merged, 2);
+});
+
 test('the next item waits for the correct slice, even when other parts of the batch are open', () => {
   const parent = batch('111');
   parent.items.push({anchor:'unrelated', id:'2', t:'another delivery'});
@@ -258,4 +282,69 @@ test('design, partial waits, release and service retain distinct start condition
   assert.equal(at('116').group,'proactive');
   assert.equal(at('REL-1').group,'release');
   assert.equal(at('SRV-1').group,'service');
+});
+
+test('only consumers of the verified parts advance, even during a follow-up PR', () => {
+  const parent = batch('127.2'), slice = batch('127.3', ['127.2']), full = batch('128', ['127.2']);
+  parent.items[0].display = {code:'127-2', aliases:['127-2a','127-2c']};
+  slice.items[0].display = {code:'127-3', requires:{'127-2':['127-2a','127-2c']}};
+  const record = {s:'部分合入',prs:['41'],note:'还差插件'};
+  const data = {state:{}, batches:[parent,slice,full], progress:{
+    'item-127.2':record, 'item-127.3':{s:'待认领'}, 'item-128':{s:'待认领'}
+  }};
+  assert.equal(plan(data).at('127.3').wait.length, 1);
+  record.parts = ['127-2a'];
+  const half = plan(data);
+  assert.deepEqual([...half.at('127.3').waitLabels], ['127-2c']);
+  assert.ok(half.itemGoal(half.at('127.3')).includes('#41'));
+  const open = {s:'待评审',openPrs:['44'],prs:['41','43','44'],partialNote:record.note};
+  Object.assign(record, open);
+  record.parts.push('127-2c');
+  const ready = plan(data);
+  assert.equal(ready.at('127.2').i.progressText,'部分合入 · 待评审');
+  assert.equal(ready.at('127.3').group,'ready');
+  assert.equal(ready.at('127.3').b.pending,0);
+  assert.equal(ready.at('128').wait.length,1);
+  const goal = ready.itemGoal(ready.at('127.2'));
+  for (const part of ['#41','#43','#44',record.note]) assert.ok(goal.includes(part), part);
+  parent.nodes[0].dependencyReview = '重新核对适用范围';
+  assert.equal(plan(data).at('127.3').wait.length,1);
+  delete parent.nodes[0].dependencyReview;
+  record.s='已合入';
+  assert.equal(plan(data).at('128').group,'ready');
+});
+
+test('copied goals keep the full deliverable, handoff, source and every remaining prerequisite', () => {
+  const upstream = Array.from({length:8}, (_,k)=>batch(String(201+k)));
+  const b = batch('211', upstream.map(p=>p.id), ['209']);
+  b.goal = '跨周跟进的目标';
+  const item = b.items[0];
+  const receipt = {contract:'接口',status:'待交接',summary:'联调确认',url:'https://example.com/contract'};
+  Object.assign(item, {d:'第一行<br>最后一行', origin:'原场景', prereq:'开工条件', commonPrereq:'共同前置',
+    display:{code:'211-1',verify:'隔离实操后交给下一项'}, externalPrereqs:[receipt]});
+  const data = {state:{},batches:[...upstream,batch('209'),b],progress:{'item-211':{s:'待认领'}}};
+  const {at,itemGoal} = plan(data);
+  const goal = itemGoal(at('211'));
+  for (const text of [b.goal, '第一行\n最后一行', item.origin, item.prereq, item.commonPrereq, item.display.verify,
+    ...Object.values(receipt), ...upstream.map(p=>p.id+'-1'), '209-1']) assert.ok(goal.includes(text),text);
+  for (const s of ['暂停','待核实']) {
+    data.progress['item-211'].s=s;
+    const blocked = plan(data);
+    assert.ok(!blocked.itemGoal(blocked.at('211')).includes('prs'));
+  }
+});
+
+test('parallel work can start, but the acceptance prompt still names the missing integration', () => {
+  const data = structuredClone(snapshot);
+  const pairs = [['117-6','116-3'],['117-7','116-4'],['117-9','116-4'],['120-3','62-4A'],['123-6','123-4']];
+  const items = new Map(data.batches.flatMap(b=>b.items.map(i=>[i.display?.code, i])));
+  for (const key of Object.keys(data.progress)) data.progress[key]={s:'已合入'};
+  for (const code of pairs.flat()) data.progress[items.get(code).anchor]={s:'待认领'};
+  const {rows,itemGoal} = plan(data);
+  for (const [consumer,provider] of pairs) {
+    const row = rows.find(r=>r.code===consumer);
+    assert.ok(row.part.some(p=>p.code===provider), consumer);
+    assert.ok(!row.wait.some(p=>p.code===provider), consumer);
+    assert.ok(itemGoal(row).includes(provider), consumer);
+  }
 });

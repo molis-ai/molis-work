@@ -21,7 +21,7 @@
 | --- | --- | --- | --- |
 | M1 | `apps/local-host/src/connectors/outbound-mcp.ts:115` | 交给模型的外部 MCP 工具说明只取前 400 字，不标截断 | 已修。发现工具时保留完整说明。 |
 | M2 | `horizontal/memory/src/learning.ts:94,96` | 记忆提炼只给模型最近 30 条记忆、20 条建议，不说明省略了多少 | 已修。提炼时传入授权范围内的记忆和建议，不再按固定条数丢弃。 |
-| M3 | `apps/local-host/src/context-onboarding-sessions.ts:19,94-102` | 超过 40 个会话时，后面的会话不读，也不提示 | 用游标读完，或写出「还有 N 个会话未读」 |
+| M3 | `apps/local-host/src/context-onboarding-sessions.ts:19,94-102` | 超过 40 个会话时，后面的会话不读，也不提示 | 已修。按游标读完项目会话，逐份暂存，发送前分批复核读取许可。 |
 | M4 | `apps/local-host/src/assistant/assistant-questions.ts:5,19` | 回答草稿超过 2 万字时保存被拒，前端把错误吞掉（违反决定 91） | 已复核。存储已经支持超过 2 万字的回答（assistant-answers.test.ts），本次补上草稿保存失败提示。 |
 | M5 | `horizontal/agent-host/src/code-intelligence/lsp-client.ts:47` | 每个 LSP 请求 15 秒就强行结束；jdtls 这类慢的语言服务器用不了 | 随本轮取消，有进度时续期；或在 `LanguageServerSpec` 加 `timeout_ms` |
 | M6 | `project-replication-content.ts:77` 等 4 处 | 项目名超过 120 字就发不出、收不进，报的却是「范围不匹配」 | 已补齐。项目同步已修，本次去掉聚合复制入口的 120 字限制，仍校验非空与操作身份。 |
@@ -33,7 +33,7 @@
 | M12 | `apps/workbench/src/browser/characters/import-client.ts:295` | 角色任务只能交给进程内的自带 Coding，外装插件找不到也收不到 | Manifest 声明「接受角色任务」，经插件框桥转发 |
 | M13 | `apps/local-host/src/project-deleted-owners.ts:106` | 删除项目的确认框不列外装插件的分区库 | 已修。删除确认展示分区的已安装插件及卸载后保留的库。 |
 | M14 | `apps/local-host/src/installer/runtime-config-adapters.ts:11-13` | 安装器写死 `~/.codex` 和 `~/.config`，不认 `CODEX_HOME`、`XDG_CONFIG_HOME` | 路径从 `EXTERNAL_TOOLS` 推出 |
-| M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 用 `materialFormatOf()` |
+| M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 已修。资料列表和读取共用 `materialFormatOf()`，Office 文件保留真实格式。 |
 | M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 用 `effectivePluginManifests` |
 
 | M17 | `modules/shelf/src/surface/search.ts:55-64` | Shelf 里的 docx、xlsx 等文件给 AI 读时正文为空；PDF 只给 2 万字预览，不一定标截断（2026-12-12 复查） | 经材料提取登记取全文并分页；读不出时说明原因 已合 #3079（12-12 收尾，改判高影响，`shelf.documents.read`） |
@@ -45,7 +45,7 @@
 | M22 | `apps/workbench/src/scene-onboarding-renderer.ts:12-21` | 场景设置页只下发自带插件的词包，外装插件的设置标题显示占位 | 按生效 Manifest 下发词包 |
 | M23 | `apps/local-host/src/material-extraction.ts:6-7` | PDF 超过 200 页就截掉，调用方无法续读，未在 §4 登记 | 按页段续读，只留登记过的 L5 |
 | M24 | `modules/shelf/src/admissions.ts:55`、`surface/ai.ts:100,107`、`job-steps.ts:176` | Shelf 提取自带 12 秒 / 60 秒墙钟，大文件被强杀 | 只随调用方取消 |
-| M25 | `horizontal/memory/src/management-pages.ts:31-33` | 按工作筛记忆变更时先取最近 80 条再筛，旧工作的列表为空 | 在 SQL 里按 work_id 筛并分页 |
+| M25 | `horizontal/memory/src/management-pages.ts:31-33` | 按工作筛记忆变更时先取最近 80 条再筛，旧工作的列表为空 | 已修。SQL 按人和工作筛选，再沿游标读取，取够当前可见的条数或读完。 |
 | M26 | `plugins/native/coding/src/session-title.ts:3` 等 6 处 | 「新编码会话」写进数据并当「未命名」判断；ja/en 看到中文 | 存 `untitled` 字段，显示时 `t()` |
 | M27 | `horizontal/memory/src/service.ts:1379-1388` 等 | 记忆来源与变更说明存成中文整句和中文日期 | 存字段，显示时拼 |
 | M28 | `horizontal/memory/src/spoken.ts:29` | 「别记住」单向否决词表缺繁体与常见日文 | 补写法，只会更严 |

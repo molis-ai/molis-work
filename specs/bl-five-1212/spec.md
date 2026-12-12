@@ -10,4 +10,26 @@
 | BL-hardcoding-reaudit-1211 M3 | 41 个外部会话只读 40 个，无提示。 | 项目引导沿获准的会话列表游标读到末页，保留每个会话现有历史范围和提示。覆盖跨页、取消和读取权限变化。 |
 | BL-hardcoding-reaudit-1211 M15 | 侧栏把 Word、Excel、PPT 都列为纯文本。 | 系统资料列表和内容共用材料格式目录。保留源码、图片、PDF 和 SVG 的预览边界，Office 类型正确且二进制不作为普通文本展示。不新增编辑器。 |
 
-验证用 `pnpm build`、`node --test` 跑对应的 Todo、记忆、插件设置、引导、资料测试及仓库静态检查。只处理这五处，未涉其他登记项。回退按各自提交撤回，无库结构变更。
+M15 的资源检查发现，插件框架只因粘贴请求头引入了整份材料目录。新增文件类型使框架增大 313 字节。把这一个常量放到已有 UI 路由请求头旁边，同步替换宿主、插件框架、置物架和灵光的导入。请求头名称、内容、校验和权限不变。用真实构建的页面体积和粘贴路径回归验证，不改预算。
+
+只处理这五处。回退按各自提交撤回，无库结构变更。验证用 `pnpm build`、`node scripts/run-tests.mjs` 和仓库静态检查。
+
+## 验证记录
+
+完整构建通过。以下测试均位于 `tests/`，由仓库测试程序分组运行，每个文件使用独立的测试 Home。按每个文件最后一次定向结果统计，17 个文件共 264 个用例通过。其中两个文件只选了粘贴用例。
+
+| 项目 | 代码提交 | 测试与观察 |
+| --- | --- | --- |
+| BL-966 | `564cdcb080` | `todo-replication`、`todo-actions`、`todo-organize` 通过。同步失败保留原待办、历史和概览，携入失败不占用请求号，修正后能重试并搜索。 |
+| M25 | `e92f0f048d`、`10615ae6f5` | `memory-management-pages`、`memory-service`、`memory-session-clear`、`memory-session-binding` 通过。其他工作、其他人和无权查看的变更都不占当前页名额。同一时间的记录按写入顺序倒排。清除一个会话后，另一个会话的记忆仍可读。 |
+| M3 | `0106274d17`、`56cdcb03f2` | `context-onboarding-sessions`、`context-onboarding` 通过。第 101 个会话可读，发送前末批授权变化时，模拟模型收到零次请求。恢复授权后复用暂存材料。保留每个会话最近 400 条的窗口与提示。 |
+| M15 | `5065fe9cdd`、`0cfb35dab3` | `system-materials-actions`、`material-upload` 通过。核对 DOCX、XLSX、PPTX 列表和内容的类型、二进制预览提示、SVG 与源码文本。 |
+| BL-1026 | `40f6a6e42e` | `plugin-trust-lists.e2e`、`security-invariants-package-install-sheet.e2e`、`plugin-trust-view` 通过。在独立浏览器中执行实际页面脚本，用受控请求分别制造单区失败、重试和过期响应，核对另一侧操作、展开状态、焦点和跨区提示。 |
+
+在最终代码 `56cdcb03f2` 上重新运行 `pnpm build`、插件列表、会话导入、`lingguang-plugin`，以及 `security-invariants-plugin-pages.e2e` 和 `security-invariants-plugin-local-page` 中的 `C-04 D-19` 用例，均通过。隔离浏览器实际粘贴本地测试页链接后，置物架显示该页标题，测试服务器只收到一次请求。
+
+`node scripts/gates/page-assets.mjs --base origin/main` 中 5 组资源合规，只有 `pluginFrame` 超限。最终 972,019 字节，预算 950,000 字节。调整请求头导入前为 977,227 字节。同一打包流程仅换回 `0baf79bdb6` 的目录文件，按框架脚本实际字节差推算为 976,914 字节。未修改预算。
+
+`pnpm health:check`、`pnpm boundary:check` 和 `pnpm lint:ci` 通过。`pnpm typecheck:tests` 未通过。两次检查的诊断从 178 条减到 177 条，消除的一条是会话测试未使用撤权结果。余下诊断位于 78 个本次未改动的文件，未在基线单独跑全仓类型检查。
+
+调整请求头导入前，`pnpm t1` 构建完成后选出 222 个单元测试文件，估时 75 分钟，超过仓库本机 30 分钟上限，未启动该批测试。两项补充测试在重建时缺少编译产物，重建完成后均已重跑通过。未跑 T2，未使用真实 Home 或在线模型，未做一骏本人验收。

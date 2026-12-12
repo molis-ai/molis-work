@@ -2,11 +2,18 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./test-home.js";
+
+/** For tests of unrelated actions that start a complete provider with no pinned objects. */
+const unexpected = (): never => assert.fail("this action must not pin or load a fixed version");
+export const emptyFixedVersions: PluginFixedVersionsClient = {
+  fix: unexpected, open: unexpected, readJson: unexpected, get: () => null, list: () => [], latest: () => new Map(),
+};
 
 /** Integration across the personal and project ExtensionHost instances, real version store and publishing permissions. */
 export async function publishingProject(t: TestContext, manifest: PluginManifest) {

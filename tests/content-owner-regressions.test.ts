@@ -16,6 +16,7 @@ import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesContentActions, pagesManifest, PAGES_ACTION_PERMISSIONS, ownPagesStores, type PagesActionPorts } from "@molis-ai/molis-work-plugin-pages";
 import { createPptActionHandlers, pptActions, pptManifest, PPT_ACTION_PERMISSIONS, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { createCogniaActionHandlers, ownCogniaStores, cogniaActions, cogniaManifest, COGNIA_ACTION_PERMISSIONS, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
@@ -206,7 +207,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   assert.ok(grant);
   let scans = 0;
   service.registerProvider({ provider: { provider_id: cogniaManifest.plugin_uuid, title: "Cognia", kind: "plugin", project_id: "personal" }, definitions: cogniaManifest.actions!, handlers: createCogniaActionHandlers({
-    ...ownCogniaStores(run => run(store)), model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
+    ...ownCogniaStores(run => run(store)), fixedVersions: emptyFixedVersions, model: () => ({}), ai: () => ({}), actions: bindActionClient(service, () => caller),
     scan: async (grantId, path, signal) => { scans++; const scanned = await typedActionClient(runtime.host.actionClient(space.reference)).invoke({...reader, signal}, cogniaActions.scan, {grant_id: grantId, path}); entered.resolve(); await release.promise; return scanned; },
   }) });
   const counts = () => ["cognia_previews", "cognia_materials", "cognia_sources"].map(table => Number((db.prepare(`SELECT count(*) AS total FROM ${table}`).get() as { total: number }).total));

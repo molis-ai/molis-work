@@ -365,6 +365,21 @@ test("S-plugin-network-forwarder a request's body reaches the site as sent, what
   assert.equal(seen.some(request => request.path === "/second"), false);
 });
 
+test("S-plugin-network-forwarder closing ends every connection at once, refused, idle or half-sent", async t => {
+  const { core, port } = await harness(t, {});
+  const refused = await tunnel(port, `public.example:${ECHO}`);
+  assert.equal(refused.status, 407);
+  const idle = connect(port, "127.0.0.1");
+  const partial = connect(port, "127.0.0.1");
+  // The forwarder ends them from its side: a reset is the expected way for them to go.
+  for (const socket of [refused.socket, idle, partial]) socket.on("error", () => {});
+  await Promise.all([once(idle, "connect"), once(partial, "connect")]);
+  partial.write("GET http://public.example/ HTTP/1.1\r\nHost: public.example\r\n");
+  const ended = [refused.socket, idle, partial].map(socket => new Promise<void>(done => { if (socket.destroyed) done(); else socket.once("close", () => done()); }));
+  await core.close();
+  await Promise.all(ended);
+});
+
 test("S-plugin-network-forwarder the Host's forwarder process refuses protected targets on the system resolver and a revoked credential's next request", async () => {
   const forwarder = await startNetworkForwarder();
   try {

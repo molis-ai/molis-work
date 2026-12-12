@@ -1,3 +1,4 @@
+import type { FreshRule, RuleContent, SampleInput } from "./action-schema.js";
 import {
   AGENT_MCP_DESTINATION_ID,
   NOUL_POSITIVE_THRESHOLD,
@@ -12,7 +13,6 @@ import {
   type JudgmentRuleSummary,
   type JudgmentRuleOutcome,
   type JudgmentRulePreviewRecord,
-  type JudgmentRulePrimitive,
   type JudgmentRecord,
   type TypeSafeEvaluateResult,
   type TypeSafeProvider,
@@ -21,7 +21,7 @@ import { functionsErrors } from "./errors.js";
 import type { DeclaredRuleSubject, DeclaredSceneRule } from "./declared-rules.js";
 import type { RecordJudgmentInput } from "./judgments.js";
 import { assertReadyToEvaluate, isReadyToEvaluate } from "./record-rules.js";
-import { FunctionsStore, openFunctionsStore, type RuleContent } from "./store.js";
+import { FunctionsStore, openFunctionsStore } from "./store.js";
 
 export type { TypeSafeProvider, TypeSafeEvaluateResult };
 
@@ -103,7 +103,7 @@ export class FunctionsService {
     };
   }
 
-  create(input?: { primitive?: JudgmentRulePrimitive; name?: string; function_key?: string }): JudgmentRuleRecord {
+  create(input?: FreshRule): JudgmentRuleRecord {
     return this.store.create(input);
   }
 
@@ -117,7 +117,7 @@ export class FunctionsService {
     return this.store.planCreateFrom(input);
   }
 
-  createChoice(input?: { name?: string; function_key?: string }): JudgmentRuleRecord {
+  createChoice(input?: Omit<FreshRule, "primitive">): JudgmentRuleRecord {
     return this.store.createChoice(input);
   }
 
@@ -136,7 +136,7 @@ export class FunctionsService {
     return this.store.update(id, patch, check);
   }
 
-  addSample(id: string, input: { label?: string; input: string }): JudgmentRuleRecord {
+  addSample(id: string, input: SampleInput): JudgmentRuleRecord {
     return this.store.addSample(id, input);
   }
 

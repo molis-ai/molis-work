@@ -125,6 +125,32 @@ test("onboarding reads the last session page and rechecks its authority before s
   assert.equal(reads.length, sessions.length, "reuses the already staged sources after reauthorization");
 });
 
+test("resuming a partial session read follows today's order and refreshes changed transcripts", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const session = (key: string, text: string): Session => ({ key, title: key, entries: [entry("1", "you", null, text)] });
+  const first = session("sess-a", "First decision"), second = session("sess-b", "Old decision"), third = session("sess-c", "Last decision");
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([first, second, third]),
+    model: async () => ({ completeText: async () => { throw new Error("model unavailable"); } }) });
+  const failed = await waitContextJourney(dir, id);
+  const kept = failed.sources.find(source => source.kind === "sessions")!.references!;
+  // Persist the same checkpoint a stop after two documents leaves on disk.
+  withContextJourneys(dir, store => {
+    const journey = store.get(id), source = journey.sources.find(one => one.kind === "sessions")!;
+    source.reading = { total: 3, done: 2, references: kept.slice(0, 2), issues: [], held_secrets: [] };
+    source.references = undefined;
+    store.save(journey);
+  });
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
+    sessions: async () => sessionsClient([third, session("sess-b", "Revised decision"), first]),
+    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) });
+  const review = await waitContextJourney(dir, id);
+  assert.equal(review.phase, "review", review.error ?? "");
+  const refs = review.sources.find(source => source.kind === "sessions")!.references!;
+  assert.deepEqual(refs.map(ref => ref.session_key), ["sess-c", "sess-b", "sess-a"]);
+  assert.notEqual(refs[1]!.original.sha256, kept[1]!.original.sha256);
+  assert.equal(refs[2]!.original.sha256, kept[0]!.original.sha256);
+});
+
 test("onboarding cancellation between session list pages stops before reading any history", async () => {
   const controller = new AbortController(), reads: string[] = [];
   let lists = 0;

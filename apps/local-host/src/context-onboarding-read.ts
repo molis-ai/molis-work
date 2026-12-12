@@ -48,8 +48,10 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       const titles: Record<string, string> = sessions?.titles ?? {};
       const input = sessions ?? await (ports.readSource ?? readContextSource)(home, source, signal);
       signal.throwIfAborted();
+      // Session order can change between runs, even with the same count. Resume those by key and staged digest below.
       const reusedByPath = new Map((source.reused_references ?? []).map(r => [r.path, r]));
-      const reading = source.reading?.total === input.files.length
+      if (sessions) for (const ref of source.reading?.references ?? []) reusedByPath.set(ref.path, ref);
+      const reading = !sessions && source.reading?.total === input.files.length
         ? source.reading
         : { done: 0, total: input.files.length, references: [], issues: [], held_secrets: [] };
       const counted = Boolean(source.files?.length);

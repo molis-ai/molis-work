@@ -26,6 +26,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const rule = (partial: Partial<AssistantRule>): AssistantRule => ({ rule_id: "r", kind: "quiet", surfaces: [], except: [], label: "规则", enabled: true, created_at: "2026-09-28T00:00:00.000Z", ...partial });
 
@@ -163,10 +164,11 @@ for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "
     const add = (signal?: AbortSignal) => {
       const withdrawn = permissions.revocationSignal(key);
       return actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], ...(signal ? { signal } : {}),
-        assert_authority_current: () => withdrawn.throwIfAborted() }, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], label: "写文档时不要提醒" });
+        assert_authority_current: () => { if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn"); } }, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], label: "写文档时不要提醒" });
     };
     const written = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n);
-    const before = written(), adding = assert.rejects(add(cancel.signal));
+    const before = written(), adding = assert.rejects(add(cancel.signal), change === "cancelled" ? { name: "AbortError" }
+      : { code: change === "loaded again by its provider" ? "actions.provider_changed" : "actions.forbidden" });
     await reading.promise;
     if (change === "cancelled") cancel.abort();
     else if (change === "loaded again by its provider") { unregister(); register(); }

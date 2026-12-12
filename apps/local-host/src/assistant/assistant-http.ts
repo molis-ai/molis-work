@@ -469,13 +469,13 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
     entry: { ports, language: () => pageRoundLanguage(ports), page: pluginPageRequest(request) } };
   const run = async <I>(definition: ActionDefinition<I, unknown>, input: I) => ({ result: await door.invoke(call, definition, input) });
   const a = assistantPanelActions;
+  // A rule's own fields are its whole input, checked by the action's schema: whatever else a page sends is refused or dropped there.
+  if (parts[0] === "rules" && parts.length === 1) return run(a.saveRule.definition, pageBody<InferActionInput<typeof saveRuleInput>>(body));
+  if (parts[0] === "rules" && parts.length === 2 && parts[1] === "remove") return run(a.removeRule.definition, pageBody<InferActionInput<typeof ofRule>>(body));
   if (parts.length === 1) {
     const top = named<Panel<typeof ofPanel>>({ send: a.send, cards: a.cards, attachments: a.attachments, notices: a.notices }, parts[0]);
     return top && run(top.definition, { body });
   }
-  // A rule's own fields are its whole input, checked by the action's schema: whatever else a page sends is refused or dropped there.
-  if (parts[0] === "rules" && parts.length === 1) return run(a.saveRule.definition, pageBody<InferActionInput<typeof saveRuleInput>>(body));
-  if (parts[0] === "rules" && parts.length === 2 && parts[1] === "remove") return run(a.removeRule.definition, pageBody<InferActionInput<typeof ofRule>>(body));
   if (parts.length === 2 && parts[0] === "followups" && parts[1] === "remove") return run(a.followupRemove.definition, { body });
   if (parts[0] !== "works" || !parts[1]) return undefined;
   const work_id = parts[1];

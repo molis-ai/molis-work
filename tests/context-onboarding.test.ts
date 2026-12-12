@@ -1140,7 +1140,8 @@ for (const change of ['cancelled', 'withdrawn', 'withdrawn and granted again'] a
     assert.deepEqual(await readdir(files), [kept], 'nothing new, and the same bytes another call already staged are still there');
     const after = await stat(join(files, kept), { bigint: true });
     assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs], 'nor were they written again');
-    assert.equal((await readdir(files)).includes((await upload('# Late')).staged), true, 'the next request is served');
+    const { staged: next } = await upload('# Late');
+    assert.deepEqual((await readdir(files)).sort(), [kept, next].sort(), 'the next request is served');
 
     const other = randomUUID(), create = (during = () => {}) => contextOnboardingDoor.invoke(
       call({ ports: { withCatalog: async () => { during(); return {} as never; } } }), contextOnboardingActions.create.definition, { id: other, project_id: 'project-kept' });

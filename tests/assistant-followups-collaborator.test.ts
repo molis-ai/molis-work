@@ -9,6 +9,7 @@ import test from "node:test";
 import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRule, AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
 
@@ -238,12 +239,14 @@ for (const stage of ["while the queue takes it", "once the queue took it"] as co
       };
       // One request: it lives on the person's permission as it was when the request came in.
       const save = (signal = new AbortController().signal) => {
-        const current = AbortSignal.any([signal, permissions.revocationSignal(key)]);
+        const withdrawn = permissions.revocationSignal(key);
+        const assertCurrent = () => { signal.throwIfAborted(); if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn"); };
         return h.followUps.save({ work_id: "w1", text: "检查进展", at: "2026-10-15T09:00:00.000Z", label: "一小时后检查" },
-          { beforeEffect: async () => current.throwIfAborted(), assertCurrent: () => current.throwIfAborted() });
+          { beforeEffect: async () => assertCurrent(), assertCurrent });
       };
       const written = () => Number(h.db.prepare("SELECT total_changes() AS n").get()!.n), before = written();
-      await assert.rejects(save(cancel.signal));
+      await assert.rejects(save(cancel.signal), change === "cancelled" ? { name: "AbortError" }
+        : { code: change === "left without its work" ? "assistant.state" : "actions.forbidden" });
       assert.equal(waiting, false, "the change happened while the save waited");
       assert.equal(written(), before, "not written, so nothing is taken back either");
       assert.deepEqual(h.followUps.list("w1"), []);

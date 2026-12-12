@@ -172,7 +172,7 @@ for (const change of ["the request is closed", "its account signs out"] as const
     const closing = new AbortController(), closed = Promise.withResolvers<void>();
     home.server.once("request", (_request, response) => response.once("close", closed.resolve));
     const web = new LocalHostHttpClient({ origin: home.origin, controlToken: home.controlToken, fetch: (url, init) => fetch(url, { ...init, signal: closing.signal }) });
-    const posting = assert.rejects(web.post("/api/assistant/rules", { rule: quiet(["home"]) }));
+    const posting = assert.rejects(web.post("/api/assistant/rules", { rule: quiet(["home"]) }), change === "the request is closed" ? /got no answer/ : { code: "actions.forbidden" });
     await reading.promise;
     if (change === "the request is closed") { closing.abort(); await closed.promise; } else accountCurrent = false;
     read.resolve();

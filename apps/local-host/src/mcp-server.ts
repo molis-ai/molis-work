@@ -32,6 +32,8 @@ import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { frozenRuntimeHost, type ContextCacheUpdate } from "./mcp-context-envelope.js";
 import { forwardMcpContext } from "./mcp-context-client.js";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";
 export type MolisWorkMcpToolCallContext = McpToolCallContext;
@@ -466,6 +468,7 @@ export class LocalMcpServer {
           : { tools };
       },
       callTool: (name, input, context) => this.callToolResult(name, input, context),
+      words: error => localizeActionErrorResponse(error, lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())).body.error,
     });
   }
 }

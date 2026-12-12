@@ -30,13 +30,15 @@ export function mcpResidentManagement(ensure: EnsureMcpResidentHost | undefined,
 export function handleLocalMcpRequest(message: Record<string, unknown>, signal: AbortSignal | undefined, ports: {
   tools(context: McpToolCallContext): Promise<McpToolList>;
   callTool(name: string, input: Record<string, unknown>, context: McpToolCallContext): Promise<string | McpToolResult>;
+  /** What the client reads for a failure: dictionary words in the Home's language, never the developer's message. */
+  words(error: unknown): string;
 }): Promise<Record<string, unknown> | null> {
   // The Host creates the operation number; a client's metadata cannot supply it.
   return requests.run({ signal }, () => withCallId(newCallId(), async () => {
     signal?.throwIfAborted();
     const reply = await handleMcpMessage(message, { serverInfo: MCP_SERVER_INFO, listTools: ports.tools,
       callTool: async (name, input, context) => withCallIdMeta(await ports.callTool(name, input, context)),
-      formatToolError: error => formatMcpToolError(error, recordedCallId()),
+      formatToolError: error => formatMcpToolError(error, recordedCallId(), ports.words(error)),
     });
     if (message.method === "tools/list") signal?.throwIfAborted();
     return reply;

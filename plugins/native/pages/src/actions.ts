@@ -3,11 +3,11 @@ import { pagesDisplayTitle } from "./presentation.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { type KeptVersionReader, ActionError, DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
 import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
-import { assertPagesBodySize, MAX_BODY_CHARS, parsePagesBody } from "./document.js";
+import { assertPagesBodySize, MAX_BODY_CHARS } from "./document.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pagesErrors } from "./error.js";
@@ -15,7 +15,8 @@ import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_PLUGIN_ID,
 import { PAGES_AI_COMMANDS, type PagesAiRequest, type PagesAiResult } from "./ai.js";
 import { runPagesAi } from "./ai-run.js";
 import type { PagesImportFile, PreparedPagesImport } from "./import-files.js";
-import type { promotePagesDocument } from "./promote.js";
+import type { PagesPinResult } from "./promote.js";
+import { pagesContentOf } from "./fixed-content.js";
 import { PAGES_IMPORT_MAX_DOCUMENTS, type PagesStores } from "./store.js";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { generatePagesFromMaterials } from "./generate.js";
@@ -42,8 +43,8 @@ const id = { type: "string", minLength: 1, pattern: "\\S" };
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
 const body = object({ type: { const: "doc" }, content: array({}) }, ["type"]);
 const pageProperties = { id, project_id: id, title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: text,
-  artifact_id: text, artifact_version: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
-const page = object({ ...pageProperties, publication_pending: object({ version: { type: "integer", minimum: 1 }, source_version: { type: "integer", minimum: 1 }, goal_id: text }) }, Object.keys(pageProperties));
+  fixed_ordinal: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
+const page = object(pageProperties, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
 const pagesLandingActions = definePagesLandingActions(page);
 const fields = { title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: { type: "string", maxLength: 80 } };
@@ -185,7 +186,7 @@ export const pagesActions = {
   ai: readOnly(define<PagesAiRequest & { id: string }, PagesAiResult>("ai", "文档写作助手", "使用文字模型生成候选正文；用户确认或后续动作负责写入，缺少模型时拒绝执行", "local_write",
     object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, pattern: "\\S" }, style: { enum: ["concise", "expand", "formal", "casual"] } }, ["id", "command", "text"]),
     object({ text, command: text, style: text, not_shorter: { type: "boolean" } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
-  promote: withAction(define<{ id: string; goal_id?: string }, { document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", "发布文档成果", "将文档此刻的内容固定为一个成果版本", "local_write", object({ id, goal_id: fields.goal_id }, ["id"]), object({ document: page, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
+  promote: withAction(define<{ id: string; goal_id?: string }, PagesPinResult>("promote", "发布文档成果", "将文档此刻的内容固定为一个成果版本；内容没变时返回最新的那一版", "local_write", object({ id, goal_id: fields.goal_id }, ["id"]), object({ document: page, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: { type: "integer", minimum: 1 }, recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
   extract: define<{ id: string }, { document: PagesRecord; cards: number; created: PagesRecord[] }>("extract", "提取任务与知识", "从文档提取任务卡和知识页，一次事务保存全部结果", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };
 /** The body of a Markdown text: Pages' own reader, else one paragraph; never one a document could not hold. */
@@ -209,15 +210,20 @@ export interface PagesActionPorts extends PagesStores {
   complete?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   modelAvailability(): ActionAvailability;
   prepareImport(files: readonly PagesImportFile[], caller: ActionExecutionContext): Promise<PreparedPagesImport>;
-  readFixedVersion?(id: string, version: number): PagesFixedVersion | null;
-  promote?(id: string, goalId: string | undefined, caller: ActionExecutionContext): ReturnType<typeof promotePagesDocument>;
+  /** A fixed version of a document by its number, read back from Pages' own record (batch 111); null when there is none readable. */
+  readFixedVersion?(id: string, ordinal: number): Promise<PagesFixedVersion | null>;
+  /** The numbers of a document's fixed versions that can still be read. */
+  fixedOrdinals?(id: string): number[];
+  /** A version Pages keeps itself, read whole: what the 成果库's preview, compare and continue hand over by UUID. */
+  kept?: KeptVersionReader;
+  promote?(id: string, goalId: string | undefined, caller: ActionExecutionContext): Promise<PagesPinResult>;
 }
 
-function diffFixedVersions(ports: PagesActionPorts, input: InferActionInput<typeof artifactDiffInput>): PagesVersionDiffResult {
+async function diffFixedVersions(ports: PagesActionPorts, input: InferActionInput<typeof artifactDiffInput>): Promise<PagesVersionDiffResult> {
   ports.read(store => store.get(input.id));
   if (input.before_version === input.after_version) throw pagesErrors.invalid("请选择两个不同的固定版本");
-  const before = ports.readFixedVersion?.(input.id, input.before_version);
-  const after = ports.readFixedVersion?.(input.id, input.after_version);
+  const before = await ports.readFixedVersion?.(input.id, input.before_version);
+  const after = await ports.readFixedVersion?.(input.id, input.after_version);
   if (!before || !after) throw pagesErrors.not_found("找不到指定的固定版本，请刷新后重试");
   try {
     return comparePagesFixedVersions({ page_id: input.id, before_version: input.before_version, after_version: input.after_version, before, after });
@@ -291,13 +297,13 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
         folder: document.folder_id && folders.get(document.folder_id) ? [folders.get(document.folder_id)!] : [], media_type: "text/markdown",
         size: null, updated_at: document.updated_at, open: { surface: "pages", id: document.id } }));
     })),
-    bindArtifactPreview(pagesActions.artifactPreview, PAGES_ARTIFACT_TYPE_ID, artifact => {
-      const payload = (artifact.payload ?? {}) as { title?: unknown; body?: unknown };
+    bindArtifactPreview(pagesActions.artifactPreview, PAGES_ARTIFACT_TYPE_ID, (artifact, value) => {
+      const content = pagesContentOf(value);
       const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];
-      nodeFromUnknown(payload.body).forEach(node => { nodes.push(node); });
-      const title = typeof payload.title === "string" && payload.title ? payload.title : artifact.title;
+      nodeFromUnknown(content.body).forEach(node => { nodes.push(node); });
+      const title = content.title || artifact.title;
       return { media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` };
-    }),
+    }, ports.kept),
     bind(pagesActions.fileContent, (input) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject.id); }
@@ -326,7 +332,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const size = pageSize(input);
       return { items: items.slice(0, size), next_cursor: items.length > size ? items[size - 1]!.id : null };
     }),
-    bind(pagesActions.versions, input => ports.read(store => store.versions(input.id, input, version => Boolean(ports.readFixedVersion?.(input.id, version))))),
+    bind(pagesActions.versions, input => ports.read(store => store.versions(input.id, input, ports.fixedOrdinals?.(input.id) ?? []))),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
     bind(pagesActions.create, ({ request_id, ...rest }, caller) => ports.write(caller, store => createPagesDocument(store, written(rest, caller, true), request_id))),
     bind(pagesActions.update, (input, caller) => ports.write(caller, store => {
@@ -362,10 +368,10 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       return ports.write(caller, store => ({ documents: store.importDocuments({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
         warnings: [...new Set([...prepared.warnings, ...documents.flatMap(document => document.warnings)])] }));
     }),
-    bindArtifactContinue(pagesActions.artifactContinue, [PAGES_ARTIFACT_TYPE_ID, IMPORTED_DOCUMENT_TYPE], async (artifact, caller) => {
+    bindArtifactContinue(pagesActions.artifactContinue, [PAGES_ARTIFACT_TYPE_ID, IMPORTED_DOCUMENT_TYPE], async (artifact, caller, value) => {
       if (artifact.artifact_type_id === PAGES_ARTIFACT_TYPE_ID) {
-        const payload = (artifact.payload ?? {}) as { title?: unknown; body?: unknown };
-        const document = await ports.write(caller, store => store.create({ title: typeof payload.title === "string" ? payload.title : artifact.title, body: parsePagesBody(payload.body) }));
+        const content = pagesContentOf(value);
+        const document = await ports.write(caller, store => store.create({ title: content.title || artifact.title, body: content.body }));
         return { surface: "pages", id: document.id, title: document.title };
       }
       // An imported file Pages can read is parsed the way Pages imports files.
@@ -376,7 +382,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const request_hash = createHash("sha256").update(JSON.stringify({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" })).digest("hex");
       const [first] = await ports.write(caller, store => store.importDocuments({ request_id: randomUUID(), request_hash, folder_id: "", documents }));
       return { surface: "pages", id: first!.id, title: first!.title };
-    }),
+    }, ports.kept),
     bind(pagesActions.artifactReferrers, (input) => ports.read(store => ({ referrers: store.list()
       .filter(document => linksToArtifactVersion(document.body, input.reference))
       .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: pagesDisplayTitle(document), open: { surface: "pages", id: document.id } })) }))),
@@ -405,7 +411,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.artifactDiff, (input) => diffFixedVersions(ports, input)),
     bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => ports.read(store => store.get(id))),
       // A document moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
-      (payload, object) => sameArtifactFields(payload, object, ["title", "body"])),
+      (payload, object) => sameArtifactFields(payload, object, ["title", "body"]), undefined, ports.kept),
     bind(pagesActions.extract, (input, caller) => ports.write(caller, store => store.extract(input.id))),
   ];
 }

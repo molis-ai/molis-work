@@ -154,12 +154,12 @@ export async function publishPage(page: PagesPage, id: string) {
     assertReadable(page, current);
     draft = page.sel?.id === id ? draftOf(page) : null;
     const payload = await page.api<DocumentAnswer>("POST", pageTail(id, "/promote"), {
-      goal_id: current.publication_pending?.goal_id ?? current.goal_id ?? "",
+      goal_id: current.goal_id ?? "",
     });
     if (draft) adoptSaved(page, draft, payload.document); else storeDocument(page, payload.document);
     if (payload.recovered) showNote(page, uiText.text("pages.version.recovered"), false);
     placed({ verb: "versioned", title: payload.document.title, object: { kind: "pages_document", id: payload.document.id }, artifact: payload.artifact,
-      note: uiText.text("pages.version.saved-note", { version: payload.document.artifact_version }) });
+      note: uiText.text("pages.version.saved-note", { version: payload.ordinal ?? payload.document.fixed_ordinal }) });
   } catch (error) {
     // This read may contain somebody else's edits. It is not an acknowledgement of our draft.
     try {
@@ -224,7 +224,7 @@ export function openVersionDiff(page: PagesPage) {
   const status = dialog?.querySelector<HTMLElement>("[data-pages-version-status]");
   const result = dialog?.querySelector<HTMLElement>("[data-pages-version-result]");
   const more = dialog?.querySelector<HTMLButtonElement>("[data-pages-version-more]");
-  if (!sel || sel.artifact_version < 2 || !dialog || dialog.open || !before || !after || !status || !result || !more) return;
+  if (!sel || sel.fixed_ordinal < 2 || !dialog || dialog.open || !before || !after || !status || !result || !more) return;
   const projectId = page.host.projectId(), epoch = page.editorEpoch;
   const active = () => dialog.open && page.editorEpoch === epoch && page.host.projectId() === projectId;
   before.replaceChildren(); after.replaceChildren();

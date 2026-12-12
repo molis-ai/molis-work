@@ -40,10 +40,11 @@ export interface PagesRecord {
   readonly folder_id: string;
   readonly starred: boolean;
   readonly goal_id: string;
-  readonly artifact_id: string;
-  readonly artifact_version: number;
-  /** A durable unfinished publish; the immutable content stays with the Pages owner. */
-  readonly publication_pending?: { readonly version: number; readonly source_version: number; readonly goal_id: string };
+  /**
+   * The number of the newest version this document was fixed as, 0 when never (batch 111): read from the platform's record of Pages' fixed
+   * versions when the document is read, never stored on the row.
+   */
+  readonly fixed_ordinal: number;
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;

@@ -14,10 +14,7 @@ const PAGES_SCHEMA = `
     version INTEGER NOT NULL,
     folder_id TEXT NOT NULL DEFAULT '',
     starred INTEGER NOT NULL DEFAULT 0,
-    goal_id TEXT NOT NULL DEFAULT '',
-    artifact_id TEXT NOT NULL DEFAULT '',
-    artifact_version INTEGER NOT NULL DEFAULT 0,
-    publication_pending_json TEXT
+    goal_id TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE page_comments (page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, thread_id TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(page_id,thread_id));
   CREATE TABLE folders (
@@ -39,8 +36,8 @@ const PAGES_SCHEMA = `
 `;
 /**
  * Pages' library in each partition it is enabled in (`databases.partition`, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to that
- * partition's instance as `services.database`. Deleting the partition deletes the file. A document's pinned 成果 version is published
- * through `services.artifacts` (`artifacts:write`) and recorded on its row.
+ * partition's instance as `services.database`. Deleting the partition deletes the file. A document's fixed versions are kept through
+ * `services.fixedVersions` (`artifact:write`), in the platform's own table of this library; the document's row never records them.
  */
 export const PAGES_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "pages.project-deletion.data" }, order: 10 }, version: 1,
   read_permission: "pages:read", write_permission: "pages:write", schema: PAGES_SCHEMA };

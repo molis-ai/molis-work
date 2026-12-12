@@ -155,7 +155,7 @@ for (const kind of kinds) {
 }
 
 test("W1-18-PIN-CURRENT-01 next pin retains a pending number and otherwise follows the current project line", () => {
-  const head = (version: number, source_revision: number | null) => ({ version, source_revision });
+  const head = (version: number, source_revision: number | null) => ({ version_uuid: crypto.randomUUID(), version, source_revision });
   assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: null }), 1, "first pin");
   assert.equal(nextPinnedVersion({ recorded: 3, pending: null, head: head(3, 7) }), 4, "everything in the 成果库 is recorded");
   assert.equal(nextPinnedVersion({ recorded: 2, pending: 3, head: head(3, 7) }), 3, "a pending pin keeps its number");

@@ -33,7 +33,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] .is-failed').length"), 0);
     await evaluate("document.querySelector('[data-knowledge-import-dialog]').close()");
     // The same file again is the same stored version.
-    const again = await b.web.post<{ version_uuid: string; reused: boolean }>(prefix + "/api/artifacts/import", { source: "file", filename: "动作导入.md", content });
+    const again: { version_uuid: string; reused: boolean } = await b.web.post(prefix + "/api/artifacts/import", { source: "file", filename: "动作导入.md", content });
     assert.equal(again.reused, true);
     const reference = { version_uuid: again.version_uuid };
     if (exact) assert.deepEqual(reference, exact, "repeated import keeps the same stored version");
@@ -43,6 +43,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await waitFor("document.body.dataset.desktopSurface === 'artifacts' && (document.querySelector('[data-artifact-detail]')?.innerText ?? '').includes('浏览器原始文档')", 15_000);
     assert.match(await evaluate<string>("document.querySelector('[data-artifact-detail]').innerText"), /通过同一能力保存与读取/);
     const exported = await evaluate<any>(`fetch(${JSON.stringify(prefix + `/api/artifacts/versions/${exact.version_uuid}/export`)}).then(r=>r.json())`);
+    assert.equal(exported.version_uuid, exact.version_uuid);
     assert.equal(exported.payload.content, content); assert.equal(exported.version, 1);
     const screenshot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(`${REVIEW_EVIDENCE}/action-service/artifacts/read-${width}.png`, Buffer.from(screenshot.data, "base64"));

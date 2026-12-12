@@ -14,6 +14,7 @@ import { runInPluginAction } from '@molis-ai/molis-work-plugin-runtime';
 import { pagesActions, pagesManifest, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from '@molis-ai/molis-work-plugin-pages';
 import { ASSET_BLOBS_HOME_TABLES, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, withHomeTransaction } from '@molis-ai/molis-work-storage';
 import { person } from './fixtures/home-runtime.js';
+import { typedActionClient } from './fixtures/typed-actions.js';
 import { openPartitionLibraryDatabase } from './fixtures/plugin-home-stores.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { syncRefusal } from './fixtures/sync-refusal.js';
@@ -167,9 +168,9 @@ test('a pin travels by digest, opens on the other device and rebuilds the local 
   assert.deepEqual(versions(target), [version]);
   // A cold read must rebuild the index without a live owner or the sending device's project database.
   await target.host.closeProject(target.project().database_path);
-  const client = target.host.actionClient(molisWorkHostProjectReference({
+  const client = typedActionClient(target.host.actionClient(molisWorkHostProjectReference({
     projectId: partition, databasePath: target.project().database_path,
-  }), false);
+  }), false));
   const result = await client.invoke(caller, artifactsActions.read, { reference });
   assert.equal(result.selected?.content_ref, version.version_uuid);
   const index = await client.invoke(caller, artifactsActions.browser, {});

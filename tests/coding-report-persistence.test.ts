@@ -74,7 +74,8 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     const preview = await request("app", "failed");
     assert.equal(preview.status, 200); assert.equal(preview.body.reference, null);
     assert.equal(api.query.listArtifacts(DEMO_PROJECT_ID).length, 0, "reading doesn't save");
-    assert.match(preview.body.report.body_markdown, /fixture \/ old.ts \(add479a8-9dce-58d8-8107-c847f9c315c1\)/);
+    assert.match(preview.body.report.body_markdown, /fixture \/ old\.ts/);
+    assert.doesNotMatch(preview.body.report.body_markdown, /add479a8-9dce-58d8-8107-c847f9c315c1/, "a person reads the material's title, never its version UUID");
     assert.match(preview.body.report.body_markdown, /退出码 1/);
     assert.match(preview.body.report.body_markdown, /回执无法读取，结果未知/);
     assert.match(preview.body.report.body_markdown, /这一轮结束时 AI 没读到/);

@@ -1,4 +1,3 @@
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";

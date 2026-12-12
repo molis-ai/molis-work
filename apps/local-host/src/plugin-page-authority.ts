@@ -5,6 +5,7 @@ import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/s
 import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession } from "./web-sessions.js";
 import { matchPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { realpathSync } from "node:fs";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -446,7 +447,7 @@ export class PluginPageAuthority {
     )?.permission;
     const artifactVersions = request.method === "GET" && pathname === "/api/artifacts/versions" && Boolean(artifactReadPermission);
     const artifactFrameBlock = isArtifactFrameBlockPath
-      && /^\/artifacts\/[^/]+\/versions\/[^/]+$/u.test(pathname)
+      && pathname.startsWith("/artifacts/versions/") && isUuid(pathname.slice("/artifacts/versions/".length))
       && Boolean(artifactReadPermission);
     const stageFrameBlock = contextual === undefined && Boolean(page.project_id) && request.method === "GET"
       && /^\/api\/stage\/[a-z0-9][a-z0-9.-]*\/objects\/[^/]+$/u.test(pathname)

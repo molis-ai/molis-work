@@ -48,7 +48,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
 const text = (value: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: value }] }] });
 
-interface Doc { id: string; title: string; body: unknown; version: number; goal_id: string; artifact_version: number }
+interface Doc { id: string; title: string; body: unknown; version: number; goal_id: string; fixed_ordinal: number }
 
 type EditorConfig = { doc: unknown; onChange: () => void };
 async function mounted(t: TestContext, initial: Doc[]) {
@@ -101,13 +101,13 @@ async function mounted(t: TestContext, initial: Doc[]) {
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
       if (method === "GET") return json({ items: [...store.values()], next_cursor: null });
       created += 1;
-      const doc: Doc = { id: `N${created}`, title: String(body.title ?? (body.template_id ? "周报模板" : "")), body: body.body ?? (body.template_id ? text("模板正文") : EMPTY), version: 1, goal_id: "", artifact_version: 0 };
+      const doc: Doc = { id: `N${created}`, title: String(body.title ?? (body.template_id ? "周报模板" : "")), body: body.body ?? (body.template_id ? text("模板正文") : EMPTY), version: 1, goal_id: "", fixed_ordinal: 0 };
       store.set(doc.id, doc);
       return json({ document: doc });
     }
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import") {
       created += 1;
-      const doc: Doc = { id: `I${created}`, title: "导入的笔记", body: text("导入的正文"), version: 1, goal_id: "", artifact_version: 0 };
+      const doc: Doc = { id: `I${created}`, title: "导入的笔记", body: text("导入的正文"), version: 1, goal_id: "", fixed_ordinal: 0 };
       store.set(doc.id, doc);
       return json({ documents: [doc] });
     }
@@ -171,7 +171,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
     context: () => attributes.has("data-assistant-context") ? JSON.parse(attributes.get("data-assistant-context")!) as { plugin_id: string; object?: { kind: string; id: string; title: string } } : null,
   };
 }
-const existing = (id: string, title: string, body: unknown = EMPTY): Doc => ({ id, title, body, version: 4, goal_id: "", artifact_version: 0 });
+const existing = (id: string, title: string, body: unknown = EMPTY): Doc => ({ id, title, body, version: 4, goal_id: "", fixed_ordinal: 0 });
 
 test("113-6 Pages reads only the named document, discards a revoked read and preserves an unsaved title and body", async t => {
   const a = existing("A", "Original", text("original")), b = existing("B", "Other");

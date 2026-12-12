@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
@@ -337,13 +338,15 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
 });
 
 test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes of the brief and of its sources leave it as it was", { timeout: 90_000 }, async t => {
-  const { call, risk, riskNow } = await fixture(t);
+  const { call, risk, riskNow, host, here } = await fixture(t);
   const made = await risk("供应商延期"), cite = { kind: "risk", id: made.risk_id };
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), title: "周报", draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }] } });
   const id = saved.brief.brief_id;
-  type Fixed = { brief: BriefSaved["brief"]; version: BriefVersion; artifact: { artifact_id: string; version: number } };
+  type Fixed = { brief: BriefSaved["brief"]; version: BriefVersion; artifact: { version_uuid: string; artifact_id: string; version: number } };
   const fixed = await call<Fixed>(workBriefActions.fix, { brief_id: id });
   assert.equal(fixed.artifact.version, 1);
+  assert.ok(isUuid(fixed.artifact.version_uuid));
+  assert.equal(fixed.brief.fixed["1"]!.version_uuid, fixed.artifact.version_uuid);
   assert.equal(fixed.brief.fixed["1"]!.artifact_id, fixed.artifact.artifact_id);
   assert.equal(fixed.brief.revision, saved.brief.revision + 1);
   assert.deepEqual((await call<Fixed>(workBriefActions.fix, { brief_id: id, version: 1 })).artifact, fixed.artifact, "fixing a fixed version answers with the same artifact");
@@ -355,6 +358,7 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   const old = await call<BriefView>(workBriefActions.get, { brief_id: id, version: 1, compare_with: 1 });
   assert.equal(old.version!.claims[0]!.cites[0]!.title, "供应商延期");
   assert.equal(old.version!.fixed!.artifact_id, fixed.artifact.artifact_id);
+  assert.equal(old.version!.fixed!.version_uuid, fixed.artifact.version_uuid);
   const versions = await allVersions(page => call(workBriefActions.versions, { brief_id: id, ...page }));
   assert.equal(versions.find(head => head.version === 1)!.fixed!.artifact_version, 1);
   const claim = old.version!.claims[0]!.claim_id;
@@ -367,7 +371,10 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   assert.deepEqual(back.version!.claims.map(claim => [claim.claim_id, claim.text, claim.supplied_by, claim.edited]).at(-1), ["c-gone", "这句被刷新去掉了。", "owner", true]);
   // A second fixed version of the same brief is the next version of the same artifact.
   const second = await call<Fixed>(workBriefActions.fix, { brief_id: id });
-  assert.deepEqual(second.artifact, { artifact_id: fixed.artifact.artifact_id, version: 2 });
+  const line = await host.withProject(here.reference, ({ artifacts }) => artifacts.query.listArtifactVersions(here.project_id, fixed.artifact.artifact_id));
+  assert.deepEqual(line.map(item => item.version), [1, 2]);
+  assert.equal(line[0]!.version_uuid, fixed.artifact.version_uuid);
+  assert.deepEqual(second.artifact, { version_uuid: line[1]!.version_uuid, artifact_id: fixed.artifact.artifact_id, version: 2 });
   // Two fixes started on the same reading keep each other's mark: each re-reads the marks inside its own transaction.
   const both = await Promise.all([2, 3].map(version => call<Fixed>(workBriefActions.fix, { brief_id: id, version })));
   assert.deepEqual(both.map(item => item.artifact.version).sort(), [3, 4]);

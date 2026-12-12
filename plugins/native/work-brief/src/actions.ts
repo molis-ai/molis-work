@@ -1,5 +1,6 @@
 import { arraySchema as array, createActionDefinition, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_SUBJECT_SCHEMA, type ActionAudience, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { BRIEF_KIND } from "./identity.js";
 import { BRIEF_LIMITS, type BriefChange, type BriefEdit, type BriefProposal, type BriefRecord, type BriefVersion, type BriefVersionHead, type NextMark } from "./model.js";
@@ -87,10 +88,10 @@ export const workBriefActions = {
     "处理一份提案里与人工修改冲突的句子：choices 对每个冲突的 claim_id 选 mine（保留本人的写法）或 theirs（采用草稿的写法），必须每处都选；全部处理完，提案成为简报新的一版。discard 为 true 时放弃整份提案，简报不变。",
     "local_write", PERSON, object({ brief_id: id, proposal_id: id, discard: { type: "boolean" },
       choices: array(object({ claim_id: id, take: { enum: ["mine", "theirs"] } })) }, ["brief_id", "proposal_id"]), saved, { result: "brief", invalidates: [] }),
-  fix: define<{ brief: BriefRecord; version: BriefVersion; artifact: { artifact_id: string; version: number } }>()("versions.fix", "固定简报版本",
+  fix: define<{ brief: BriefRecord; version: BriefVersion; artifact: { version_uuid: string; artifact_id: string; version: number } }>()("versions.fix", "固定简报版本",
     "把简报的一版（默认现行版）固定下来并发成成果，供留存、引用和分享；之后这一版只读，后续刷新与修改都不改它。已固定的版本再固定返回原来的成果。",
     "local_write", PERSON, object({ brief_id: id, version: versionNumber }, ["brief_id"]),
-    object({ brief, version, artifact: object({ artifact_id: id, version: versionNumber }) }), { concurrent: true, result: "brief", artifact: true, invalidates: [] }),
+    object({ brief, version, artifact: object({ ...ARTIFACT_REFERENCE_SCHEMA.properties, artifact_id: id, version: versionNumber }) }), { concurrent: true, result: "brief", artifact: true, invalidates: [] }),
   runNext: define<{ brief_id: string; mark: NextMark }>()("next.run", "执行简报的下一步",
     "本人点了现行版里的一条下一步：以本人身份执行它准备好的那个动作，结果记在这条下一步上。它针对的对象在简报保存之后变过、或动作已不可用时不执行，以 work_brief.option_stale 拒绝。一条下一步只执行一次。",
     "local_write", PERSON, object({ brief_id: id, option_id: id }), object({ brief_id: id, mark: loose }), { concurrent: true, result: "brief_id" }),

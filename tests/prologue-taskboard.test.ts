@@ -74,7 +74,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
         // Compaction can remove the earlier report receipt. Read the SDK version before reporting success.
         return response("", { name: "board-read", input: { board: board.taskboard_id } });
       case 10:
-        assert.ok(Number.isSafeInteger(version), "board-read returned the SDK version");
+        assert.ok(Number.isSafeInteger(seen), "board-read returned the SDK version");
         return report("succeeded", "Verified");
       default: return response("Verified the draft.");
     }
@@ -93,7 +93,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
     run.resolve(started.ref);
     const done = await until(async () => {
       const view = await adapter.read(started.ref);
-      return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view;
+      return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined;
     });
     assert.equal(done.phase, "completed", done.stop_reason);
     assert.ok(offered, "the model was offered the progress tool");

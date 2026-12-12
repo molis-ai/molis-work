@@ -108,10 +108,10 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const project = new LocalProjectDatabase(a.database_path);
   try {
     const library = openProjectVersionStores(project);
-    const artifact = library.artifacts.query.getArtifactVersion(a.project_id, recovered.artifact)!;
+    const artifact = library.artifacts.query.getArtifactVersion(a.project_id, { version_uuid: recovered.artifact.version_uuid })!;
     assert.equal((artifact.payload as { title: string }).title, "发布后继续编辑");
     assert.deepEqual((artifact.payload as { rows: unknown[] }).rows, datasetContent(original).rows);
-    assert.equal(library.artifacts.query.getArtifactVersion(a.project_id, { artifact_id: recovered.artifact.artifact_id, version: 2 }), null);
+    assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, recovered.artifact.artifact_id), [artifact]);
   } finally { project.close(); }
   const store = openDatasetStore(home, a.project_id);
   try { assert.deepEqual(store.get(dataset.id), recovered.dataset); } finally { store.close(); }

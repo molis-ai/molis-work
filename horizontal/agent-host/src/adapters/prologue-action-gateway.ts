@@ -7,7 +7,7 @@ import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSchemaForModel, isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -18,7 +18,7 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { runActionTool, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionReads, actionInputSchema, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
@@ -69,7 +69,7 @@ const describe = (view: ActionView, direct = false) => {
   const effect = view.action.effect;
   return { ...identity,
     effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
-    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { instructions: view.action.agent_scenario.instructions } } : {}), input_schema: actionInputSchema(view.action.input_schema) };
+    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { instructions: view.action.agent_scenario.instructions } } : {}), input_schema: actionSchemaForModel(view.action.input_schema) };
 };
 
 /** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one. */
@@ -204,7 +204,7 @@ async function inputRefusal(error: unknown, schema: ActionView["action"]["input_
   }
   // Unknown Host exceptions are clipped to 240 characters by the SDK. Use its declared argument error so the
   // current contract survives into the next model turn; carry no user values or arbitrary exception text.
-  return createPrologueError("TOOL_ARGUMENTS_INVALID", `The input must be a JSON value matching this schema: ${JSON.stringify(actionInputSchema(schema))}. For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again; do not repeat the same invalid input.`);
+  return createPrologueError("TOOL_ARGUMENTS_INVALID", `The input must be a JSON value matching this schema: ${JSON.stringify(actionSchemaForModel(schema))}. For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again; do not repeat the same invalid input.`);
 }
 
 /** Records the code the Host refused a call with, by SDK call id, before the refusal crosses the runtime as words. */
@@ -718,7 +718,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const named = at && found !== undefined ? ` At ${at} you sent ${Array.isArray(found) ? "an array" : typeof found === "string" ? "the text" : typeof found} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
     const received = placement ?? `(you sent ${kind}: ${excerpt}).${named}`;
     return refusal("actions.input_invalid",
-      `${INVALID_INPUT}${received} The input must be a JSON value matching this schema: ${JSON.stringify(actionInputSchema(view.action.input_schema))}`);
+      `${INVALID_INPUT}${received} The input must be a JSON value matching this schema: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`);
   }
   return null;
 }

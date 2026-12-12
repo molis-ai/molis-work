@@ -1,5 +1,5 @@
 import type { PackParameterBranches } from "@prologue/sdk";
-import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSchemaForModel, isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
@@ -9,24 +9,6 @@ export function actionDescription(view: ActionView): string {
   const effect = actionReads(view) ? "Read only" : isIrreversible(view.action.effect) ? "Irreversible change" : "Change";
   const id = `${view.provider.provider_id} / ${view.capability_id}`;
   return [`${effect} [${id}]`, view.action.description, view.action.agent_scenario?.instructions].filter(Boolean).join("\n");
-}
-
-/** Only visit schema positions. A property named title, literal values, defaults and examples are business data. */
-export function actionInputSchema(schema: ActionView["action"]["input_schema"]) {
-  const result = structuredClone(schema);
-  function visit(value: unknown): void {
-    if (!value || typeof value !== "object") return;
-    if (Array.isArray(value)) { value.forEach(visit); return; }
-    const node = value as Record<string, unknown>;
-    delete node.title;
-    for (const key of ["properties", "patternProperties", "dependentSchemas", "$defs", "definitions"]) {
-      const children = node[key];
-      if (children && typeof children === "object") Object.values(children).forEach(visit);
-    }
-    for (const key of ["items", "prefixItems", "additionalProperties", "contains", "oneOf", "allOf", "anyOf", "not", "if", "then", "else"]) visit(node[key]);
-  }
-  visit(result);
-  return result;
 }
 
 export function mayRunDirect(view: ActionView, permitted: boolean | undefined): boolean {
@@ -90,7 +72,7 @@ export function declaredCapabilities(gateway: Gateway) {
     return gateway.operate && !reads && (tool === "change-capability" || row.direct);
   };
   const branch = ({ view }: { view: ActionView }): Record<string, unknown> =>
-    ({ ...actionInputSchema(view.action.input_schema), title: view.capability_id, description: actionDescription(view) });
+    ({ ...actionSchemaForModel(view.action.input_schema), title: view.capability_id, description: actionDescription(view) });
   const allocate = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
     const rows = [...found.values()];
     const tools: Tool[] = ["read-capability", "change-capability", "change-reversible", "suggest-action"];

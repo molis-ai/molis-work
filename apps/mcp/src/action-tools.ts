@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionReference,
+import { actionSchemaForModel, ActionError, type ActionCallContext, type ActionClient, type ActionReference,
   type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpProtocolPorts, McpToolDefinition } from "./protocol.js";
 import { formatMcpToolError } from "./tool-error.js";
@@ -65,7 +65,7 @@ function objectSchema(schema: ActionSchema | undefined): boolean { return schema
 /** Nested resource identity preserves local $refs when a scalar/array needs an MCP object envelope. */
 function envelope(schema: ActionSchema, field: string, action: ActionReference): Record<string, unknown> {
   return { ...(schema.$schema ? { $schema: schema.$schema } : {}), type: "object", properties: {
-    [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${field}`, ...structuredClone(schema) },
+    [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${field}`, ...actionSchemaForModel(schema) },
   }, required: [field] };
 }
 
@@ -78,9 +78,9 @@ export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolNa
   // Tool descriptions are for the model: one English copy, whatever the caller's language.
   const description = named?.qualified ? `${metadata.description}\n\nProvider: ${view.provider.provider_id}` : metadata.description;
   return { name, description,
-    inputSchema: objectSchema(metadata.input_schema) ? structuredClone(metadata.input_schema) : envelope(metadata.input_schema, "input", view),
+    inputSchema: objectSchema(metadata.input_schema) ? actionSchemaForModel(metadata.input_schema) : envelope(metadata.input_schema, "input", view),
     ...(metadata.output_schema ? { outputSchema: objectSchema(metadata.output_schema)
-      ? structuredClone(metadata.output_schema) : envelope(metadata.output_schema, "result", view) } : {}),
+      ? actionSchemaForModel(metadata.output_schema) : envelope(metadata.output_schema, "result", view) } : {}),
   };
 }
 

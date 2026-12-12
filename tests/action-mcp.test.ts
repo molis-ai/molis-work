@@ -192,3 +192,35 @@ test("W1-f: two providers' same-named actions list as two tools named with their
   }
   assert.deepEqual(ran, ["words-a", "words-b"], "each qualified name calls its own provider");
 });
+
+test("MCP strips only display labels, including nested and wrapped schemas, and validates against the original contract", async () => {
+  const service = new ActionService();
+  const input = { type: "object", title: "資料", properties: {
+    title: { type: "string", title: "件名", description: "Enter the document heading.", enum: ["原文"] },
+    fields: { type: "array", items: { oneOf: [{ type: "string", title: "テキスト" }, { type: "boolean", title: "可否" }] } },
+  }, required: ["title"], examples: [{ title: "原文" }] };
+  const output = { type: "array", title: "項目", items: { type: "object", properties: { title: { type: "string", title: "見出し" } } } };
+  const read = { ...definition, action: { ...definition.action!, description: "Read the document by title.",
+    input_schema: input, output_schema: output } };
+  const calls: unknown[] = [];
+  service.registerProvider({ provider: { provider_id: "documents", title: "文書", kind: "system" }, definitions: [read],
+    handlers: [{ ...read, handle: (_caller, value) => { calls.push(value); return [value]; } }] });
+  const ports = createActionMcpPorts({ service, context: () => context, serverInfo: { name: "docs", version: "1" } });
+  const [tool] = await ports.tools;
+  assert.deepEqual(tool!.inputSchema, { type: "object", properties: {
+    title: { type: "string", description: "Enter the document heading.", enum: ["原文"] },
+    fields: { type: "array", items: { oneOf: [{ type: "string" }, { type: "boolean" }] } },
+  }, required: ["title"], examples: [{ title: "原文" }] });
+  const wrapped = (tool!.outputSchema!.properties as Record<string, Omit<typeof output, "title">>).result!;
+  assert.equal(wrapped.type, "array");
+  assert.ok(!("title" in wrapped));
+  assert.deepEqual(wrapped.items, { type: "object", properties: { title: { type: "string" } } });
+  assert.equal(input.properties.title.title, "件名");
+  assert.equal(output.items.properties.title.title, "見出し");
+  const request = (args: Record<string, unknown>) => handleMcpMessage({ id: 1, method: "tools/call", params: { name: tool!.name, arguments: args } }, ports);
+  const invalid = await request({ title: "unexpected" });
+  assert.ok(invalid?.error || (invalid?.result as { isError?: boolean })?.isError);
+  assert.equal(calls.length, 0);
+  await request({ title: "原文" });
+  assert.deepEqual(calls, [{ title: "原文" }]);
+});

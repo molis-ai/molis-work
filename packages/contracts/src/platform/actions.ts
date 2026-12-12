@@ -52,7 +52,7 @@ export * from "./schema-fit.js";
 export * from "./work-executors.js";
 export * from "./plugin-role-protocols.js";
 
-export type { ActionSchema } from "./action-schema.js";
+export { actionSchemaForModel, type ActionSchema } from "./action-schema.js";
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {

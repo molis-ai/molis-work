@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
 import { currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionReads, actionDescription, actionInputSchema } from "./prologue-gateway-declared.js";
+import { actionReads, actionDescription } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -82,7 +82,7 @@ export function prologueActionTools(
   // effect and timeout. A localized label does not create a new tool; a new definition must.
   const suggests = Boolean(suggest && tools.length);
   const definitions = tools.map(view => {
-    const schema = actionInputSchema(view.action.input_schema);
+    const schema = actionSchemaForModel(view.action.input_schema);
     return {
       description: actionDescription(view),
       parameters: schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : schema,

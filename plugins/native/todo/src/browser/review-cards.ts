@@ -25,8 +25,11 @@ function existingText(page: TodoPage, candidate: TodoCandidate): string {
   if (existing.relation === "same") return uiText.text("todo.review.existing-same", { title: existing.title });
   if (existing.relation === "update") return uiText.text("todo.review.existing-update", { title: existing.title, changes });
   if (existing.relation === "conflict") return uiText.text("todo.review.existing-conflict", { title: existing.title });
-  if (existing.relation === "maybe_done") return uiText.text("todo.review.existing-maybe-done", { title: existing.title }) + (existing.reason ? uiText.text("common.punctuation.label-separator") + existing.reason : "");
-  return uiText.text("todo.review.existing-reopen", { title: existing.title }) + (changes ? uiText.text("common.punctuation.label-separator") + changes : "");
+  if (existing.relation === "maybe_done") return existing.reason
+    ? uiText.text("todo.review.existing-maybe-done-reason", { title: existing.title, reason: existing.reason })
+    : uiText.text("todo.review.existing-maybe-done", { title: existing.title });
+  return changes ? uiText.text("todo.review.existing-reopen-changes", { title: existing.title, changes })
+    : uiText.text("todo.review.existing-reopen", { title: existing.title });
 }
 
 function editorField(candidate: TodoCandidate, label: string, field: string, type: string, value: string): HTMLElement {
@@ -75,13 +78,14 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   body.append(head);
   const facts = make("div", "todo-meta");
   const due = choice.edits.due_date !== undefined ? choice.edits.due_date : candidate.due_date;
-  if (due) facts.append(make("span", "todo-meta-part todo-meta-part--due", `${uiText.text("todo.quick.due")} ${page.dayLabel(due)}${candidate.due_phrase && due === candidate.due_date ? uiText.text("todo.review.due-phrase", { phrase: candidate.due_phrase }) : ""}`));
+  if (due) facts.append(make("span", "todo-meta-part todo-meta-part--due", candidate.due_phrase && due === candidate.due_date
+    ? uiText.text("todo.review.due-phrase", { date: page.dayLabel(due), phrase: candidate.due_phrase }) : uiText.text("todo.quick.due", { date: page.dayLabel(due) })));
   facts.append(make("span", "todo-meta-part", candidate.kind === "waiting"
     ? uiText.text("todo.review.waiting-who", { who: (candidate.waiting && candidate.waiting.who) || uiText.text("todo.review.someone") })
-    : uiText.text("todo.review.owner", { who: candidate.owner.value || uiText.text("todo.actor.you") }) + (candidate.owner.stated ? "" : uiText.text("todo.review.unsure"))));
+    : uiText.text(candidate.owner.stated ? "todo.review.owner" : "todo.review.unsure", { who: candidate.owner.value || uiText.text("todo.actor.you") })));
   if (candidate.topic) facts.append(make("span", "todo-meta-part", candidate.topic));
   const planned = choice.edits.planned_date;
-  if (planned) facts.append(make("span", "todo-meta-part", `${uiText.text("todo.quick.planned")} ${page.dayLabel(planned)}`));
+  if (planned) facts.append(make("span", "todo-meta-part", uiText.text("todo.quick.planned", { date: page.dayLabel(planned) })));
   else if (candidate.suggested_date && candidate.suggested_date !== due && !candidate.decision) {
     const suggest = make("button", "mw-btn mw-btn--link todo-candidate-suggest", uiText.text("todo.review.suggest-day", { day: page.dayLabel(candidate.suggested_date) }));
     suggest.type = "button";
@@ -111,7 +115,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
     quote.append(make("small", "", ` — ${material ? material.title : uiText.text("todo.source.material")}`));
     body.append(quote);
   }
-  if (candidate.uncertain.length) body.append(make("p", "todo-candidate-uncertain", uiText.text("todo.review.uncertain") + candidate.uncertain.join(uiText.text("common.punctuation.semicolon"))));
+  if (candidate.uncertain.length) body.append(make("p", "todo-candidate-uncertain", uiText.text("todo.review.uncertain", { details: candidate.uncertain.join(uiText.text("common.punctuation.semicolon")) })));
   if (choice.editing && !candidate.decision) body.append(renderEditor(candidate, choice, due, planned));
   const actions = make("div", "todo-candidate-actions");
   if (candidate.decision) actions.append(make("span", `mw-status mw-status--${candidate.decision.action === "ignored" ? "quiet" : "done"}`, decidedAs[candidate.decision.action]));
@@ -143,8 +147,8 @@ export function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElemen
   const read = make("details", "todo-batch-materials");
   read.append(make("summary", "", uiText.text("todo.review.read-count", { count: batch.materials.length })));
   for (const material of batch.materials) {
-    read.append(make("p", "todo-muted", material.title + (material.read === "read" ? "" : material.read === "truncated" ? uiText.text("todo.review.partly-read")
-      : uiText.text(material.failure ? NOT_ORGANIZED[material.failure] : "todo.review.not-read"))));
+    read.append(make("p", "todo-muted", material.read === "read" ? material.title : uiText.text(
+      material.read === "truncated" ? "todo.review.partly-read" : material.failure ? NOT_ORGANIZED[material.failure] : "todo.review.not-read", { title: material.title })));
   }
   section.append(read);
   for (const reply of batch.raw_replies ?? []) {

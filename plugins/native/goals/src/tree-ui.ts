@@ -18,8 +18,7 @@ function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {
     return `<button class="desktop-module-item${active ? " is-current" : ""}" type="button" data-work-surface-open="goals"${active ? ' aria-current="page"' : ""}>${icon("target")}<span><strong>Goals</strong><small>${uiText("goals.tree-ui.count-count", { count: count })}</small></span>${icon("chevron-right")}</button>`;
   }
 function quotedGoalNames(names: string[]): string {
-  const [open, close] = [uiText.text("goals.quote.open"), uiText.text("goals.quote.close")];
-  return uiFormat.list.text(names.map((name) => `${open}${name}${close}`));
+  return uiFormat.list.text(names.map((name) => uiText.text("common.punctuation.quoted", { value: name })));
 }
 
 

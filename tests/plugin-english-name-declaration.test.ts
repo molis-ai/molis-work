@@ -8,6 +8,7 @@ import {
   renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { builtinMarketDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pagePack } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 installHostUiText();
@@ -126,7 +127,18 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
 test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through a round trip", () => {
   for (const entry of BUILTIN_PLUGIN_CATALOG) {
     const roundTrip = parsePluginManifest(JSON.parse(JSON.stringify(entry.manifest)));
-    if (entry.project_plugin_id in en) assert.ok(roundTrip.name_text, entry.project_plugin_id);
+    const id = entry.project_plugin_id;
+    assert.ok(roundTrip.name_text && "key" in roundTrip.name_text, id);
+    const name = roundTrip.name_text.key;
+    assert.ok(roundTrip.summary_text && "key" in roundTrip.summary_text, id);
+    const summary = roundTrip.summary_text.key;
+    for (const locale of ["zh", "en", "ja"]) {
+      const { messages } = pagePack(id, locale);
+      assert.ok(messages[name] && messages[summary], id);
+      const shown = runWithLocale(locale, () => builtinMarketDirectory().find(item => item.plugin_id === roundTrip.plugin_uuid));
+      assert.equal(shown?.name, messages[name], id);
+      assert.equal(shown?.summary, messages[summary], id);
+    }
   }
 });
 

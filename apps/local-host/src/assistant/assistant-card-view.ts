@@ -68,7 +68,7 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
   const result = card.status === "done" ? card.presentation : undefined;
   const dismiss = { id: "dismiss", label: say("workbench.assistant-card-view.dismiss") };
   // An unconfirmed outcome is never run again as it stands; once the person has checked at the owner's, they put the card away.
-  const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again") + say("common.punctuation.label-separator") + card.title : card.title, variant: "primary" as const }, dismiss]
+  const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again", { title: card.title }) : card.title, variant: "primary" as const }, dismiss]
     : card.status === "unknown" ? [dismiss] : [];
   const origin = card.from ? say("workbench.assistant-card-view.title-page", { title: card.from.title || card.from.surface })
     + (card.source_object?.title ? ` · ${say("workbench.assistant-card-view.selected-title", { title: card.source_object.title })}` : "") : "";
@@ -87,7 +87,7 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.
     ...(shown.length ? { preview: { title: say("workbench.assistant-card-view.what-will-be-used"), rows: shown.map((field): [string, string] => [asked(field.key) ?? field.label, field.value]), ...(actions.length ? { actions } : {}) } }
       : actions.length ? { actions } : {}),
-    ...((state && !open) || outcome ? { status: { text: (state ? say(state) : "") + (outcome ? `${state ? say("common.punctuation.label-separator") : ""}${outcome}` : ""), busy: card.status === "running",
+    ...((state && !open) || outcome ? { status: { text: state && outcome ? say("workbench.assistant-card-view.outcome", { state: say(state), outcome }) : state ? say(state) : outcome, busy: card.status === "running",
       ...(card.status === "failed" ? { tone: "failed" as const } : ["unknown", "stale", "needs-input"].includes(card.status) ? { tone: "waiting" as const } : {}) } } : {}),
     ...(result ? { result: { title: result.title ?? result.summary, body: result.text ?? "",
       ...(result.link ? { actions: [{ id: "result", label: adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,

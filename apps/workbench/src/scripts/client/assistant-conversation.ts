@@ -182,7 +182,8 @@ ${ASSISTANT_REVIEW_PART}
     const open = named ? () => showObject(named) : readBack(material, title);
     const chip = el(open ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
     if (open) { chip.type = "button"; chip.addEventListener("click", open); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title })); }
-    chip.append(glyph(icon), el("span", "assistant-attachment-name", title + (material.draft ? globalThis.t.text("workbench.assistant-conversation.draft") : "") + (material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid") : "")));
+    const name = material.draft ? globalThis.t.text("workbench.assistant-conversation.draft", { title }) : title;
+    chip.append(glyph(icon), el("span", "assistant-attachment-name", material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid", { title: name }) : name));
     if (MATERIAL_KIND[material.kind]) chip.title = globalThis.t.text(MATERIAL_KIND[material.kind]);
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
     return chip;

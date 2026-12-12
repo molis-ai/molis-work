@@ -119,7 +119,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
     <header class="settings-heading">
       <div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-models.models")}</h1></div>
       <div class="model-settings-head">
-        <p>${uiText("workbench.settings-models.configure-model-providers-coding-conversations")}</p>
+        <p>${uiText("workbench.settings-models.configure-model-providers")}</p>
         <div class="model-settings-actions">
           <button type="button" class="mw-btn" data-model-refresh aria-label="${uiText("workbench.settings-models.refresh-provider-configuration")}">${p.icon("refresh")}</button>
           <button type="button" class="mw-btn mw-btn--primary" data-model-add-provider>${p.icon("plus")}${uiText("workbench.settings-models.add-provider")}</button>
@@ -400,7 +400,7 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   const keyField = `<div class="model-field" data-model-key-field${selectedId ? " hidden" : ""}>
       <label for="model-api-key">${replacing ? uiText("workbench.settings-models.new-api-key") : uiText("workbench.settings-models.name-api-key", { name: provider.display_name })}</label>
       <input class="mw-input" id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" data-model-api-key>
-      <p class="model-field-note">${replacing ? uiText("workbench.settings-models.current-key-keeps-working-new-one-replaces-only") : `${p.escape(where)}${uiText.text("workbench.settings-models.encrypted-computer-never-shown-again-after-saving")}`}</p>
+      <p class="model-field-note">${replacing ? uiText("workbench.settings-models.current-key-keeps-working-new-one-replaces-only") : uiText("workbench.settings-models.encrypted-computer-never-shown-again-after-saving", { where })}</p>
     </div>`;
   if (!usable.length && !missing) return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}>${keyField}</div>`;
   return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>

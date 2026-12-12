@@ -31,7 +31,8 @@ export function installReminders(page: TodoPage): void {
     const title = make("button", "mw-btn mw-btn--link", item.title);
     title.type = "button";
     title.dataset.todoId = item.id;
-    text.append(title, make("small", "", (late ? uiText.text("todo.reminder.missed-prefix") : "") + (item.remind_at ? page.timeLabel(item.remind_at) : "")));
+    const time = item.remind_at ? page.timeLabel(item.remind_at) : "";
+    text.append(title, make("small", "", late ? uiText.text("todo.reminder.missed", { time }) : time));
     const actions = make("div", "todo-reminder-actions");
     const later = make("details", "todo-reminder-later");
     const summaryNode = make("summary", "mw-btn mw-btn--ghost", uiText.text("todo.reminder.later"));

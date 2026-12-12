@@ -35,7 +35,7 @@ export const GIT_RESULT_OUTPUT_PORT = "result";
  */
 export const gitManifest: PluginManifest = {
   plugin_uuid: GIT_PLUGIN_ID,
-  name: "Git",
+  name: "Git", name_text: { key: "git.directory.name" },
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

@@ -396,7 +396,7 @@ function declaredText(snapshot, file, source, node) {
 
 const OFFICIAL_PLUGINS = "plugins/official-integrations/";
 const CATALOG_PLUGIN = OFFICIAL_PLUGINS + "catalog/";
-const WORKBENCH_SUBPACKS = ["scene", "catalog"];
+const WORKBENCH_SUBPACKS = ["catalog"];
 
 function addContentPackOwners(snapshot, owners, problems) {
   for (const file of snapshot.files.filter(file => /^plugins\/content\/[^/]+\/pack-content\.json$/u.test(file))) {

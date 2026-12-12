@@ -54,7 +54,7 @@ export function installMaterial(page: ShelfPage): void {
     status.textContent = uiText.text("shelf.material.saving");
     try {
       const result = await post<SavedMaterial>(page, "/items/" + encodeURIComponent(current.id) + "/project-material", { expected_fingerprint: current.fingerprint });
-      if (ticket === page.materialTicket) status.textContent = uiText.text("shelf.material.saved-to-project-knowledge") + " · v" + result.version + uiText.text("shelf.material.agents-in-the-project-can");
+      if (ticket === page.materialTicket) status.textContent = uiText.text("shelf.material.saved-to-project-knowledge", { version: result.version });
     } catch (error) {
       if (!page.lifetime.alive || ticket !== page.materialTicket) return;
       status.textContent = messageOf(error);

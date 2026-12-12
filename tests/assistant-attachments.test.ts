@@ -1,3 +1,4 @@
+import { roundMaterial } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -166,7 +167,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     await service.send({ text: "继续说说颜色的含义", request_id: "image-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     assert.ok(!requests.at(-1)!.includes(bytes), "a later round does not see the picture again");
-    assert.ok(requests.at(-1)!.includes("之前的轮次里用户附过图片（「chart.png」）"), "it is told a picture came earlier, so it does not disown what it saw");
+    assert.deepEqual(roundMaterial(requests.at(-1)!, "situation").previous_images, ["chart.png"], "it is told a picture came earlier, so it does not disown what it saw");
 
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
     vision = false;

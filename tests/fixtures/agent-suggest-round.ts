@@ -85,6 +85,6 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
 /** The round's suggest tool and the action tool that writes notes, as the model was offered them. */
 export function suggestTools(body: Body) {
   const suggest = body.tools?.find(tool => tool.name.startsWith("molis-suggest-"));
-  const write = body.tools?.find(tool => tool.description.includes("Save a note"));
+  const write = body.tools?.find(tool => tool.description.includes(NOTES_WRITE.capability_id));
   return { suggest, write };
 }

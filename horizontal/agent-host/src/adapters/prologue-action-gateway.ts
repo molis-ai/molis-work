@@ -17,7 +17,7 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
-import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { actionReads, actionInputSchema, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
@@ -59,16 +59,14 @@ const describe = (view: ActionView, direct = false) => {
     capability_id: view.capability_id,
     provider_id: view.provider.provider_id,
     ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
-    provider: view.provider.title,
     ...(view.provider.summary ? { summary: view.provider.summary } : {}),
-    title: view.action.title,
   };
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
   if (!view.availability.available) return { ...identity, available: false, reason: view.availability.reason };
   const effect = view.action.effect;
   return { ...identity,
     effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
-    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
+    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { instructions: view.action.agent_scenario.instructions } } : {}), input_schema: actionInputSchema(view.action.input_schema) };
 };
 
 /** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one. */
@@ -172,7 +170,7 @@ function parseCapability(args: Record<string, unknown>): CapabilityArgs {
  * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
  */
 function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
-  if (args.beside.length) throw new ActionError("actions.input_invalid", `输入不符合能力合同：${args.beside.join(", ")} written beside the capability's identity, not inside input`,
+  if (args.beside.length) throw new ActionError("actions.input_invalid", `Invalid capability input. ${args.beside.join(", ")} written beside the capability's identity, not inside input`,
     { text_key: "common.error.invalid" });
   return capabilityInput(view, args.input);
 }
@@ -199,11 +197,11 @@ async function inputRefusal(error: unknown, schema: ActionView["action"]["input_
   // Molis 自己的拒绝都带 `actions.input_invalid` 码，从不按自家中文原句认。
   if (code !== "actions.input_invalid" && !/input schema|does not match/i.test(message)) return error;
   if (error instanceof ActionError && await fits()) {
-    return new ActionError(error.code, `${message.slice(0, 600)} (The input matches this capability's contract; its owner refused it for this reason.)`);
+    return new ActionError(error.code, `${message} (The input matches this capability's contract. Its owner declined it.)`);
   }
   // Unknown Host exceptions are clipped to 240 characters by the SDK. Use its declared argument error so the
   // current contract survives into the next model turn; carry no user values or arbitrary exception text.
-  return createPrologueError("TOOL_ARGUMENTS_INVALID", `输入不符合能力合同。The input must be a JSON value matching this schema: ${JSON.stringify(schema).slice(0, 2000)}. For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again; do not repeat the same invalid input.`);
+  return createPrologueError("TOOL_ARGUMENTS_INVALID", `The input must be a JSON value matching this schema: ${JSON.stringify(actionInputSchema(schema))}. For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again; do not repeat the same invalid input.`);
 }
 
 /** Records the code the Host refused a call with, by SDK call id, before the refusal crosses the runtime as words. */
@@ -262,7 +260,7 @@ export function withPinnedKnowledgeRevision(
     const pin = refRec.pin as { mode?: unknown; read_revision?: unknown } | undefined;
     if (pin && typeof pin === "object" && pin.mode === "current") {
       if (pin.read_revision !== undefined && pin.read_revision !== expected) {
-        throw agentErrors.pinned_revision_mismatch("本轮材料已锁定在开始时的版本，不能在续读时改用其他 read_revision");
+        throw agentErrors.pinned_revision_mismatch("This material is pinned to the opening revision. Continue with that read_revision.");
       }
       return { ...record, ref: { ...rawRef, pin: { ...pin, read_revision: expected } } };
     }
@@ -281,7 +279,7 @@ export function withPinnedKnowledgeRevision(
   }
   if (expected === undefined) return input;
   if (record.expected_revision !== undefined && record.expected_revision !== expected) {
-    throw agentErrors.pinned_revision_mismatch("本轮材料已锁定在开始时的版本，不能在续读时改用其他 expected_revision");
+    throw agentErrors.pinned_revision_mismatch("This material is pinned to the opening revision. Continue with that expected_revision.");
   }
   return { ...record, expected_revision: expected };
 }
@@ -300,7 +298,7 @@ export function assertPinnedMaterialResult(
   if (expected === undefined || !result || typeof result !== "object") return;
   const out = result as { state?: unknown; read_revision?: unknown };
   if (out.state === "changed" || (typeof out.read_revision === "string" && out.read_revision !== expected)) {
-    throw agentErrors.pinned_revision_mismatch("本轮材料在开始后已发生变更，不能静默混读新旧版本");
+    throw agentErrors.pinned_revision_mismatch("The material changed after this round started. Do not combine different revisions.");
   }
 }
 
@@ -362,7 +360,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
       { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
     tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
-    tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),
+    tool(GATEWAY_TOOLS.direct, "Use only for an entry marked change-reversible when the person requested that exact effect. The Host enforces permission and supports undo from the work. Use change-capability for other changes.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.suggest, "Offer a ready-to-run action button with its exact capability and prepared input when suggesting work the person has not asked to run yet. Nothing runs until clicked.", SUGGEST_PARAMETERS, "external_send"),
     tool(DELEGATION_TOOLS.start, "Delegate one independent sub-task to a separate work (same person and scope, own session, cannot delegate further). Its changes still wait for confirmation; do small tasks yourself.",
       { type: "object", required: ["title", "brief", "acceptance"], properties: {
@@ -370,7 +368,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
         brief: { type: "string", description: "What to do, with the context it needs. It does not see this conversation." },
         acceptance: { type: "string", description: "How to tell it is done and right: what must exist and hold." },
         materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: "Provide the text needed for this task. Long originals can be read by range." },
-        character: { type: "string", description: "Optional: the id of one professional role from \"可委托的专业角色\" when this part needs that role; omit to run as the Assistant." }, ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT,
+        character: { type: "string", description: "Optional: the id of one professional role from \"Available delegates\" when this part needs that role; omit to run as the Assistant." }, ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT,
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check, "Read the delegated works (all, or given work_ids): state, latest reply, objects they produced. With wait_seconds (≤50) it waits for them to finish or to need the person. A work's own report is not proof: check its results against the acceptance bar before relying on them.",
       { type: "object", properties: { report: { type: "object", description: "Read the referenced report by UTF-16 offset. Follow next until null.",
@@ -445,7 +443,7 @@ export function prologueActionGateway(
         provider_id: string;
         name: string;
         summary?: string;
-        capabilities: Array<{ capability_id: string; title: string; available: boolean }>;
+        capabilities: Array<{ capability_id: string; available: boolean }>;
       }>();
       for (const view of page.items) {
         known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
@@ -464,7 +462,6 @@ export function prologueActionGateway(
         }
         group.capabilities.push({
           capability_id: view.capability_id,
-          title: view.action.title,
           available: view.availability.available,
         });
       }
@@ -474,7 +471,7 @@ export function prologueActionGateway(
         next_cursor: page.next_cursor,
         candidates: [...candidates.values()],
         capabilities,
-        ...(page.total === 0 ? { note: "Nothing matches; try the provider's name or a shorter word from the capability directory." } : {}),
+        ...(page.total === 0 ? { note: "No capabilities are available in this scope." } : {}),
       });
     }),
     [GATEWAY_TOOLS.read]: guarded(async (args, execution) => {
@@ -553,7 +550,7 @@ const DELIVERY_REPORT = {
     checks: { type: "array", minItems: 1, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
       requirement_id: { type: "string" }, verdict: { enum: ["supports", "contradicts"] }, method: { type: "string", description: "How it was checked." }, observed: { type: "string", description: "What was seen." },
       hands_on: { type: "boolean", description: "True when the product was tried by hand, as opposed to an engineering check." },
-      artifacts: { type: "array", items: ARTIFACT_REFERENCE_SCHEMA, description: "Exact versions in the 成果库 that show it." },
+      artifacts: { type: "array", items: ARTIFACT_REFERENCE_SCHEMA, description: "Exact artifact versions that demonstrate the outcome." },
       command_call_ids: { type: "array", items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
   } },
 };

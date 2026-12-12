@@ -46,7 +46,7 @@ export function roundGateway(
   };
   const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
-    if (stopping()) throw new Error("原轮次正在停止");
+    if (stopping()) throw new Error("The original round is stopping.");
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
   }, work);
   state.actionReviews.set(input.session_id, reviews);
@@ -96,9 +96,9 @@ export function roundGateway(
           const runId = context.origin?.run;
           const active = runId ? state.activeRuns.get(runId) : undefined;
           if (active) active.assertAuthority();
-          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" };
+          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: "This round ended. Tools are no longer available." };
           else {
-            if (stopping()) throw new Error("原轮次正在停止");
+            if (stopping()) throw new Error("The original round is stopping.");
             requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
           }
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
@@ -114,7 +114,7 @@ export function roundGateway(
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
             ...(error instanceof ActionError ? { code: error.code } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
-          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "原能力审查授权不可读取" };
+          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "The original review authorization could not be verified." };
         }
       } });
     }

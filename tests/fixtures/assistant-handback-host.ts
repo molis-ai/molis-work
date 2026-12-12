@@ -1,3 +1,4 @@
+import { roundEvent } from "./round-parts.js";
 import { declaredPrompts } from "./agent-prompts.js";
 import { personalSpace } from "./assistant-partition.js";
 // The Host of tests/assistant-delegation-handback.test.ts's restart case: a work hands one part out and ends its round;
@@ -33,7 +34,7 @@ let parentStep = 0;
 const parentScript = [() => reply({ name: "delegate-work", input: { title: "开头", brief: "起草「开头」。", acceptance: "一段话" } }), () => reply(undefined, "已交给子任务，做完我再汇总。")];
 const modelEndpoint = await loopbackModel({ after() {} }, async (_url: unknown, init?: RequestInit) => {
   const said = JSON.stringify(JSON.parse(typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array)).messages);
-  if (!said.includes("委托的子任务")) return (parentScript[parentStep++] ?? (() => reply(undefined, "不该有这一轮。")))();
+  if (roundEvent(said)?.source !== "delegation") return (parentScript[parentStep++] ?? (() => reply(undefined, "不该有这一轮。")))();
   await parentDone.promise;
   dying = true;
   return reply(undefined, "「开头」的草稿：三句话。");

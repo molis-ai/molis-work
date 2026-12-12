@@ -61,8 +61,8 @@ function methodsMaterial(raw: string): { text: string; rows: Array<Record<string
     const data = JSON.parse(content.slice(content.indexOf("{"))) as { text?: string };
     const split = data.text?.indexOf("\n\n") ?? -1;
     if (split < 0) continue;
-    const meta = JSON.parse(data.text!.slice(0, split)) as { title?: string };
-    if (!meta.title?.startsWith("可用角色资料与方法")) continue;
+    const meta = JSON.parse(data.text!.slice(0, split)) as { material_id?: string };
+    if (meta.material_id !== "methods" && !meta.material_id?.startsWith("methods.")) continue;
     const body = data.text!.slice(split + 2);
     texts.push(body);
     const jsonLine = body.split("\n").at(-1) ?? "[]";
@@ -131,7 +131,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
       materials: [{ material_id: "method-1", kind: "method", title: "会议纪要", explicit: true, method: { kind: "skill", ref: skill.ref } }] }, { project_ref: h.reference });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     const first = requests.at(-1)!;
-    assert.ok(first.includes(`用户为这一轮选定的方法「${MEETING_NOTES.id}」`), "the chosen method reaches the model as the person's choice");
+    assert.ok(first.includes("material-method-1") && first.includes("explicitly chose"), "the chosen method reaches the model as the person's choice");
     assert.ok(first.includes("先读 references/template.md"), "with its body from the catalog");
     const round = (await service.read(sent.work.work_id)).rounds[0]!;
     assert.deepEqual(round.materials.map(item => { const method = (item as AssistantMaterial).method; return [item.kind, method?.kind === "skill" && method.ref]; }), [["method", skill.ref]]);
@@ -144,15 +144,15 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     await service.send({ text: "再补一条：李四负责预算", request_id: "method-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     const second = requests.at(-1)!;
-    assert.ok(!second.includes("用户为这一轮选定的方法"), "a chosen method is for its own round only");
+    assert.ok(!methodsMaterial(second).text.includes("先读 references/template.md"), "a chosen method is for its own round only");
     const secondMethods = methodsMaterial(second);
     const listedSkill = secondMethods.rows.find(row => row.kind === "skill" && row.name === skill.name);
     assert.ok(listedSkill && typeof listedSkill.handle === "string" && /^s[1-9]\d*$/u.test(listedSkill.handle), `expected compact handle for ${skill.name}, got ${JSON.stringify(listedSkill)}`);
     assert.equal("ref" in listedSkill, false, "verbose SkillSelection is omitted from methods catalog rows");
     assert.equal(listedSkill.provider_id, skill.ref.source.plugin_id, "the public provider identity stays stable even if it equals this installation's id");
     assert.ok(secondMethods.rows.filter(row => row.kind === "skill").every(row => !("install_id" in row) && !("ref" in row)), "only the host keeps verbose selections");
-    assert.ok(secondMethods.text.includes(`${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}`),
-      "and points to the shared catalog read capability");
+    assert.deepEqual(JSON.parse(secondMethods.text.split("\n")[0]!).skill,
+      { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, resource: skillCatalogActions.readResource.capability_id });
     assert.equal(homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id).length, 1, "a listed Skill is not a use");
     assert.deepEqual((await service.read(sent.work.work_id)).rounds[1]!.skills, [], "a round that read none used none");
 
@@ -272,7 +272,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const roundMaterials = async (
     materials: AssistantMaterial[],
   ): Promise<{ materials: AgentTextMaterial[]; skillHandles?: ReadonlyMap<string, SkillSelection> }> =>
-    service["materials"].roundMaterials(work, materials, null, offered, [], false, true, "ja");
+    service["materials"].roundMaterials(work, materials, null, offered, [], false, true);
   const first = await roundMaterials([]);
   // All 37 auto skills appear (no .slice(0, 20) truncation); manual skill never gets a handle.
   assert.equal(first.skillHandles?.size, 37, "every auto skill gets a compact handle");
@@ -476,7 +476,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   }));
   let capturedMaterials: AgentTextMaterial[] = [];
   const joinedParts = (id: string) => capturedMaterials.filter(item => item.material_id === id || item.material_id.startsWith(id + ".")).map(item => item.text).join("");
-  const deliveredUndoTitles = () => Array.from(joinedParts("undone").matchAll(/^- 「([^」]+)」/gmu), match => match[1]);
+  const deliveredUndoTitles = () => JSON.parse(joinedParts("undone")).map((item: { title: string }) => item.title);
   const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(20_001, "做") + "最后一句";
   let currentMethods: SkillCatalogEntry[] = manyMethods;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("收到。")));

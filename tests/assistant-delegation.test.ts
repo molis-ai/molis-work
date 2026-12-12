@@ -24,7 +24,7 @@ import { installHostUiText, LocalHost, AssistantStore, AssistantService, assista
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundParts, roundEvent } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -138,7 +138,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const names = (body.tools ?? []).map((tool: { name: string }) => tool.name);
-    if (JSON.stringify(body.messages).includes("委托的子任务")) { childTools.push(names); return reply(undefined, "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return reply(undefined, "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。"); }
     parentTools.push(names);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
@@ -227,7 +227,7 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
@@ -287,7 +287,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     assert.equal(run.frozen.role_id, "assistant-delegated");
     assert.deepEqual(run.frozen.prompts.map(prompt => prompt.prompt_id).filter(id => id.startsWith("assistant-") && id !== "assistant-compaction"), ["assistant-base", "assistant-delegated"]);
     // The sub-task's own round (the delegating work then goes on by itself once it is handed back, as the Assistant).
-    const own = requests.filter(request => request.messages.includes("接着把这一部分做完") && !request.messages.includes("子任务都已交回"));
+    const own = requests.filter(request => roundEvent(request.messages)?.brief === "接着把这一部分做完");
     assert.ok(own.length > 0 && own.every(request => delegatedLayer.test(request.system)), "the sub-task's round carries the delegated layer");
     assert.ok(own.every(request => !/## Dividing work|## Long-term content/.test(request.system)), "and not the delegating work's layer: it neither delegates nor keeps memories");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
@@ -307,7 +307,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
   const childHeld = new Promise<void>(resolve => { releaseChild = resolve; });
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (JSON.stringify(body.messages).includes("委托的子任务")) {
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") {
       // A model request that takes its time, and gives up when the run is stopped (as a real one does).
       await Promise.race([childHeld, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
       return reply(undefined, "草稿。");
@@ -352,7 +352,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const text = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(text);
-    if (JSON.stringify(body.messages).includes("委托的子任务")) {
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") {
       await Promise.race([childHeld, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
       return reply(undefined, "草稿。");
     }
@@ -381,7 +381,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     // The delegating work's next round hears it, and a follow-up to the sub-task is refused.
     await service.send({ work_id: sent.work.work_id, text: "结论那部分你自己接着写完", request_id: "req-delegation-takeback-2" }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
-    const told = parentBodies.find(body => roundParts(body).data.includes("用户收回的子任务"));
+    const told = parentBodies.find(body => roundParts(body).data.includes("taken-back"));
     assert.ok(told && roundParts(told).data.includes("起草结论"), "the round is told the part is back");
     // ADH-12: that it is back is the data; finishing it here is the work layer's, and not handing it out again is the task-board prompt's, each said once.
     assert.doesNotMatch(roundParts(told).data, /不要再委托出去/);
@@ -408,7 +408,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   let parentStep = 0, childRound = 0; const parentBodies: string[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (isChild ? isChild(body) : JSON.stringify(body.messages).includes("委托的子任务")) return child(childRound++, init.signal);
+    if (isChild ? isChild(body) : roundEvent(JSON.stringify(body.messages))?.source === "delegation") return child(childRound++, init.signal);
     parentBodies.push(JSON.stringify(body));
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
@@ -559,8 +559,8 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
     // three may come back in one round or more; every one of them comes back, and the work ends with all of them back.
     await until(async () => {
       const later = f.store.rounds(sent.work.work_id).slice(2);
-      return later.length >= 1 && ["A", "B", "C"].every(title => later.some(one => one.written_by === "host" && one.text.includes(`「${title}」`)))
-        && later.at(-1)!.text.includes("子任务都已交回") && (await f.service.read(sent.work.work_id)).work.state === "completed";
+      return later.length >= 1 && ["A", "B", "C"].every(title => later.some(one => one.written_by === "host" && one.text.includes(title)))
+        && later.at(-1)!.written_by === "host" && (await f.service.read(sent.work.work_id)).work.state === "completed";
     }, "the three parts handed back");
   } finally { held.resolve(); await f.close(); }
 });

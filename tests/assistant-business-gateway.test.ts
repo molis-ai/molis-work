@@ -38,7 +38,7 @@ import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } f
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -329,7 +329,8 @@ test("a project work finds, reads and — after the person approves the exact in
     // The gateway and root-free tools include the board and the reader for this round's on-demand supplements.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
     assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
-    assert.ok(JSON.stringify(f.requests[0]).includes("可用能力目录"), "the round carries the capability directory");
+    const directory = roundMaterial(JSON.stringify(f.requests[0]), "capabilities");
+    assert.ok(directory.available.some((entry: { capability_id: string; provider_id: string }) => entry.capability_id === "fixture.notes.write" && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
     assert.equal(view.reviews[0]!.summary, "Notes · Save a note");
@@ -897,8 +898,8 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "市场" } } }),
     () => reply(undefined, "已开始研究，后台进行中。"),
-    body => { assert.match(JSON.stringify(body.messages), /后台任务[\s\S]*Research · Start research」（任务 job-1）：已完成/); return reply(undefined, "研究已完成。"); },
-    body => { assert.doesNotMatch(JSON.stringify(body.messages), /Research · Start research」（任务 job-1）/, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
+    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "jobs"), [{ title: "Research · Start research", job_id: "job-1", state: "done" }]); return reply(undefined, "研究已完成。"); },
+    body => { assert.equal(roundMaterial(JSON.stringify(body.messages), "jobs"), undefined, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
     () => reply(undefined, "给了一个按钮。"),
   ]);
   const jobs = jobActions(state);

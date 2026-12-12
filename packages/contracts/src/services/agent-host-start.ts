@@ -111,7 +111,7 @@ export type AgentTextMaterial = {
   read_by_range?: true;
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
-   * Host resolves the effective prompt (user override or localized default) at run start, prepends it whole ahead of `text`
+   * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
    * (the material keeps its own `title`), and records one prompt use once the run is accepted. Prompt and text are never cut:
    * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
    * `<title> (<n>/<count>)`, split only between whole characters.
@@ -173,7 +173,7 @@ function checkTextMaterial(material: AgentTextMaterial): void {
 export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   checkTextMaterial(material);
   if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
-  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
+  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, layout: ["title", "\n\n", "text"] });
   const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
   if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });

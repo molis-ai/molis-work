@@ -171,7 +171,7 @@ test("ISSUE-25 ISSUE-38 ISSUE-53 asked to record, the Assistant saves the spoken
   const refused = (requests[1] as Turn).messages.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(block => block.type === "tool_result").at(-1);
   assert.ok(refused, "the next model round sees why the save was refused");
   const text = typeof refused.content === "string" ? refused.content : JSON.stringify(refused.content);
-  assert.match(text, /输入不符合能力合同/); assert.match(text, /Nothing was executed/); assert.match(text, /"enum":\["bug","experience","feature"\]/);
+  assert.match(text, /matching this schema/); assert.match(text, /Nothing was executed/); assert.match(text, /"enum":\["bug","experience","feature"\]/);
   assert.equal(requests.length, 3, "the refused call, the corrected one, and the closing sentence");
   // The method the model reads carries Issue's rules and no tool usage.
   const method = JSON.stringify(requests[0]);

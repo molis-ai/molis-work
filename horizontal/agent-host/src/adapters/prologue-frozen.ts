@@ -163,7 +163,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   let taskMaterialId: string | undefined;
   if (request.task.length > budgets.untrustedChars) {
     taskMaterialId = "round-task-" + randomUUID();
-    textMaterials.push({ material_id: taskMaterialId, title: "本轮请求", text: request.task, read_by_range: true,
+    textMaterials.push({ material_id: taskMaterialId, title: "Current request", text: request.task, read_by_range: true,
       delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
   }
   const ids = new Set<string>();

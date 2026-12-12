@@ -16,7 +16,7 @@ import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_P
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { reply } from "./fixtures/fixture-replies.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundParts, roundEvent, roundMaterial } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -66,7 +66,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const modelFetch = answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, said = JSON.stringify(body.messages);
-    const child = said.includes("委托的子任务");
+    const child = roundEvent(said)?.source === "delegation";
     requests.push({ child, tools: (body.tools ?? []).map(tool => tool.name), raw });
     if (child) await Promise.race([released.promise, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
     if (child && said.includes("起草「页脚」")) return reply(undefined, "页脚：一行字。");
@@ -95,10 +95,12 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.equal(pricing.delegated_by?.requirements, 3);
   assert.equal(footer.delegated_by?.requirements, undefined, "a sub-task handed none carries none");
   const brief = requests.find(request => request.child && request.raw.includes("起草「定价页」"))!;
-  assert.match(brief.raw, /r1：有三档价格/);
-  assert.match(brief.raw, /r2：年付有折扣（预期：年付八折）/);
-  assert.match(brief.raw, /r3：文案由本人看过［要用户本人认可］/);
-  // The report tool is the sub-task's that was handed requirements, and nobody else's.
+  assert.deepEqual(roundEvent(brief.raw)?.requirements, [
+    { id: "r1", statement: "有三档价格", requires_person: false },
+    { id: "r2", statement: "年付有折扣", expected: "年付八折", requires_person: false },
+    { id: "r3", statement: "文案由本人看过", requires_person: true },
+  ]);
+  assert.match(roundParts(brief.raw).role, /report-delivery/);
   assert.ok(brief.tools.includes("report-delivery"));
   assert.ok(!requests.find(request => request.child && request.raw.includes("起草「页脚」"))!.tools.includes("report-delivery"), "a sub-task without requirements has no report tool");
   assert.ok(requests.filter(request => !request.child).every(request => !request.tools.includes("report-delivery")), "the delegating work has no report tool");
@@ -123,11 +125,13 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.equal(afterFirst.complete, false, "a finished round completes nothing");
 
   // The delegating work's hand-back round is told the platform's record, item by item.
-  const handBack = requests.filter(request => !request.child).map(request => request.raw).find(raw => raw.includes("「定价页」：已完成"));
-  assert.ok(handBack, "the sub-task's result reached the delegating work: " + JSON.stringify(requests.filter(request => !request.child).map(request => roundParts(request.raw).data.slice(0, 600))));
-  assert.match(handBack, /逐项要求（平台的记录，交付版本 v1）：核验通过 1\/3；等用户本人看的 2 项里已认可 0 项/);
-  assert.match(handBack, /r2「年付有折扣」：子任务自己报告没有达到/);
-  assert.match(handBack, /r3「文案由本人看过」：子任务没有报告这一项/);
+  const returned = requests.filter(request => !request.child).flatMap(({ raw }) => roundMaterial(raw, "handed-back")?.results ?? []);
+  const handBack = returned.find(result => result.title === "定价页");
+  assert.equal(handBack?.state, "completed");
+  assert.equal(handBack.platform_record.version, "v1");
+  assert.deepEqual(handBack.platform_record.counts, afterFirst.counts);
+  assert.deepEqual(handBack.platform_record.items.map(({ id, reported, gap }: {id:string; reported:boolean; gap:unknown}) => [id, reported, gap]),
+    [["r1", true, null], ["r2", true, "contradicted"], ["r3", false, "evidence_missing"]]);
   // And so is its check tool.
   const delegation = service.delegation(store.get("web-user", parentId))!;
   const checked = (await delegation.status({ work_ids: [pricing.work_id] }))[0]!;
@@ -190,7 +194,7 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only 
   const script = [() => reply({ name: "delegate-work", input: { title: "清单", brief: "起草「清单」。", acceptance: "两条", requirements: [{ statement: "列出两件事" }] } }), () => reply(undefined, "已交给子任务。")];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, child = JSON.stringify(body.messages).includes("委托的子任务");
+    const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, child = roundEvent(JSON.stringify(body.messages))?.source === "delegation";
     requests.push({ child, tools: (body.tools ?? []).map(tool => tool.name), raw });
     if (child && !reported) {
       reported = true;

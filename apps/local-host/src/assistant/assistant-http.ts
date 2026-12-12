@@ -235,11 +235,11 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     personalSpace: () => ports.projectReference(PERSONAL_SPACE_PROJECT_ID),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
     methods: {
-      roles: async project => {
+      roles: async (project, view) => {
         // One read of each record source for every role offered (09 §3.4), never one per role.
         const projectRows = await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db));
         const homeRows = () => [...(ports.localHost.shelf?.records() ?? [])];
-        return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(),
+        return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(view === "model" ? "en" : undefined),
           () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),

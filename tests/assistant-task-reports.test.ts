@@ -117,16 +117,17 @@ test("PWA-156 the report's round runs as a read-only role with no host tools, an
 test("PWA-155 PWA-157 the Assistant tells the person once and starts one round that only reports, in a conversation opened for the report", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
-  const started: Array<{ work: string; text: string }> = [], followed = new Set<string>(), opened: StoredWork[] = [];
+  const started: Array<{ work: string; text: string; facts: {title:string; outcome:string; detail?:string}[] }> = [], followed = new Set<string>(), opened: StoredWork[] = [];
   const rounds = (on: AssistantStore) => new AssistantReportRounds({ store: on, actorId: "user", open: opener(on, opened),
-    start: async (work, text) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text }); }, followed: async () => followed });
+    start: async (work, text, facts) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text, facts }); }, followed: async () => followed });
   const reportRounds = rounds(store);
   const report: TaskReport = { project_id: "p", tasks: [{ row: row(), end: "done" }] };
   try {
     assert.equal(await reportRounds.report(report, P), "reported");
     assert.deepEqual(opened.map(work => [work.title, work.scope]), [["整理周报", { kind: "project", project_id: "p" }]], "a new conversation in the project, named by what ended");
     assert.deepEqual(started.map(one => one.work), [opened[0]!.work_id]);
-    assert.match(started[0]!.text, /整理周报[\s\S]*新开了这段对话[\s\S]*只汇报/u);
+    assert.deepEqual(started[0]!.facts.map(({ title, outcome }) => [title, outcome]), [["整理周报", "done"]]);
+    assert.match(started[0]!.text, /整理周报/);
     const notices = () => (db.prepare("SELECT kind, work_id FROM assistant_notices").all() as Array<{ kind: string; work_id: string }>).map(one => [one.kind, one.work_id]);
     assert.deepEqual(notices(), [["completed", opened[0]!.work_id]], "the notice opens the conversation the report is in");
     // A round that could not start yet: the report waits and nothing is marked told. The conversation opened for it stays as it was,
@@ -292,9 +293,9 @@ test("WRB-03 a report that cannot start yet has the whole batch wait, and what e
 test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot start waits whole, a retry tells each task once, and another project stays apart", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
-  const started: Array<{ work: string; text: string }> = [], opened: StoredWork[] = [];
+  const started: Array<{ work: string; text: string; facts: {title:string; outcome:string; detail?:string}[] }> = [], opened: StoredWork[] = [];
   const rounds = (on: AssistantStore) => new AssistantReportRounds({ store: on, actorId: "user", open: opener(on, opened),
-    start: async (work, text) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text }); }, followed: async () => new Set() });
+    start: async (work, text, facts) => { if (refuse) throw refuse; roundIn(on, work, text); started.push({ work: work.work_id, text, facts }); }, followed: async () => new Set() });
   const reportRounds = rounds(store);
   const notices = () => (db.prepare("SELECT work_id, body FROM assistant_notices ORDER BY created_at").all() as Array<{ work_id: string; body: string }>)
     .map(one => [one.work_id, [...one.body.matchAll(/任务[a-z]/gu)].at(-1)?.[0]]); // the task told, not the conversation it is in
@@ -307,13 +308,14 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
     assert.equal(await reportRounds.report(both, P), "reported");
     assert.deepEqual([opened.length, started.length], [1, 1], "one conversation and one round for both");
     assert.equal(started[0]!.work, opened[0]!.work_id);
-    assert.match(started[0]!.text, /2 项后台任务[\s\S]*「任务a」已经办完[\s\S]*「任务b」没有办成：缺少权限[\s\S]*只汇报/u);
+    assert.deepEqual(started[0]!.facts.map(({ title, outcome }) => [title, outcome]), [["任务a","done"], ["任务b","failed"]]);
+    assert.equal(started[0]!.facts[1]!.detail, "缺少权限");
     assert.deepEqual(notices(), [[opened[0]!.work_id, "任务a"], [opened[0]!.work_id, "任务b"]], "each task told once, by its own notice");
     // Retried with one already told and one new: only the new one, in a conversation of its own.
     assert.equal(await reportRounds.report({ project_id: "p", tasks: [{ row: ended("a"), end: "done" }, { row: ended("d"), end: "done" }] }, P), "reported");
     assert.equal(started.length, 2);
     assert.doesNotMatch(started[1]!.text, /任务a/u, "what was told before is not told again");
-    assert.match(started[1]!.text, /^（Molis 转告）后台任务「任务d」已经办完。/u, "one task: told as one always was");
+    assert.deepEqual(started[1]!.facts.map(({ title, outcome }) => [title, outcome]), [["任务d", "done"]]);
     assert.equal(await rounds(new AssistantStore(db)).report(both, P), "none", "after a restart, the same ends are not told again");
     // Another project's end is told in a conversation of that project only.
     assert.equal(await reportRounds.report({ project_id: "q", tasks: [{ row: ended("c"), end: "done" }] }, Q), "reported");

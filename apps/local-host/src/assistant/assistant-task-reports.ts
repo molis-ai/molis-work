@@ -1,3 +1,6 @@
+import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -202,13 +205,15 @@ export class AssistantTaskReports {
   }
 }
 
+export interface ReportFact { title: string; outcome: EndedTask["end"]; origin: string; detail?: string }
+
 interface ReportRoundPorts {
   store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "unstartedFrom" | "update">;
   actorId: string;
   /** A new conversation the system opens for the person in the project, titled by what ended. */
   open(project: LocalHostProjectReference, title: string): Promise<StoredWork>;
   /** Start the round that only reports, as the Host (`report_only`). */
-  start(work: StoredWork, text: string): Promise<unknown>;
+  start(work: StoredWork, text: string, facts: ReportFact[]): Promise<unknown>;
   /** The jobs this person's works in the project follow: a row about one is that conversation's news. Read once per report. */
   followed(projectId: string): Promise<ReadonlySet<string>>;
 }
@@ -234,13 +239,17 @@ export class AssistantReportRounds {
     // The conversation is the report's own, titled by what this batch reports. Like any conversation whose first round did not start,
     // one opened for an earlier try (busy, refused, or the Host stopped before it began) stays as it was and the next try goes on in
     // it, under what it reports now: nothing is deleted, and at most one such conversation waits in a project.
-    const title = clipReportField(news[0]!.row.title, 120);
+    const title = news[0]!.row.title;
     const waiting = this.ports.store.unstartedFrom(this.ports.actorId, REPORT_SURFACE, report.project_id);
     const work = !waiting ? await this.ports.open(project, title)
       : waiting.title === title ? waiting : this.ports.store.update(this.ports.actorId, waiting.work_id, null, { title }, false);
     let startedRound = false;
     try {
-      await this.ports.start(work, reportWords(news));
+      const facts = news.map(({ row, end }) => ({ title: row.title, outcome: end, origin: row.origin.title, detail: row.step?.text }));
+      const locale = activeLocale() ?? DEFAULT_WEB_LOCALE;
+      const shown = facts.map(({ title, outcome, origin }) => readWorkbenchText(outcome === "done"
+        ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", locale, textArgs({ title, from: origin })));
+      await this.ports.start(work, shown.join("\n"), facts);
       startedRound = true;
     } catch (error) {
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
@@ -265,23 +274,6 @@ export class AssistantReportRounds {
 
 /** Where a conversation the system opened for a report comes from (its `origin`): how one left unstarted by a stop is found again. */
 export const REPORT_SURFACE = "assistant-report";
-
-function clipReportField(value: string, max: number): string {
-  const chars = [...value];
-  return chars.length <= max ? value : `${chars.slice(0, max - 1).join("")}…`;
-}
-
-/** What the report's round is told: the one task as it always was, or each of several on a line of its own. */
-function reportWords(tasks: readonly EndedTask[]): string {
-  const ended = ({ row, end }: EndedTask) =>
-    `「${clipReportField(row.title, 200)}」${end === "failed" ? "没有办成" : "已经办完"}${row.step ? `：${clipReportField(row.step.text, 300)}` : ""}`;
-  if (tasks.length === 1) {
-    const task = tasks[0]!;
-    return `（Molis 转告）后台任务${ended(task)}。这项任务由「${clipReportField(task.row.origin.title, 100)}」发起，没有对话在跟进它，所以系统为你新开了这段对话来汇报。请用一两句话向用户汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。`;
-  }
-  const lines = tasks.map(task => `- ${ended(task)}（由「${clipReportField(task.row.origin.title, 100)}」发起）`).join("\n");
-  return `（Molis 转告）这个项目有 ${tasks.length} 项后台任务同时结束了：\n${lines}\n没有对话在跟进这些任务，所以系统为你新开了这段对话来汇报。请在一次回复里向用户逐项简要汇报结果，需要时给出建议；这一轮只汇报，不接着做、不派新任务、不做任何改动。`;
-}
 
 /**
  * The authority of a round that only reports (a task no conversation started ended): it may read what its round may read, and

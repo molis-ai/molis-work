@@ -1,5 +1,4 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
@@ -356,9 +355,11 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
 
   await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref });
   const first = exec.started.at(-1)!.task;
-  assert.match(first, /从个人助理转交给你继续/);
-  assert.match(first, /写一个加法函数，放在 calc\.js/);
-  assert.match(first, /用户现在的要求：开始吧/);
+  assert.equal(first, "开始吧");
+  const handedInput = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string } };
+  const data = JSON.parse(handedInput.material.text.split("\n")[2]!);
+  assert.equal(data.source, "work-handover");
+  assert.ok(data.history.some((message: {author:string;text:string}) => message.author === "person" && message.text.includes("写一个加法函数，放在 calc.js")));
   assert.equal(store.rounds(work.work_id).at(-1)?.handover, true);
   const firstRun = exec.sessions.get(sessionId)!.runs[0]!;
   firstRun.turns[0]!.text = "A localized handover brief with different wording";
@@ -366,7 +367,7 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   const handedTurns = (await service.read(work.work_id)).rounds[0]!.turns.filter(turn => turn.kind === "user");
   assert.deepEqual(handedTurns.map(turn => turn.text), ["开始吧", "【这项工作从个人助理转交给你继续。这一句是本人写的"]);
   await service.send({ work_id: work.work_id, text: "再补测试", request_id: randomUUID() }, { project_ref });
-  assert.doesNotMatch(exec.started.at(-1)!.task, /转交/, "told once");
+  assert.equal("material" in (exec.calls.filter(call => call.role === "run.start").at(-1)!.input as object), false, "told once");
   assert.equal(store.rounds(work.work_id).at(-1)?.handover, undefined);
 
   let view = await service.read(work.work_id);
@@ -441,8 +442,8 @@ test("decision 91 handing a work to a plugin carries every request the person ma
   const task = exec.started.at(-1)!.task;
   const { material } = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { material_id: string; text: string } };
   for (const text of requests) assert.ok(material.text.includes(text), "every earlier request, whole");
-  assert.ok(task.includes(truncateForModel(material.text, 0, `read-round-text ${JSON.stringify({ id: material.material_id, offset: 0 })}`)));
-  assert.ok(task.endsWith("用户现在的要求：开始吧"), "and the request now, after the brief, not cut off");
+
+  assert.equal(task, "开始吧");
 });
 
 test("handing a work to a plugin carries what its documents say now, read from their owner, since the plugin cannot read them itself", async () => {
@@ -466,8 +467,11 @@ test("handing a work to a plugin carries what its documents say now, read from t
   await service.dispatcher.handover(work.work_id, { to: { kind: "plugin", plugin_id: PLUGIN }, mode: "execute" });
   await service.send({ work_id: work.work_id, text: "按文档实现", request_id: randomUUID() }, { project_ref });
   const task = exec.started.at(-1)!.task;
-  assert.match(task, /相关对象的当前内容/);
-  assert.match(task, /《calc average 需求》（产出，版本 2）：\n## 错误处理\n空数组抛 RangeError/);
+  assert.equal(task, "按文档实现");
+  const start = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string } };
+  const { contents } = JSON.parse(start.material.text.split("\n")[2]!);
+  assert.deepEqual(contents.map(({ title, relation, revision, content }: Record<string, string>) => [title, relation, revision, content]),
+    [["calc average 需求", "result", "2", "## 错误处理\n空数组抛 RangeError"]]);
   // The person reads their own message for that round, not the note that travelled with it.
   const shown = (await service.read(work.work_id)).rounds.at(-1)!.turns.find(turn => turn.kind === "user")!.text;
   assert.equal(shown, "按文档实现");
@@ -504,9 +508,9 @@ test("an installed external executor receives whole handovers and provenance; re
     const task = exec.started.at(-1)!.task;
     const handed = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { material_id: string; text: string } };
     for (const text of requests) assert.ok(handed.material.text.includes(text));
-    assert.ok(task.includes(truncateForModel(handed.material.text, 0, `read-round-text ${JSON.stringify({ id: handed.material.material_id, offset: 0 })}`)));
+
     assert.ok(!task.includes(requests[0]!));
-    assert.ok(task.endsWith("用户现在的要求：开始吧"), "and the request now, after the brief, not cut off");
+    assert.equal(task, "开始吧");
 
     const caller = { project_ref: project.reference };
     const first = await service.send({ executor: { kind: "plugin", plugin_id: PLUGIN }, scope: project.project_id,

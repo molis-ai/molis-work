@@ -78,7 +78,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
    */
   methods?: {
     /** The roles Plugins running in this scope offer, with one read of the project's and the Home's install records. */
-    roles(project: LocalHostProjectReference): Promise<ScopedRole[]>;
+    roles(project: LocalHostProjectReference, view?: "model"): Promise<ScopedRole[]>;
     readRole(installId: string, pluginId: string, roleId: string): RoleMaterial;
     recordRoleUse(material: RoleMaterial, caller: string): void;
     /** The Skills the catalog offers the Assistant in this scope and the person turned on (`skills.catalog.list@1`). */
@@ -131,7 +131,9 @@ export function checkText(value: unknown, field: string): string {
 }
 
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
-export interface RoundMaterials { knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
+export interface RoundMaterials {
+  instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
+  knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 
 /**
  * An object that says it belongs to another partition (including `"personal"` for a project work, or a project for personal work):
@@ -153,7 +155,6 @@ export function workReference(work: StoredWork): LocalHostProjectReference {
   return work.project_ref;
 }
 
-export const HANDOVER_MARK = "【这项工作从个人助理转交给你继续。";
 
 export function assertSendCurrent(stillCurrent: (() => boolean) | undefined): void {
   if (stillCurrent && !stillCurrent()) throw assistantErrors.cancelled("这项工作已变化，这次发送没有继续");

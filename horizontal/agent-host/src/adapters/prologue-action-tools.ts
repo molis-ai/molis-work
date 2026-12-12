@@ -2,12 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { isIrreversible, ActionError, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
 import { runActionTool } from "./prologue-action-invocation.js";
-import { actionReads, scenarioDescription } from "./prologue-gateway-declared.js";
+import { actionReads, actionDescription, actionInputSchema } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -78,18 +78,21 @@ export function prologueActionTools(
 ) {
   const tools = [...(actions?.tools ?? [])].sort((a, b) => compareCodeUnits(JSON.stringify([a.capability_id, a.provider.provider_id]),
     JSON.stringify([b.capability_id, b.provider.provider_id])));
-  // A pack owns its tool names in the SDK's shared catalog, which keeps the first declaration under an id for the whole
-  // process. So the id covers everything the pack declares: overlapping choices need distinct names, a round that may
-  // suggest declares one more tool than one that may not, and the provider's title is in each description. Reordering
-  // or rebinding the same choice reuses it.
+  // The SDK retains the first declaration under an id. Fingerprint exactly what it will keep, including the
+  // effect and timeout. A localized label does not create a new tool; a new definition must.
   const suggests = Boolean(suggest && tools.length);
-  // The id covers everything the pack declares: a round that also carries the coding pack's symbol tool is another pack.
-  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, tools: tools.map(view => ({
-    capability_id: view.capability_id, provider_id: view.provider.provider_id, provider_title: view.provider.title,
-    operation: view.operation, action: view.action,
-  })) })).digest("hex").slice(0, 24);
+  const definitions = tools.map(view => {
+    const schema = actionInputSchema(view.action.input_schema);
+    return {
+      description: actionDescription(view),
+      parameters: schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : schema,
+      effectKind: actionReads(view) ? "read" as const : "external_send" as const,
+      timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
+    };
+  });
+  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, definitions })).digest("hex").slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
-  const contributions = tools.map(view => {
+  const contributions = tools.map((view, index) => {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const name = agentActionToolName(reference, scope);
     const wrapped = view.action.input_schema.type !== "object";
@@ -103,16 +106,7 @@ export function prologueActionTools(
       assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
       return JSON.stringify(result) ?? "null";
     }).finally(() => reviews?.release(call.callId));
-    // Provider and effect lead the description: the name is a hash, and deferred tools are found by searching this text.
-    // Kept strictly locale-invariant so switching UI/reply language never mutates toolsFingerprint or invalidates KV-Cache (Decision 67 #5).
-    const effect = view.action.effect;
-    const label = `${view.provider.title} · ${effect === "read" ? "读取" : isIrreversible(effect) ? "不可撤回" : "修改"} · ${view.action.title} [${view.provider.provider_id} / ${view.capability_id}]`;
-    return { executor: name, registration: { name, description: [label, view.action.description, scenarioDescription(view)].filter(Boolean).join("\n"),
-      // A copy: the directory's declarations are frozen, and the runtime owns what it is handed.
-      parameters: wrapped ? { type: "object", properties: { input: structuredClone(view.action.input_schema) }, required: ["input"] } : structuredClone(view.action.input_schema),
-      // A read only when both say so: the runtime may start a read before the model has finished speaking.
-      effectKind: actionReads(view) ? "read" as const : "external_send" as const,
-      timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs) } };
+    return { executor: name, registration: { name, ...definitions[index]! } };
   });
   if (suggests) contributions.push(suggestTool(actions!, new Map(contributions.map((row, index) => [row.registration.name, tools[index]!])), scope, executors, runSignal));
   const names = contributions.map(item => item.registration.name);

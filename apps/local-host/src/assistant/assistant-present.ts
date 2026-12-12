@@ -1,4 +1,3 @@
-import type { contextWords } from "./assistant-context-words.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
@@ -74,16 +73,10 @@ export function titleIn(output: unknown, id: string): string | null {
   return null;
 }
 
-export function describeObjects(objects: readonly AssistantWorkObject[], words: ReturnType<typeof contextWords>): string {
-  const lines = objects.map(object => {
-    const state = object.state === "changed" ? words.text("changed", { recorded: String(object.recorded_revision), current: String(object.current_revision) })
-      : object.state === "missing" || object.state === "unavailable" ? words.text(object.state)
-      : object.state === "moved" ? object.moved_to ? words.text("moved", { place: words.destination(object.moved_to) }) : words.text("movedUnknown")
-      : object.current_revision ? words.text("current", { revision: object.current_revision }) : words.text("available");
-    return words.text("objectLine", { relation: words.text(object.relation), title: object.title, kind: object.subject.kind, id: object.subject.id, state });
-  });
-  if (objects.some(object => object.state === "moved")) lines.push("", words.text("movedAdvice"));
-  return lines.join("\n");
+export function describeObjects(objects: readonly AssistantWorkObject[]): string {
+  return JSON.stringify(objects.map(({ relation, title, subject, state, recorded_revision, current_revision, moved_to }) => ({
+    relation, title, kind: subject.kind, id: subject.id, state, recorded_revision, current_revision, moved_to,
+  })));
 }
 
 const SIMPLE_STOP_KEYS = {

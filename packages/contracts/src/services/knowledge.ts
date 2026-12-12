@@ -81,13 +81,13 @@ export interface KnowledgeListRequest { plugins?: string[]; kinds?: string[]; li
 export interface KnowledgeListResponse { pieces: KnowledgeListEntry[]; total: number; sources: Array<{ plugin_id: string; plugin_title: string; count: number }>; listing: boolean }
 /** One piece in a round's catalog (§6.4): its card's words and the subject to copy as it is, never its text. */
 export function knowledgeCatalogLine(piece: KnowledgeListEntry): string {
-  return `- ${piece.ref}「${piece.title}」（${piece.plugin_title}${piece.sections ? `，${piece.sections} 节` : ""}）${piece.brief ? `：${piece.brief}` : ""}`;
+  const { ref, title, plugin_title, sections, brief } = piece;
+  return JSON.stringify({ ref, title, plugin_title, sections, brief });
 }
-/** A round's catalog as the model reads it (§6.4): how much of the project it is, what it is for, then one line per piece. */
+/** Data shared by knowledge consumers. The calling role owns the reading instructions. */
 export function knowledgeCatalogText(catalog: { total: number; whole: boolean; pieces: readonly KnowledgeListEntry[] }): string {
-  return [catalog.whole ? `这个项目的资料目录已收录 ${catalog.total} 份，本次可用的都列在下面。` : `这个项目的资料目录已收录 ${catalog.total} 份，下面是本次可用且与这一轮相关的 ${catalog.pieces.length} 份，其余用「${knowledgeActions.search.action.title}」或「${knowledgeActions.grep.action.title}」找。`,
-    `标题和简介是整理时写的，只用来挑：挑出可能有答案的几份，用「${knowledgeActions.outline.action.title}」看分节、「${knowledgeActions.read.action.title}」读原文。每份前面的 k 开头的编号是它的 ref，调用时 subject 直接写这个编号（例如 "subject": "${catalog.pieces[0]?.ref ?? "k0000000"}"）。`,
-    "", ...catalog.pieces.map(knowledgeCatalogLine)].join("\n");
+  const { total, whole, pieces } = catalog;
+  return [JSON.stringify({ total, whole, listed: pieces.length }), ...pieces.map(knowledgeCatalogLine)].join("\n");
 }
 /** Whether a listing of up to `KNOWLEDGE_CATALOG_WHOLE_PIECES` is the project's whole catalog and short enough to give whole. */
 export function knowledgeCatalogWhole(list: Pick<KnowledgeListResponse, "pieces" | "total">): boolean {

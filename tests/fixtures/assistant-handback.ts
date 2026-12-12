@@ -1,3 +1,4 @@
+import { roundEvent } from "./round-parts.js";
 import { declaredPrompts } from "./agent-prompts.js";
 import assert from "node:assert/strict";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -32,7 +33,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw), said = JSON.stringify(body.messages);
-    if (said.includes("委托的子任务")) {
+    if (roundEvent(said)?.source === "delegation") {
       const title = children.find(item => said.includes(`起草「${item}」`))!;
       running.get(title)!.resolve();
       await Promise.race([releases.get(title)!.promise, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);

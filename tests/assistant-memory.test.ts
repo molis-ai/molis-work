@@ -1,3 +1,5 @@
+import { roundMaterial } from "./fixtures/round-parts.js";
+import { roundEvent } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -427,7 +429,7 @@ test("memory switches hold the same when a Character carries the round; turning 
     assert.ok(!tools(off.first).includes("remember") && !tools(off.first).includes("suggest-memory"), "no memory tools under the Character either");
     assert.doesNotMatch(JSON.stringify(off.first.messages), /回答用要点列表/, "nothing personal is recalled under the Character either");
     assert.match(JSON.stringify(off.first.messages), /先列问题再给改法/, "its Character memory follows the project's switch, which is still on");
-    assert.match(JSON.stringify(off.first.messages), /关闭了“允许记住”/, "the round is told forming memories is off");
+    assert.deepEqual(roundMaterial(JSON.stringify(off.first), "memory-off"), { formation: false, suggestions: false });
     assert.match((await service.read(on.work.work_id)).rounds[2]!.turns.filter(turn => turn.kind === "assistant").at(-1)!.text ?? "", /没有长期记下/);
 
     // Learning off does not make this work forget what it was told: the next round still has it.
@@ -777,7 +779,7 @@ test("a delegated sub-task is given neither remember, forget nor erase, and a ro
     const names = (body.tools ?? []).map((tool: { name: string }) => tool.name);
     const review = endingReviewAnswer(body, given => given.includes("已记住你的偏好") ? ["kept"] : []);
     if (review) return reply(undefined, review);
-    if (JSON.stringify(body.messages).includes("委托的子任务")) { childTools.push(names); return (childScript.shift() ?? (() => reply(undefined, "完成。")))(body); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return (childScript.shift() ?? (() => reply(undefined, "完成。")))(body); }
     parentTools.push(names);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   });

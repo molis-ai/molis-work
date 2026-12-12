@@ -1,8 +1,8 @@
+import type { DelegationEvent } from "./assistant-inputs.js";
 import { workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { ROUND_TEXT_READER, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextMaterial } from "./assistant-material-parts.js";
@@ -12,7 +12,7 @@ import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { readWorkbenchText, sanitizeErrorForNotice } from "../ui-error-words.js";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale } from "../web-locale.js";
 import { eventBehind } from "./assistant-line-actions.js";
-import { deliveryOf, handedBackLines, hangRequirements, readStanding, requirementsBrief, type WorkAcceptancePort } from "./assistant-delegated-delivery.js";
+import { deliveryOf, handback, hangRequirements, readStanding, type WorkAcceptancePort } from "./assistant-delegated-delivery.js";
 export type { WorkAcceptancePort } from "./assistant-delegated-delivery.js";
 import { randomUUID } from "node:crypto";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -73,7 +73,7 @@ interface DelegationPorts {
   /** Requirements and acceptance for a work's own object, called as that work. Absent (or undefined for this work): sub-tasks carry no item-by-item requirements. */
   acceptance?(work: StoredWork, signal?: AbortSignal): Promise<WorkAcceptancePort | undefined>;
   /** Start (or add to) a round of this work; `host` marks words the Host wrote. `request` makes the start happen once. */
-  dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], writtenBy: "assistant" | "host", request?: string, stillCurrent?: () => boolean): Promise<unknown>;
+  dispatch(work: StoredWork, event: DelegationEvent, materials: AssistantMaterial[], writtenBy: "assistant" | "host", request?: string, stillCurrent?: () => boolean): Promise<unknown>;
   read(workId: string): Promise<AssistantWorkView>;
   /** Tell the person, once per key. */
   notify(work: StoredWork, text: AssistantSavedText, key: string): void;
@@ -174,7 +174,7 @@ export class AssistantDelegations {
           ...(input.track ? { line_event: true as const } : {}) });
         // The texts a part is handed go whole: the part's round splits a long one into parts.
         const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
-          title: cutHead(material.title, 200), text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));
+          title: material.title, text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));
         try {
           // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
           // reported back, by the one the person is talking to (WLN-40).
@@ -184,7 +184,7 @@ export class AssistantDelegations {
           // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
           if (listed.length) await hangRequirements(this.ports, child, listed, assertCurrent, signal);
           assertCurrent();
-          await this.ports.dispatch(assigned, [`「${parent.title}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
+          await this.ports.dispatch(assigned, { source: "delegation", brief: input.brief, acceptance: input.acceptance, requirements: listed }, materials, "assistant", undefined, () => { assertCurrent(); return true; });
         } catch (error) {
           // A part that never started leaves no step behind on the graph.
           await graphs.end({ taskboard_id, node_id, note: "子任务没能开始" }).catch(() => undefined);
@@ -227,7 +227,7 @@ export class AssistantDelegations {
         const step = steps.length ? { taskboard_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
           : { taskboard_id, node_id, session_id: child.session_id, title: child.title };
         await inAssistantWorkEffect(host.adapter(RUNTIME), { assertCurrent, beforeEffect: async () => assertCurrent() }, () => graphs.add({ ...step, wait_reason: WAITS_FOR_PARTS }));
-        try { assertCurrent(); await this.ports.dispatch(child, text, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
+        try { assertCurrent(); await this.ports.dispatch(child, { source: "delegation", brief: text }, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
         catch (error) { await graphs.end({ taskboard_id, node_id: step.node_id, note: "追加没能开始" }).catch(() => undefined); throw error; }
         return view(store.get(actorId, child.work_id), await graphs.read(taskboard_id));
       },
@@ -368,14 +368,8 @@ export class AssistantDelegations {
     if (work.delegated_by || !work.taskboard_id) return [];
     const host = await this.ports.host(), back = await this.#back(host, work);
     if (!back.length) return [];
-    const lines = await Promise.all(back.map(({ child, state }) => handedBackLines(this.ports, child, state)));
-    const text = [
-      "下面这些子任务结束了，结果交回给这项工作；它们的答复是子任务自己说的，宿主没有核对过。带逐项要求的，核验与认可以平台的记录为准，没通过的项不要对用户说成完成：",
-      ...lines].join("\n");
-    const original = roundTextMaterial("handed-back", "子任务交回", text, TEXT_READ_UNITS);
-    if (!original.read_by_range) return [original];
-    const preview = truncateForModel(text, TEXT_READ_UNITS, `${ROUND_TEXT_READER} ${JSON.stringify({ id: original.material_id, offset: 0 })}`);
-    return [original, { material_id: "handed-back-preview", title: original.title, text: preview }];
+    const results = await Promise.all(back.map(({ child, state }) => handback(this.ports, child, state)));
+    return [roundTextMaterial("handed-back", "Delegation results", JSON.stringify({ source: "delegate", results }), TEXT_READ_UNITS)];
   }
 
   /** The Host started: works whose parts all came back while it was away go on now (the SDK kept their continuations). */
@@ -436,11 +430,9 @@ export class AssistantDelegations {
       if (this.ports.stepGate && !this.ports.stepGate.pass(parent, "hand-back", ready.request_key, latest.ref.run_id)) return;
       const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
       const under = store.delegatedBy(actorId, parent).filter(child => !child.delegated_by?.taken_back_at && open(partSteps(nodes, child)).length).length;
-      const names = back.map(item => `「${item.child.title}」`).join("");
+      const results = back.map(item => item.child.title);
       try {
-        await this.ports.dispatch(parent, under
-          ? `（子任务交回）${names}有结果了，还有 ${under} 个子任务在办。请核对交回的结果，按用户最新的要求判断接下来怎么做，并告诉用户进展；不用等其余的，它们办完会再告诉你。`
-          : `（子任务都已交回）请核对${names}的结果，把这项工作接着做完。`, [], "host", key, stillCurrent);
+        await this.ports.dispatch(parent, { source: "handback", results, pending: under }, [], "host", key, stillCurrent);
       } catch (error) {
         this.#refused.add(ready.request_key);
         this.ports.notify(parent, { label: assistantWords("workbench.assistant-notice.handoff-blocked", { title: parent.title }), original: sanitizeErrorForNotice(error) }, key);

@@ -122,9 +122,9 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const requests: any[] = []; let callNext = false, readNext = false, toolName = "", characterActive = true;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
-    if (callNext) { callNext = false; toolName = body.tools.find((tool: any) => tool.description.includes("Save a note"))?.name;
+    if (callNext) { callNext = false; toolName = body.tools.find((tool: any) => tool.description.includes("unknown.notes.write"))?.name;
       assert.ok(toolName, JSON.stringify(body.tools)); return response(toolName, { text: "from the model" }); }
-    if (readNext) { readNext = false; const tool = body.tools.find((tool: any) => tool.description.includes("Count notes"));
+    if (readNext) { readNext = false; const tool = body.tools.find((tool: any) => tool.description.includes("unknown.notes.count"));
       assert.equal(tool.input_schema.type, "object"); assert.equal(tool.input_schema.properties.input.type, "array"); return response(tool.name, { input: [] }); }
     return response();
   });
@@ -233,7 +233,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
   const requests: any[] = []; let nextCall: string | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
-    if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read caller")).name, { key }); }
+    if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read using the original caller")).name, { key }); }
     return response();
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
@@ -344,7 +344,7 @@ test("Agent tool declarations preserve each provider's own deadline and leave un
   assert.equal(kind('arbitrary.command'), 'external_send');
 });
 
-test("a round's action pack id names one declaration: the suggest tool and each provider's title are in it", async () => {
+test("tool pack identity follows the actual declaration, independently of localized labels", async () => {
   // The SDK keeps a pack by id for the whole process and refuses a second, different declaration under the same id
   // (SCENARIO_PACK_INVALID): Coding's 执行 round may suggest and its 修改 round may not, with the same action tools.
   const { prologueActionTools, actionToolRefs } = await actionToolsModule();
@@ -376,7 +376,9 @@ test("a round's action pack id names one declaration: the suggest tool and each 
     assert.equal(byId.get(projected.pack.id) ?? declared, declared, `${round}: another declaration already holds ${projected.pack.id}`);
     byId.set(projected.pack.id, declared);
   }
-  assert.equal(new Set([rounds.plain, rounds.suggesting, rounds.symbols, rounds.renamed, rounds.sooner, rounds.empty].map(projected => projected.pack.id)).size, 6);
+  const distinct = [rounds.plain, rounds.suggesting, rounds.symbols, rounds.sooner, rounds.empty];
+  assert.equal(new Set(distinct.map(projected => projected.pack.id)).size, distinct.length);
+  assert.deepEqual(rounds.renamed.pack, rounds.plain.pack);
   // The same choice reuses its pack, and nothing to suggest from is the same pack as no suggesting.
   assert.equal(rounds.again.pack.id, rounds.plain.pack.id);
   assert.deepEqual(rounds.again.names, rounds.plain.names);
@@ -385,5 +387,36 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   const refs = [{ capability_id: definition.capability_id, provider_id: 'fixture' }];
   for (const projected of [rounds.plain, rounds.suggesting, rounds.renamed]) {
     assert.deepEqual([...actionToolRefs(refs, projected.scope).keys()], projected.names.filter(name => name.startsWith('molis-action-')));
+  }
+});
+
+test("the SDK gets stable provider ids, English effects and the original schema constraints across languages", async () => {
+  const { prologueActionTools } = await actionToolsModule();
+  const rows = [["read", "Read only"], ["local_write", "Change"], ["destructive", "Irreversible change"], ["external_send", "Irreversible change"]] as const;
+  function pack(label: string, description = "Handle the selected note") {
+    const tools = rows.flatMap(([effect], index) => ["first", "second"].map((provider_id): ActionView => ({
+      capability_id: `note.act${index}`, operation: effect === "read" ? "query" : "command", availability: { available: true },
+      provider: { kind: "system", provider_id, title: label },
+      action: { title: label, description, kind: effect === "read" ? "query" : "operation", effect,
+        scope: "home", permissions: [], subject_kinds: [], audiences: ["agent"],
+        input_schema: { type: "object", title: label, required: ["title"], properties: { title: {
+          type: "string", title: label, description: "Exact title", minLength: 1, examples: ["Meeting notes"] } } } },
+    })));
+    return prologueActionTools({ tools, client: { discover: async () => tools, invoke: async () => assert.fail("no action should run") } }).pack;
+  }
+  const base = pack("Notes");
+  for (const title of ["笔记", "ノート"]) assert.deepEqual(pack(title), base);
+  assert.notEqual(pack("Notes", "New meaning").id, base.id);
+  for (const [index, [effect, meaning]] of rows.entries()) {
+    const used = new Set<string>();
+    for (const provider of ["first", "second"]) {
+      const tool = base.tools!.find(item => item.registration.description?.includes(`[${provider} / note.act${index}]`))!.registration;
+      assert.ok(tool.description.startsWith(meaning));
+      assert.equal(tool.effectKind, effect === "read" ? "read" : "external_send");
+      assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: {
+        type: "string", description: "Exact title", minLength: 1, examples: ["Meeting notes"] } } });
+      assert.ok(!used.has(tool.name));
+      used.add(tool.name);
+    }
   }
 });

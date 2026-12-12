@@ -204,7 +204,7 @@ export class AssistantWorkReads {
   private async offered(project: LocalHostProjectReference, view?: "model"): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
     const port = this.ports.methods;
     if (!port) return { methods: [], roles: [] };
-    const skills = await port.skills(project, view).catch(() => [] as SkillCatalogEntry[]), roles = await port.roles(project);
+    const skills = await port.skills(project, view).catch(() => [] as SkillCatalogEntry[]), roles = await port.roles(project, view);
     return { methods: [...skills.filter(skill => skill.availability.available).map(skill => ({ kind: "skill" as const, skill })), ...roles.map(roleMethod)], roles };
   }
 
@@ -216,7 +216,7 @@ export class AssistantWorkReads {
   async readRole(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
     const port = this.ports.methods;
     if (!port) throw assistantErrors.invalid("这个角色已不再提供，请重新选择");
-    const { roles } = await this.offered(work.project_ref);
+    const { roles } = await this.offered(work.project_ref, "model");
     const scoped = pickScopedRole(roles, selection.plugin_id, selection.role_id, { gone: () => assistantErrors.invalid("这个角色已不再提供，请重新选择"),
       twice: () => assistantErrors.conflict("这个插件的同一角色出现了两份，请先停用其中一处安装") });
     scoped.assertCurrent();

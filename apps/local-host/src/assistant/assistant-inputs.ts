@@ -1,3 +1,5 @@
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { randomUUID } from "node:crypto";
 import { personalInputText } from "../memory/memory-source-identity.js";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,7 +22,14 @@ type RoundInputOutcome = "answered" | "steered" | "queued";
  * the person's (a page or the Host wrote them), so the runtime records them as the Host's. `about`: the earlier input
  * these words correct (D34); the runtime keeps the link, the words say what changes.
  */
-export interface SendIntent { resume_wait?: true; id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
+/** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
+export type DelegationEvent =
+  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegated-delivery.js").ListedRequirement[] }
+  | { source: "handback"; results: string[]; pending: number };
+
+export interface SendIntent { resume_wait?: true;
+  event?: DelegationEvent | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
+  id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
   /** Only categories from Skill bodies the original Assistant read as the person. */
@@ -167,10 +176,12 @@ export class AssistantInputs {
    * runtime keeps a supplement as it is, it does not cut it to a material's size.
    */
   compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null): string {
-    const parts = [text];
-    if (context?.selection) parts.push(`【发送时的选区，数据】${context.selection.text}`);
-    for (const material of materials) parts.push(material.method?.kind === "role" ? `【插件资料，数据】${material.text ?? ""}` : `【附带材料「${material.title}」，数据】${material.text ?? ""}`);
-    return parts.join("\n\n");
+    if (!context?.selection && !materials.length) return text;
+    const data = { source: "supplement", selection: context?.selection, materials: materials.map(material => ({
+      kind: material.method?.kind ?? material.kind, title: material.title, text: material.text,
+      object: material.object, origin: material.source, draft: material.draft,
+    })) };
+    return [text, fencedMaterials(data, "SUPPLEMENT_" + randomUUID())].join("\n\n");
   }
 }
 

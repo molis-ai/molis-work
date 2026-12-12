@@ -1,3 +1,5 @@
+import { readWorkbenchText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
@@ -146,11 +148,13 @@ export class AssistantService {
       },
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
       // A start the Host writes happens once per key: a repeated settle finds it claimed.
-      dispatch: async (work, text, materials, writtenBy, request, stillCurrent) => {
+      dispatch: async (work, event, materials, writtenBy, request, stillCurrent) => {
+        const text = event.source === "delegation" ? event.brief
+          : event.results.map(from => readWorkbenchText("workbench.assistant-notice.result", ports.lastLocale?.(), textArgs({ from, title: work.title }))).join("\n");
         assertSendCurrent(stillCurrent);
         if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
         let handed = false;
-        try { const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: Boolean(writtenBy), handed: () => { handed = true; } })); if (request) store.requests.finishRequest(actorId, request, result); return result; }
+        try { const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } })); if (request) store.requests.finishRequest(actorId, request, result); return result; }
         catch (error) { if (request && !handed) store.requests.releaseRequest(actorId, request); throw error; }
       } });
     this.materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments);
@@ -173,7 +177,7 @@ export class AssistantService {
         const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
         return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
       },
-      start: (work, text) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true })),
+      start: (work, text, tasks) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, event: { source: "report", tasks } })),
       followed: async projectId => new Set((await Promise.all(
         store.list(actorId)
           .filter(work => workPartition(work) === projectId)

@@ -6,12 +6,12 @@ import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-pr
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SkillSettingsStore } from "./skill-settings.js";
 import { SkillCaseStore } from "./skill-cases.js";
-import type { AgentManifest, AgentRoleExecution, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { hostLog } from "../host-log.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { activeLocale } from "../web-locale.js";
-import { cloneAgentRegistration, promptWords } from "./display-words.js";
+import { cloneAgentRegistration, promptWords, agentDisplayModel } from "./display-words.js";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import type {
   AgentDefinitionRegistration, AgentDefinitionSource, AgentRoleRegistration, AgentRoleView, AgentDefinitionsDiagnostics,
@@ -156,12 +156,16 @@ export class AgentDefinitions {
    * The roles each installation of a running Plugin offers, by Plugin id and role id: those with an own prompt (`ownPrompt`). Which
    * installations count is the caller's scope (the project's and the Home's running install rows).
    */
-  offeredRoles(): OfferedRoleView[] {
-    return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => owner.roles.flatMap(role => {
-      const prompt = ownPrompt(owner, role);
-      return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        name: role.name, purpose: role.purpose }] : [];
-    }));
+  offeredRoles(locale: string | undefined = activeLocale() ?? undefined): OfferedRoleView[] {
+    return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => {
+      const display = agentDisplayModel([owner], locale, "role")[owner.owner_id]?.roles;
+      return owner.roles.flatMap(role => {
+        const prompt = ownPrompt(owner, role);
+        const words = display?.[role.role_id] ?? role;
+        return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
+          name: words.name, purpose: words.purpose }] : [];
+      });
+    });
   }
 
   /**
@@ -236,7 +240,6 @@ export class AgentDefinitions {
 
 }
 
-const EXECUTION_WORDS: Record<AgentRoleExecution, string> = { "read-only": "只读", "text-edit": "可改文字", "workspace-write": "可改文件、运行命令", operate: "可调用业务能力" };
 
 /**
  * One Agent's declaration as registrations: its roles with what they may do (for the person to read; enforced elsewhere), its child roles,
@@ -248,7 +251,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
   const roles: AgentRoleRegistration[] = manifest.roles.map(role => {
     const prompt_ids = role.prompts ?? composable.map(prompt => prompt.prompt_id);
     const execution = role.execution ?? "read-only";
-    return { role_id: role.role_id, name: role.name, purpose: `${role.name}（${EXECUTION_WORDS[execution]}）`, execution,
+    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(`workbench.characters.execution-${execution}`, "en"), execution,
       workspace: role.workspace ?? "required", prompt_ids };
   });
   for (const child of manifest.subagents?.roles ?? []) {
@@ -259,7 +262,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
       businessRole.subagent = true;
       continue;
     }
-    roles.push({ role_id: child.role_id, name: child.name, purpose: `子任务：${child.name}（${EXECUTION_WORDS[execution]}）`, execution,
+    roles.push({ role_id: child.role_id, name: child.name, purpose: readWorkbenchText(`workbench.characters.execution-${execution}`, "en"), execution,
       workspace: "required", prompt_ids: prompts.some(prompt => prompt.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
   }
   return { owner_id: ownerId, source, prompts, roles, ...(manifest.work_policies ? { work_policies: true } : {}) };

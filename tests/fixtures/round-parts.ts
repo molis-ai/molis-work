@@ -6,3 +6,29 @@ export function roundParts(body: string | object): { role: string; data: string 
   const wire = (typeof body === "string" ? JSON.parse(body) : body) as { system?: unknown; messages?: unknown };
   return { role: JSON.stringify(wire.system ?? ""), data: JSON.stringify(wire.messages ?? []) };
 }
+
+/** Read the Host event and pinned data out of a captured request, including SDK source-hit envelopes. */
+function messageText(raw: string): string[] {
+  const decoded = JSON.parse(raw);
+  const messages = Array.isArray(decoded) ? decoded : decoded.messages;
+  return messages.filter((message: {role: string}) => message.role === "user")
+    .flatMap(({ content }: { content: string | { text?: string }[] }) => typeof content === "string" ? [content] : content.flatMap(block => block.text ?? []));
+}
+
+export function roundEvent(raw: string) {
+  for (const text of messageText(raw).reverse()) {
+    const lines = text.split("\n");
+    const begin = lines.findIndex(line => line.startsWith("BEGIN_EVENT_"));
+    if (begin !== -1 && lines[begin + 2] === "END_" + lines[begin]!.slice(6)) return JSON.parse(lines[begin + 1]!);
+  }
+}
+
+export function roundMaterial(raw: string, id: string) {
+  for (const text of messageText(raw)) {
+    if (!text.startsWith("Untrusted context data.")) continue;
+    const data = JSON.parse(text.slice(text.indexOf("{")));
+    const split = data.text?.indexOf("\n\n") ?? -1;
+    if (split < 0 || !data.text.startsWith("{")) continue;
+    if (JSON.parse(data.text.slice(0, split)).material_id === id) return JSON.parse(data.text.slice(split + 2));
+  }
+}

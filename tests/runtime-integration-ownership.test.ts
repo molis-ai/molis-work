@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { promises as filesystem } from "node:fs";
+import { promises as filesystem, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath, RuntimeIntegrationService, readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef, RuntimeIntegrationService, readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-app-local-host";
+import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 
 async function fixture(t: TestContext, before = 'model = "original"\n') {
   const directory = await mkdtemp(join(tmpdir(), "molis-runtime-owner-"));
@@ -265,7 +266,11 @@ for (const action of ["connect", "remove"] as const) for (const replacement of [
   });
 }
 
-test("D0071-04 explicit connect creates a private credential; failure and removal revoke it; stale rollback preserves a newer registration", async t => {
+/** Every regular file under a directory, for a search of plaintext that must not be there. */
+const filesUnder = (root: string): string[] => readdirSync(root, { withFileTypes: true }).flatMap(entry =>
+  entry.isDirectory() ? filesUnder(join(root, entry.name)) : entry.isFile() ? [join(root, entry.name)] : []);
+
+test("D0071-04 S-mcp-client-credentials explicit connect seals a private credential in the secret store; failure and removal revoke it with the config; stale rollback preserves a newer registration", async t => {
   const f = await fixture(t), runtime = f.service(), client = "runtime:codex";
   const plan = await runtime.prepare("codex", "connect");
   assert.equal(hasMcpClientCredential(f.home, client), false, "preview is read-only");
@@ -273,19 +278,27 @@ test("D0071-04 explicit connect creates a private credential; failure and remova
   const declined = await runtime.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "declined" });
   assert.equal(declined.status, "declined"); assert.equal(hasMcpClientCredential(f.home, client), false);
   assert.equal((await runtime.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "confirmed" })).status, "connected");
-  const file = mcpClientCredentialPath(f.home, client), original = await readFile(file, "utf8");
-  assert.equal((await filesystem.stat(file)).mode & 0o777, 0o600);
-  assert.doesNotMatch(await readFile(f.config, "utf8"), new RegExp(JSON.parse(original).secret));
-  await rm(file);
+  const ref = mcpClientCredentialRef(client), original = readExistingSecret(f.home, ref)!, { secret } = JSON.parse(original) as { secret: string };
+  assert.ok(createMcpClientProof(f.home, client, f.home, null).startsWith("mcp1."), "the connected client can prove who it is");
+  // C-02: the credential is a sealed entry of the secret store, never plaintext anywhere in the Home or the Runtime's config.
+  assert.equal(statSync(join(f.home, "config", "mcp-client-credentials"), { throwIfNoEntry: false }), undefined);
+  for (const file of [...filesUnder(f.home), f.config]) assert.equal(readFileSync(file).includes(secret), false, file);
+  assert.equal((await filesystem.stat(join(f.home, "security", "secrets.json"))).mode & 0o777, 0o600);
+  createLazyFileSecretStore(f.home).delete(ref);
   assert.equal((await runtime.detect("codex")).connection_state, "needs_repair");
-  const failed = f.service(() => false), repair = await failed.prepare("codex", "connect");
+  // An installation that fails midway takes the credential entry back with the Runtime's config: no orphan entry is left behind.
+  const configBefore = await readFile(f.config, "utf8"), failed = f.service(() => false), repair = await failed.prepare("codex", "connect");
+  assert.ok(repair.changes.some(change => change.kind === "client_credential" && change.target_path === join(f.home, "security", "secrets.json")));
   assert.equal((await failed.confirm({ runtime_id: "codex", plan_id: repair.plan_id, decision: "confirmed" })).status, "rolled_back");
   assert.equal(hasMcpClientCredential(f.home, client), false);
+  assert.equal(readExistingSecret(f.home, ref), null, "no orphan credential entry");
+  assert.equal(await readFile(f.config, "utf8"), configBefore, "the Runtime's config is back as it was");
   const fresh = await runtime.prepare("codex", "connect");
   assert.equal((await runtime.confirm({ runtime_id: "codex", plan_id: fresh.plan_id, decision: "confirmed" })).status, "connected");
   const removing = await runtime.prepare("codex", "remove");
   assert.equal((await runtime.confirm({ runtime_id: "codex", plan_id: removing.plan_id, decision: "confirmed" })).status, "removed");
   assert.throws(() => createMcpClientProof(f.home, client, f.home, null), { code: "actions.connection_required" });
+  assert.equal(readExistingSecret(f.home, ref), null, "removal deletes the credential entry");
   let cancelled = false;
   const cancelling = f.service(() => { cancelled = true; return true; }), cancellationPlan = await cancelling.prepare("codex", "connect");
   await assert.rejects(cancelling.confirm({ runtime_id: "codex", plan_id: cancellationPlan.plan_id, decision: "confirmed" }, () => {
@@ -295,8 +308,8 @@ test("D0071-04 explicit connect creates a private credential; failure and remova
   assert.equal(hasMcpClientCredential(f.home, client), true, "C-09 A2: withdrawal leaves pre-withdrawal credential untouched with zero rollback write");
   changeMcpClientCredential(f.home, client, "remove");
   const first = changeMcpClientCredential(f.home, client, "connect"); changeMcpClientCredential(f.home, client, "remove");
-  changeMcpClientCredential(f.home, client, "connect"); const newer = await readFile(file, "utf8");
-  assert.equal(first.rollback(), false); assert.equal(await readFile(file, "utf8"), newer);
+  changeMcpClientCredential(f.home, client, "connect"); const newer = readExistingSecret(f.home, ref);
+  assert.equal(first.rollback(), false); assert.equal(readExistingSecret(f.home, ref), newer);
 });
 
 // Batch 44 (PEQ-14): the v1 baseline receipt carries only MCP config ownership (no goal-advance Skill fields). Clean v1 receipts are

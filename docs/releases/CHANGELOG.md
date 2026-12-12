@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### MCP 客户端凭据进密钥库（2026-12-11，第 129 批 129-3）
+
+- **不再有明文凭据文件**：每个外部 Runtime（Codex、Claude Code 等）的 MCP 连接凭据改为本机密钥库 `security/secrets.json` 里的密封条目，`config/mcp-client-credentials/` 目录撤掉；1.0.0 前零存量，不读、不迁移旧文件，已接入的 Runtime 在设置里重新接入一次。
+- **快照恢复后凭据与接入记录一致**：凭据随密钥库进快照（主密钥不随行），恢复后快照里有的客户端能连，快照之后才接入的要重新接入；快照清单不再有 `client_credentials` 字段。
+
 ### 第 113 / 113.1 批移除总述（1.0.0 前，零存量、零迁移、零兼容）
 
 - **版本与签名体系移除**：插件、Skill、Character 不再有版本号，运行期签名与信任分级、原地升级机一并撤掉；插件以唯一 `plugin_uuid` 加内容摘要识别，内容变化走替换确认单，升级是新 UUID（可选 `supersedes`）。Skill、Character 与判断规则只留最新版，保存即生效。

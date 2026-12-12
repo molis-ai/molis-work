@@ -51,7 +51,7 @@ export const shelfSubjectAction = withActionText(
 // Reuse the page schemas without registering a second default subject reader for shelf_item.
 export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof SUBJECT_CONTEXT_INPUT_SCHEMA>, ActionSubjectContext>("shelf.documents.read", "query", {
   ...sharedRead, scope: "home", scheduling: "concurrent", subject_kinds: ["shelf_item"], permissions: ["shelf:read", "materials:read"],
-  title: "读取置物架文档正文", description: "从置物架中的 PDF、Office 等文档副本提取正文，支持分页。",
+  title: "读取置物架文档正文", description: "Extract text from a PDF, Office file or other document saved on the Shelf, with optional paging.",
   input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA,
 }), "documents-read");
 

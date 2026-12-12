@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { shelfErrors } from "./errors.js";
-
-export const SHELF_TEXT_MAX_CHARACTERS = 2_000_000;
+import { SHELF_TEXT_MAX_CHARACTERS } from "./action-schema.js";
 
 /** The shared Shelf intake buffer limit counts Unicode characters, as the action schemas did. */
 export function assertShelfTextBuffer(text: string): void {

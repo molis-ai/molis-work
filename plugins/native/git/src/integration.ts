@@ -8,6 +8,7 @@ import { currentBranch } from "./repository.js";
 import { gitSays, gitText } from "./review-text.js";
 import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
 import { uncertainGitResult, wasNotDispatched } from "./operations.js";
+import type { IntegrationPrepareInput } from "./action-schema.js";
 import type { GitFileMode, WriterIntegrationFile, WriterIntegrationView } from "./types.js";
 import { folder, gitRunFailed, optionalGit, runGit, scratchArgument, type GitReadContext } from "./vcs.js";
 import { createGitWorktreePort } from "./worktrees.js";
@@ -139,9 +140,9 @@ export function integrationDocument(view: WriterIntegrationView, files: readonly
  * Only the original reviewed execution may run this prepared operation: the reviewed files are written through the platform
  * (`writeReviewedFiles`, every path on the card, every before-fingerprint checked first), then read back.
  */
-export async function prepareWriterIntegration(context: GitReadContext, selection: WriterIntegrationSelection & { files: readonly { path: readonly string[]; revision: string; resolution?: string }[] }) {
+export async function prepareWriterIntegration(context: GitReadContext, selection: WriterIntegrationSelection & Pick<IntegrationPrepareInput, "files">) {
   selection = structuredClone(selection);
-  if (!Array.isArray(selection.files) || !selection.files.length) throw gitRefusal("git.error.integration-select");
+  if (!selection.files.length) throw gitRefusal("git.error.integration-select");
   const names = selection.files.map(f => parseFilePath(f.path).join("/"));
   if (new Set(names).size !== names.length) throw gitRefusal("git.error.integration-duplicate");
   const read = async (client: PluginVcsClient = context.vcs) => {
@@ -150,13 +151,12 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
       const file = view.files.find(f => f.path.join("/") === names[i]);
       if (selected.resolution !== undefined) {
         // A person's resolution of a conflict: bound to the exact three sides they merged, reviewed as the text to write.
-        if (!file?.conflict || !selected.revision || file.revision !== selected.revision) throw gitChanged("git.error.integration-merge-stale");
-        if (typeof selected.resolution !== "string") throw gitRefusal("git.error.integration-select");
+        if (!file?.conflict || file.revision !== selected.revision) throw gitChanged("git.error.integration-merge-stale");
         if (hasConflictBlock(selected.resolution)) throw gitRefusal("git.error.integration-merge-markers");
         if (selected.resolution === file.before_text) throw gitRefusal("git.error.integration-merge-same");
         return { ...file, after_text: selected.resolution, after_mode: file.before_mode ?? file.after_mode };
       }
-      if (!file?.selectable || !selected.revision || file.revision !== selected.revision) throw gitErrors.changed(file?.reason ?? gitSays("git.error.integration-changed"));
+      if (!file?.selectable || file.revision !== selected.revision) throw gitErrors.changed(file?.reason ?? gitSays("git.error.integration-changed"));
       return file;
     });
     return { view, files };

@@ -78,7 +78,6 @@ export async function readStatusOrDiff(context: GitReadContext, query: Extract<W
       if (beforeHead !== await headCommit(vcs, id)) failure("changed", "git.error.diff.branch-changed");
       return { outcome: "status", porcelain, head_commit: beforeHead };
     }
-    if (!["index", "worktree"].includes(query.side)) failure("unsupported", "git.error.diff.side-invalid");
     const segments = parseFilePath(query.path), name = segments.join("/");
     if (status.conflicted.some(item => item.path.join("/") === name)) failure("conflict", "git.error.diff.conflicted");
     const candidates = query.side === "index" ? status.staged : [...status.unstaged, ...status.untracked];

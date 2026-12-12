@@ -1,6 +1,4 @@
-// The board's 组装 chapter: how parts are put together into a page (DESIGN「Composition」). The same content is drawn twice,
-// the way the language asks and the way pages used to be assembled, each with the reading the board takes of it; then the
-// four levels, a settings page, and the budget a screen keeps. Drawn by the SDK's renderers; the styles below are scaffolding.
+// Compare two arrangements of the same tasks. The measurements describe the sample at its current width.
 import {
   escapeHtml, renderAlert, renderBadge, renderButton, renderMenu, renderMenuItem, renderPageHead, renderRails, renderWell,
   type RailGroup, type RailRow,
@@ -8,7 +6,7 @@ import {
 import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
 
-/** What one screen may hold before it reads as noise (user 2026-12-04: written into the spec and shown on the board; it does not block a merge). */
+/** Reference values for design review (2026-12-04). Counts do not gate delivery. */
 export const COMPOSITION_BUDGET = { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 } as const;
 const BUDGET_KEYS = Object.keys(COMPOSITION_BUDGET) as Array<keyof typeof COMPOSITION_BUDGET>;
 
@@ -68,7 +66,7 @@ export function compositionSection(say: CatalogSay): string {
     </div>`);
 }
 
-/** Four levels, told apart by tone: a well sits below the paper, the current thing is a step of tone, and only what floats for a moment casts a shadow. */
+/** This sample distinguishes related rows, the current item and floating controls. */
 export function compositionLevelsSection(say: CatalogSay): string {
   const row = renderRails({ label: say("workbench.catalog-board.cp.lv-paper"), groups: [{ label: say("workbench.catalog-board.cp.g-next"), rows: [{ state: "idle", name: say("workbench.catalog-board.cp.r-review"), end: say("workbench.catalog-board.cp.d-11") }, { state: "idle", name: say("workbench.catalog-board.cp.r-faq"), end: say("workbench.catalog-board.cp.d-12") }] }] });
   const current = renderRails({ label: say("workbench.catalog-board.cp.lv-current"), groups: [{ label: say("workbench.catalog-board.cp.g-doing"), rows: [{ state: "running", name: say("workbench.catalog-board.cp.r-copy"), end: say("workbench.catalog-board.cp.d-9"), current: true }, { state: "waiting", name: say("workbench.catalog-board.cp.r-quote"), end: say("workbench.catalog-board.cp.d-10") }] }] });
@@ -81,7 +79,7 @@ export function compositionLevelsSection(say: CatalogSay): string {
     </div>`)}</div>`);
 }
 
-/** A settings page in the language: a row a setting, its name on the left and what it is now on the right, rows of one kind in one flat well, no sentence a row. */
+/** One option for settings with short values. */
 export function compositionSettingsSection(say: CatalogSay): string {
   const well = (label: string, rows: Array<[string, string]>) => `<p class="mw-rails__label">${escapeHtml(label)}</p>${renderWell({ label, rows: rows.map(([name, value]) => ({ name, value })) })}`;
   const page = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.set-title") })}<div class="mw-comp-settings">
@@ -90,7 +88,7 @@ export function compositionSettingsSection(say: CatalogSay): string {
   return section("composition-settings", escapeHtml(say("workbench.catalog-board.cp.wells-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.wells-spec")), page)}</div>`);
 }
 
-/** The budget of one screen: six counts the board can take of any stage, and what each stands for. */
+/** How to interpret the sample measurements. */
 export function compositionBudgetSection(say: CatalogSay): string {
   const rows = BUDGET_KEYS.map(key => `<tr><th scope="row">${escapeHtml(say(`workbench.catalog-board.cp.b-${key}`))}</th><td>≤ ${COMPOSITION_BUDGET[key]}</td><td>${escapeHtml(say(`workbench.catalog-board.cp.b-${key}-why`))}</td></tr>`).join("");
   return section("composition-budget", escapeHtml(say("workbench.catalog-board.cp.budget-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.budget-spec")), `<table class="mw-comp-budget"><tbody>${rows}</tbody></table><p class="mw-comp-note">${escapeHtml(say("workbench.catalog-board.cp.budget-note"))}</p>`)}</div>`);
@@ -100,7 +98,7 @@ export const COMPOSITION_BOARD_STYLES = `
   .mw-comp-measured { display: grid; gap: 8px; box-sizing: border-box; inline-size: 100%; }
   .mw-comp-reading { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; min-height: 18px; color: var(--muted); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
   .mw-comp-reading b { margin-inline-start: 4px; color: var(--ink); font-weight: var(--weight-title, 600); }
-  .mw-comp-reading [data-over] b { color: var(--red); }
+  .mw-comp-reading [data-over] b { text-decoration: underline dotted; text-underline-offset: 3px; }
   .mw-comp-stage { display: grid; gap: 28px; box-sizing: border-box; width: 100%; max-width: 760px; padding: 36px 40px 40px 68px; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow, var(--surface-shadow)); }
   .mw-comp-stage--narrow { max-width: 560px; }
   .mw-comp-settings { display: grid; gap: 4px; }

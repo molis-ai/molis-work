@@ -12,12 +12,12 @@ description: 在明确要求审查 Molis Work 源码、设计实现、权限、�
 收到审查任务后，先按用户意图确定运行模式，并在报告首节写明范围边界：
 
 - **模式 A（全系统源码总审）**：全仓体检或阶段关口总审时启用。按 `references/01-inventory-and-anticorruption.md` 列全 Git 跟踪文件，按包分批推进，逐文件标记「已通读 / 仅检索 / 待读」。只有全部应审文件均达「已通读」才可宣称完成全系统源码审查；中途输出必须标为阶段报告并保留精确续审位置。
-- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。100% 通读目标范围内的全部手写文件与关联合同/文档，并追踪其直接上下游合同、共享表、动作注册与消费端；未通读的远端消费者单列关联边界。
+- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。审 PR 时通读本次手写差异，沿受影响的用户路径追到实现、合同和测试。做指定范围的完整审计时，通读该范围内的手写实现与关联规范。说明未验证的边界。
 
 ## 红线与隔离纪律
 
 1. **严守隔离环境**：固定受检提交（默认核实 `origin/main` 完整 SHA；有未提交改动或仅本地引用时单独说明）。必须在与受检 SHA 一致的独立 Git worktree（`pnpm worktree:new <lane>`）中检索和定向验证，**严禁直接修改主检出目录，严禁读取、列出或修改真实 `~/.molis-work`**（仅可使用临时隔离 `MOLIS_WORK_HOME`）。
-2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对与本次改动相关的现行决定）-> `docs/design/DESIGN.md` 为准绳；同时对照 `delivery-status.json` 与 `specs/BACKLOG.md` 区分「已落地基线的现行回归」与「后续未开工批次（111-129）的计划演进」。
+2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对与本次改动相关的现行决定）-> `docs/design/DESIGN.md` 为准绳；同时对照 `delivery-status.json` 与 `specs/BACKLOG.md` 区分「已交付功能的回归」与「尚未交付的计划」。
 3. **默认只读，授权内闭环**：默认只读出报告 + 隔离环境最小定向验证；若当轮已授予修复权限，仍严守 `AGENTS.md` 红线（不改 `vendor/prologue-sdk/`、不推送发版、不改 CI 门禁、不推翻用户决定、不将 `S-*` 拒绝放宽为允许）。
 
 ## 严厉度标尺：该死卡的寸步不让，该放开的留足弹性

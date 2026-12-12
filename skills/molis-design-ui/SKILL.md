@@ -5,7 +5,7 @@ description: Design, prototype, implement or refine Molis Work interfaces and in
 
 # Molis Work interface design
 
-Identify the person's task, the point of friction and the requested deliverable. For discussion, explain tradeoffs. For a prototype, mark simulated behavior. For an authorized change, follow through to verification. Keep a local fix local.
+Identify the person's task, the point of friction and the requested deliverable. For discussion, explain tradeoffs. For a prototype, mark simulated behavior. For an authorized change, follow through to verification. Keep a local fix local. For a shared choice, explain the user need, the tradeoff and how to verify it. Keep sample dimensions and page-specific arrangements in the example.
 
 ## Start in the right place
 

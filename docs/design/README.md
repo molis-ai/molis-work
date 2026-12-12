@@ -16,12 +16,13 @@
 
 ## 2. 视觉与壳层参考
 
+- [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/catalog-consolidation/spec.md)。
 - [逐屏打磨第一轮：高保真样稿（含第十三版底栏 `helm.html`）](screen-polish/README.md)
 - [Folio 配色定样](folio-baseline/README.md)
 
 ## 3. 按任务查找原型
 
-> 注：不再手写固定份数以免与目录漂移；以下仅列仍有效待实施的原型。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
+> 注：不再手写固定份数以免与目录漂移；以下按任务列出参考稿，实施状态以对应规格和代码为准。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
 
 - [助理三条路径定样](assistant-proactive-paths/README.md)
 - [37-1 · 生成页面运行、采用与恢复定样（原型）](generated-page-adoption/README.md)
@@ -30,7 +31,6 @@
 - [运行与恢复定样（第 25、26 批）](runtime-and-recovery/README.md)
 - [主线：顶部事项切换定样（第 37-2 批）](work-mainline-switch/README.md)
 - [Jelly 瘦身定样（第 112-2 批，用户选方案 B：日历旁放当天）](jelly-slim/README.md) — 2026-11-26 新增，实现与定样同一个 PR；落地核对完后按决定 60 移入归档
-- [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/catalog-consolidation/spec.md)。
 - [待办详情页定样（可点，已定稿）](todo-detail/README.md) — 2026-11-21 新增，实现与定样同一个 PR；落地核对完后按决定 60 移入归档
 
 ## 4. 历史归档与决定 70 已取代原型

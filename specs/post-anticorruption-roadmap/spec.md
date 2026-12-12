@@ -229,11 +229,10 @@
 | [68](reference/batches/68.md) | [新插件交付后半与 14 个样例 → 并入 114](reference/batches/68.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [69](reference/batches/69.md) | [`69-1` · 情境 W5 跨窗格／iframe 防卡死拖放底座与按落点轻重分级放入（串行 2 PR，PR 1：按需懒加载零首屏增长）](reference/batches/69.md#batch-69-item-1) （**→ [`119-4`](reference/batches/119.md#batch-119-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`69-2` · 情境 W6 纯平台 `modules/shelf` 暂存、讨论／Coding 输入框双落点与第 `61` 批 `G-03`（`BL-694`）沙箱导入收口（PR 2，衔接 `55-5`；按决定 76 清「材料篮」旧称并砍自定义触控板手势）](reference/batches/69.md#batch-69-item-2) （**→ [`119-5`](reference/batches/119.md#batch-119-item-5)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
-| [70](reference/batches/70.md) | [`70-1` · 本机规则脱敏平台共用底座（按主人拆 5 个互不等待独立 PR，PR A 安全单审）](reference/batches/70.md#batch-70-item-1) |
-|  | [`70-2/3` · Gmail 全文安全清洗与附件 + `rss` 驱动内 YouTube 纯文本字幕轨提取（零音视频下载，PR B）](reference/batches/70.md#batch-70-item-2) （**→ [`124-5`](reference/batches/124.md#batch-124-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
+| [70](reference/batches/70.md) | [`70-2/3` · Gmail 全文安全清洗与附件 + `rss` 驱动内 YouTube 纯文本字幕轨提取（零音视频下载，PR B）](reference/batches/70.md#batch-70-item-2) （**→ [`124-5`](reference/batches/124.md#batch-124-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`70-4/5/6/9` · PPT 图片图表（接 `43-2`）、Pages 个人空间模板、固定版逐段差异与后端轻量导出 Word（PR C）](reference/batches/70.md#batch-70-item-4) （**→ [`123-3`](reference/batches/123.md#batch-123-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`70-7/8` · 生成内容可追溯出处与 Cognia 材料更新结论重看清单（PR D）](reference/batches/70.md#batch-70-item-7) （**→ [`123-5`](reference/batches/123.md#batch-123-item-5)、[`124-6`](reference/batches/124.md#batch-124-item-6)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`70-10` · 规划方法系统技能扩充行业覆盖（写入 `plugins/content` 英文单份 `SKILL.md`＋三语界面元信息，等 `113-5`/`127-2`，PR E）](reference/batches/70.md#batch-70-item-10) |
+|  | [`70-10` · 规划方法系统技能扩充行业覆盖（写入 `plugins/content` 英文单份 `SKILL.md`＋三语界面元信息，等 `113-5`、`127-2a` 和 `127-2c`，PR E）](reference/batches/70.md#batch-70-item-10) |
 | [71](reference/batches/71.md) | [`71-1` · 外观自定义、纯数学可读性弱提示＋一键恢复默认（对齐决定 70 `D-33` 去暖色禁应用与无头 Chrome）、中日文 `0` 字距与助理制作 D 段（串行 2 PR，PR 1）](reference/batches/71.md#batch-71-item-1) （**→ [`126-2`](reference/batches/126.md#batch-126-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`71-2` · 隔离 Home 全入口中 / 英 / 日三语 × 全部内置与自定义外观无刷新交付 E 段（PR 2，保模型工具说明稳定单语；字体分发核对在 [REL-2](#release-batch)）](reference/batches/71.md#batch-71-item-2) （**→ [`126-3`](reference/batches/126.md#batch-126-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 | [72](reference/batches/72.md) | [复杂场景设计定稿 → 并入 77](reference/batches/72.md#batch-72-item-1)（2026-11-18） |
@@ -460,7 +459,7 @@
 |  | [`SRV-7-B` · 成员可随时收回团队记忆发布（对齐决定 70 `D-45`）、懒加载三语管理页（安静零通知打扰）、三类交接 Zone 4 消费与接入「`设置 › 评测`」验收（PR 2）](reference/batches/srv-7.md#srv-7-item-2) |
 | [SRV-8](reference/batches/srv-8.md) | [`SRV-8-A` · `arm64` 自动更新、后台秒级库级副本彩排与不打断运行中 AI 任务的延后重启／回退（本批现留 `SRV-8-B` ∥ `SRV-8-C` 2 个独立并行 PR）](reference/batches/srv-8.md#srv-8-item-1) （**→ [`REL-4-D`](reference/batches/rel-4.md#rel-4-item-4)**，[决定 82](reference/decisions.md#decision-82)） |
 |  | [`SRV-8-B` · 本机端到端加密增量定时在线热备（对齐决定 70 `D-57` SQLite 热备不停写）与非空先拍快照恢复（PR 2：含记忆遗忘墓碑，排除密钥／路径／索引与大日志库）](reference/batches/srv-8.md#srv-8-item-2) |
-|  | [`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（PR 3：接 `REL-3-A`／`70-1` 脱敏底座）](reference/batches/srv-8.md#srv-8-item-3) |
+|  | [`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（PR 3：复用 `REL-3-A` 的脱敏摘要）](reference/batches/srv-8.md#srv-8-item-3) |
 
 <a id="release-batch"></a>
 
@@ -478,7 +477,7 @@
 | [REL-2](reference/batches/rel-2.md) | [`REL-2-1` · Apple Silicon（`arm64` 单架构）逐件重签、接通 `.p8` `api-key` 公证与 `119-6`（原 `75-B`）系统入口声明（决定 86 拆 `REL-2-PREP`［post-`113-8`+`112-1` 早启动］→ `REL-2-FINAL`［等 `120-2`+`119-6`+`REL-1-1`］；不含 `jelly-whisper`/`x64`）](reference/batches/rel-2.md#rel-2-item-1) |
 |  | [`REL-2-2` · 瘦身后原生组件（`molis-material` 等，零 626 MB 语音包）随包预置与首次自检恢复（归 `REL-2-FINAL`）](reference/batches/rel-2.md#rel-2-item-2) |
 |  | [`REL-2-3` · OFL／三语字体分发核对（归 `REL-2-PREP` 早启动；随决定 70 取消全套随包官方包发布者签名，签名留待未来插件市场独立服务）](reference/batches/rel-2.md#rel-2-item-3) |
-| [REL-3](reference/batches/rel-3.md) | [`REL-3-A` · 本机脱敏日志轮转（接 `70-1`）、Node／Rust 崩溃恢复与带导出前透明预览的纯本机诊断包（决定 86：早启动 post-`70-1`+`113-6`，全程零联网）](reference/batches/rel-3.md#rel-3-item-1) |
+| [REL-3](reference/batches/rel-3.md) | [`REL-3-A` · 本机脱敏日志轮转、Node／Rust 崩溃恢复与带导出前透明预览的纯本机诊断包（决定 86：`113-6` 后可提前启动，全程零联网）](reference/batches/rel-3.md#rel-3-item-1) |
 |  | [`REL-3-B` · 消费 `W0-A` `DiagnosticLogger` 窄口补记高价值静默 `catch`（决定 86：20L 契约前移 `W0-A`，补记延至 Boy Scout／post-`76` 安静窗口按子系统小 PR，结清 `BL-812`）](reference/batches/rel-3.md#rel-3-item-2) |
 | [REL-4](reference/batches/rel-4.md) | [`REL-4-A` · 基于 `90` Clean v1 `version: 1` 封板起点的合同过渡 `U5` 与门禁切换（决定 86：post-`90` 顺序小 PR，覆盖工作流／角色／`Blueprint`／保存操作面／MCP）](reference/batches/rel-4.md#rel-4-item-1) |
 |  | [`REL-4-B` · 按需＋APFS `clonefile` 零拷贝库级副本升级演练 `U6` 与退回上一版衔接（决定 86：沿 `home-backup.ts` 单链紧接 `73-B` 早启动、不等 `90`，对齐决定 70 `D-57`）](reference/batches/rel-4.md#rel-4-item-2) |

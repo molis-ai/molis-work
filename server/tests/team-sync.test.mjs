@@ -75,9 +75,9 @@ test('tenant catalog and guidance use the personal two-field transport with live
     },
   }});
   t.after(cloud.close);
-  const call = (path, body, {user = 'owner', tenant = teamId, method = body === undefined ? 'GET' : 'POST'} = {}) => cloud.request(
+  const call = (path, body, {user = 'owner', tenant = teamId, after, method = body === undefined ? 'GET' : 'POST'} = {}) => cloud.request(
     'https://sync.example.test' + path, {method, body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {Authorization: 'Bearer ' + user, ...(tenant ? {'X-Molis-Team-Id': tenant} : {})}},
+      headers: {Authorization: 'Bearer ' + user, ...(after !== undefined && {'X-Molis-Sync-After':String(after)}), ...(tenant ? {'X-Molis-Team-Id': tenant} : {})}},
   );
   async function ok(response) {
     const result = await response;
@@ -189,6 +189,29 @@ test('tenant catalog and guidance use the personal two-field transport with live
   await deny(call('/v1/changes',guidanceChange),403,'TEAM_PROJECT_DENIED');
   assert.equal(receiptCount(),beforeDeletion+1);
   assert.deepEqual(await ok(call(read(namespace(guidance)))),{events:[],more:false});
+  await t.test('hidden guidance never consumes a page slot or hides the next live project', async () => {
+    // Adjacent saves to one key can be coalesced. Use distinct live projects across the page boundary.
+    const expected = [];
+    let followup;
+    for (let i=0; i<21; i++) {
+      const id = 'q-' + i, key = JSON.stringify([id,'project_guidance',id]);
+      const project = {...value,project:{...value.project,id}};
+      await ok(call('/v1/changes',{...create,mutation:{key:id,base:0,value:project,operationId:'create-'+id}}));
+      const mutation = {key,base:0,operationId:id,value:{...guidanceChange.mutation.value,project_id:id}};
+      const receipt = await ok(call('/v1/changes',{...guidanceChange,mutation}, i===20 ? {after:0} : {}));
+      expected.push([key,receipt.revision]);
+      followup = receipt.followup;
+    }
+    const page = after => ok(call('/v1/changes?' + new URLSearchParams({namespace:namespace(guidance),after})));
+    const first = await page(0);
+    assert.equal(first.more,true);
+    assert.deepEqual(followup.page,first);
+    const next = await page(first.events.at(-1).revision);
+    assert.equal(next.more,false);
+    const rows = [...first.events,...next.events];
+    assert.deepEqual(rows.map(row=>[row.key,row.revision]),expected);
+    assert.deepEqual(await page(rows.at(-1).revision),{events:[],more:false});
+  });
   const purge = {namespace: namespace(catalog), key: 'p', revision: deletion.revision, confirm: true};
   const paid = await ok(call('/v1/team/status'));
   assert.equal(paid.creditBalance, 7);

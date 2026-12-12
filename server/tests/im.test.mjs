@@ -6,12 +6,13 @@ import {discussionAuthority} from '../../apps/sync-worker/fixtures/team-im.mjs';
 
 test('T5 catalog project discussion and moderation use live tenant grants and seats',async t=>{
   const origin='https://auth.example.test', {state,teamAuth}=discussionAuthority();
-  let waitForMembership;
+  let waitForMembership, denyDetail = false;
   const worker=await openWorker(async (url,init)=>{
     const req=new Request(url,init);
     const path = new URL(req.url).pathname;
     const bearer = req.headers.get('Authorization');
     if (path === '/api/v1/users/me') return Response.json({data:{user:{userId:bearer.slice(7),issuer:origin},session:{applicationId:'work'}}});
+    if (denyDetail && path === '/api/v1/tenants/team1') return Response.json({error:{code:'FORBIDDEN'}},{status:403});
     const answer = teamAuth.member(req,Response);
     if (path === '/api/v1/tenants/team1' && bearer === 'Bearer bob' && waitForMembership) {
       const wait = waitForMembership;
@@ -88,6 +89,31 @@ test('T5 catalog project discussion and moderation use live tenant grants and se
       assert.deepEqual(counts(),initial);
       assert.deepEqual(await ok(call('/v1/quota')),usage);
       assert.equal((await ok(call('/v1/changes',item))).accepted,true);
+    });
+  }
+  for (const removed of [false,true]) {
+    await t.test('personal IM refusal fences team sync only after confirmed absence: ' + removed, async () => {
+      const paused = Promise.withResolvers(), resume = Promise.withResolvers();
+      const key = removed ? 'departed' : 'retained';
+      const mutation = {key,operationId:key,base:0,value:{format:1,spaceId:space,plugins:[],
+        project:{id:key,title:'Test',created_at:'2026-12-10T12:00:00.000Z',updated_at:'2026-12-10T12:00:00.000Z'}}};
+      waitForMembership = async () => { paused.resolve(); await resume.promise; };
+      const pending = call('/v1/changes',{namespace,policyRevision:1,attachments:[],mutation});
+      await paused.promise;
+      if (removed) state.roles.delete('bob');
+      denyDetail = true;
+      try {
+        await error(worker.request('https://sync.test/v1/im/shares?tenantId=team1',
+          {method:'GET',headers:{Authorization:'Bearer bob'}}),403,'FORBIDDEN');
+      } finally {
+        denyDetail = false;
+        state.roles.set('bob','MEMBER');
+        resume.resolve();
+      }
+      if (removed) await error(pending,403,'TEAM_ACCESS_CHANGED');
+      else assert.equal((await ok(pending)).accepted,true);
+      const stored = worker.sql.prepare('SELECT COUNT(*) AS n FROM sync_events WHERE space=? AND key=?').get(space,key);
+      assert.equal(stored.n,removed ? 0 : 1);
     });
   }
   state.grants['work.im.post'].MEMBER='SELF';

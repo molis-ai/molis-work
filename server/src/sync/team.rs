@@ -20,6 +20,9 @@ pub(crate) fn team_space_id(auth: &Credentials, tenant: &str) -> ApiResult<Strin
 
 #[wasm_bindgen(module = "/src/sync/team-auth.js")]
 extern "C" {
+    #[wasm_bindgen(js_name = confirmedAbsence)]
+    fn absence(origin: &str, bearer: &str, tenant: &str) -> Promise;
+
     #[wasm_bindgen(js_name = teamAuthDocument)]
     fn document(
         env: &Env,
@@ -29,6 +32,14 @@ extern "C" {
         bearer: &str,
         token_hash: &str,
     ) -> Promise;
+}
+
+/// A rejected discussion request cannot establish a team-wide loss of access
+/// when the authoritative membership list is incomplete or unavailable.
+pub(crate) async fn confirmed_absence(auth: &Credentials, tenant: &str) -> bool {
+    JsFuture::from(absence(&auth.origin, auth.bearer(), tenant))
+        .await
+        .is_ok_and(|result| result.as_bool() == Some(true))
 }
 
 async fn auth_data(env: &Env, auth: &Credentials, tenant: &str) -> ApiResult<Value> {

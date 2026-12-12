@@ -140,14 +140,15 @@ pub async fn team(
     let access = TeamAccess::begin(db, team_space_id(auth, tenant)?, &user.id).await?;
     let verdict = verdict(auth, tenant, write).await?;
     if verdict != Verdict::Write {
-        // Disabled administrators retain read access but invalidate all in-flight writes.
-        let scope = if matches!(verdict, Verdict::ReadOnly | Verdict::Disabled) {
-            "im.write"
-        } else {
-            MEMBER
+        // A personal share can be refused independently of the team's catalog.
+        let scope = match verdict {
+            Verdict::ReadOnly | Verdict::Disabled => "im.write",
+            Verdict::Denied if crate::sync::team::confirmed_absence(auth, tenant).await => MEMBER,
+            _ => READ,
         };
         access.revoke(db, &[scope]).await?;
     }
+    access.observe(READ);
     if write {
         access.observe("im.write");
     }

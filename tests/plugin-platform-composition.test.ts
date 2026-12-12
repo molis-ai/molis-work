@@ -391,14 +391,14 @@ test('committed changes to a port\'s process item refresh existing inputs across
     execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
       import { ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-      const [file, project, artifact, version] = process.argv.slice(1);
+      const [file, project, version_uuid] = process.argv.slice(1);
       const store = new LocalSqliteStorage(file);
       try {
         new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event),
           eventCursor: id => store.eventCursor(id) }).commands.archiveVersion({
-            actor_id: "tester", project_id: project, artifact_id: artifact, version: Number(version) });
+            actor_id: "tester", project_id: project, version_uuid });
       } finally { store.close(); }
-    `, join(directory, "board.db"), DEMO_PROJECT_ID, second.artifact_id, String(second.version)]);
+    `, join(directory, "board.db"), DEMO_PROJECT_ID, second.version_uuid]);
     await onUnavailable.promise; assert.equal(unavailable, 2);
     assert.equal(processItems.query.getArtifactVersion(DEMO_PROJECT_ID, second)!.lifecycle_state, 'archived');
     outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'third' } });

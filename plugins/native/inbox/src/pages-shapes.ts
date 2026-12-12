@@ -37,8 +37,7 @@ export interface InboxPagesDocument {
   readonly folder_id: string;
   readonly starred: boolean;
   readonly goal_id: string;
-  readonly artifact_id: string;
-  readonly artifact_version: number;
+  readonly fixed_ordinal: number;
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;

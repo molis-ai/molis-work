@@ -128,7 +128,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
 
 async function readSubjectArtifactContext(subjectId: string, actions: BoundActionClient, readArtifactDisplay: ReadArtifactDisplay, projectId?: string, home?: string) {
   let html: string | undefined, outputs = 0;
-  let inputs: Array<{ artifact_id: string; version: number; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }> = [];
+  let inputs: Array<{ version_uuid: string; version: number | null; title: string | null; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }> = [];
   try {
     const { embeds } = await lookingForArea(() => actions.invoke(artifactsActions.subjectEmbeds, { subject_id: subjectId, supported_types: declaredArtifactTypes(artifactProducerSources(projectId, home)) }));
     const delivered = embeds.filter(embed => embed.relationship === "output");
@@ -136,7 +136,7 @@ async function readSubjectArtifactContext(subjectId: string, actions: BoundActio
     outputs = delivered.length;
     inputs = embeds.filter(embed => embed.relationship === "input" && embed.view.requested).map(embed => {
       const selected = embed.view.selected;
-      return { artifact_id: embed.view.requested!.artifact_id, version: embed.view.requested!.version, title: selected?.title ?? embed.view.requested!.artifact_id,
+      return { version_uuid: embed.view.requested!.version_uuid, version: selected?.version ?? null, title: selected?.title ?? null,
         state: !selected ? "missing" : selected.availability !== "available" ? "unavailable" : selected.lifecycle_state === "archived" ? "archived" : "available",
         reason: selected?.unavailable_reason ?? null };
     });

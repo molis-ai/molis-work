@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,17 +12,17 @@ import { hostOwnCall } from "./fixtures/principals.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 const TYPE = "example.report", ITEM = "example.process";
-const document: ActionDefinition<{ reference: { artifact_id: string; version: number } }, { text: string }> = {
+const document: ActionDefinition<{ reference: ArtifactReference }, { text: string }> = {
   capability_id: "example.document", operation: "query", action: { title: "正文", description: "读取固定版本正文", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
     audiences: ["user", "plugin"], permissions: ["artifact:read"], subject_kinds: [], input_type: ARTIFACT_DOCUMENT_INPUT_TYPE, output_type: ARTIFACT_DOCUMENT_OUTPUT_TYPE,
-    input_schema: { type: "object", properties: { reference: { type: "object", properties: { artifact_id: { type: "string" }, version: { type: "integer" } }, required: ["artifact_id", "version"] } }, required: ["reference"] },
+    input_schema: { type: "object", properties: { reference: ARTIFACT_REFERENCE_SCHEMA }, required: ["reference"] },
     output_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
 };
 
 test("BL-566 real Host checks type/schema, project and provider on direct and delegated document reads, and rechecks before delivery", { timeout: 90_000 }, async t => {
   const producer = callerPlugin("document-producer", { "artifact:read": true, "artifact:write": true });
   const preview = artifactPreview(producer.id, TYPE);
-  let rewriteReference: { artifact_id: string; version: number } | undefined;
+  let rewriteReference: ArtifactReference | undefined;
   let reads = 0, hold: { entered: () => void; release: Promise<void> } | undefined;
   const start = producer.definition.start;
   producer.definition.manifest.artifacts.produces = [preview.type];
@@ -40,7 +41,7 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   const absent = callerPlugin("document-no-type", { "artifact:read": true, "actions:invoke": true });
   const wrong = callerPlugin("document-wrong-schema", { "artifact:read": true });
   wrong.definition.manifest.artifacts.consumes = [{ artifact_type_id: TYPE, schema_version: 2 }];
-  const relay: ActionDefinition = { ...document, capability_id: "example.relay", action: { ...document.action, input_type: undefined, output_type: undefined } };
+  const relay: typeof document = { ...document, capability_id: "example.relay", action: { ...document.action, input_type: undefined, output_type: undefined } };
   const delegated = { ...relay, capability_id: "example.delegated" };
   const queryRelay = { ...relay, capability_id: "example.query-relay" };
   const dependencies = { ...relay, capability_id: "example.dependencies" };
@@ -62,11 +63,11 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
     origin: { kind: "pinned", subject: { kind: "report", id: "report" }, revision: "1" } }).artifact;
   const process = producer.context(space.project_id).services!.processItems!.record({ artifact_id: "process", version: 1, artifact_type_id: ITEM, schema_version: 1,
     content: { kind: "inline", payload: { text: "private original body" } } }).artifact;
-  const input = { reference: { artifact_id: artifact.artifact_id, version: artifact.version } };
+  const input = { reference: { version_uuid: artifact.version_uuid } };
   const read = (plugin = good, value = input, action = document) => plugin.actions(space.project_id).invoke(action, value);
   assert.deepEqual(await read(), { text: "private original body" });
   assert.deepEqual(await read(producer), { text: "private original body" }, "a producer does not need a self-consumption declaration");
-  assert.deepEqual(await read(good, { reference: { artifact_id: process.artifact_id, version: 1 } }), { text: "private original body" });
+  assert.deepEqual(await read(good, { reference: { version_uuid: process.version_uuid } }), { text: "private original body" });
   assert.deepEqual(await read(good, input, dependencies), { text: "private original body" });
   await assert.rejects(read(good, input, forged), { code: "artifacts.plugin_denied" });
   await assert.rejects(read(absent, input, dependencies), { code: "artifacts.plugin_denied" });
@@ -94,7 +95,7 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   await assert.rejects(read(absent, input, queryRelay), { code: "artifacts.plugin_denied" });
   await assert.rejects(read(absent, input, delegated), { code: "artifacts.plugin_denied" });
   assert.equal(reads, before, "refused bodies never execute the producer");
-  await assert.rejects(read(good, { reference: { artifact_id: artifact.artifact_id, version: 99 } }), { code: "artifacts.plugin_denied" });
+  await assert.rejects(read(good, { reference: { version_uuid: crypto.randomUUID() } }), { code: "artifacts.plugin_denied" });
   const pageRef = "web:document-authority";
   const endPage = notePageCommand(pageRef, absent.id);
   try { await assert.rejects(home.host.actionClient(space.reference).invoke(hostOwnCall(space.reference, {
@@ -118,10 +119,10 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   await setServiceSwitch(home.host.permissions!.service, good.id, space.project_id, "artifact:read", true);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   hold = { entered: entered.resolve, release: release.promise };
-  rewriteReference = { artifact_id: process.artifact_id, version: 1 };
+  rewriteReference = { version_uuid: process.version_uuid };
   const pending = read(good, { reference: { ...input.reference } });
   await entered.promise;
-  await home.host.withProject(space.reference, runtime => runtime.artifacts.commands.archiveVersion({ project_id: space.project_id, actor_id: "web-user", artifact_id: artifact.artifact_id, version: 1 }));
+  await home.host.withProject(space.reference, runtime => runtime.artifacts.commands.archiveVersion({ project_id: space.project_id, actor_id: "web-user", version_uuid: artifact.version_uuid }));
   const rejected = assert.rejects(pending, { code: "artifacts.plugin_denied" });
   release.resolve();
   await rejected;

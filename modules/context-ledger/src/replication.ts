@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { ProjectReplicaDefinition, ProjectReplicaRows } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { RELATION_EDGES_REPLICA_ID, type ObjectRef } from '@molis-ai/molis-work-contracts/modules/context-ledger';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -61,7 +62,7 @@ function validateEdges(rows: ProjectReplicaRows, projectId: string, pluginId: st
         || (ref.project_id != null && ref.project_id !== projectId)
         || (ref.plugin_id !== undefined && (ref.module !== 'plugins' || typeof ref.plugin_id !== 'string' || !ref.plugin_id.trim()))
         || (ref.version !== null && (!Number.isSafeInteger(ref.version) || ref.version < 1))
-        || (ref.module === 'artifacts' && ref.version === null)) invalid();
+        || (ref.module === 'artifacts' && (ref.version !== null || !isUuid(ref.id)))) invalid();
     }
     const edgeKey = row.edge_key;
     const previous = seen.get(edgeKey);

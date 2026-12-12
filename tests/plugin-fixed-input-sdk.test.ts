@@ -86,7 +86,7 @@ function pinSnapshot(project: ReturnType<typeof openProject>, artifactId: string
     project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: artifactId, version, ...type,
     producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
     content: { kind: "inline", payload: snapshot(text) } }).artifact;
-  return { artifact_id: artifact.artifact_id, version: artifact.version };
+  return { version_uuid: artifact.version_uuid };
 }
 
 async function readDiff(project: ReturnType<typeof openProject>) {
@@ -97,16 +97,16 @@ async function readDiff(project: ReturnType<typeof openProject>) {
 
 function bind(project: ReturnType<typeof openProject>, pluginId: string, port: string, reference: ArtifactReference) {
   project.platform.wiring.bindArtifact({ target_plugin_id: pluginId, target_port: port, actor_id: ACTOR,
-    artifact_id: reference.artifact_id, version: reference.version });
+    version_uuid: reference.version_uuid });
 }
 
 function assertRead(clients: Map<string, PluginInputsClient>, reference: ArtifactReference, text: string) {
   for (const pluginId of [PROBE, DIFF_PLUGIN_ID]) {
     const inputs = clients.get(pluginId)!;
     assert.deepEqual(inputs.status(), { status: "ready", ports: ["before", "after"] });
-    assert.deepEqual(inputs.reference("after"), { artifact_id: reference.artifact_id, version: reference.version });
+    assert.deepEqual(inputs.reference("after"), { version_uuid: reference.version_uuid });
     const record = inputs.read("after");
-    assert.equal(record?.artifact_id, reference.artifact_id); assert.equal(record?.version, reference.version);
+    assert.equal(record?.version_uuid, reference.version_uuid);
     assert.deepEqual(record?.payload, snapshot(text));
   }
 }
@@ -179,7 +179,7 @@ test("W2-18-FIXED-INPUT-01, W2-18-FIXED-INPUT-02: real library bindings reach SD
     assertRead(started.clients, first, "fixed\n"); assertRows(await readDiff(project), "fixed");
     // BL-411: the closed project's clients are refused and, outside every call, throw nothing: no reference, not even null.
     for (const inputs of oldClients.values()) assert.equal(inputs.reference("after"), undefined);
-    assert.equal(project.platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "after")!.artifact?.version, 1);
+    assert.equal(project.platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "after")!.artifact?.version_uuid, first.version_uuid);
     project.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: ACTOR, ...first, reason: "fixture content lost" });
     const diff = started.clients.get(DIFF_PLUGIN_ID)!;
     assert.equal(diff.status().status, "missing"); assert.equal(diff.reference("after"), null); assert.equal(diff.read("after"), null);
@@ -206,11 +206,11 @@ for (const selected of [
     const project = openProject(databasePath);
     try {
       const { clients } = await startPlugins(project);
-      const reference = { artifact_id: "saved-change", version: 1 };
-      project.artifacts.commands.registerVersion({ ...pinnedArtifact("Saved change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-        ...reference, artifact_type_id: selected.artifactType, schema_version: 1,
+      const { artifact } = project.artifacts.commands.registerVersion({ ...pinnedArtifact("Saved change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
+        artifact_id: "saved-change", version: 1, artifact_type_id: selected.artifactType, schema_version: 1,
         producer: { plugin_id: "62058baf-5b47-4503-b447-b6c20ce9cb6a", binding_signature: "saved-change-binding" },
         content: { kind: "inline", payload: selected.payload } });
+      const reference = { version_uuid: artifact.version_uuid };
       project.platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, selected.group);
       bind(project, DIFF_PLUGIN_ID, selected.port, reference);
       const inputs = clients.get(DIFF_PLUGIN_ID)!;

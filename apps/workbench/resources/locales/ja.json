@@ -546,7 +546,7 @@
     "workbench.acceptance.edit-requirement": "この要件を編集",
     "workbench.acceptance.check-line": "{reporter} · {kind}：{method}",
     "workbench.acceptance.engineering": "エンジニアリング検査",
-    "workbench.acceptance.evidence-artifact": "成果物 · 第{version}版",
+    "workbench.acceptance.evidence-artifact": "成果物 · 固定版",
     "workbench.acceptance.evidence-command": "コマンド実行記録",
     "workbench.acceptance.gap-check_failed": "検査に失敗",
     "workbench.acceptance.gap-check_failed-why": "参照コマンドが正常終了せず不合格となりました。そのまま承認するか、差し戻してやり直せます",

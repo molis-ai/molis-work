@@ -217,8 +217,8 @@ export default {
       },
       'standing.artifact.save': (_caller, input) => context.services.artifacts.publish({ artifact_id: 'standing-card-' + input.word, version: 1,
         artifact_type_id: 'fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0', schema_version: 1, title: 'Notebook record', media_type: 'application/json',
-        content: { kind: 'inline', payload: { special_topic: input.word } }, origin: { kind: 'pinned', subject: { kind: 'sandbox_card', id: 'card-1' }, revision: '1' } }).artifact.artifact_id,
-      'standing.artifact.preview': (_caller, input) => ({ subject: { kind: 'artifact', id: input.artifact.artifact_id }, revision: String(input.artifact.version),
+        content: { kind: 'inline', payload: { special_topic: input.word } }, origin: { kind: 'pinned', subject: { kind: 'sandbox_card', id: 'card-1' }, revision: '1' } }).artifact.version_uuid,
+      'standing.artifact.preview': (_caller, input) => ({ subject: { kind: 'artifact', id: input.artifact.version_uuid }, revision: String(input.artifact.version),
         title: input.artifact.title, media_type: 'text/plain', encoding: 'utf8', data: input.artifact.payload.special_topic, truncated: false }),
       'standing.settings.read': () => settingValues(readState()),
       'standing.settings.write': (_caller, input) => {
@@ -517,13 +517,25 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   assert.deepEqual((judged as { suggested_behavior_ids: string[] }).suggested_behavior_ids, ["revise"]);
 
   const findRecord = () => projectClient.invoke(person, searchActions.query, { query: "mineralogyonereview" }) as Promise<SearchQueryResponse>;
-  assert.ok(!JSON.stringify(await findRecord()).includes("standing-card-mineralogyonereview"));
+  const record = () => home.host.withProject(project.reference, runtime =>
+    runtime.artifacts.query.listArtifactVersions(project.project_id, "standing-card-mineralogyonereview"));
+  assert.deepEqual(await record(), []);
+  const before = await findRecord();
   const writer = byId("artifact.save");
   const chrome = locateTestChrome(); assert.ok(chrome, "dedicated test browser");
   const browser = await ChromeHarness.start(home.home, { executable: chrome }); assert.ok(browser);
   try {
     await exerciseReview(t, home, project.reference, writer, { word: "mineralogyonereview" }, browser);
-    assert.ok(JSON.stringify(await findRecord()).includes("standing-card-mineralogyonereview"), "PSD-03 M12: system search found the immutable output by the producer's payload field");
+    const saved = await record();
+    assert.equal(saved.length, 1);
+    const version = saved[0]!;
+    assert.deepEqual(version.payload, { special_topic: "mineralogyonereview" });
+    const match = (result: SearchQueryResponse) => result.hits.find(hit => hit.subject.kind === "artifact" && hit.subject.id === version.version_uuid);
+    assert.equal(match(before), undefined);
+    const found = match(await findRecord());
+    assert.ok(found, "PSD-03 M12: system search found the immutable output by the producer's payload field");
+    assert.equal(found.locator.field, "summary");
+    assert.equal(found.open?.id, `/artifacts/versions/${version.version_uuid}`);
     const receive = "/projects/" + project.project_id + "/api/mainline/receive";
     const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(receive + "/targets", {});
     const station = targets.targets.find(target => target.title === "Card collection");

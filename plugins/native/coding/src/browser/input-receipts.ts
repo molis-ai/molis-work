@@ -98,7 +98,7 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
   let item: Sent | null = null;
   let initial: { signature: string; id: string } | undefined;
   const start = async <Result>(id: string, command: Record<string, unknown>): Promise<Result> => {
-    const direct = typeof command.task === "string" && command.task.trim() && ["continued_from", "reask", "plan_revision", "continue_plan_of", "origin_task", "wait_for"].every(key => command[key] === undefined);
+    const direct = typeof command.task === "string" && command.task.trim() && ["continued_from", "reask", "plan_revision", "plan_version_uuid", "continue_plan_of", "origin_task", "wait_for"].every(key => command[key] === undefined);
     const signature = JSON.stringify([id, command]);
     if (direct && initial?.signature !== signature) initial = { signature, id: crypto.randomUUID() };
     const original = direct ? initial : undefined;

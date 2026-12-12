@@ -94,6 +94,7 @@ CREATE TABLE acceptance_subjects (
   );
 CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));
 CREATE TABLE artifact_versions (
+    version_uuid TEXT NOT NULL,
     artifact_id TEXT NOT NULL,
     visibility TEXT NOT NULL CHECK (visibility IN ('library', 'internal')),
     version INTEGER NOT NULL CHECK (version > 0),
@@ -140,6 +141,8 @@ CREATE TABLE artifacts (
     producer_plugin_id TEXT NOT NULL,
     producer_binding_signature TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    -- 1 for a line that only indexes versions its owner keeps (batch 111): rebuilt from the owner on each device, never replicated.
+    kept_by_owner INTEGER NOT NULL DEFAULT 0 CHECK (kept_by_owner IN (0, 1)),
     PRIMARY KEY (artifact_id, visibility),
     UNIQUE (artifact_id, visibility, project_id)
   );
@@ -773,8 +776,7 @@ CREATE TABLE plugin_port_artifact_bindings (
       project_id TEXT NOT NULL,
       target_plugin_id TEXT NOT NULL,
       target_port TEXT NOT NULL,
-      artifact_id TEXT NOT NULL,
-      version INTEGER NOT NULL,
+      version_uuid TEXT NOT NULL,
       actor_id TEXT NOT NULL,
       created_at TEXT NOT NULL,
       PRIMARY KEY (project_id, target_plugin_id, target_port)
@@ -794,8 +796,7 @@ CREATE TABLE plugin_port_outputs (
       project_id TEXT NOT NULL,
       plugin_id TEXT NOT NULL,
       port TEXT NOT NULL,
-      artifact_id TEXT,
-      version INTEGER,
+      version_uuid TEXT,
       invalidated_reason TEXT,
       scope_key TEXT,
       updated_at TEXT NOT NULL,
@@ -1031,6 +1032,7 @@ CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_resolutions (id INTEGER P
 CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX artifact_versions_type_idx
     ON artifact_versions(visibility, artifact_type_id, schema_version, scope, lifecycle_state);
+CREATE UNIQUE INDEX artifact_versions_uuid_idx ON artifact_versions(version_uuid);
 CREATE INDEX artifacts_project_idx
     ON artifacts(project_id, visibility, created_at DESC, artifact_id);
 CREATE INDEX acceptance_checks_by_subject ON acceptance_checks (subject_no, requirement_id, clock);
@@ -1151,18 +1153,18 @@ CREATE TRIGGER acceptance_requirements_no_delete BEFORE DELETE ON acceptance_req
   WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
 CREATE TRIGGER acceptance_requirements_no_update BEFORE UPDATE ON acceptance_requirements
   WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
-CREATE TRIGGER artifacts_sync_identity_delete AFTER DELETE ON artifacts WHEN OLD.visibility='library' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(OLD.project_id,'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_identity_insert AFTER INSERT ON artifacts WHEN NEW.visibility='library' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW.visibility='library' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_version_delete AFTER DELETE ON artifact_versions WHEN OLD.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library') IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library'),'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_version_insert AFTER INSERT ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_version_update AFTER UPDATE ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_identity_delete AFTER DELETE ON artifacts WHEN OLD.visibility='internal' BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(OLD.project_id,'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_identity_insert AFTER INSERT ON artifacts WHEN NEW.visibility='internal' BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW.visibility='internal' BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_version_delete AFTER DELETE ON artifact_versions WHEN OLD.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='internal') IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='internal'),'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_version_insert AFTER INSERT ON artifact_versions WHEN NEW.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal') IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal'),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_version_update AFTER UPDATE ON artifact_versions WHEN NEW.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal') IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal'),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_identity_delete AFTER DELETE ON artifacts WHEN OLD.visibility='library' AND OLD.kept_by_owner=0 BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(OLD.project_id,'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_identity_insert AFTER INSERT ON artifacts WHEN NEW.visibility='library' AND NEW.kept_by_owner=0 BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW.visibility='library' AND NEW.kept_by_owner=0 BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_version_delete AFTER DELETE ON artifact_versions WHEN OLD.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library' AND kept_by_owner=1) BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library'),'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_version_insert AFTER INSERT ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library' AND kept_by_owner=1) BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_version_update AFTER UPDATE ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library' AND kept_by_owner=1) BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_identity_delete AFTER DELETE ON artifacts WHEN OLD.visibility='internal' AND OLD.kept_by_owner=0 BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(OLD.project_id,'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_identity_insert AFTER INSERT ON artifacts WHEN NEW.visibility='internal' AND NEW.kept_by_owner=0 BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW.visibility='internal' AND NEW.kept_by_owner=0 BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_version_delete AFTER DELETE ON artifact_versions WHEN OLD.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='internal') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='internal' AND kept_by_owner=1) BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='internal'),'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_version_insert AFTER INSERT ON artifact_versions WHEN NEW.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal' AND kept_by_owner=1) BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal'),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_version_update AFTER UPDATE ON artifact_versions WHEN NEW.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal' AND kept_by_owner=1) BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal'),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_delete AFTER DELETE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(OLD.project_id,'project_attention',OLD.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_insert AFTER INSERT ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_update AFTER UPDATE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;

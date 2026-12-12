@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/commands 发布和读取；身份与版本分开记录，引用使用 artifact_id + version。内容服务保存规范化的 opaque JSON 或经存储端口验证的外部内容引用。
+ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/commands 发布和读取；每一版有自己的 `version_uuid`，成果库以外一律用它引用；`artifact_id`（成果线）和 `version`（第几版）只用于显示和分组。插件自己存的版本在这里只有索引行，从主人重建。内容服务保存规范化的 opaque JSON 或经存储端口验证的外部内容引用。
 
 ## 从哪里读代码
 
@@ -63,7 +63,7 @@ node scripts/run-tests.mjs tests/artifacts-module.test.ts
 - 不变量：
   - Repository 只由包内装配；成果与过程项的 Module、service/query/commands 不提供 `repository` 成员，调用方通过业务服务发布和读取固定版本。
   - 错误由本包声明并抛出共同 `ActionError`，Host 不注入错误工厂；现行码、消息、详情与响应分类随 owner 保持。
-  - 同一 `artifact_id + version` 的相同重放幂等，不同内容不能覆盖；不维护 canonical head。
+  - 同一成果线、同一版号的相同重放幂等，不同内容不能覆盖；不维护 canonical head。
   - 没有兼容消费者时仍能保存、同步和重放。
   - 版本的生产者（`actor_id`，记为 `created_by`）与归属（`owner_actor_id`，缺省为生产者）分开。装配时给了 `homeOwner` 的 Home 里，个人成果一律归这个人：已存的、归在某个行为者名下的身份读作这个人的，不迁移；给个人成果写别的 owner 报 `artifacts.artifact.owner_invalid`。`team_project` 与过程项不适用。
   - 只有用户在插件里明确共享，或 Team 插件已获授权，才能注册 `team_project` 版本。

@@ -33,11 +33,14 @@ const DATABASE: PluginDatabaseDeclaration = { version: 1, read_permission: READ,
 const TARGETS = ["database", "storage", "publish", "record", "event", "select", "invalidate", "retain"] as const;
 type Target = typeof TARGETS[number];
 const preview = artifactPreview(ID);
+const preparedVersions = new Map<string, string>();
 
 /** What a write needs to exist first, made by the test outside every action: `select` picks a 成果 the probe published. */
 function prepare(services: PluginHostServices, target: Target, name: string): void {
-  if (target === "select") services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1,
+  if (target !== "select" && target !== "retain") return;
+  const { artifact } = services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1,
     content: { kind: "inline", payload: { name } }, ...pinnedArtifact(name) });
+  preparedVersions.set(name, artifact.version_uuid);
 }
 
 /** One write through each service. `wait` is the plugin's own, never the caller's `beforeEffect`. */
@@ -50,9 +53,9 @@ async function write(services: PluginHostServices, target: Target, name: string,
   else if (target === "publish") services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1, content, ...pinnedArtifact(name) });
   else if (target === "record") services.processItems!.record({ artifact_id: name, version: 1, artifact_type_id: ITEM, schema_version: 1, content });
   else if (target === "event") services.events!.publish({ event_type_id: WRITTEN, type_version: 1, payload: { name } });
-  else if (target === "select") services.outputs!.select({ port: "fixed", reference: { artifact_id: name, version: 1 }, expected_reference: expected });
+  else if (target === "select") services.outputs!.select({ port: "fixed", reference: { version_uuid: preparedVersions.get(name)! }, expected_reference: expected });
   else if (target === "invalidate") services.outputs!.invalidate("item", name);
-  else services.outputs!.retain({ artifact_id: name, version: 1 });
+  else services.outputs!.retain({ version_uuid: preparedVersions.get(name)! });
 }
 
 /** A plugin that exists only for the test: `write` waits for the test inside the wait it hands the service; `leave` writes after it returns. */
@@ -180,10 +183,10 @@ async function platform(t: TestContext) {
     if (target === "storage") return services.storage!.get(name) !== null;
     if (target === "event") return store.db.prepare("SELECT 1 FROM plugin_events WHERE source_plugin_id = ? AND event_type_id = ? AND json_extract(payload_json, '$.name') = ?")
       .get(ID, WRITTEN, name) !== undefined;
-    if (target === "select") return running.wiring.outputReference(ID, "fixed")?.artifact_id === name;
+    if (target === "select") return preparedVersions.has(name) && running.wiring.outputReference(ID, "fixed")?.version_uuid === preparedVersions.get(name);
     if (target === "invalidate") return (store.db.prepare("SELECT invalidated_reason FROM plugin_port_outputs WHERE project_id = ? AND plugin_id = ? AND port = 'item'")
       .get(DEMO_PROJECT_ID, ID) as { invalidated_reason: string | null } | undefined)?.invalidated_reason === name;
-    if (target === "retain") return running.wiring.retained(ID).some(reference => reference.artifact_id === name);
+    if (target === "retain") return running.wiring.retained(ID).some(reference => reference.version_uuid === preparedVersions.get(name));
     return !!(target === "publish" ? artifacts : processItems).query.latestArtifactVersion(DEMO_PROJECT_ID, name);
   };
   return { client: actions.client, plugin, subscriber, written, events: running.events, wiring: running.wiring, home,

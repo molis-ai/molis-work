@@ -1,4 +1,4 @@
-import type { ArtifactReference } from "../modules/artifacts.js";
+import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "../modules/artifact-reference.js";
 import type { DirectoryAccess } from "../modules/projects.js";
 import type { ActionDefinition, ActionSchema } from "./actions.js";
 import { defineFileContentAction, defineFileEntriesAction } from "./file-sources.js";
@@ -54,7 +54,7 @@ export const MATERIAL_ORIGIN_NOTES = {
 const text = { type: "string", minLength: 1 };
 const positive = { type: "integer", minimum: 1 };
 const closed = (properties: Record<string, unknown>, required = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required });
-const version = closed({ artifact_id: text, version: positive });
+const version = ARTIFACT_REFERENCE_SCHEMA;
 const accesses = ["read", "read_write"] satisfies DirectoryAccess[];
 
 /** The JSON shape only. A workspace file id's path also has to stay inside its folder, and its `read_revision` has to be the sha256 of its bytes or `size:<bytes>`, so an owner runs `assertMaterialRef` on what it accepts. */
@@ -168,7 +168,7 @@ export interface MaterialsReadResult {
 }
 
 /**
- * What a fixed version of the materials service stands for, restored from the version alone (a Goal keeps only its id and version):
+ * What a fixed version of the materials service stands for, restored from the version alone (a Goal keeps only its UUID):
  * the full reference, its title and digest, or nulls when the caller cannot read it, with no path.
  */
 export interface MaterialsPinnedInput { versions: readonly ArtifactReference[] }

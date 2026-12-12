@@ -9,16 +9,19 @@ import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import { readArtifactBrowser } from "@molis-ai/molis-work-module-artifacts";
 import { pinnedArtifact, titleOf } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
-import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ArtifactJsonValue, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MolisWorkLocalHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
@@ -27,8 +30,7 @@ import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-applicati
 import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 const artifactId = "report/季度 & <draft>";
-const encodedId = encodeURIComponent(artifactId);
-const exactPath = (version: number) => `/artifacts/${encodedId}/versions/${version}`;
+const exactPath = (uuid: string) => `/artifacts/versions/${uuid}`;
 
 function registration(overrides: Partial<RegisterArtifactVersionInput> = {}): RegisterArtifactVersionInput {
   const input = {
@@ -49,6 +51,7 @@ async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample",
   const directory = await mkdtemp(join(tmpdir(), "molis-work-artifact-browser-"));
   await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   const databasePath = await catalogFixtureBoard(directory, seed === "board" ? path => seedDemoBoard(path) : seedDemoGoals);
+  let otherUuid: string | undefined;
   if (elsewhere) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
     let other: Awaited<ReturnType<typeof catalog.createProject>>;
@@ -56,7 +59,7 @@ async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample",
     const otherStore = openFixtureBoard(directory, other.database_path);
     try {
       installProducers(otherStore.db, { plugin_id: elsewhere.producer.plugin_id, artifact_types: [elsewhere.artifact_type_id] });
-      openProjectVersionStores(otherStore).artifacts.commands.registerVersion({ ...elsewhere, project_id: other.project_id });
+      otherUuid = openProjectVersionStores(otherStore).artifacts.commands.registerVersion({ ...elsewhere, project_id: other.project_id }).artifact.version_uuid;
     }
     finally { otherStore.close(); }
   }
@@ -82,18 +85,18 @@ async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample",
   const direct = (path: string) => fetch(origin + path, { redirect: "manual" });
   // Allow the normal host's first-request initialization before taking the read-only baseline.
   await (await get("/health")).text();
-  return { store, coordinator, library, get, surface, direct, origin };
+  return { store, coordinator, library, get, surface, direct, origin, otherUuid };
 }
 
 test("the 成果库 shows each version's recorded title and media type, never one guessed from the payload", async (t) => {
   // specs/artifact-positioning A1: a 成果 records its title and media type; the payload stays the producer's own shape.
   const { library, surface } = await fixture(t);
-  library.artifacts.commands.registerVersion(registration({ artifact_id: "recorded-title",
+  const { artifact } = library.artifacts.commands.registerVersion(registration({ artifact_id: "recorded-title",
     content: { kind: "inline", payload: { title: "Payload title", name: "Ignored name" } }, title: "Recorded title", media_type: "text/markdown" }));
   const list = await (await surface("/artifacts")).text();
   assert.match(list, /Recorded title/);
   assert.doesNotMatch(list, /Payload title|Ignored name/);
-  const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "recorded-title", version: 1 })!;
+  const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: artifact.version_uuid })!;
   assert.equal(record.title, "Recorded title");
   assert.equal(record.media_type, "text/markdown");
   assert.deepEqual(record.origin, { kind: "pinned", subject: { kind: "item", id: "Payload title" }, revision: "1" });
@@ -112,12 +115,12 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   const directIndex = await direct("/artifacts");
   assert.equal(directIndex.status, 302);
   assert.equal(directIndex.headers.get("location"), "/?openPlugin=artifacts");
-  const directDetail = await direct(exactPath(1));
+  const directDetail = await direct(exactPath(first.version_uuid));
   assert.equal(directDetail.status, 302);
   const opened = new URL(directDetail.headers.get("location")!, origin);
   assert.equal(opened.pathname, "/");
   assert.equal(opened.searchParams.get("openPlugin"), "artifacts");
-  assert.equal(opened.searchParams.get("openItem"), exactPath(1), "the workbench opens that exact version");
+  assert.equal(opened.searchParams.get("openItem"), exactPath(first.version_uuid), "the workbench opens that exact version");
   const workbench = await get(opened.pathname + opened.search);
   assert.equal(workbench.status, 200);
   assert.match(workbench.headers.get("content-security-policy")!, /default-src 'self'/);
@@ -125,8 +128,8 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   const index = await surface("/artifacts");
   assert.equal(index.status, 200);
   const directory = await index.text();
-  assert.ok(directory.includes(`href="${exactPath(1)}"`));
-  assert.ok(directory.includes(`href="${exactPath(2)}"`));
+  assert.ok(directory.includes(`href="${exactPath(first.version_uuid)}"`));
+  assert.ok(directory.includes(`href="${exactPath(second.version_uuid)}"`));
   assert.match(directory, /data-artifact-type-fold="io.example.report"/);
   assert.match(directory, /<strong>report<\/strong>/);
   assert.match(directory, /mw-stage-entry directory-list-row/);
@@ -134,7 +137,7 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   assert.match(directory, /mw-collection-mark is-ready/);
   assert.match(directory, /<strong>Original report<\/strong>/);
   assert.match(directory, /<strong>Later report<\/strong>/);
-  const detail = await surface(exactPath(1));
+  const detail = await surface(exactPath(first.version_uuid));
   assert.equal(detail.status, 200);
   const html = await detail.text();
   assert.match(html, /没有兼容插件/);
@@ -142,14 +145,14 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   assert.match(html, /<strong>Later report<\/strong>/);
   assert.doesNotMatch(html, /<h1 translate="no">Later report<\/h1>|<script>attack\(\)<\/script>/);
   assert.match(html, /&lt;\/pre&gt;&lt;script&gt;attack/);
-  assert.ok(html.includes(`href="/api${exactPath(1)}/export"`));
+  assert.ok(html.includes(`href="/api${exactPath(first.version_uuid)}/export"`));
   for (const record of [first, second]) {
-    const exported = await get(`/api${exactPath(record.version)}/export`);
+    const exported = await get(`/api${exactPath(record.version_uuid)}/export`);
     assert.equal(exported.status, 200);
     assert.equal(exported.headers.get("content-disposition"), `attachment; filename="artifact-v${record.version}.json"`);
     assert.deepEqual(await exported.json(), record);
   }
-  const fragment = await fetch(origin + exactPath(1), { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  const fragment = await fetch(origin + exactPath(first.version_uuid), { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   const fragmentHtml = await fragment.text();
   assert.equal(fragment.status, 200);
   assert.match(fragmentHtml, /data-artifact-directory/);
@@ -157,7 +160,7 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   assert.match(fragmentHtml, /<h1 translate="no">Original report<\/h1>/);
   assert.match(fragmentHtml, /<strong>Later report<\/strong>/);
   assert.doesNotMatch(fragmentHtml, /<h1 translate="no">Later report<\/h1>|<!doctype|<script>attack/);
-  const english = await (await surface(exactPath(1), "en")).text();
+  const english = await (await surface(exactPath(first.version_uuid), "en")).text();
   assert.match(await (await get(opened.pathname + opened.search, "en")).text(), /lang="en"/);
   assert.match(english, /No compatible plugin/);
   assert.match(english, /Export this version/);
@@ -168,10 +171,13 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
 
 test("Artifact HTTP keeps unknown and cross-project versions missing and rejects malformed exact references", async (t) => {
   // A version of another project of the Home, in that project's own library: a library holds one project's root (PG-021).
-  const { library, get, surface, direct } = await fixture(t, "sample", registration({ artifact_id: "other-only" }));
+  const { library, get, surface, direct, otherUuid } = await fixture(t, "sample", registration({ artifact_id: "other-only" }));
   const sampled = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;
-  library.artifacts.commands.registerVersion(registration());
-  for (const path of [exactPath(2), "/artifacts/missing/versions/1", "/artifacts/other-only/versions/1"]) {
+  const line = crypto.randomUUID();
+  library.artifacts.commands.registerVersion(registration({ artifact_id: line }));
+  assert.ok(otherUuid);
+  // A line that looks like a version UUID must not select its latest version.
+  for (const path of [exactPath(line), exactPath(crypto.randomUUID()), exactPath(otherUuid)]) {
     // Opened directly, the workbench opens on that version and says it is missing there.
     const opened = await direct(path);
     assert.equal(opened.status, 302);
@@ -185,8 +191,8 @@ test("Artifact HTTP keeps unknown and cross-project versions missing and rejects
     assert.equal(exported.status, 404);
     await exported.text();
   }
-  for (const path of ["/artifacts/a/versions/0", "/artifacts/a/versions/-1", "/artifacts/a/versions/1.5",
-    "/artifacts/a/versions/9007199254740992", "/artifacts/%ZZ/versions/1"]) {
+  for (const invalid of ["1", "not-a-uuid", "00000000-0000-0000-0000-000000000000", "4F3DDDCB-0235-4BE8-A513-6D2933506C16", "%ZZ"]) {
+    const path = exactPath(invalid);
     for (const page of [await direct(path), await surface(path)]) {
       assert.equal(page.status, 400, path);
       await page.text();
@@ -199,21 +205,28 @@ test("Artifact empty, unavailable, archived and embedded views reflect Module st
   const { library, surface } = await fixture(t, "board");
   assert.match(await (await surface("/artifacts")).text(), /还没有成果/);
   assert.doesNotMatch(await (await surface("/artifacts")).text(), /插件明确发布的结果会出现在这里|查看插件发布的结果、来源和原始内容/);
-  library.artifacts.commands.registerVersion(registration());
+  const { artifact } = library.artifacts.commands.registerVersion(registration());
   const query = library.artifacts.query;
-  const reference = { artifact_id: artifactId, version: 1 };
+  const reference = { version_uuid: artifact.version_uuid };
   const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const view = readArtifactBrowser(query, DEMO_PROJECT_ID, reference);
-  const embed = artifactWorkbench.embed({ view, routePrefix: "/projects/current", primitives: { escape, text: escape, formatDate: (value) => value } });
-  assert.ok(embed.includes(`href="/projects/current${exactPath(1)}"`));
+  const primitives = { escape, text: escape, formatDate: (value: string) => value };
+  const embed = artifactWorkbench.embed({ view, routePrefix: "/projects/current", primitives });
+  assert.ok(embed.includes(`href="/projects/current${exactPath(artifact.version_uuid)}"`));
   assert.match(embed, /data-artifact-version="1"/);
   assert.match(embed, /没有兼容插件/);
-  assert.match(embed, /<h3 translate="no"><a href="\/projects\/current\/artifacts\/[^"]+\/versions\/1">Original report<\/a><\/h3>/);
+  assert.ok(embed.includes(`<h3 translate="no"><a href="/projects/current${exactPath(artifact.version_uuid)}">Original report</a></h3>`));
   assert.doesNotMatch(embed, /attack\(\)|\/export/);
+  const referenceDetail = (content_ref: string) => {
+    const selected = { ...artifact, content_kind: "reference" as const, content_ref, payload: null };
+    return artifactWorkbench.fragments({ view: { ...view, selected, versions: [selected] }, routePrefix: "/projects/current", primitives });
+  };
+  assert.doesNotMatch(referenceDetail(artifact.version_uuid), /artifact-content-reference|data-artifact-file-path|data-artifact-file-handlers/);
+  assert.match(referenceDetail("project://result.txt"), /data-artifact-file-path="project:\/\/result\.txt"/);
   assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 1 }]).compatibility?.consumable, true);
   assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 2 }]).compatibility?.consumable, false);
   library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, ...reference, actor_id: "report-owner", reason: "Source disconnected" });
-  const unavailable = await (await surface(exactPath(1))).text();
+  const unavailable = await (await surface(exactPath(artifact.version_uuid))).text();
   assert.match(unavailable, /这个版本的内容不可用|Source disconnected/);
   assert.match(unavailable, /<h1 translate="no">Original report<\/h1>/);
   assert.doesNotMatch(unavailable, /&lt;\/pre&gt;&lt;script&gt;attack|<script>attack\(\)<\/script>/);
@@ -246,32 +259,51 @@ test("Artifact navigation and export retain the selected catalog Project", async
   const origin = `http://127.0.0.1:${address.port}`;
   const prefix = `/projects/${alpha.project_id}`;
   // Opened directly, a version opens in this project's workbench; the surface's own links keep the project.
-  const direct = await fetch(origin + prefix + exactPath(1), { redirect: "manual" });
+  const direct = await fetch(origin + prefix + exactPath(original.version_uuid), { redirect: "manual" });
   assert.equal(direct.status, 302);
   const opened = new URL(direct.headers.get("location")!, origin);
   assert.equal(opened.pathname, `${prefix}/`);
-  assert.equal(opened.searchParams.get("openItem"), prefix + exactPath(1));
+  assert.equal(opened.searchParams.get("openItem"), prefix + exactPath(original.version_uuid));
   assert.match(await (await fetch(origin + opened.pathname + opened.search)).text(), /Alpha results/);
-  const page = await (await fetch(origin + prefix + exactPath(1), { headers: { "x-molis-work-fragment": "artifact-workbench" } })).text();
-  assert.ok(page.includes(`href="${prefix}${exactPath(1)}"`), "a version in the list stays in this project");
-  assert.ok(page.includes(`href="${prefix}/api${exactPath(1)}/export"`));
+  const page = await (await fetch(origin + prefix + exactPath(original.version_uuid), { headers: { "x-molis-work-fragment": "artifact-workbench" } })).text();
+  assert.ok(page.includes(`href="${prefix}${exactPath(original.version_uuid)}"`), "a version in the list stays in this project");
+  assert.ok(page.includes(`href="${prefix}/api${exactPath(original.version_uuid)}/export"`));
   const root = await (await fetch(origin + prefix + "/")).text();
   assert.ok(root.includes(`data-route-prefix="${prefix}"`));
   assert.match(root, /data-plugin-id="artifacts"/);
-  const exported = await fetch(origin + prefix + `/api${exactPath(1)}/export`);
+  const exported = await fetch(origin + prefix + `/api${exactPath(original.version_uuid)}/export`);
   assert.deepEqual(await exported.json(), original);
+  // A plugin page can read this exact frame block while granted, but cannot export it or read it in a different project.
+  const pages = pluginPagesFor(directory);
+  const manifest = parsePluginManifest(declarationManifest({ permissions: [{ permission: "artifacts:read", reason: "Read embedded results" }] }));
+  const checked: string[] = [];
+  const disconnect = pages.connect({ manifest, install_id: "reader", project_id: alpha.project_id, actor_id: "web-user",
+    assertCurrent(permission) { if (permission) checked.push(permission); } });
+  t.after(disconnect);
+  const { page_id } = pages.open(manifest.plugin_uuid, alpha.project_id, "web-user");
+  const frame = (path: string) => fetch(origin + path, { headers: { "sec-fetch-dest": "empty", "x-molis-plugin-page": page_id, "x-molis-work-fragment": "frame-block" } });
+  const block = await frame(prefix + exactPath(original.version_uuid));
+  const blockHtml = await block.text();
+  assert.equal(block.status, 200);
+  assert.match(blockHtml, /data-frame-reading="artifact"/);
+  assert.ok(checked.includes("artifacts:read"));
+  for (const path of [prefix + "/api" + exactPath(original.version_uuid) + "/export", `/projects/${beta.project_id}` + exactPath(original.version_uuid)]) {
+    const refusal = await frame(path);
+    assert.equal(refusal.status, 403);
+    assert.equal((await refusal.json()).code, "actions.forbidden");
+  }
   const betaPrefix = `/projects/${beta.project_id}`;
-  const other = await fetch(origin + betaPrefix + exactPath(1), { redirect: "manual" });
+  const other = await fetch(origin + betaPrefix + exactPath(original.version_uuid), { redirect: "manual" });
   assert.equal(other.status, 302, "the platform reader opens this project's workbench without requiring the 成果 shell");
   const otherOpened = new URL(other.headers.get("location")!, origin);
   assert.equal(otherOpened.pathname, `${betaPrefix}/`);
-  assert.equal(otherOpened.searchParams.get("openItem"), betaPrefix + exactPath(1));
-  const otherVersion = await fetch(origin + betaPrefix + exactPath(1), { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  assert.equal(otherOpened.searchParams.get("openItem"), betaPrefix + exactPath(original.version_uuid));
+  const otherVersion = await fetch(origin + betaPrefix + exactPath(original.version_uuid), { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   assert.equal(otherVersion.status, 404, "the exact Alpha version is still absent from Beta");
   const otherHtml = await otherVersion.text();
   assert.match(otherHtml, /系统不会自动替换为最新版/);
   assert.doesNotMatch(otherHtml, /Original report|Alpha results/);
-  const otherExport = await fetch(origin + betaPrefix + `/api${exactPath(1)}/export`);
+  const otherExport = await fetch(origin + betaPrefix + `/api${exactPath(original.version_uuid)}/export`);
   assert.equal(otherExport.status, 404);
   await otherExport.text();
 });
@@ -282,22 +314,23 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   const empty = pluginDocument(await (await get(documentPath)).text(), "goals");
   assert.doesNotMatch(empty, /artifact-embed|data-placement-input-fixed|<h3>交付物<\/h3>/);
   const first = library.artifacts.commands.registerVersion(registration()).artifact;
-  library.artifacts.commands.registerVersion(registration({ version: 2,
-    content: { kind: "inline", payload: { title: "Later report" } } }));
+  const second = library.artifacts.commands.registerVersion(registration({ version: 2,
+    content: { kind: "inline", payload: { title: "Later report" } } })).artifact;
   const ledger = createContextLedger(store.db, { authorize: () => true });
   const scope = { kind: "personal" as const, id: DEMO_PROJECT_ID };
   const access = { actor_id: "fixture-goal-owner", scope };
-  for (const [key, type, version] of [["input", "goal.input", 1], ["output", "goal.output", 2], ["missing", "goal.output", 99]] as const) {
+  const missing = crypto.randomUUID(), unrelated = crypto.randomUUID();
+  for (const [key, type, id] of [["input", "goal.input", first.version_uuid], ["output", "goal.output", second.version_uuid], ["missing", "goal.output", missing]] as const) {
     ledger.commands.put(access, { key, type, cause: "Explicit fixture association",
       source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
-      target: { module: "artifacts", id: artifactId, version, scope } });
+      target: { module: "artifacts", id, version: null, scope } });
   }
   ledger.commands.put(access, { key: "unrelated", type: "goal.output", cause: "Another Goal's result",
     source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "PLATFORM", version: null, scope },
-    target: { module: "artifacts", id: "not-for-V1", version: 1, scope } });
+    target: { module: "artifacts", id: unrelated, version: null, scope } });
   ledger.commands.put(access, { key: "foreign", type: "goal.input", cause: "Explicit foreign namespace",
     source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
-    target: { module: "artifacts", id: artifactId, version: 1, scope, project_id: "foreign-project" } });
+    target: { module: "artifacts", id: first.version_uuid, version: null, scope, project_id: "foreign-project" } });
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   const beforeEdges = ledger.query.list(access);
   const beforeArtifacts = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID);
@@ -306,28 +339,29 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   assert.match(page, /<h3>交付物<\/h3>/);
   assert.match(page, /v2 · 交付物</);
   assert.doesNotMatch(page, /v1 · 输入</);
-  assert.ok(page.includes(`data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(1)}"`), "the fixed input opens its version");
+  assert.ok(page.includes(`data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(first.version_uuid)}"`), "the fixed input opens its version");
   assert.match(page, /<strong>Original report<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 1 版<\/span>/);
-  assert.ok(page.includes(`href="${exactPath(2)}"`));
-  assert.match(page, /v99/);
+  assert.ok(page.includes(`href="${exactPath(second.version_uuid)}"`));
+  assert.ok(page.includes(`<a href="${exactPath(missing)}">找不到这个成果版本</a>`));
+  assert.equal(page.includes(unrelated), false);
   assert.match(page, /关联的版本不可用或不存在/);
   assert.match(page, /Original report/);
   assert.match(page, /Later report/);
-  assert.doesNotMatch(page, /not-for-V1|<script>attack\(\)<\/script>|foreign-project/);
+  assert.doesNotMatch(page, /<script>attack\(\)<\/script>|foreign-project/);
   const english = pluginDocument(await (await get(documentPath, "en")).text(), "goals");
   assert.match(english, /<h3>Deliverable<\/h3>/);
   assert.match(english, /Fixed version 1/);
-  const opened = await surface(exactPath(1));
+  const opened = await surface(exactPath(first.version_uuid));
   assert.match(await opened.text(), /Original report/);
-  assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: artifactId, version: 1 }), first);
+  assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: first.version_uuid }), first);
   assert.deepEqual(library.artifacts.query.listArtifacts(DEMO_PROJECT_ID), beforeArtifacts);
   assert.deepEqual(ledger.query.list(access), beforeEdges);
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   assert.deepEqual(after.goals, before.goals);
 
-  library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, artifact_id: artifactId, version: 1,
+  library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, version_uuid: first.version_uuid,
     actor_id: "report-owner", reason: "Source disconnected" });
-  library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, artifact_id: artifactId, version: 2, actor_id: "report-owner" });
+  library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: second.version_uuid, actor_id: "report-owner" });
   const changed = pluginDocument(await (await get(documentPath)).text(), "goals");
   assert.match(changed, /固定的第 1 版<\/span><small>这一版现在不可用 · Source disconnected<\/small>/);
   assert.match(changed, /这个版本已归档/);
@@ -348,7 +382,7 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
     artifact_id: "goal-delivery",
     artifact_type_id: "io.molis.work.goal.delivery",
   }));
-  library.artifacts.commands.registerVersion(registration({
+  const { artifact: capture } = library.artifacts.commands.registerVersion(registration({
     artifact_id: "feed-capture",
     version: 1,
     artifact_type_id: "io.molis.work.feed.capture",
@@ -364,10 +398,10 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
     artifact_id: "same-plugin-different-binding", artifact_type_id: "io.molis.work.feed.capture",
     producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", binding_signature: "different-publisher" },
   })).artifact;
-  const other = await (await surface(`/artifacts/${forged.artifact_id}/versions/1`)).text();
+  const other = await (await surface(exactPath(forged.version_uuid))).text();
   assert.doesNotMatch(other, /捕获的消息/u, "a same-named producer from another binding cannot lend its type label");
   assert.match(other, /<dd>capture · io\.molis\.work\.feed\.capture · Schema 1<\/dd>/u);
-  const original = await (await surface("/artifacts/feed-capture/versions/1")).text();
+  const original = await (await surface(exactPath(capture.version_uuid))).text();
   assert.match(original, /<dd>捕获的消息 · io\.molis\.work\.feed\.capture · Schema 1<\/dd>/u);
 });
 
@@ -401,8 +435,9 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
     return async () => {
       const response = await home.request(prefix + "/api/artifacts/versions", { headers: { "accept-language": "en" } });
       assert.equal(response.status, 200);
-      const { versions } = await response.json() as { versions: Array<{ title: string; type_title: string; reference: { version: number } }> };
-      return versions.map(item => [item.title, item.type_title, item.reference.version]).sort();
+      const { versions } = await response.json() as { versions: Array<{ title: string; type_title: string; reference: { version_uuid: string }; version: number }> };
+      for (const item of versions) assert.ok(isUuid(item.reference.version_uuid));
+      return versions.map(item => [item.title, item.type_title, item.version]).sort();
     };
   };
   const first = await start("First raw label", 1, "First display label", id);
@@ -422,7 +457,7 @@ test("Artifact browser distinguishes no results, unselected versions and missing
   library.artifacts.commands.registerVersion(registration());
   const unselected=await (await surface("/artifacts")).text();
   assert.match(unselected,/<h1>选择一个结果版本<\/h1>/);
-  const missing=await (await surface(exactPath(99))).text();
+  const missing=await (await surface(exactPath(crypto.randomUUID()))).text();
   assert.match(missing,/找不到这个成果版本/);
   assert.match(missing,/系统不会自动替换为最新版/);
 });
@@ -438,7 +473,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     content: { kind: "inline", payload: { title: "已保存的原报告", run_id: "run-original", source: { session_id: "session-fixed" },
       body_markdown: "## 原任务结果\n固定正文，不能使用后来的会话。\n\n<script>attack()</script>\n\n[危险](javascript:attack())" } } });
   const original = library.artifacts.commands.registerVersion(input).artifact;
-  const path = `/artifacts/${encodeURIComponent(fixedId)}/versions/1`;
+  const path = `/artifacts/versions/${original.version_uuid}`;
   const opened = await direct(path);
   assert.equal(opened.status, 302);
   assert.equal(new URL(opened.headers.get("location")!, "http://x").searchParams.get("openItem"), path);
@@ -452,15 +487,15 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     assert.ok(html.includes("openPlugin=coding") && html.includes("openItem=session-fixed"));
     assert.doesNotMatch(html, /<script>attack\(\)<\/script>|href="javascript:/);
   }
-  assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, {artifact_id:fixedId,version:1}), original);
-  library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original"});
-  const forged = await (await surface(`/artifacts/${encodeURIComponent("coding-report:session-forged:run-original")}/versions/1`)).text();
+  assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, {version_uuid:original.version_uuid}), original);
+  const wrongSource = library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original"}).artifact;
+  const forged = await (await surface(`/artifacts/versions/${wrongSource.version_uuid}`)).text();
   assert.doesNotMatch(forged, /data-artifact-business-preview|在 Coding 打开原对象/);
-  library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,artifact_id:fixedId,version:1,actor_id:"report-owner"});
+  library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner"});
   const archived = await (await surface(path)).text();
   assert.match(archived, /这个版本已归档/);
   assert.match(archived, /data-artifact-business-preview/, "archiving preserves historical reading");
-  library.artifacts.commands.markUnavailable({project_id:DEMO_PROJECT_ID,artifact_id:fixedId,version:1,actor_id:"report-owner",reason:"正文来源失效"});
+  library.artifacts.commands.markUnavailable({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner",reason:"正文来源失效"});
   const unavailable = await (await surface(path)).text();
   assert.doesNotMatch(unavailable, /data-artifact-business-preview|在 Coding 打开原对象/);
 });
@@ -478,11 +513,11 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
     producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload }, metadata: { title: "购物车的固定变更" } });
   const recorded = library.processItems.commands.registerVersion(input).artifact;
-  assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: fixedId, version: 1 }), null);
-  assert.deepEqual(library.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: fixedId, version: 1 }), recorded);
+  assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: recorded.version_uuid }), null);
+  assert.deepEqual(library.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: recorded.version_uuid }), recorded);
   const list = await (await surface("/artifacts")).text();
   assert.doesNotMatch(list, /购物车的固定变更|coding-changeset/);
-  const path = `/artifacts/${encodeURIComponent(fixedId)}/versions/1`;
+  const path = `/artifacts/versions/${recorded.version_uuid}`;
   const response = await surface(path);
   assert.equal(response.status, 404);
   const html = await response.text();
@@ -491,9 +526,9 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
   // Coding cannot write it straight into the 成果库: its Manifest declares change sets as process items (A7).
   assert.throws(() => library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library" }), { code: "artifacts.artifact.type_undeclared" });
   // Another producer writing the same type into the 成果库 still gets no change set preview of its own.
-  library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library",
-    producer: { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", binding_signature: "installed-binding" } });
-  const direct = await (await surface(`/artifacts/${encodeURIComponent("coding-changeset:session-fixed:in-library")}/versions/1`)).text();
+  const other = library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library",
+    producer: { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", binding_signature: "installed-binding" } }).artifact;
+  const direct = await (await surface(`/artifacts/versions/${other.version_uuid}`)).text();
   assert.doesNotMatch(direct, /data-artifact-business-preview|在 Coding 查看固定变更并返回原任务/);
 });
 
@@ -501,44 +536,39 @@ test("each visible type is previewed by its owner: Pages renders its own version
   // specs/artifact-positioning A4: the type's owner declares its display name and preview; the 成果库 renders what it returns.
   // Batch 107: Pages is a project plugin; its preview answers in a catalog project that added it (a project with no catalog record
   // reaches only personal plugins).
-  const directory = await mkdtemp(join(tmpdir(), "molis-work-artifact-pages-preview-"));
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
-  const project = await catalog.createProject({ display_name: "Pages results", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
-  catalog.close();
-  const store = new LocalProjectDatabase(project.database_path);
-  const library = openProjectVersionStores(store);
-  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.molis.work.pages.document"] });
-  const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "artifact-pages-preview-control-token-0123456789" });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(async () => {
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    store.close();
-    await rm(directory, { recursive: true, force: true });
-  });
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const prefix = `http://127.0.0.1:${address.port}/projects/${project.project_id}`;
-  const surface = (path: string) => fetch(prefix + path, { headers: { "accept-language": "zh", "x-molis-work-fragment": "artifact-workbench" } });
-  const inProject = (overrides: Partial<RegisterArtifactVersionInput>) => registration({ project_id: project.project_id, ...overrides });
-  const body = { type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "季度目标" }] },
-    { type: "paragraph", content: [{ type: "text", text: "保持每周发布。<script>attack()</script>" }] }] };
-  library.artifacts.commands.registerVersion(inProject({ artifact_id: "pages-page-q3", artifact_type_id: "io.molis.work.pages.document",
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
-    content: { kind: "inline", payload: { title: "季度计划", page_id: "page-q3", goal_id: "", body } as unknown as Record<string, never> },
-    origin: { kind: "pinned", subject: { kind: "pages_document", id: "page-q3" }, revision: "4" }, title: "季度计划", media_type: "application/json" }));
+  const home = await serveHomeRuntime(t);
+  const project = await home.project("Pages results", [builtinPluginUuid("pages")]);
+  const caller = await home.host.localPersonContext(project.reference);
+  const actions = bindActionClient(home.host.actionClient(project.reference), () => caller);
+  const surface = (path: string) => home.request(`/projects/${project.project_id}${path}`, { headers: { "accept-language": "zh", "x-molis-work-fragment": "artifact-workbench" } });
+  const body: { type: "doc"; content: ArtifactJsonValue[] } = { type: "doc", content: [
+    { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "季度目标" }] },
+    { type: "paragraph", content: [{ type: "text", text: "保持每周发布。<script>attack()</script>" }] },
+  ] };
+  const { document } = await actions.invoke(pagesActions.create, { title: "季度计划", body });
+  const { artifact } = await actions.invoke(pagesActions.promote, { id: document.id });
+  await actions.invoke(pagesActions.delete, { id: document.id });
   const list = await (await surface("/artifacts")).text();
   assert.match(list, /<strong>文档<\/strong>/, "the group is named as Pages declares the type");
-  const html = await (await surface("/artifacts/pages-page-q3/versions/1")).text();
+  const html = await (await surface(exactPath(artifact.version_uuid))).text();
   assert.match(html, /data-artifact-business-preview/);
   assert.match(html, /<h2>季度目标<\/h2>/);
   assert.match(html, /保持每周发布/);
   assert.doesNotMatch(html, /<script>attack\(\)<\/script>/);
-  // There is no document page-q3 in Pages: the version stays readable, says the original is gone, and offers no way back (A4b).
+  assert.doesNotMatch(html, /artifact-content-reference|data-artifact-file-path/, "the owner’s UUID is not a file path");
+  // The document has been deleted from Pages: the version stays readable, says the original is gone, and offers no way back (A4b).
   assert.match(html, /原对象已经删除，这里仍保留第 1 版/);
-  assert.doesNotMatch(html, /在 Pages 打开原对象|openItem=page-q3/);
+  assert.doesNotMatch(html, /在 Pages 打开原对象/);
+  assert.equal(html.includes(`openItem=${document.id}`), false);
   // A version of the type that Pages did not produce gets no Pages preview.
-  library.artifacts.commands.registerVersion(inProject({ artifact_id: "pages-forged", artifact_type_id: "io.molis.work.pages.document",
-    content: { kind: "inline", payload: { title: "伪造", body } as unknown as Record<string, never> } }));
-  assert.doesNotMatch(await (await surface("/artifacts/pages-forged/versions/1")).text(), /data-artifact-business-preview/);
+  const forged = await home.host.withProject(project.reference, ({ artifacts, store }) => {
+    const release = installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.molis.work.pages.document"] });
+    try {
+      return artifacts.commands.registerVersion(registration({ project_id: project.project_id, artifact_id: "pages-forged", artifact_type_id: "io.molis.work.pages.document",
+        content: { kind: "inline", payload: { title: "伪造", body } } })).artifact;
+    } finally { release(); }
+  });
+  const other = await surface(exactPath(forged.version_uuid));
+  assert.equal(other.status, 200);
+  assert.doesNotMatch(await other.text(), /data-artifact-business-preview/);
 });

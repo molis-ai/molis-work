@@ -60,8 +60,8 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
     const delivered: WorkEvent[] = codingOutputs(context, [CODING_REPORT_TYPE]).flatMap(({ record, reference }) => {
       const report = codingReportPreview(record);
       if (!report || report.archived || !withinWorkEventWindow(report.saved_at, input)) return [];
-      return [{ event_id: `report:${reference.artifact_id}@${reference.version}`, event_kind: "artifact-delivered",
-        subject: { kind: "artifact", id: reference.artifact_id }, title: report.title,
+      return [{ event_id: `report:${reference.version_uuid}`, event_kind: "artifact-delivered",
+        subject: { kind: "artifact", id: reference.version_uuid }, title: report.title,
         summary: uiText.text("coding.work-events.artifact-delivered"), content: "", facts: [], category: "personal", placement: "occurred",
         occurred_at: report.saved_at, needs_attention: false,
         open: { kind: "item", surface: "coding", id: report.session_id, title: report.title, label: uiText.text("coding.home-background.open-session") } }];

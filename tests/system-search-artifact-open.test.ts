@@ -63,7 +63,7 @@ test("search.open on an Artifact version kept only as a file reference is unavai
   assert.equal(later.hits.length, 2, "an unreadable version is not evicted from the shared index");
   assert.equal(later.status, "complete");
   // Withdrawn by its owner, the same version leaves the listing, and opening it then says so.
-  f.artifacts.commands.archiveVersion({ project_id: projectId, artifact_id: file.artifact_id, version: file.version, actor_id: person.actor_id });
+  f.artifacts.commands.archiveVersion({ project_id: projectId, version_uuid: file.version_uuid, actor_id: person.actor_id });
   assert.equal((await f.search.open(caller, { hit_id: hit.hit_id })).state, "missing");
   assert.deepEqual((await f.search.query(caller, { query: "季度预算" })).hits.map(candidate => candidate.title), ["季度预算 正文"]);
 });

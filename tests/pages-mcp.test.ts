@@ -94,13 +94,14 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     try {
       const sentinel = (await call(restarted, "pages.create", { title: "Published constraint fixture" })).document;
       await call(restarted, "pages.promote", { id: sentinel.id });
-      db.exec("CREATE UNIQUE INDEX fail_mcp_publication ON pages ((1)) WHERE artifact_version > 0");
+      db.exec("CREATE UNIQUE INDEX fail_mcp_publication ON molis_fixed_versions ((1))");
       const before = (await call(reader, "pages.get", { id: document.id })).document;
       const failed = await restarted.callTool({ name: tool("pages.promote"), arguments: { id: document.id } });
       assert.equal(failed.isError, true);
       assert.match(JSON.stringify(failed.content), /UNIQUE constraint failed/);
       const unchanged = (await call(reader, "pages.get", { id: document.id })).document;
       assert.deepEqual(unchanged, before);
+      assert.deepEqual(db.prepare("SELECT version_uuid FROM molis_fixed_versions WHERE object_id = ?").all(document.id), []);
       await call(restarted, "pages.update", { id: document.id, title: "Edited during recovery", read_version: unchanged.version });
       db.exec("DROP INDEX fail_mcp_publication");
       await call(restarted, "pages.delete", { id: sentinel.id });
@@ -110,10 +111,15 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     // Reconnecting the client leaves the one resident and its Pages instance running.
     await call(recovering, "pages.list", {});
     const recovered = await call(recovering, "pages.promote", { id: document.id });
-    assert.equal(recovered.recovered, false); assert.equal(recovered.artifact.version, 1);
-    assert.equal(recovered.document.title, "Edited during recovery"); assert.equal(recovered.document.publication_pending, undefined);
+    assert.equal(recovered.recovered, false); assert.equal(recovered.ordinal, 1);
+    assert.equal(recovered.document.title, "Edited during recovery"); assert.equal("publication_pending" in recovered.document, false);
     const saved = openPagesStore(home, projects.a.project_id);
-    try { assert.deepEqual(recovered.document, saved.get(document.id)); } finally { saved.close(); }
+    const library = openPartitionLibraryDatabase(home, projects.a.project_id, PAGES_PLUGIN_ID);
+    try {
+      const fixed = library.prepare("SELECT version_uuid, ordinal FROM molis_fixed_versions WHERE object_id = ?").all(document.id) as { version_uuid: string; ordinal: number }[];
+      assert.deepEqual(fixed.map(row => [row.version_uuid, row.ordinal]), [[recovered.artifact.version_uuid, 1]]);
+      assert.deepEqual(recovered.document, { ...saved.get(document.id), fixed_ordinal: 1 });
+    } finally { saved.close(); library.close(); }
     await call(recovering, "pages.delete", { id: document.id });
     assert.equal((await call(reader, "pages.list", {})).items.length, 3);
   } finally { await Promise.all(clients.map(client => client.close())); }

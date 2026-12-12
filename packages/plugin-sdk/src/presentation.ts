@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -30,12 +31,12 @@ function text(value: unknown, part: string): asserts value is string {
 function positive(value: unknown, part: string): void {
   if (!Number.isSafeInteger(value) || (value as number) < 1) throw refused(part);
 }
-function version(value: unknown): void {
-  const reference = closed(value, "pin.version", ["artifact_id", "version"]);
-  text(reference.artifact_id, "pin.version.artifact_id");
-  positive(reference.version, "pin.version.version");
+function version(value: unknown): string {
+  const reference = closed(value, "pin.version", ["version_uuid"]);
+  if (!isUuid(reference.version_uuid)) throw refused("pin.version.version_uuid");
+  return reference.version_uuid;
 }
-function subject(value: unknown): string {
+function subject(value: unknown): MaterialRef["subject"] {
   const named = closed(value, "subject", ["kind", "id"]);
   text(named.kind, "subject.kind");
   text(named.id, "subject.id");
@@ -44,20 +45,23 @@ function subject(value: unknown): string {
     // The folder id is what `projects.directories.map_source@1` names (at most 200, no control characters): a longer one could never be mapped back.
     if (!file || file.workspace_id.length > WORKSPACE_FOLDER_ID_MAX || hasControlCharacter(file.workspace_id)) throw refused("subject.id");
   }
-  return named.kind;
+  return { kind: named.kind, id: named.id };
 }
 const WORKSPACE_FOLDER_ID_MAX = 200;
 const hasControlCharacter = (value: string) => [...value].some(character => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f);
 /** A local file's revision: 64 hex digits are the sha256 of its bytes, the same as `knowledge.read`'s `revision`; `size:<bytes>` is its size alone, when its content cannot be read. */
 const WORKSPACE_FILE_REVISION = /^(?:[0-9a-f]{64}|size:\d+)$/u;
-function pin(value: unknown, kind: string): void {
+function pin(value: unknown, named: MaterialRef["subject"]): void {
   const mode = closed(value, "pin", ["mode", "read_revision", "version"]).mode;
   if (mode === "current") {
     const revision = closed(value, "pin", ["mode", "read_revision"]).read_revision;
     text(revision, "pin.read_revision");
-    if (kind === WORKSPACE_FILE_SUBJECT_KIND && !WORKSPACE_FILE_REVISION.test(revision)) throw refused("pin.read_revision");
-  } else if (mode === "fixed" || mode === "snapshot") version(closed(value, "pin", ["mode", "version"]).version);
-  else throw refused("pin.mode");
+    if (named.kind === WORKSPACE_FILE_SUBJECT_KIND && !WORKSPACE_FILE_REVISION.test(revision)) throw refused("pin.read_revision");
+  } else if (mode === "fixed" || mode === "snapshot") {
+    const uuid = version(closed(value, "pin", ["mode", "version"]).version);
+    // Knowledge reads by subject. A fixed artifact must not claim a different version as the source of those bytes.
+    if (mode === "fixed" && named.kind === "artifact" && named.id !== uuid) throw refused("subject.id");
+  } else throw refused("pin.mode");
 }
 function range(value: unknown): void {
   const selected = closed(value, "range", ["anchor", "line", "length", "page"]);

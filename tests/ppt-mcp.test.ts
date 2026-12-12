@@ -66,8 +66,9 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     const recovered=await call(restarted,'promote',{id});
     assert.equal(recovered.recovered,false);assert.equal(recovered.artifact.version,1);assert.equal(recovered.presentation.title,'Later edit');
     const project=new LocalProjectDatabase(projects.a.database_path);
-    try{const library=openProjectVersionStores(project);assert.equal((library.artifacts.query.getArtifactVersion(projects.a.project_id,recovered.artifact)!.payload as any).title,'Later edit');
-      assert.equal(library.artifacts.query.getArtifactVersion(projects.a.project_id,{...recovered.artifact,version:2}),null);
+    try{const library=openProjectVersionStores(project);const artifact = library.artifacts.query.getArtifactVersion(projects.a.project_id, { version_uuid: recovered.artifact.version_uuid })!;
+      assert.equal((artifact.payload as { title: string }).title, 'Later edit');
+      assert.deepEqual(library.artifacts.query.listArtifactVersions(projects.a.project_id, artifact.artifact_id), [artifact]);
     }finally{project.close();}
     const store=openPptStore(home, projects.a.project_id);try{assert.deepEqual(store.get(id),recovered.presentation);}finally{store.close();}
     const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),{...recovered.presentation,slides:recovered.presentation.slides.map(slideContent)});

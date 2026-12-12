@@ -38,7 +38,7 @@ function evidencePorts(caller: ActionExecutionContext, client: ActionClient): Ac
   const assertCurrent = checkAuthority(caller);
   return {
     artifactReadable: async reference => (await client.invoke(caller, READ_ARTIFACT, {
-      reference: { artifact_id: reference.artifact_id, version: reference.version },
+      reference: { version_uuid: reference.version_uuid },
     }) as { selected: unknown }).selected != null,
     checkRun: async (run_id, command_call_ids) => {
       try { return await client.invoke(caller, CHECK_EVIDENCE, { run_id, command_call_ids }) as Awaited<ReturnType<AcceptanceEvidencePorts["checkRun"]>>; } catch (error) {

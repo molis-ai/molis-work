@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { nullableSchema as nullable, arraySchema as array, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalAgreementMissingParts, goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes,
@@ -28,7 +29,7 @@ export const binding = object({ type_id: text, requirement_id: text });
 const configFields = { types: array(eventType), requirement_bindings: array(binding) };
 export const goalConfigSchema = object({ project_id: text, goal_id: text, version: count, ...configFields, updated_at: maybeText, updated_by: maybeText });
 export const scope = object({ requirement_ids: strings, event_ids: strings, concern_ids: strings, action: maybeText });
-export const artifactSource = object({ artifact_id: text, version: count, title: text, origin: object({ plugin_id: text, item_id: text }) });
+export const artifactSource = object({ ...ARTIFACT_REFERENCE_SCHEMA.properties, title: text, origin: object({ plugin_id: text, item_id: text }) });
 const progressFields = { summary: text, based_on_cursor: count, next_step: maybeText, next_actor: maybeText };
 export const progress = object({ ...progressFields, summary_id: text, event_id: text, recorded_at: text, actor_id: text, stale: boolean, stale_because_cursor: maybeCount,
   source: artifactSource }, [...Object.keys(progressFields), "summary_id", "event_id", "recorded_at", "actor_id", "stale", "stale_because_cursor"]);

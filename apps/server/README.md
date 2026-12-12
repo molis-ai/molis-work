@@ -9,7 +9,7 @@ Migration: `goal-reorg-f2`
 
 `@molis-ai/molis-work-app-desktop` 依赖仅用于现有 `withMolisWorkProjectCatalog` adapter：它打开唯一 Catalog，调用不启动桌面窗口或原生桥；退役面板表不再创建。恢复不复制 Catalog、不另建成果存储，不初始化完整 Action provider。core 不依赖本包或 desktop，因此现有 local-host → core 的嵌入关系不会成环。
 
-本地显式恢复生成独立的目标项目标识，`continuity/<source-project-id>.json` 保存来源映射与目标摘要。原成果 ID/version/content digest/producer 由原 Artifacts owner 校验，缺插件或来源凭据保留提示。目标历史与完成验收不被伪造为已迁移。
+本地显式恢复生成独立的目标项目标识，`continuity/<source-project-id>.json` 保存来源映射与目标摘要。配置中的每份成果用 `version_uuid` 选定。资产包同时保留成果线、线上序号、内容摘要和生产者，缺插件或来源凭据保留提示。目标历史与完成验收不被伪造为已迁移。
 
 命令结果、公开入口和配对/授权指引经本地统一输出函数写 stdout，JSON 保留两格缩进。默认启动第一行是 `Molis Work Server: <origin>/continuity`，使用 `--origin` 指定的公开地址；未指定时使用服务计算的地址。实际绑定地址另属生命周期诊断：设置 `MOLIS_WORK_DEBUG=server` 后，现有 Host 日志在 stderr 写一条 `server / listening`，只含实际绑定地址、端口和 TLS 状态；配对码和文件路径不写日志。管道读端提前关闭产生的 EPIPE 被忽略，命令仍正常结束、serve 继续服务；其他输出错误仍抛出。
 
@@ -25,7 +25,7 @@ Migration: `goal-reorg-f2`
   - 恢复不复制 Catalog、不另建成果存储，也不初始化完整的动作提供方。
   - 本包不依赖 Host 或 desktop；本机授权、网关证明和成果恢复适配留在 Host，由产品 CLI 注入。
   - `server` 核心不依赖本包或 desktop，保持 local-host → core 的嵌入不成环。
-  - 成果的 ID、版本、内容摘要与生产者由 Artifacts owner 校验，缺插件或来源凭据时保留提示。
+  - 按版本 UUID 选择成果，导出时保留版本 UUID、内容摘要与生产者，缺插件或来源凭据时保留提示。
   - 资产包不提供执行身份或团队共享授权：恢复使用宿主固定 actor，原 owner 仅记来源 metadata；team_project 在目标创建前拒绝，不默改为个人范围（D0002）。
 - 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-launcher.test.ts tests/server-cli.test.ts`
 - 相关手册：[docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

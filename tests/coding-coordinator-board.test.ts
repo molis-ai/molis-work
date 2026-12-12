@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -5,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentExecutionPlan, AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -30,8 +31,8 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
-const planOf = (file: string) => ({ source: { artifact_id: `plan-${file}`, version: 1 }, title: `改 ${file}`, steps: [{ id: "step-1", title: `改 ${file}`, acceptance: `${file} 的测试通过` }] });
-const materialOf = (one: ReturnType<typeof planOf>) => ({ material_id: "plan", source_artifact_id: one.source.artifact_id, source_version: 1, title: one.title, text: JSON.stringify(one) });
+const planOf = (file: string) => ({ source: { version_uuid: randomUUID() }, title: `改 ${file}`, steps: [{ id: "step-1", title: `改 ${file}`, acceptance: `${file} 的测试通过` }] });
+const materialOf = (one: AgentExecutionPlan) => ({ material_id: "plan", source_version_uuid: one.source.version_uuid, title: one.title, text: JSON.stringify(one) });
 
 // 统筹 10-17 定 A (specs/prologue-adoption §6.0i), under the per-conversation board (PR-2): Coding's coordinator holds
 // board-read, board-open and board-report. It takes up a cell on its own conversation board, and a child it dispatches
@@ -111,12 +112,14 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
   const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   try {
     const out = await adapter.createSession({ ...owner, project_id: "other", directory, title: "隔壁" });
+    const outsidePlan = planOf("c.ts");
     const outRound = await host.start("prologue", { ...owner, project_id: "other", session: out, directory, role_id: "builder", task: "OTHER_TASK 改 c.ts",
-      execution_plan: planOf("c.ts"), text_materials: [materialOf(planOf("c.ts"))] } as never, authority);
+      execution_plan: outsidePlan, text_materials: [materialOf(outsidePlan)] } as never, authority);
     assert.equal((await ended(outRound.ref)).phase, "completed");
+    const neighbourPlan = planOf("d.ts");
     const neighbour = await adapter.createSession({ ...owner, directory, title: "同项目" });
     const peerRound = await host.start("prologue", { ...owner, session: neighbour, directory, role_id: "builder", task: "PEER_TASK 改 d.ts",
-      execution_plan: planOf("d.ts"), text_materials: [materialOf(planOf("d.ts"))] } as never, authority);
+      execution_plan: neighbourPlan, text_materials: [materialOf(neighbourPlan)] } as never, authority);
     const peerBefore = (await ended(peerRound.ref)).step_board;
     const session = await adapter.createSession({ ...owner, directory, title: "协作" });
     const first = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "COORD_TASK 派一个子任务读 README，等它读完。" } as never, authority);
@@ -147,7 +150,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
 // plan: its session holds the plan's steps and reports each as it goes.
 test("PA-09: 协作 started with a confirmed plan is not refused; its session holds the plan's steps and reports them in order", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-coordinator-plan-"));
-  const plan = { source: { artifact_id: "plan-two", version: 1 }, title: "两步", steps: [
+  const plan = { source: { version_uuid: "f61318bc-c23b-5a4c-af52-edce563b59c9" }, title: "两步", steps: [
     { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" }, { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过" }] };
   let place = { board: "", prefix: "" }, turn = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {

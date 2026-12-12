@@ -77,9 +77,10 @@ export function openHomeSqliteDatabase(
  * - Otherwise the connection can write, and a missing file is created as an empty library (SQLite's default). A caller that must not
  *   create one checks first: the sandbox statement engine (PG-017 BL-490) opens its read-only connection before the writer, so a missing
  *   file fails there; a `file:` URL with `mode=rw` also refuses to create.
+ * - `waitForLock`: waits as long as any other Home connection does when another connection is writing, instead of failing at once.
  */
-export function openHomeSqliteFile(path: string, options: { readOnly?: boolean } = {}): DatabaseSync {
-  return new DatabaseSync(path, { readOnly: options.readOnly === true });
+export function openHomeSqliteFile(path: string, options: { readOnly?: boolean; waitForLock?: boolean } = {}): DatabaseSync {
+  return new DatabaseSync(path, { readOnly: options.readOnly === true, ...(options.waitForLock ? { timeout: SQLITE_BUSY_TIMEOUT_MS } : {}) });
 }
 
 /** A second connection for query services. SQLite itself rejects writes and does not create missing files. */

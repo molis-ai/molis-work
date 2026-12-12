@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { driverConnector } from "./fixtures/connector-control.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -680,7 +681,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
     lifecycle: supervisor,
     repository: new MemoryPluginWiringRepository(),
     artifacts: {
-      read: (reference: ArtifactReference) => artifacts.get(`${reference.artifact_id}@${reference.version}`) ?? null,
+      read: (reference: ArtifactReference) => artifacts.get(reference.version_uuid) ?? null,
     },
   });
   const bus = new PluginEventBus({
@@ -699,9 +700,9 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
     actor_id: "actor",
   });
   const publishArtifact = (version: number) => {
-    const reference = { artifact_id: "artifact-project", version };
-    artifacts.set(`${reference.artifact_id}@${reference.version}`, {
-      ...reference,
+    const reference = { version_uuid: randomUUID() };
+    artifacts.set(reference.version_uuid, {
+      ...reference, artifact_id: "artifact-project", version,
       project_id: projectId,
       artifact_type_id: "audit.project",
       schema_version: 1,

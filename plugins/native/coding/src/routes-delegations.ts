@@ -1,4 +1,3 @@
-import { codingArtifacts } from "./artifacts.js";
 import { readCodingChangeSet } from "./changeset.js";
 import { DELEGATION_ENDED, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 import { dispatchCodingDelegation } from "./delegation-dispatch.js";
@@ -77,19 +76,20 @@ const ROUTES: RouteMaker[] = [
       const outgoing = letters.filter(letter => isDelegation(letter) && letter.from_session === mine).reverse().map(letter => delegationView(a, execution, letter, letters));
       const received = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1);
       const incoming = received ? delegationView(a, execution, received, letters) : null;
-      const referenced = [...new Set(savedMaterials(context, record.session_id).map(materialArtifact).flatMap(ref => ref && /^coding-(report|changeset|plan):/.test(ref.artifact_id) ? [decodeURIComponent(ref.artifact_id.split(":")[1]!)] : []))]
-        .filter(id => id !== record.session_id);
+      const materialIds = new Set(savedMaterials(context, record.session_id).flatMap(material => {
+        const ref = materialArtifact(material);
+        return ref ? [ref.version_uuid] : [];
+      }));
+      const outputs = outgoing.length || incoming || materialIds.size ? sessionOutputs(context) : [];
+      const referenced = outputs.filter(output => materialIds.has(output.reference.version_uuid) && output.session_id !== record.session_id).map(output => output.session_id);
       const relatedIds = [...new Set([...outgoing.map(item => item.to_session), incoming?.from_session, ...referenced].filter((id): id is string => Boolean(id)))];
-      // The page refreshes this while a session is open: the project's outputs are listed only when there is a related session to show them under.
-      const outputsBySession = new Map<string, Array<{ reference: { artifact_id: string; version: number }; kind: string }>>();
-      for (const output of relatedIds.length ? sessionOutputs(context) : []) (outputsBySession.get(output.session_id) ?? outputsBySession.set(output.session_id, []).get(output.session_id)!).push({ reference: output.reference, kind: output.reference.artifact_id.split(":")[0]!.replace("coding-", "") });
       const say = codingText;
       const related = relatedIds.map(id => {
         let session: { title: string; state: string; updated_at: string } | null = null;
         try { session = execution.sessions.get(projectId, id); } catch { session = null; }
         const relation = [outgoing.some(item => item.to_session === id) ? say("coding.server.relation-delegated-to") : "", incoming?.from_session === id ? say("coding.server.relation-delegated-from") : "",
           referenced.includes(id) ? say("coding.server.relation-referenced") : ""].filter(Boolean);
-        return { session_id: id, title: session?.title ?? null, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: (outputsBySession.get(id) ?? []).slice(-3).reverse() };
+        return { session_id: id, title: session?.title ?? null, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: outputs.filter(output => output.session_id === id).slice(-3).reverse().map(({ reference, kind }) => ({ reference, kind })) };
       });
       return { outgoing, incoming, related };
     });
@@ -165,7 +165,7 @@ const ROUTES: RouteMaker[] = [
       if (view.deliveries.some(delivery => delivery.state === "sent")) throw codingFailure("coding.server.delivery-pending");
       let artifact, title;
       if (kind === "report") { const saved = await roundReport(a, record, runId, true, beforeWrite); if (!saved.reference) throw codingFailure("coding.server.report-not-fixed"); artifact = saved.reference; title = saved.report.title; }
-      else { const saved = readCodingChangeSet(codingArtifacts(context), record.session_id, runId); if (!saved) throw codingFailure("coding.server.fix-change-first"); artifact = saved.reference; title = "固定变更"; }
+      else { const saved = readCodingChangeSet(context, record.session_id, runId); if (!saved) throw codingFailure("coding.server.fix-change-first"); artifact = saved.reference; title = "固定变更"; }
       const reply = await actions.invoke(agent.sendPeopleMessage, [record.runtime_id, { from_session: mine, to_session: letter.from_session, kind: "reply", in_reply_to: letter.message_id,
         body: JSON.stringify({ kind, run_id: runId, title, note }), attachments: [asAttachment(artifact)], ttl_ms: DELEGATION_TTL_MS }]);
       await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, reply.message_id, "deliver", {}]);

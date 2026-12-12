@@ -85,10 +85,12 @@ export function projectVersionStores(options: ArtifactsModuleOptions): ProjectVe
     appendEvent: event => ports.appendEvent(event),
     eventCursor: projectId => ports.eventCursor(projectId),
     declared: (producer, type, kind) => ports.declared?.(producer, type, kind) ?? null,
+    versionMissed: (projectId, miss) => ports.versionMissed?.(projectId, miss) ?? false,
   };
   const stores = {
     artifacts: new ArtifactsModule({ db: options.db, ...(options.homeOwner === undefined ? {} : { homeOwner: options.homeOwner }), ...late }),
-    processItems: new ProcessItemsModule({ db: options.db, ...late }),
+    // A process item is never kept by its owner, so one that is missing is simply missing.
+    processItems: new ProcessItemsModule({ db: options.db, ...late, versionMissed: () => false }),
   };
   openStores.set(options.db, { stores, ports });
   return stores;
@@ -104,6 +106,7 @@ export function restoreVersionStores(options: ArtifactsModuleOptions): ProjectVe
 }
 
 export { createPluginArtifactClient } from "./plugin-client.js";
+export { assertOwnerVersionListable, isOwnerKeptVersion, ownerLineId, ownerVersionRegistration, type OwnerVersionIndexInput } from "./owner-versions.js";
 export { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "./plugin-operations.js";
 export { pluginArtifactErrors } from "./plugin-errors.js";
 

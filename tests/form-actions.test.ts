@@ -7,6 +7,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+import { deferred } from "./fixtures/home-runtime.js";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -77,7 +79,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal((await invoke("generate", { id, prompt: "本地追加" })).form.questions.at(-1).title, "本地追加");
   const promoted = await invoke("promote", { id });
   await f.host.withProject(f.ref, runtime => {
-    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!;
+    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: promoted.artifact.version_uuid })!;
     // A pinned form belongs to the Home's person; the actor who pinned it is its producer.
     assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner"); assert.equal((artifact.payload as any).questions.length, 2);
     assert.equal((artifact.payload as any).answers, undefined);
@@ -112,7 +114,7 @@ test("a question list saved with the version it read keeps what another writer a
   assert.deepEqual((await invoke("update", { id, questions: [{ id: "a", title: "只留这一题" }] })).form.questions.map((q: { title: string }) => q.title), ["只留这一题"]);
   // A pinned version holds the questions without the store's stamps, and compares the same as the form it came from.
   const pinned = await invoke("promote", { id });
-  const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
+  const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: pinned.artifact.version_uuid })!);
   assert.deepEqual(Object.keys((artifact.payload as { questions: object[] }).questions[0]!).sort(), ["id", "order", "required", "title", "type"]);
   assert.equal((await invoke("artifactCompare", { artifact })).state, "same");
 });
@@ -156,13 +158,13 @@ test("BSH-03 Form refuses the joined row write and the next pin uses the edited 
   assert.equal(pinned.artifact.version, 1);
   assert.equal(pinned.form.title, "Later edit");
   assert.equal(pinned.form.publication_pending, undefined);
-  const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
+  const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, { version_uuid: pinned.artifact.version_uuid }));
   assert.equal(first?.title, "Later edit");
   assert.equal((await bound.invoke(actions.promote, { id })).artifact.version, 2);
 });
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Form explicit AI ${mode} preserves data and checks grants`, async t => {
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let calls = 0;
+  const entered = deferred(), release = deferred(); let calls = 0;
   const f = await fixture(t, mode === "missing" ? null : async prompt => {
     calls++; assert.match(prompt, /最常用的工具/);
     if (mode === "failure") throw new Error("Fixture model failure");
@@ -373,9 +375,9 @@ test("a cancelled Form handoff lets a live waiter retry and save the original wi
   const home = await mkdtemp(join(tmpdir(), "form-handoff-retry-"));
   const store = openFormStore(home, "p");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
-  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const started = deferred(), release = deferred();
   const first = new AbortController(), waiter = new AbortController(), retry = new AbortController();
-  const reached = new Map([waiter, retry].map(controller => [controller.signal, Promise.withResolvers<void>()]));
+  const reached = new Map([waiter, retry].map(controller => [controller.signal, deferred()]));
   let calls = 0;
   const action = formContentActions.receive;
   const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete(_prompt, { signal } = {}) {
@@ -396,7 +398,7 @@ test("a cancelled Form handoff lets a live waiter retry and save the original wi
     } }, input),
   }] });
   const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
-  const receive = (signal?: AbortSignal) => harness.actions.invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+  const receive = (signal?: AbortSignal) => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS, signal }, action, input);
   const initial = assert.rejects(receive(first.signal), { name: "AbortError" });
   try {

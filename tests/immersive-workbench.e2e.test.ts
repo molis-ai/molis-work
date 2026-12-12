@@ -117,12 +117,12 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   const inbox = await pluginFrameBrowser(t, browser, "inbox"), feed = await pluginFrameBrowser(t, browser, "feed");
   const app = openProjectVersionStores(store);
   installProducers(store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
-  for (const version of [1, 2]) app.artifacts.commands.registerVersion({ ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
+  const [original] = [1, 2].map(version => app.artifacts.commands.registerVersion({ ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
     project_id: projectId!, actor_id: "fixture", artifact_id: "review-note", version,
     artifact_type_id: "example.note", schema_version: 1,
     producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
     content: { kind: "inline", payload: { text: version === 1 ? "Original result" : "Revised result" } }, metadata: {},
-  });
+  }).artifact);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   const prefix = "/projects/" + projectId;
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/" }, sessionId));
@@ -180,7 +180,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   await click('[data-plugin-strip] [data-plugin-id="artifacts"]');
   await waitFor("document.querySelector('[data-artifact-directory] .artifact-version-list')");
   await evaluate("window.__workbenchInstance=document.querySelector('[data-workspace]')");
-  await click('[data-artifact-directory] a[href$="/versions/1"]');
+  await click(`[data-artifact-directory] a[href$="/artifacts/versions/${original!.version_uuid}"]`);
   await waitFor("document.body.dataset.desktopSurface === 'artifacts' && /Original result/.test(document.querySelector('[data-artifact-detail] h1')?.textContent || '')");
   assert.equal(await evaluate("window.__workbenchInstance===document.querySelector('[data-workspace]')"), true);
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + otherId + "/" }, sessionId));

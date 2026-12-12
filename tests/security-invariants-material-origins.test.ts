@@ -21,6 +21,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §2, §2.1 (SSC-02, SSC-12, SSC-25, SSC-28, SSC-30): where a reference comes from is read now, under the
 // caller's own authority. A plugin cannot use it to learn about what it may not read; nothing is opened before the caller may read it.
 
+const keptUuid = crypto.randomUUID(), importedUuid = crypto.randomUUID();
 const OWN_DEFAULT = "workspace-output-own000000000000000000000";
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -80,7 +81,7 @@ function ports(directories: ProjectDirectories, client: ActionClient, extra: Par
     client, origin: { capability_id: materialOriginActions.read.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId: "p",
     folders: async () => ({ directories, default_output_id: OWN_DEFAULT }),
     check: async (query, workspaces, hash) => { opened.push(`${query.path.join("/")}${hash ? "#" : ""}`); return checkWorkspaceFile(query, workspaces, hash); },
-    versionKept: pin => pin.version.artifact_id === "kept", imported: reference => reference.artifact_id === "imported-one", ...extra,
+    versionKept: pin => pin.version.version_uuid === keptUuid, imported: reference => reference.version_uuid === importedUuid, ...extra,
   };
   return { ports: value, opened };
 }
@@ -162,8 +163,8 @@ test("SSC-02, SSC-30: an object's origin is its one reader's answer now; no one 
     const asked: MaterialOriginQuery[] = [goal("g1"), goal("g1", "v1"), goal("hidden"), { subject: { kind: "goal", id: "g1" } },
       { ref: { subject: { kind: "twice", id: "x" }, pin: { mode: "current", read_revision: "v" } } }, { ref: { subject: { kind: "gone", id: "x" }, pin: { mode: "current", read_revision: "v" } } },
       { ref: { subject: { kind: "remote", id: "x" }, pin: { mode: "current", read_revision: "v" } } },
-      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "fixed", version: { artifact_id: "kept", version: 1 } } } },
-      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "snapshot", version: { artifact_id: "dropped", version: 1 } } } }];
+      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "fixed", version: { version_uuid: keptUuid } } } },
+      { ref: { subject: { kind: "goal", id: "g1" }, pin: { mode: "snapshot", version: { version_uuid: crypto.randomUUID() } } } }];
     const person = await readMaterialOrigins(caller("user"), asked, { compare: true }, ports(directories, client).ports);
     assert.deepEqual(person.map(item => item.origin && [item.origin.source, item.origin.state, item.origin.note ?? null]), [
       ["object", "ok", null], ["object", "changed", null], ["object", "forbidden", null], ["object", "ok", MATERIAL_ORIGIN_NOTES.unchecked],
@@ -178,8 +179,8 @@ test("SSC-30: a 成果 is an import only when its record says it was imported; o
   const { directories, cleanup } = fixture();
   try {
     const { client } = catalog();
-    const kept = (artifact_id: string): MaterialOriginQuery => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId({ artifact_id, version: 1 }) }, pin: { mode: "current", read_revision: "v2" } } });
-    const answers = await readMaterialOrigins(caller("user"), [kept("imported-one"), kept("pinned-one")], { compare: true }, ports(directories, client).ports);
+    const kept = (version_uuid: string): MaterialOriginQuery => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId({ version_uuid }) }, pin: { mode: "current", read_revision: "v2" } } });
+    const answers = await readMaterialOrigins(caller("user"), [kept(importedUuid), kept(crypto.randomUUID())], { compare: true }, ports(directories, client).ports);
     assert.deepEqual(answers.map(item => [item.origin?.source, item.origin?.state]), [["import", "ok"], ["object", "ok"]]);
   } finally { cleanup(); }
 });
@@ -189,8 +190,8 @@ test("SSC-30: whether a 成果 was imported is read only once the caller may rea
   try {
     const { client } = catalog({ libraryAvailable: false });
     const looked: string[] = [];
-    const given = ports(directories, client, { imported: reference => { looked.push(reference.artifact_id); return true; } }).ports;
-    const asked: MaterialOriginQuery[] = [{ ref: { subject: { kind: "artifact", id: artifactSubjectId({ artifact_id: "imported-one", version: 1 }) }, pin: { mode: "current", read_revision: "v2" } } }];
+    const given = ports(directories, client, { imported: reference => { looked.push(reference.version_uuid); return true; } }).ports;
+    const asked: MaterialOriginQuery[] = [{ ref: { subject: { kind: "artifact", id: artifactSubjectId({ version_uuid: importedUuid }) }, pin: { mode: "current", read_revision: "v2" } } }];
     assert.deepEqual((await readMaterialOrigins(caller("plugin"), asked, { compare: true }, given)).map(item => item.origin), [null]);
     assert.deepEqual((await readMaterialOrigins(caller("user"), asked, { compare: true }, given)).map(item => [item.origin?.source, item.origin?.state]), [["object", "forbidden"]]);
     assert.deepEqual(looked, [], "the library's record was not read for a caller who may not read the object");

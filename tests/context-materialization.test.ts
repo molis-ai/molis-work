@@ -8,7 +8,7 @@ const scope = { kind: "personal" as const, id: "project-a" };
 const access = { actor_id: "test-reader", scope };
 const goal: ObjectRef = { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal-a", version: null, scope };
 const feed: ObjectRef = { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id: "item-a", version: null, scope };
-const artifact: ObjectRef = { module: "artifacts", id: "artifact-a", version: 2, scope };
+const artifact: ObjectRef = { module: "artifacts", id: crypto.randomUUID(), version: null, scope };
 
 test("Context rebuild walks cyclic references once, preserves exact versions, and exposes missing/denied/stale sources", () => {
   const db = openTestSqlite(":memory:");
@@ -24,18 +24,18 @@ test("Context rebuild walks cyclic references once, preserves exact versions, an
     const calls: string[] = [];
     const read = (ref: ObjectRef): ContextObjectRead<string> => {
       calls.push(ref.id);
-      return { state: "resolved", ref: { ...ref, version: ref.version ?? 3 }, value: `owner:${ref.id}` };
+      return { state: "resolved", ref: ref.module === "artifacts" ? ref : { ...ref, version: ref.version ?? 3 }, value: `owner:${ref.id}` };
     };
     const result = materializer.rebuild(access, request, read);
-    assert.deepEqual(calls, ["goal-a", "item-a", "artifact-a"]);
+    assert.deepEqual(calls, ["goal-a", "item-a", artifact.id]);
     assert.deepEqual(result.nodes.map((node) => [node.requested.id, node.state]),
-      [["goal-a", "resolved"], ["item-a", "resolved"], ["artifact-a", "resolved"]]);
+      [["goal-a", "resolved"], ["item-a", "resolved"], [artifact.id, "resolved"]]);
     assert.equal(result.edges.length, 3);
     assert.equal(result.truncated, false);
     const snapshot = result.nodes[2]!;
-    assert.equal(snapshot.state === "resolved" && snapshot.ref.version, 2);
+    assert.deepEqual(snapshot.state === "resolved" && snapshot.ref, artifact);
     const stale = materializer.rebuild(access, { ...request, roots: [artifact] }, (ref) => ({
-      state: "resolved", ref: { ...ref, version: 3 }, value: "must-not-be-used",
+      state: "resolved", ref: { ...ref, id: crypto.randomUUID() }, value: "must-not-be-used",
     }));
     assert.deepEqual(stale.nodes, [{ requested: artifact, state: "stale" }]);
     for (const state of ["missing", "denied", "unavailable"] as const) {

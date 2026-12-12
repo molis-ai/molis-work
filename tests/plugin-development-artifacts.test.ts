@@ -146,8 +146,8 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
         assert.deepEqual(rig.versions.artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
         assert.deepEqual(rig.versions.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "owner-refused"), []);
         assert.equal(rig.store.eventCursor(DEMO_PROJECT_ID), before, "A3 refusal records no version or business event");
-        write(rig.manifest.artifacts.produces[0].artifact_type_id, "owner-declared");
-        assert.deepEqual(rig.versions.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "owner-declared", version: 1 })?.payload,
+        const { artifact } = write(rig.manifest.artifacts.produces[0].artifact_type_id, "owner-declared");
+        assert.deepEqual(rig.versions.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: artifact.version_uuid })?.payload,
           { title: "Owner boundary" }, "the same real owner accepts this run's legitimate declaration");
       } catch (error) { unbind(); throw error; }
       return () => {

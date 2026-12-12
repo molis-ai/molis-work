@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { WorkspaceGitResult } from "../types.js";
@@ -39,7 +40,7 @@ export interface GitHost extends Pick<UiPluginClientHost, "onRefresh"> {
   /** One request to Git's routes (a failure is an Error). */
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
   /** The comparison Diff drew for a diff that was read and kept, by Diff's page action. */
-  diffState(reference: { readonly artifact_id: string; readonly version: number }, signal?: AbortSignal): Promise<unknown>;
+  diffState(reference: ArtifactReference, signal?: AbortSignal): Promise<unknown>;
   openResult(): void;
   closeResult(): void;
   /** Shows the Host's reviews of this workspace in `element`; resolves when they are drawn. */
@@ -71,7 +72,8 @@ export interface Selected {
   readonly previous_path?: string[];
   readonly side: "index" | "worktree";
   readonly revision: string;
-  readonly reference: { readonly artifact_id: string; readonly version: number };
+  readonly version: number;
+  readonly reference: ArtifactReference;
 }
 export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string }; readonly selected?: Selected | null; readonly view: View }
 export interface DiffAnswer { readonly result: { readonly outcome: string; readonly message?: string }; readonly selected: Selected }
@@ -90,7 +92,7 @@ export interface ReviewRecord {
 }
 export interface ReviewResult { readonly review: ReviewRecord; readonly outcome: string }
 /** One result of a decided review, whether it is kept in the project yet, and why it cannot be. */
-export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: { readonly version: number } } | null; readonly unavailable?: string }
+export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: ArtifactReference; readonly version: number } | null; readonly unavailable?: string }
 export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspace_id: string } };
 
 export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail_text?: OwnedTextRef; readonly failure_reason?: string; readonly summary_text?: OwnedTextRef }

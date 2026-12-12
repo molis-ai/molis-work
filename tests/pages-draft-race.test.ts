@@ -88,9 +88,9 @@ async function flush() {
 
 test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正文写进旧文档", async () => {
   const posts: Array<{ url: string; body: { title?: string; body?: string } }> = [];
-  const documents = new Map<string, { id: string; title: string; body: string; goal_id: string; artifact_version: number }>([
-    ["A", { id: "A", title: "A", body: "A stored", goal_id: "", artifact_version: 0 }],
-    ["B", { id: "B", title: "B", body: "B stored", goal_id: "", artifact_version: 0 }],
+  const documents = new Map<string, { id: string; title: string; body: string; goal_id: string; fixed_ordinal: number }>([
+    ["A", { id: "A", title: "A", body: "A stored", goal_id: "", fixed_ordinal: 0 }],
+    ["B", { id: "B", title: "B", body: "B stored", goal_id: "", fixed_ordinal: 0 }],
   ]);
   const view = { setProps() {} };
   const ended: string[] = [];
@@ -264,7 +264,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
 
 test("Pages 保存失败时不发布、不关闭、不切走草稿", async () => {
   const calls: string[] = [];
-  const documents = [{ id: "A", title: "A", body: "stored", goal_id: "", artifact_version: 0, starred: false }];
+  const documents = [{ id: "A", title: "A", body: "stored", goal_id: "", fixed_ordinal: 0, starred: false }];
   let editorBody = "";
   let change: (() => void) | null = null;
   const timers = new Map<number, () => void>();
@@ -345,7 +345,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     if (init?.method === "POST" && parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A") return json({ error: "磁盘满了" }, 500);
-    if (parsed.pathname.endsWith("/promote")) return json({ document: documents[0], artifact: { artifact_id: "wrong", version: 1 } });
+    if (parsed.pathname.endsWith("/promote")) return json({ document: { ...documents[0], fixed_ordinal: 1 }, artifact: { version_uuid: crypto.randomUUID() }, ordinal: 1, recovered: false });
     return json({ document: documents[0] });
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));

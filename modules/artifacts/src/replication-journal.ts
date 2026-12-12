@@ -11,7 +11,7 @@ function installVersionJournal(db: ArtifactsSqliteDatabase, tables: VersionStore
   mark: (keyExpression: string) => string, seed: (projectId: string, artifactId: string) => void): void {
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(namespace + '_sync_identity_insert')) return;
-    for (const row of db.prepare('SELECT project_id,artifact_id FROM ' + tables.identities + ' WHERE visibility=? ORDER BY artifact_id').all(tables.visibility) as { project_id: string; artifact_id: string }[]) seed(row.project_id, row.artifact_id);
+    for (const row of db.prepare('SELECT project_id,artifact_id FROM ' + tables.identities + ' WHERE visibility=? AND kept_by_owner=0 ORDER BY artifact_id').all(tables.visibility) as { project_id: string; artifact_id: string }[]) seed(row.project_id, row.artifact_id);
     db.exec(versionJournalSql(tables, namespace, kind, mark));
   }).immediate();
 }
@@ -33,7 +33,10 @@ function versionJournalSql(tables: VersionStoreTables, namespace: string, kind: 
         ? row + '.project_id'
         : `(SELECT project_id FROM ${tables.identities} WHERE artifact_id=${row}.artifact_id AND visibility='${tables.visibility}')`;
       // Cascading parent deletion is represented by the identity tombstone, not a child with a missing project.
-      const when = table === tables.identities ? ` WHEN ${matchVisibility}` : ` WHEN ${matchVisibility} AND ${project} IS NOT NULL`;
+      // A line that only indexes versions their owner keeps is rebuilt from the owner on each device (batch 111): it is not a fact to replicate.
+      const shared = table === tables.identities ? `${row}.kept_by_owner=0`
+        : `NOT EXISTS (SELECT 1 FROM ${tables.identities} WHERE artifact_id=${row}.artifact_id AND visibility='${tables.visibility}' AND kept_by_owner=1)`;
+      const when = table === tables.identities ? ` WHEN ${matchVisibility} AND ${shared}` : ` WHEN ${matchVisibility} AND ${project} IS NOT NULL AND ${shared}`;
       statements.push('CREATE TRIGGER ' + namespace + '_sync_' + label + '_' + operation.toLowerCase()
         + ' AFTER ' + operation + ' ON ' + table + when + ' BEGIN ' + mark("json_array(" + project + ",'" + kind + "'," + row + '.artifact_id)') + ' END;');
     }

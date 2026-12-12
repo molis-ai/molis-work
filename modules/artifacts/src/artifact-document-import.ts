@@ -146,7 +146,7 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
   const sameContent = previous && typeof previous === "object" && !Array.isArray(previous)
     && isDeepStrictEqual(withoutSourceUrl(previous as Record<string, unknown>), withoutSourceUrl(payload as Record<string, unknown>));
   if (latest?.schema_version === IMPORTED_DOCUMENT_SCHEMA_VERSION && sameContent && latest.lifecycle_state === "active" && latest.availability === "available") {
-    return { artifact_id: artifactId, version: latest.version, title: latest.title, reused: true,
+    return { version_uuid: latest.version_uuid, artifact_id: artifactId, version: latest.version, title: latest.title, reused: true,
       url: ports.routePrefix + artifactVersionPath(latest), warnings, ...told() };
   }
   const result = ports.artifacts.commands.registerVersion({
@@ -163,7 +163,7 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
     title: document.title, media_type: document.format === "file" ? document.original_file!.mime
       : document.format === "text" ? "text/plain" : "text/markdown",
   });
-  return { artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false,
+  return { version_uuid: result.artifact.version_uuid, artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false,
     url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
 }
 

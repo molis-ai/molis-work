@@ -117,6 +117,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       const item = {
         material_id: material.material_id,
         title: material.title,
+        ...(material.subject ? { subject: structuredClone(material.subject) } : {}),
         ...(material.material_ref ? { material_ref: structuredClone(material.material_ref) } : {}),
         ...(material.read_revision ? { read_revision: material.read_revision } : {}),
         ...(material.delivery ? { delivery: material.delivery } : {}),
@@ -124,7 +125,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
         ...(material.delivered_chars !== undefined ? { delivered_chars: material.delivered_chars } : {}),
         ...(material.overflow_materials?.length ? { overflow_materials: structuredClone(material.overflow_materials) } : {}),
       };
-      return material.source_artifact_id === undefined ? item : { ...item, source_artifact_id: material.source_artifact_id, source_version: material.source_version };
+      return material.source_version_uuid === undefined ? item : { ...item, source_version_uuid: material.source_version_uuid };
     }),
     ...(imageMaterials.length ? { image_materials: imageMaterials.map(({ material_id, title, media_type, attachment }) => ({ material_id, title, media_type, attachment: structuredClone(attachment) })) } : {}),
     ...(request.execution_plan ? { execution_plan: request.execution_plan } : {}),
@@ -153,8 +154,8 @@ export function addMaterialBytes(total: number, text: string): number {
 export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const pin = request.execution_plan?.source;
   const textMaterials = (request.text_materials ?? []).map(item => {
-    if (pin && item.source_artifact_id === pin.artifact_id && item.source_version === pin.version) return planTextMaterial(item, budgets.untrustedChars);
-    if (request.workspace !== "business" || item.read_by_range || item.source_artifact_id !== undefined) return item;
+    if (pin && item.source_version_uuid === pin.version_uuid) return planTextMaterial(item, budgets.untrustedChars);
+    if (request.workspace !== "business" || item.read_by_range || item.source_version_uuid !== undefined) return item;
     if (agentTextMaterialContent(item, Number.MAX_SAFE_INTEGER).length <= budgets.untrustedChars) return item;
     return { ...item, read_by_range: true as const, delivery: "on-demand" as const, total_chars: item.text.length, delivered_chars: 0 };
   });

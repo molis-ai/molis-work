@@ -1,9 +1,10 @@
 import { versionConsumptionCompatibility } from "./compatibility.js";
+import { isOwnerKeptVersion } from "./owner-versions.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi, ProcessItemRecord, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactLineHeadOf, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginArtifactWriter, PluginConsumableFilter, PluginProcessItemClient, PluginManifest, PluginConsumableVersion } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginArtifactErrors } from "./plugin-errors.js";
-import { pluginArtifactContracts, referenceInput, processInput, artifactInput, filterInput, normalizeConsumableFilter, type PluginArtifactActionInput } from "./plugin-action-contracts.js";
+import { pluginArtifactContracts, referenceInput, ownInput, processInput, artifactInput, filterInput, normalizeConsumableFilter, type PluginArtifactActionInput } from "./plugin-action-contracts.js";
 
 export interface PluginArtifactOperationsInput {
   api: ArtifactsApplicationApi;
@@ -98,10 +99,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     read(value) {
       requirePermission("artifact:read");
       const reference = checked("read", referenceInput(value));
-      const pinned = api.query.getArtifactVersion(project_id, reference);
-      const artifact = pinned ?? process.query.getArtifactVersion(project_id, reference);
+      // A UUID names a version in one store only. The process items are asked first: the 成果库 asks its owners about one it does not know.
+      const item = process.query.getArtifactVersion(project_id, reference);
+      const artifact = item ?? api.query.getArtifactVersion(project_id, reference);
       if (!artifact) return null;
-      const problem = issue(artifact, pinned ? "artifact" : "process_item");
+      const problem = issue(artifact, item ? "process_item" : "artifact");
       if (problem?.kind === "denied") throw pluginArtifactErrors.plugin_denied(problem.message);
       if (problem) throw pluginArtifactErrors.plugin_incompatible(problem.message, { reason: problem.reason });
       return artifact;
@@ -113,7 +115,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      const pinned = api.query.getArtifactVersion(project_id, checked("own", referenceInput(value)));
+      const own = checked("own", ownInput(value));
+      const pinned = "version_uuid" in own ? api.query.getArtifactVersion(project_id, own) : api.query.getLineVersion(project_id, own.artifact_id, own.version);
       if (pinned && !ownsRecord(pinned, manifest, null)) throw pluginArtifactErrors.plugin_denied("这条成果线不是这个插件的");
       return pinned;
     },
@@ -134,11 +137,9 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       walk(api.query, manifest.artifacts.consumes, page => {
         listed.push(...page.filter(value => !issue(value, "artifact")).map(value => summary(value, "artifact", "title" in value ? value.title : null)));
       });
+      // A process item and a 成果 never share a version UUID (each store names its own), so the two lists cannot name one version twice.
       walk(process.query, manifest.process_items?.consumes ?? [], page => {
-        // Even a rejected artifact owns its fixed reference ahead of a process item. Ask for exact existence, never its body.
-        const reserved = new Set(api.query.existingReferences(project_id, page).map(referenceKey));
-        listed.push(...page.filter(value => !reserved.has(referenceKey(value)) && !issue(value, "process_item"))
-          .map(value => summary(value, "process_item", value.metadata.title)));
+        listed.push(...page.filter(value => !issue(value, "process_item")).map(value => summary(value, "process_item", value.metadata.title)));
       }, actor_id);
       requirePermission("artifact:read");
       return listed;
@@ -160,11 +161,12 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       requirePermission("artifact:read");
       checked("process-head", { artifact_id: artifactId });
       const latest = ownProcess(process.query.latestArtifactVersion(project_id, artifactId));
-      return latest ? { version: latest.version } : null;
+      return latest ? { version_uuid: latest.version_uuid, version: latest.version } : null;
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      return ownProcess(process.query.getArtifactVersion(project_id, checked("process-own", referenceInput(value))));
+      const own = checked("process-own", ownInput(value));
+      return ownProcess("version_uuid" in own ? process.query.getArtifactVersion(project_id, own) : process.query.getLineVersion(project_id, own.artifact_id, own.version));
     },
   } };
 }
@@ -174,6 +176,11 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
   // Personal 成果 belongs to the Home's person; personal process items still belong to the recording actor.
   if (kind === "process_item" && value.scope === "personal" && value.owner_actor_id !== input.actor_id) {
     return { kind: "denied" as const, message: "不能读取其他用户的个人过程项" };
+  }
+  // `services.artifacts.read` answers from the library's record, which holds no content for a version its owner keeps: handing that over as
+  // an input would look like an empty one. A plugin takes such a version once reading another owner's content is open to it (batch 111 PR 3).
+  if (kind === "artifact" && isOwnerKeptVersion(value)) {
+    return { kind: "incompatible" as const, reason: "content_kept_by_owner", message: "这一版由生成它的插件自己保存，还不能作为别的插件的输入" };
   }
   const compatibility = versionConsumptionCompatibility(value, kind === "artifact" ? manifest.artifacts.consumes : manifest.process_items?.consumes ?? []);
   return compatibility.consumable ? null : { kind: "incompatible" as const, reason: compatibility.reason,
@@ -191,8 +198,7 @@ function ownsRecord(value: Pick<ProcessItemRecord, "producer_plugin_id" | "produ
     && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
 }
 
-const referenceKey = (value: Pick<ProcessItemRecord, "artifact_id" | "version">) => JSON.stringify([value.artifact_id, value.version]);
 function summary(value: ProcessItemRecord | ArtifactVersionRecord, kind: PluginConsumableVersion["kind"], title: unknown): PluginConsumableVersion {
-  return { ...referenceInput(value), kind, artifact_type_id: value.artifact_type_id, schema_version: value.schema_version,
+  return { ...referenceInput(value), artifact_id: value.artifact_id, version: value.version, kind, artifact_type_id: value.artifact_type_id, schema_version: value.schema_version,
     title: typeof title === "string" && title.trim().length > 0 ? title : null, producer_plugin_id: value.producer_plugin_id };
 }

@@ -91,12 +91,12 @@ test("a required input never hands on retained payload from an unavailable or ar
     const first = publish(); await host.platform.wiring.drain();
     const ready = await host.state("snapshot-reader");
     assert.equal(ready.phase, "ready"); assert.equal(ready.text, "中文🙂\n"); assert.equal(ready.content_version, first.version);
-    host.processItems.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: first.artifact_id, version: first.version, reason: "原内容不可读取" });
+    host.processItems.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: "tester", version_uuid: first.version_uuid, reason: "原内容不可读取" });
     const unavailable = await host.state("snapshot-reader");
     assert.equal(unavailable.phase, "unavailable"); assert.equal(unavailable.text, undefined);
     const second = publish(); await host.platform.wiring.drain();
     assert.equal((await host.state("snapshot-reader")).phase, "ready");
-    host.processItems.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: second.artifact_id, version: second.version });
+    host.processItems.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", version_uuid: second.version_uuid });
     const archived = await host.state("snapshot-reader");
     assert.equal(archived.phase, "unavailable"); assert.equal(archived.text, undefined);
   } finally { host.close(); }

@@ -162,14 +162,30 @@ test("cross-project collisions and unbound local replicas are rejected without c
  f.target.receive({...event,revision:2});assert.equal(f.target.conflicts().length,0);assert.equal(f.b.get(page.id).title,'source');
  const local=openPagesStore(join(f.root,'local'),'project');try{assert.throws(()=>local.replica(f.context),/空间不匹配/);}finally{local.close();}
 });
-test("references, unfinished publication and local-only links block without discarding content",t=>{
+test("missing references, active generation and local-only links block without discarding content",t=>{
  const f=fixture(t),page=f.a.create({goal_id:'goal-1',title:'linked'}),event=f.source.next()!;
  const waiting=f.b.replica({...f.context,hasReference:()=>false});waiting.receive({...event,revision:1});assert.equal(waiting.conflicts().length,1);assert.equal(f.b.list().length,0);
+ assert.equal(waiting.conflicts()[0]!.reason,'pages.error.sync_goal_pending');
+ assert.equal(waiting.conflicts()[0]!.waiting,true);
+ assert.deepEqual(Object.keys((event.value as {record:object}).record).sort(),
+   ['body','created_at','folder_id','goal_id','id','starred','title','updated_at']);
  f.source.acknowledge(event.key,event.operationId,1);
- const original = new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));
- try { original.prepare("UPDATE pages SET publication_pending_json=? WHERE id=?").run(JSON.stringify({ version: 1, source_version: page.version, goal_id: page.goal_id, actor_id: "actor" }), page.id); }
+ f.b.beginGeneration({request_id:'active',project_id:'project',request_hash:'hash',status:'running',document_id:null,
+   inputs:[],instructions:'Draft',title:'Draft',error:null,updated_at:new Date().toISOString()});
+ const next=f.a.create({title:'Wait for generation'}),incoming=f.source.next()!;
+ f.target.receive({...incoming,revision:2});
+ assert.equal(f.target.conflicts().find(row=>row.key===incoming.key)?.reason,'pages.error.sync_generation_busy');
+ assert.equal(f.b.list().length,0);
+ assert.equal(f.a.get(next.id).title,next.title);
+ f.source.acknowledge(incoming.key,incoming.operationId,2);
+ // A partial local write must not export a document with a dangling folder reference.
+ const original=new DatabaseSync(partitionLibraryFile(f.aHome,'project',PAGES_PLUGIN_ID));
+ try { original.prepare("UPDATE pages SET folder_id=? WHERE id=?").run('missing-folder',page.id); }
  finally { original.close(); }
- assert.throws(()=>f.source.next(), { code: "sync_journal.sync_busy" });f.a.delete(page.id);
+ assert.throws(()=>f.source.next(), { code:'sync_journal.sync_busy',
+   details:{reason:'pages.error.sync_folder_pending',sync_key:event.key,sync_waiting:false} });
+ assert.equal(f.a.get(page.id).title,page.title);
+ f.a.delete(page.id);
  f.a.create({body:{type:'doc',content:[{type:'image',attrs:{src:'blob:local-image'}}]}});assert.throws(()=>{for(let i=0;i<4;i++){const next=f.source.next();if(!next)break;f.source.acknowledge(next.key,next.operationId,2+i);}}, { code: "sync_journal.sync_busy" });
 });
 test("malformed remote records remain conflicts and never overwrite an existing draft",t=>{

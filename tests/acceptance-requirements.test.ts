@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
  * or in `modules/acceptance`, knows Goals (APR-15).
  */
 
+const shot = randomUUID(), gone = randomUUID(), broken = randomUUID(), artC = randomUUID();
 const SUBJECT = { provider_id: "system.assistant.rules", subject: { kind: "assistant.work", id: "w1" } };
 const agent = (session: string | null = "s-maker", project = "p1"): AcceptanceCaller => ({ project_id: project, actor_id: "agent:assistant", person: false, session });
 const me = (project = "p1"): AcceptanceCaller => ({ project_id: project, actor_id: "person", person: true, session: null });
@@ -28,7 +30,7 @@ const ok = { recorded: true, exit_code: 0, timed_out: false, cancelled: false, c
 function platform(sessions: Record<string, string[]>, commands: Record<string, Partial<typeof ok>> = {}, readable: string[] = []) {
   const asked: string[] = [];
   const ports = (caller: AcceptanceCaller): AcceptanceEvidencePorts => ({
-    artifactReadable: async reference => { if (reference.artifact_id === "broken") throw new Error("store down"); return readable.includes(`${reference.artifact_id}@${reference.version}`); },
+    artifactReadable: async reference => { if (reference.version_uuid === broken) throw new Error("store down"); return readable.includes(reference.version_uuid); },
     checkRun: async (runId, callIds) => {
       asked.push(`${caller.session}:${runId}:${callIds.join(",")}`);
       if (!caller.session || !sessions[caller.session]?.includes(runId)) return "none";
@@ -90,7 +92,7 @@ const SIX = [
 /** v2 then v3 delivered (v3 made in run-3 of the maker's session), with the six requirements reported the way the specimen shows them. */
 async function delivered(t: TestContext) {
   const { home, service, readOne } = rig(t);
-  const world = platform({ "s-maker": ["run-3"], "s-other": ["run-9"] }, { c1: {}, c3: {}, cfail: { exit_code: 1 }, clate: { changed_after: true }, ctime: { timed_out: true } }, ["shot@1"]);
+  const world = platform({ "s-maker": ["run-3"], "s-other": ["run-9"] }, { c1: {}, c3: {}, cfail: { exit_code: 1 }, clate: { changed_after: true }, ctime: { timed_out: true } }, [shot]);
   service.set(agent(), { subject: SUBJECT, requirements: SIX });
   await service.deliver(agent(), { subject: SUBJECT, version: "v2" }, world.ports(agent()));
   await service.deliver(agent(), { subject: SUBJECT, version: "v3", touches: SIX.map(one => one.id), made_in: { run_id: "run-3" }, summary: "改成三档" }, world.ports(agent()));
@@ -100,7 +102,7 @@ async function delivered(t: TestContext) {
 test("D-35 PWA-144 APR-14 each requirement records truthful reporter, method, observed outcome and cited evidence without tiers; stale, wrong-object, unreadable or failed cited evidence stays a factual gap", async t => {
   const { service, world, readOne } = await delivered(t);
   const view = await service.report(agent(), { subject: SUBJECT, reports: [
-    report("r1", "v3", { evidence: [receipt("c1"), { kind: "artifact_version", artifact_id: "shot", version: 1 }], method: "三种宽度截图比对" }),
+    report("r1", "v3", { evidence: [receipt("c1"), { kind: "artifact_version", version_uuid: shot }], method: "三种宽度截图比对" }),
     report("r2", "v3", { method: "执行者说明", observed: "已按决定改" }),
     report("r3", "v3", { evidence: [receipt("c3")] }),
     report("r4", "v2", { evidence: [receipt("c1")], method: "对过报价单" }),
@@ -111,7 +113,7 @@ test("D-35 PWA-144 APR-14 each requirement records truthful reporter, method, ob
   const r1 = item(view, "r1");
   assert.equal("tier" in (r1.check ?? {}), false);
   assert.deepEqual([r1.verified, r1.gap, r1.check?.reported_by, r1.check?.checked_version, r1.check?.method, r1.stands_on, r1.part], [true, null, "agent:assistant", "v3", "三种宽度截图比对", "v3", "三档价格表"]);
-  assert.deepEqual(r1.check?.evidence, [receipt("c1"), { kind: "artifact_version", artifact_id: "shot", version: 1 }]);
+  assert.deepEqual(r1.check?.evidence, [receipt("c1"), { kind: "artifact_version", version_uuid: shot }]);
   assert.deepEqual([r1.person, r1.satisfied], ["not_needed", true]);
   // D-35: r2 has no tier/self_only downgrade; r4/r5/r6 remain factual gaps.
   assert.deepEqual(["r2", "r4", "r5", "r6"].map(id => [item(view, id).gap, item(view, id).verified, item(view, id).satisfied, item(view, id).person]),
@@ -130,10 +132,10 @@ test("D-35 PWA-144 APR-14 each requirement records truthful reporter, method, ob
   assert.equal((await check({ evidence: [receipt("c1", "run-9")] })).gap, "wrong_object", "a command of another round");
   assert.equal((await check({ evidence: [receipt("c1")] }, agent("s-other"))).gap, "wrong_object", "another session did not make this version");
   assert.equal((await check({ evidence: [receipt("c1")] }, agent(null))).gap, "evidence_missing", "a caller the Host bound to no session");
-  assert.equal((await check({ evidence: [{ kind: "artifact_version", artifact_id: "gone", version: 1 }, receipt("c1")] })).gap, "evidence_unreadable");
-  assert.equal((await check({ evidence: [{ kind: "artifact_version", artifact_id: "broken", version: 1 }] })).gap, "evidence_unreadable", "a lookup that fails is evidence that could not be read");
+  assert.equal((await check({ evidence: [{ kind: "artifact_version", version_uuid: gone }, receipt("c1")] })).gap, "evidence_unreadable");
+  assert.equal((await check({ evidence: [{ kind: "artifact_version", version_uuid: broken }] })).gap, "evidence_unreadable", "a lookup that fails is evidence that could not be read");
   assert.equal((await check({ checked: { version: "v9" } })).gap, "wrong_object", "a version that was never delivered");
-  assert.deepEqual([(await check({ evidence: [{ kind: "artifact_version", artifact_id: "shot", version: 1 }] })).gap, item(await readOne(me(), SUBJECT), "r6").verified], [null, true],
+  assert.deepEqual([(await check({ evidence: [{ kind: "artifact_version", version_uuid: shot }] })).gap, item(await readOne(me(), SUBJECT), "r6").verified], [null, true],
     "a readable artifact is accepted truthfully regardless of reporter session");
   const forged = await check({ ...({ tier: "machine_checked", gap: null } as object) });
   assert.equal("tier" in (forged.check ?? {}), false, "a tier written into the report is not stored");
@@ -153,7 +155,7 @@ test("D-35 PWA-144 APR-14 each requirement records truthful reporter, method, ob
 
 test("PWA-145 that the work ran, what was verified and what the person accepted are three separate readings; engineering evidence and trying the product stand apart; the person is asked only where it was agreed or where the check has a gap; only the person decides", async t => {
   const { service, readOne } = rig(t);
-  const world = platform({ "s-maker": ["run-1"] }, { build: {}, tried: {} }, ["art-c@1"]);
+  const world = platform({ "s-maker": ["run-1"] }, { build: {}, tried: {} }, [artC]);
   const subject = SUBJECT, ports = world.ports(agent());
   service.set(agent(), { subject, requirements: [{ id: "a", statement: "构建通过", requires_person: false }, { id: "b", statement: "新手引导走得通", requires_person: true }, { id: "c", statement: "文案无错字", requires_person: false }] });
   const before = readOne(me(), subject);
@@ -189,7 +191,7 @@ test("PWA-145 that the work ran, what was verified and what the person accepted 
   assert.deepEqual([item(tried, "a").verified, item(tried, "a").gap, item(tried, "a").satisfied, item(tried, "b").satisfied], [false, "contradicted", false, true]);
 
   // D-35: readable artifact evidence is accepted truthfully for any session (no tier split between maker, unbound, and peer).
-  const readableArtifact = { kind: "artifact_version" as const, artifact_id: "art-c", version: 1 };
+  const readableArtifact = { kind: "artifact_version" as const, version_uuid: artC };
   const selfArtifact = await service.report(agent("s-maker"), { subject, reports: [report("c", "build-12", { evidence: [readableArtifact], observed: "自查文案" })] }, ports);
   assert.deepEqual([item(selfArtifact, "c").verified, item(selfArtifact, "c").satisfied], [true, true]);
   const unbound = await service.report(agent(null), { subject, reports: [report("c", "build-12", { evidence: [readableArtifact], observed: "无会话复查" })] }, world.ports(agent(null)));
@@ -255,7 +257,7 @@ test("SLIM-20-L1i acceptance stores every requested requirement and evidence and
   assert.equal(compileActionSchema(acceptanceActions.set.action.input_schema)(set), true);
   service.set(agent(), set);
   await service.deliver(agent(), { subject: SUBJECT, version: "v1" }, ports);
-  const evidence = Array.from({ length: 9 }, (_, i) => ({ kind: "artifact_version" as const, artifact_id: `a${i}`, version: 1 }));
+  const evidence = Array.from({ length: 9 }, () => ({ kind: "artifact_version" as const, version_uuid: randomUUID() }));
   const reports = requirements.map(row => report(row.id, "v1", { evidence, observed }));
   const submitted = { subject: SUBJECT, reports };
   assert.equal(compileActionSchema(acceptanceActions.report.action.input_schema)(submitted), true);
@@ -277,7 +279,7 @@ test("SLIM-20-L1i acceptance stores every requested requirement and evidence and
 
 test("113 D-24 a requirement is returned with or without a reason, and SUP-08 a check keeps every piece of evidence it was reported with", async t => {
   const { service, world } = await delivered(t);
-  const nine = [receipt("c1"), receipt("c3"), ...Array.from({ length: 7 }, (_, index) => ({ kind: "artifact_version" as const, artifact_id: "shot", version: index + 1 }))];
+  const nine = [receipt("c1"), receipt("c3"), ...Array.from({ length: 7 }, (_, index) => ({ kind: "artifact_version" as const, version_uuid: index === 0 ? shot : randomUUID() }))];
   const reported = await service.report(agent(), { subject: SUBJECT, reports: [report("r1", "v3", { evidence: nine }), report("r2", "v3"), report("r4", "v3")] }, world.ports(agent()));
   assert.equal(item(reported, "r1").check?.evidence.length, 9);
   // The decide input takes a return with no reason, an empty one or a blank one alike; each is kept as no reason at all.
@@ -420,7 +422,7 @@ test("an initial attachment cannot undo withdrawals and evidence in flight belon
   await service.deliver(caller, { subject: SUBJECT, version: "v1" }, ports);
   const start = Promise.withResolvers<void>(), done = Promise.withResolvers<boolean>();
   const pending = service.report(caller, { subject: SUBJECT, reports: [report("r1", "v1", {
-    evidence: [{ kind: "artifact_version", artifact_id: "shot", version: 1 }] })] },
+    evidence: [{ kind: "artifact_version", version_uuid: shot }] })] },
     { ...ports, artifactReadable: async () => { start.resolve(); return done.promise; } });
   await start.promise;
   service.set(me(), { subject: SUBJECT, requirements: [{ ...SIX[0]!, statement: "只允许蓝色" }] });

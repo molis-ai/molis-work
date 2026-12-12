@@ -462,7 +462,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const first = await contribution.bind(binding).connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);
-    const reference = { artifact_id: installId + ":sample-result", version: 1 };
+    const line = installId + ":sample-result";
+    const firstRecord = artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, line)!;
+    assert.equal(firstRecord.version, 1);
+    const reference = { version_uuid: firstRecord.version_uuid };
+    assert.deepEqual(first.cursor_after, reference);
     assert.deepEqual(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.payload,
       { title: "Local sample result", sequence: 1 });
     // The type the sample pins declares a preview of its own (artifact-positioning A1/A7): the version just published reads as text.
@@ -474,11 +478,12 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const secondId = runtime.install({ definition: secondDefinition, deployment: "local" }).install.install_id;
     await runtime.start(secondId);
     const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === secondPluginId + "." + suffix)!;
-    const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { artifact_id: string; version: number };
-    const secondArtifact = artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: secondSaved.artifact_id, version: secondSaved.version })!;
+    const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { version_uuid: string; version: number };
+    const secondArtifact = artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: secondSaved.version_uuid })!;
     assert.equal(secondArtifact.artifact_type_id, `${secondPluginId}.result`);
     assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.artifact_type_id, `${pluginId}.result`);
-    assert.notEqual(secondArtifact.artifact_id, reference.artifact_id);
+    assert.notEqual(secondArtifact.artifact_id, line);
+    assert.notEqual(secondArtifact.version_uuid, reference.version_uuid);
     assert.equal((await actions.client.invoke(caller, secondAction("results.read"), {}) as { count: number }).count, 1);
     const secondPreview = await actions.client.invoke(caller, secondAction("results.preview"), { artifact: secondArtifact }) as { data: string };
     assert.equal(secondPreview.data, "# Local sample result\n\nResult 1\n");
@@ -488,7 +493,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       contribution: { contribution_id: definition.manifest.ui.contributions[0]!, surface: "main", model: null } }).html;
     assert.match(render(), /Saved results: 1/);
     assert.equal(registeredPublications, 1, "the real connector poll invoked the registered publishing action");
-    assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 1, latest: { ...reference, payload: { title: "Local sample result", sequence: 1 } } });
+    assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 1, latest: { ...reference, version: 1, payload: { title: "Local sample result", sequence: 1 } } });
     await runtime.reportCrash(installId);
     assert.deepEqual(ui.list(), []);
     await runtime.recover(installId);
@@ -496,10 +501,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const recovered = runtime.contribution(installId)!; assert.ok(recovered.kind === "integration");
     assert.equal((await recovered.bind(binding).connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
     assert.match(render(), /Saved results: 2/);
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, reference.artifact_id).length, 2);
-    assert.deepEqual(await actions.client.invoke(caller, publishResult, {}), { artifact_id: reference.artifact_id, version: 3, payload: { title: "Local sample result", sequence: 3 } });
+    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 2);
+    const third = await actions.client.invoke(caller, publishResult, {});
+    assert.deepEqual(third, { version_uuid: artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, line)!.version_uuid, version: 3, payload: { title: "Local sample result", sequence: 3 } });
     assert.equal(registeredPublications, 3); assert.match(render(), /Saved results: 3/);
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, reference.artifact_id).length, 3);
+    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 3);
     await runtime.uninstall(installId);
     assert.equal((await actions.client.discover(caller)).some(row => row.provider.provider_id === providerId), false);
     await assert.rejects(actions.client.invoke(caller, publicHealth, {}), { code: "actions.missing" });

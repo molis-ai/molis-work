@@ -145,15 +145,18 @@ test("S-asset-bytes AST-05 changed, missing or linked files are reported, never 
   await keep(V1, "原文");
   await writeFile(fileOf(V1), "被改");
   await assert.rejects(read(caller, V1), { code: "storage.asset.damaged" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.damaged" });
   await rm(fileOf(V1));
   assert.equal(store.record(V1)?.local, false);
   await assert.rejects(read(caller, V1), { code: "storage.asset.not_local" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.not_local" });
   assert.equal((await keep(V1, "原文")).local, true, "the same write puts the file back");
   const outside = join(home, "outside");
   await writeFile(outside, "原文");
   await rm(fileOf(V1));
   await symlink(outside, fileOf(V1));
   await assert.rejects(read(caller, V1), { code: "storage.asset.foreign" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.foreign" });
   await mkdir(join(home, "elsewhere"));
   await symlink(join(home, "elsewhere"), join(home, "blobs", V2.slice(0, 2)));
   await assert.rejects(keep(V2, "写到别处"), { code: "storage.asset.foreign" });
@@ -164,6 +167,7 @@ test("S-asset-bytes AST-05 changed, missing or linked files are reported, never 
   await rm(join(home, "blobs", V2.slice(0, 2)), { recursive: true });
   await symlink(join(home, "elsewhere"), join(home, "blobs", V2.slice(0, 2)));
   await writeFile(join(home, "elsewhere", V2), "别人的文件");
+  assert.throws(() => store.bytesSync(V2), { code: "storage.asset.foreign" });
   assert.equal(store.release(PAGES, [V2]), 1);
   assert.equal(await readFile(join(home, "elsewhere", V2), "utf8"), "别人的文件");
 });
@@ -176,6 +180,18 @@ test("S-asset-bytes AST-06 deleting a project takes its own assets and leaves th
   assert.equal(store.record(V2), null);
   assert.equal(existsSync(fileOf(V2)), false);
   assert.equal(store.record(V1)?.local, true);
+});
+
+test("S-asset-bytes AST-09 a plugin taken off with its data takes its own assets in every partition and leaves other plugins' alone", async t => {
+  const { home, keep, store, fileOf } = await rig(t);
+  const V3 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  await keep(V1, "个人的");
+  await keep(V2, "项目里的", { partition_id: "project-a", object_id: "page-2" });
+  await keep(V3, "别的插件的", { owner: OTHER });
+  assert.equal(store.releaseOwner(PAGES), 2);
+  assert.deepEqual([V1, V2].map(id => [store.record(id), existsSync(fileOf(id))]), [[null, false], [null, false]]);
+  assert.equal(openAssetBlobStore(home).record(V3)?.local, true);
+  assert.equal(store.releaseOwner(PAGES), 0);
 });
 
 test("S-asset-bytes AST-07 a project the personal space ticked reads across as that switch already allows, and stops when it is turned off", async t => {

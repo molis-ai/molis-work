@@ -1,6 +1,6 @@
 import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { type ShelfArtifactPreview, type ShelfItemRecord, type ShelfSnapshot } from "../contract.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfStore } from "../index.js";
@@ -8,7 +8,6 @@ import { shelfErrors } from "../index.js";
 import { checkedDocument, documentFromPreview, shelfCopyOf } from "./result-document.js";
 
 const text = { type: "string" };
-const reference = object({ artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } });
 const preview = { type: "object", properties: { title: text, text, fingerprint: text, source: { type: "object" } }, required: ["title", "text", "fingerprint", "source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
 function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
@@ -21,9 +20,9 @@ function define<I, O>(name: string, title: string, description: string, operatio
 
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
-  results: define<Record<string, never>, { results: { reference: ArtifactReference; title: string }[] }>("results.list", "可接收的项目成果",
+  results: define<Record<string, never>, { results: { reference: ArtifactReference; version: number; title: string }[] }>("results.list", "可接收的项目成果",
     "列出本项目可放进 Shelf 的成果与过程项", "query", object({}),
-    object({ results: { type: "array", items: object({ reference, title: text }) } }), ["artifact:read"]),
+    object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]),
   preview: define<{ reference: ArtifactReference }, ShelfArtifactPreview>("results.preview", "预览项目成果", "读取一份固定版本成果将放进 Shelf 的正文与指纹",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
@@ -49,13 +48,13 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
   // `projectId` is the caller's: Shelf has no project of its own.
   const read = async (ref: ArtifactReference, projectId: string | null | undefined) => {
     const record = await refused(() => services?.artifacts?.read(ref));
-    if (!record || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("原成果已归档、不可用或不存在");
+    if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("原成果已归档、不可用或不存在");
     if (!dependencies || !projectId) throw shelfErrors.unavailable("项目成果接收尚未装配");
     const views = await refused(() => dependencies.discover());
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
     if (docAction) {
-      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, provider_id: docAction.provider.provider_id }, { reference: ref })), record);
+      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, provider_id: docAction.provider.provider_id }, { reference: ref })), ref);
       return shelfCopyOf(record, document, { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
     }
     const previewAction = owned.find(view => isArtifactPreviewAction(view.action));
@@ -75,7 +74,7 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
       const readable = new Set((await refused(() => dependencies.discover())).filter(view => view.availability.available
         && (isArtifactDocumentAction(view.action) || isArtifactPreviewAction(view.action))).map(view => view.provider.plugin_id));
       return { results: listed.filter(row => readable.has(row.producer_plugin_id))
-        .map(row => ({ reference: { artifact_id: row.artifact_id, version: row.version }, title: row.title || row.artifact_id })) };
+        .map(row => ({ reference: { version_uuid: row.version_uuid }, version: row.version, title: row.title || row.artifact_id })) };
     }),
     bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id)),
     // The owner binding confirms a command before it runs; the reads above wait on the producer, so the call is confirmed once more right before the write.

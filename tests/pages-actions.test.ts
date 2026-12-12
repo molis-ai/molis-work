@@ -12,7 +12,7 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-/** A project the Home's catalog holds: since the atomic pin (batch 06, N12) only such a project's library takes a Pages publication. */
+/** A catalog project with a Pages partition library, the Home blob store and the project index. */
 async function catalogFixture(t: TestContext, run: (f: { home: string; host: TestHome["host"]; caller: ActionCallContext; client: ReturnType<TestHome["host"]["actionClient"]>;
   bound: ReturnType<typeof bindActionClient>; ref: TestProject["reference"]; reopen: () => Promise<void> }) => Promise<void>) {
   const f = await openTestHome(t), project = await f.createProject("Pages actions", [builtinPluginUuid("pages")]);
@@ -61,18 +61,19 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     await assert.rejects(bound.invoke(actions.get, { id: foreign }), { code: "pages.not_found" });
     await assert.rejects(bound.invoke(actions.update, { id: foreign, title: "Leak" }), { code: "pages.not_found" });
     const promoted = await bound.invoke(actions.promote, { id: document.id });
-    assert.equal(promoted.document.artifact_version, 1);
-    await host.withProject(ref, runtime => {
-      const artifact = runtime.artifacts.query.getArtifactVersion(ref.project_id, promoted.artifact);
-      assert.ok(artifact); assert.match(JSON.stringify(artifact), /Edited/);
-    });
+    assert.equal(promoted.document.fixed_ordinal, 1);
+    const indexed = await host.withProject(ref, runtime => runtime.artifacts.query.getArtifactVersion(ref.project_id, promoted.artifact));
+    assert.ok(indexed);
+    assert.deepEqual([indexed.content_ref, indexed.payload], [promoted.artifact.version_uuid, null]);
+    assert.match((await bound.invoke(actions.artifactPreview, { artifact: indexed })).data, /Edited/);
     await bound.invoke(actions.updateFolder, { id: folder.id, title: "Moved" });
     await bound.invoke(actions.deleteFolder, { id: folder.id });
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.folder_id, "");
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.body.content?.length, merged.body.content?.length);
     await host.closeProject(ref);
     await reopen();
-    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.artifact_id, promoted.artifact.artifact_id);
+    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.fixed_ordinal, promoted.ordinal);
+    assert.deepEqual((await bound.invoke(actions.promote, { id: document.id })).artifact, promoted.artifact);
     await bound.invoke(actions.delete, { id: received.subject.id });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [document.id]);
   });

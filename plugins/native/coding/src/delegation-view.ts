@@ -1,3 +1,5 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 /**
  * A delegation is a letter for people between two sessions (the SDK's envelope, never handed to a model): the
  * request carries the task and the fixed outputs handed over, each delivery is a reply carrying the fixed output
@@ -12,8 +14,8 @@ export const isDelegation = (letter: AgentSessionMessage) => letter.audience ===
 export const letterBody = (letter: AgentSessionMessage): Record<string, unknown> => {
   try { const value = JSON.parse(letter.body) as unknown; return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; } catch { return {}; }
 };
-export const artifactOf = (attachment: AgentMessageAttachment | undefined) => attachment?.kind === "artifact" && attachment.version !== undefined ? { artifact_id: attachment.id, version: attachment.version } : undefined;
-export const asAttachment = (reference: { artifact_id: string; version: number }): AgentMessageAttachment => ({ kind: "artifact", id: reference.artifact_id, version: reference.version });
+export const artifactOf = (attachment: AgentMessageAttachment | undefined) => attachment?.kind === "artifact" && isUuid(attachment.id) ? { version_uuid: attachment.id } : undefined;
+export const asAttachment = (reference: ArtifactReference): AgentMessageAttachment => ({ kind: "artifact", id: reference.version_uuid });
 const iso = (ms: number) => new Date(ms).toISOString();
 type LetterHistory = NonNullable<AgentSessionMessage["history"]>;
 /** The delegation's state from its letter's: accepted and started is under way; how it was cancelled says why. */

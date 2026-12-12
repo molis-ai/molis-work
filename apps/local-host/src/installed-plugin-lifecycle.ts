@@ -4,6 +4,7 @@
  * the permissions the person confirmed; this adds what only the Host knows around them: the data an uninstall kept, the prompts and the actions
  * the plugin shows. An action that does not finish leaves none of that behind.
  */
+import { openAssetBlobStore } from '@molis-ai/molis-work-storage';
 import { withPendingPluginEnable } from './plugin-instructions.js';
 import { ActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -321,6 +322,8 @@ async function cleanUpInstallation(c: InstalledLifecycleContext, pluginId: strin
     // Its library in every partition, named for its UUID alone: what the Manifest declares now does not decide it (S-91). Checked first, so a
     // refusal leaves this clean-up unfinished with its private data still there, for the retry.
     discardPartitionLibraries(c.home, record.plugin_id);
+    // The fixed versions it kept were recorded in those libraries: their content goes with them.
+    openAssetBlobStore(c.home).releaseOwner(record.plugin_id);
     c.privateStorage.deleteInstallationData(record.install_id);
   }
   c.recoveryErrors.delete(pluginId);

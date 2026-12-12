@@ -2,6 +2,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,36 +87,36 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     assert.equal(first.artifact.owner_actor_id, "author");
     assert.equal(first.artifact.producer_plugin_id, "0f5af56e-5d56-4b3e-b4b2-8481f1954201");
     assert.equal(first.artifact.scope, "personal");
-    assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 1 }), first.artifact);
+    assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
     const actions = pluginActions(store, DEMO_PROJECT_ID);
     const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
       plugin_install_id: consumer.installId, permissions: ["artifact:read", "artifact:write"] };
     const read = actions.registry.discover(caller).find(action => action.capability_id === `sdk.artifacts.${consumer.installId}.read`)!;
     assert.ok(read, "the SDK operation must exist in the same Kernel directory");
     assert.deepEqual(read.provider.title_args?.plugin, { literal: "Notes reader" }, "the artifact provider keeps the plugin's declared display name");
-    assert.deepEqual(await actions.client.invoke(caller, { ...read, provider_id: read.provider.provider_id }, { artifact_id: value.artifact_id, version: 1 }), first.artifact);
+    assert.deepEqual(await actions.client.invoke(caller, { ...read, provider_id: read.provider.provider_id }, { version_uuid: first.artifact.version_uuid }), first.artifact);
     assert.deepEqual(actions.registry.discover({ ...caller, audience: "mcp" }), [], "producer-bound SDK calls are not public MCP tools");
     // ARTACC-01/ARTACC-02: the real Kernel carries the declared forbidden kind through provider availability.
     const wrongInstall = actions.registry.discover({ ...caller, plugin_install_id: producer.installId }).find(action => action.capability_id === read.capability_id)?.availability;
     assert.ok(wrongInstall && !wrongInstall.available);
     assert.equal(wrongInstall.code, "artifacts.plugin_denied");
     assert.equal(wrongInstall.kind, "forbidden");
-    await assert.rejects(actions.client.invoke({ ...caller, plugin_install_id: producer.installId }, read, { artifact_id: value.artifact_id, version: 1 }),
+    await assert.rejects(actions.client.invoke({ ...caller, plugin_install_id: producer.installId }, read, { version_uuid: first.artifact.version_uuid }),
       (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden" && actionHttpStatus(error) === 403);
     // W1-b: an actor beside the reference is dropped before the handler, so the read is the caller's plain one.
-    assert.deepEqual(await actions.client.invoke(caller, read, { artifact_id: value.artifact_id, version: 1, actor_id: "forged" }), first.artifact);
+    assert.deepEqual(await actions.client.invoke(caller, read, { version_uuid: first.artifact.version_uuid, actor_id: "forged" }), first.artifact);
     assert.equal(producer.client.publish(value).replayed, true);
-    producer.client.publish({ ...value, version: 2, content: { kind: "inline", payload: { title: "Second" } } });
-    assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 1 })!.payload, value.content.payload);
-    assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 2 })!.payload, { title: "Second" });
+    const second = producer.client.publish({ ...value, version: 2, content: { kind: "inline", payload: { title: "Second" } } });
+    assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid })!.payload, value.content.payload);
+    assert.deepEqual(consumer.client.read({ version_uuid: second.artifact.version_uuid })!.payload, { title: "Second" });
 
     const oldConsumerClient = consumer.client;
     await runtime.reportCrash(consumer.installId);
-    assert.throws(() => oldConsumerClient.read(value), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
+    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
       && error.code === "plugin.grant_denied");
     await runtime.recover(consumer.installId);
-    assert.deepEqual(consumer.client.read(value), first.artifact);
-    assert.throws(() => oldConsumerClient.read(value), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"),
+    assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
+    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"),
       "recovery must not restore authority to stale pre-crash clients");
 
     const noRead = await author("denied", { read: false });
@@ -129,19 +130,19 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     const otherUser = await author("other-user", { actor: "other" });
     const before = boardSnapshot(store, DEMO_PROJECT_ID);
     const versions = api.query.listArtifactVersions(DEMO_PROJECT_ID, value.artifact_id);
-    assert.throws(() => noRead.client.read(value), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
+    assert.throws(() => noRead.client.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
       && error.code === "plugin.grant_denied");
-    assert.throws(() => wrongSchema.client.read(value), (error: unknown) => error instanceof ActionError
+    assert.throws(() => wrongSchema.client.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => error instanceof ActionError
       && error.code === "artifacts.plugin_incompatible" && error.kind === "invalid");
     // ARTACC-01/ARTACC-03: A personal 成果 belongs to the Home's person whoever produced it: another actor's installation reads it by type, not by being its producer.
-    assert.deepEqual(otherUser.client.read(value), first.artifact);
+    assert.deepEqual(otherUser.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
     assert.throws(() => producer.client.publish({ ...value, artifact_id: "not-created", schema_version: 2 }),
       { code: "artifacts.plugin_incompatible", kind: "invalid", message: "Manifest 未声明生产此成果 type/schema" });
     assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID), before);
     assert.deepEqual(api.query.listArtifactVersions(DEMO_PROJECT_ID, value.artifact_id), versions);
-    assert.equal(api.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "not-created", version: 1 }), null);
+    assert.equal(api.query.getLineVersion(DEMO_PROJECT_ID, "not-created", 1), null);
     await runtime.uninstall(producer.installId);
-    assert.deepEqual(consumer.client.read(value), first.artifact, "uninstall preserves exchanged content");
+    assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact, "uninstall preserves exchanged content");
     assert.throws(() => producer.client.publish({ ...value, version: 3 }),
       (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied");
     assert.deepEqual(api.query.listArtifactVersions(DEMO_PROJECT_ID, value.artifact_id), versions,
@@ -182,17 +183,17 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
       producer: { plugin_id: "forged", binding_signature: "forged" }, scope: "team_project" };
     const recorded = producer.process.record(forgedItem);
     assert.equal(recorded.artifact.owner_actor_id, "author");
-    assert.deepEqual(sameActor.client.read(item), recorded.artifact);
-    assert.throws(() => otherActor.client.read(item), (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden");
+    assert.deepEqual(sameActor.client.read({ version_uuid: recorded.artifact.version_uuid }), recorded.artifact);
+    assert.throws(() => otherActor.client.read({ version_uuid: recorded.artifact.version_uuid }), (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden");
 
     // A personal 成果 is the person's whoever produced it, so any installation of the Home reads it by type.
     const note = { ...pinnedArtifact("Note", { kind: "note", id: "n-1" }), artifact_id: "note-1", version: 1, artifact_type_id: "example.note", schema_version: 1,
       content: { kind: "inline" as const, payload: { title: "Note" } } };
     const published = producer.client.publish(note);
-    assert.deepEqual(otherActor.client.read(note), published.artifact);
-    assert.deepEqual(producer.process.head(item.artifact_id), { version: 1 });
+    assert.deepEqual(otherActor.client.read({ version_uuid: published.artifact.version_uuid }), published.artifact);
+    assert.deepEqual(producer.process.head(item.artifact_id), { version_uuid: recorded.artifact.version_uuid, version: 1 });
     assert.deepEqual(producer.process.readOwn(item), recorded.artifact);
-    assert.deepEqual(producer.client.head(note.artifact_id), { version: 1, source_revision: 1 });
+    assert.deepEqual(producer.client.head(note.artifact_id), { version_uuid: published.artifact.version_uuid, version: 1, source_revision: 1 });
     assert.deepEqual(producer.client.readOwn(note), published.artifact);
     assert.deepEqual(producer.client.listConsumable().map(row => row.kind), ["artifact", "process_item"]);
     assert.deepEqual(otherActor.client.listConsumable().map(row => row.kind), ["artifact"]);
@@ -260,8 +261,8 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     ]), { code: "artifacts.artifact.metadata_invalid" });
     assert.deepEqual({ artifacts: api.query.listArtifacts(DEMO_PROJECT_ID), process: processItems.query.listArtifacts(DEMO_PROJECT_ID), cursor: store.eventCursor(DEMO_PROJECT_ID) }, before);
     await runtime.stop(producer.installId);
-    assert.deepEqual(sameActor.client.read(item), recorded.artifact, "producer stop keeps fixed process versions consumable");
-    assert.deepEqual(sameActor.client.read(note), published.artifact);
+    assert.deepEqual(sameActor.client.read({ version_uuid: recorded.artifact.version_uuid }), recorded.artifact, "producer stop keeps fixed process versions consumable");
+    assert.deepEqual(sameActor.client.read({ version_uuid: published.artifact.version_uuid }), published.artifact);
     assert.deepEqual(sameActor.client.listConsumable().map(row => row.kind), ["artifact", "process_item"]);
     for (const retained of [() => producer.process.head(item.artifact_id), () => producer.process.readOwn(item), () => producer.client.listConsumable()]) {
       assert.throws(retained, { code: "plugin.grant_denied" });
@@ -270,14 +271,16 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-/** W5-01-D1-05: independent expected contracts keep the old five @1 shapes intact and fix the new queries' full schemas. */
+/** W5-01-D1-05: independent expected contracts pin the full schemas for all eight operations. */
 function sdkContracts() {
   const id = { type: "string", minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 }, text = { type: "string" };
   const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required });
   const nullable = (schema: unknown) => ({ anyOf: [schema, { type: "null" }] });
   const array = (items: unknown) => ({ type: "array", items });
-  const reference = object({ artifact_id: id, version });
-  const fields = { artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
+  const version_uuid = { type: "string", pattern: UUID_PATTERN };
+  const reference = object({ version_uuid });
+  const own = { anyOf: [reference, object({ artifact_id: id, version })] };
+  const fields = { version_uuid, artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
     producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
     content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
     size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { enum: ["personal", "team_project"] },
@@ -293,13 +296,13 @@ function sdkContracts() {
   const result = (artifact: unknown) => object({ artifact, observed_event_cursor: { type: "integer", minimum: 0 }, replayed: { type: "boolean" } });
   return {
     read: { input: reference, output: nullable({ anyOf: [record, processRecord] }) },
-    head: { input: object({ artifact_id: id }), output: nullable(object({ version, source_revision: nullable({ type: "integer", minimum: 0 }) })) },
-    own: { input: reference, output: nullable(record) },
+    head: { input: object({ artifact_id: id }), output: nullable(object({ version_uuid, version, source_revision: nullable({ type: "integer", minimum: 0 }) })) },
+    own: { input: own, output: nullable(record) },
     publish: { input: object({ ...versionProperties, origin, title: id, media_type: id, trace: array(reference) }, [...required, "origin", "title", "media_type"]), output: result(record) },
     record: { input: object(versionProperties, required), output: result(processRecord) },
-    "process-head": { input: object({ artifact_id: id }), output: nullable(object({ version })) },
-    "process-own": { input: reference, output: nullable(processRecord) },
+    "process-head": { input: object({ artifact_id: id }), output: nullable(object({ version_uuid, version })) },
+    "process-own": { input: own, output: nullable(processRecord) },
     // BL-375: the listing takes an optional type and producer, and names each version's producer.
-    list: { input: object({ artifact_type_id: id, producer_plugin_id: id }, []), output: array(object({ artifact_id: id, version, kind: { enum: ["artifact", "process_item"] }, artifact_type_id: id, schema_version: version, title: nullable(text), producer_plugin_id: id })) },
+    list: { input: object({ artifact_type_id: id, producer_plugin_id: id }, []), output: array(object({ version_uuid, artifact_id: id, version, kind: { enum: ["artifact", "process_item"] }, artifact_type_id: id, schema_version: version, title: nullable(text), producer_plugin_id: id })) },
   };
 }

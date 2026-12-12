@@ -110,36 +110,61 @@ for (const reserved of [false, true]) test('Host binding receives Pages in '+(re
   active=false;await b.run();assert.throws(()=>b.status(),/REVOKED/);
 });
 
-test('Host sync: delayed fixed Artifact versions restore a waiting document without manual resolution',{timeout:60000},async t=>{
+test('Host sync: Pages waits for its folder and imported versions travel independently by UUID',{timeout:60000},async t=>{
   const f=fixture(t);const previous=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_LOCAL='1';
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async c=>{
     const p=await c.createProject({display_name:'关联测试',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});return p;
   });
-  const store=new LocalProjectDatabase(project.database_path);
+  const store=new LocalProjectDatabase(project.database_path),references:{version_uuid:string}[]=[];
   try{
     const owner=new ArtifactsModule({db:store.db,appendEvent:e=>store.appendEvent(e),eventCursor:id=>store.eventCursor(id)});
-    for(const version of [1,2])owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',binding_signature:'official-pages-binding'},content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
-    owner.commands.archiveVersion({project_id:project.project_id,artifact_id:'linked-artifact',version:1,actor_id:'alice'});
+    for(const version of [1,2]){
+      const {artifact}=owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',
+        artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
+        producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',binding_signature:'official-pages-binding'},
+        content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
+      references.push({version_uuid:artifact.version_uuid});
+    }
+    owner.commands.archiveVersion({project_id:project.project_id,...references[0]!,actor_id:'alice'});
   }finally{store.close();}
-  const page=f.withStore(0,s=>{const p=s.create({title:'有成果的文档',body:body('完整正文')});return s.update(p.id,{artifact_id:'linked-artifact',artifact_version:1});},project.project_id);
+  const page=f.withStore(0,s=>{
+    const p=s.create({title:'文档',body:body('完整正文')});
+    return s.update(p.id,{folder_id:s.createFolder({title:'文件夹'}).id});
+  },project.project_id);
   const check=()=>{};
   await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});});
   const runtimes=await Promise.all(f.homes.map(home=>runtimePersonalSync(home,f.space,check)));runtimes.forEach(runtime=>f.closeWith(()=>runtime.close()));
   const [a,b]=runtimes.map(runtime=>runtime.sync);
-  await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();await b.run();assert.equal(b.status().error,null);
-  const waiting=b.status().collections.find(c=>c.selection.plugin_uuid===selection.plugin_uuid)!.conflicts;
-  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.equal(waiting[0].reason,'pages.error.sync_artifact_pending');
+  await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();assert.equal(a.status().error,null);
+  // The journal first saw the document, then its folder. Deliver just the first event until the next round.
+  assert.equal(f.events.length,2);
+  const folder=f.events.pop()!;
+  assert.deepEqual(JSON.parse(folder.key),[project.project_id,JSON.stringify([project.project_id,'folder',page.folder_id])]);
+  await b.run();assert.equal(b.status().error,null);
+  const waiting=b.status().collections.find(c=>syncNamespace(c.selection)===syncNamespace(selection))!.conflicts;
+  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.equal(waiting[0].reason,'pages.error.sync_folder_pending');
   assert.equal(f.withStore(1,s=>s.list().length,project.project_id),0);
   await assert.rejects(()=>b.resolve(syncNamespace(selection),waiting[0].key,'local'),syncRefusal('sync.dependency_pending'));
+  f.events.push(folder);
+  await b.run();assert.equal(b.status().error,null);
+  const restored=f.withStore(1,s=>s.get(page.id),project.project_id);
+  assert.equal(restored.folder_id,page.folder_id);
+  assert.equal('artifact_id' in restored || 'artifact_version' in restored,false);
+  assert.deepEqual(restored.body,page.body,'the document arrives with its block ids before any artifact selection');
   // Artifact history is a platform owner; selecting it does not install or enable a plugin.
   await a.save({...a.policy(),selections:[selection,artifactSyncSelection]});await a.run();assert.equal(a.status().error,null);
   await b.run();assert.equal(b.status().error,null);
-  const restored=f.withStore(1,s=>s.get(page.id),project.project_id);assert.equal(restored.artifact_id,'linked-artifact');assert.equal(restored.artifact_version,1);assert.deepEqual(restored.body,page.body,'the waiting document arrives exactly as the sending Home stores it (block ids included, roadmap item 75)');
+  assert.deepEqual(f.withStore(1,s=>s.get(page.id),project.project_id),restored);
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},c=>{
     const p=c.listProjects().find(p=>p.project_id===project.project_id)!;const db=new LocalProjectDatabase(p.database_path);
-    try{const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)});assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);assert.equal(owner.query.getArtifactVersion(p.project_id,{artifact_id:'linked-artifact',version:1})!.lifecycle_state,'archived');}finally{db.close();}
+    try{
+      const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)});
+      assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);
+      assert.equal(owner.query.getArtifactVersion(p.project_id,references[0]!)!.lifecycle_state,'archived');
+      assert.deepEqual(owner.query.getArtifactVersion(p.project_id,references[1]!)!.payload,{title:'固定成果',version:2,text:'完整正文'});
+    }finally{db.close();}
   });
   assert.ok(b.status().collections.filter(c=>b.policy().selections.some(s=>syncNamespace(s)===syncNamespace(c.selection))).every(c=>c.conflicts.length===0&&c.pending===0));
   assert.equal(b.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects')!.pending,0,'unselected project metadata is not read through its adapter');
@@ -310,7 +335,7 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
     r.resolve(key, 'remote');
     assert.deepEqual(r.conflicts(), []);
   });
-  assert.deepEqual(modB.query.getArtifactVersion(projectA.project_id, { artifact_id: 'shared-art', version: 1 })?.payload, { text: 'From device A' });
+  assert.deepEqual(modB.query.getArtifactVersion(projectA.project_id, { version_uuid: artifactA.versions[0]!.version_uuid })?.payload, { text: 'From device A' });
 
   // Publishing v2 locally on device B re-emits the unknown fields stored in artifacts_replica_extras!
   modB.commands.registerVersion({

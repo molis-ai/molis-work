@@ -17,10 +17,10 @@ type ActiveCell = {
 const activeCells = new WeakMap<PagesPage, ActiveCell>();
 
 const fixedCell = (_page: PagesPage, record: PagesRecord) => {
-  if (!record.publication_pending && !(record.artifact_version > 0)) return null;
-  const node = make("span", "mw-status mw-status--plain mw-entry-status " + (record.publication_pending ? "mw-status--attention" : "mw-status--done"));
-  node.dataset.mwState = record.publication_pending ? "unsaved" : "saved";
-  node.textContent = record.publication_pending ? uiText.text("pages.version.unfinished") : uiText.text("pages.version.pinned-number", { version: record.artifact_version });
+  if (!(record.fixed_ordinal > 0)) return null;
+  const node = make("span", "mw-status mw-status--plain mw-entry-status mw-status--done");
+  node.dataset.mwState = "saved";
+  node.textContent = uiText.text("pages.version.pinned-number", { version: record.fixed_ordinal });
   return node;
 };
 

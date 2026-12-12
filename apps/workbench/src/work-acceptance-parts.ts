@@ -25,7 +25,7 @@ function standing(item: AcceptanceRequirementState): { ring: StateRingState; bad
 
 const checkLine = (check: AcceptanceCheck) => `<p class="work-req-note">${escapeHtml(say("check-line", { reporter: check.reported_by, kind: say(check.kind === "hands_on" ? "hands-on" : "engineering"), method: check.method }))}<span class="work-req-observed">${escapeHtml(check.observed)}</span></p>`;
 const evidence = (check: AcceptanceCheck | null) => !check?.evidence.length ? "" : `<div class="work-req-evidence">${check.evidence.map(reference =>
-  `<span class="work-req-chip">${icon(reference.kind === "artifact_version" ? "file" : "terminal")}${escapeHtml(reference.kind === "artifact_version" ? say("evidence-artifact", { version: reference.version }) : say("evidence-command"))}</span>`).join("")}</div>`;
+  `<span class="work-req-chip">${icon(reference.kind === "artifact_version" ? "file" : "terminal")}${escapeHtml(reference.kind === "artifact_version" ? say("evidence-artifact") : say("evidence-command"))}</span>`).join("")}</div>`;
 
 // The first requirement entry of an item is what was asked; the later ones are its changes (the history is in time order).
 function historyLine(entry: AcceptanceHistoryEntry, _index: number, all: AcceptanceHistoryEntry[]): string {

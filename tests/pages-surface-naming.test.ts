@@ -74,7 +74,7 @@ async function flush() {
   for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-const DOC = { id: "doc-a", title: "Q4 计划", version: 7, body: { type: "doc", content: [] }, goal_id: "", artifact_version: 0, starred: false };
+const DOC = { id: "doc-a", title: "Q4 计划", version: 7, body: { type: "doc", content: [] }, goal_id: "", fixed_ordinal: 0, starred: false };
 
 /** One workbench page: the Pages client and the context toolbar's script, with a hand-driven clock and held responses. */
 async function workbench(t: { after(fn: () => void): void }, routes: Record<string, unknown> = {}) {

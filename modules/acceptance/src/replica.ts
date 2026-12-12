@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
@@ -48,7 +49,7 @@ function parseJson(raw: unknown): unknown {
 function validateEvidenceRef(ref: unknown): "artifact_version" | "command_receipt" {
   if (!isRecord(ref)) throw invalid();
   if (ref.kind === "artifact_version") {
-    if (!nonEmptyText(ref.artifact_id) || !positiveInt(ref.version)) throw invalid();
+    if (!isUuid(ref.version_uuid) || Object.keys(ref).some(key => key !== "kind" && key !== "version_uuid")) throw invalid();
     return "artifact_version";
   }
   if (ref.kind === "command_receipt") {

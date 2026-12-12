@@ -1,3 +1,7 @@
+import { colorSample, paletteIntro, studioLinks, studioOverview } from "./catalog-studio.js";
+import { chapterIcons, stylePreview, topicNav, welcomeSteps } from "./catalog-gallery.js";
+import { GALLERY_STYLES } from "./catalog-gallery-styles.js";
+import { STUDIO_STYLES } from "./catalog-studio-styles.js";
 import { renderCatalogExamples } from "./catalog-examples.js";
 import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
@@ -171,6 +175,8 @@ function sectionNames(entry: CatalogEntry): string[] {
 
 /** A section as its page draws it: under the heading, what its parts are called (each copied with a press) and, where the board says so, when to use it and when not to. */
 function drawEntry(entry: CatalogEntry, say: CatalogSay): string {
+  // The palette exposes its actual references on the swatches. Its layout classes are not usable tokens.
+  if (entry.id === "palette") return entry.html;
   const guide = CATALOG_USAGE[entry.id];
   const names = (guide?.names ?? sectionNames(entry).map(name => `.${name}`)).map(name => `<button type="button" class="mw-catalog__name" data-catalog-name="${escapeHtml(name)}" title="${escapeHtml(say("workbench.catalog-board.ds.use-copy"))}"><code>${escapeHtml(name)}</code></button>`).join("");
   const lines = [
@@ -202,7 +208,7 @@ function catalogIndex(chapters: readonly CatalogChapter[], page: CatalogPage, sa
   const rows = page === "overview" ? 1 : chapters.filter(chapter => page === "all" || chapter.id === page).reduce((sum, chapter) => sum + 1 + chapter.entries.length, 0);
   const links = chapters.map((chapter) => {
     const here = page === "all" || page === chapter.id;
-    const head = `<a class="mw-catalog__index-group" data-catalog-group="${chapter.id}" href="${escapeHtml(page === "all" ? `#chapter-${chapter.id}` : href(chapter.id))}"${page === chapter.id ? ' aria-current="page"' : ""}><span>${escapeHtml(chapter.title)}</span><small class="mw-num">${chapter.entries.length}</small></a>`;
+    const head = `<a class="mw-catalog__index-group" data-catalog-group="${chapter.id}"${page === "overview" ? ` data-catalog-card="${chapter.id}"` : ""} href="${escapeHtml(page === "all" ? `#chapter-${chapter.id}` : href(chapter.id))}"${page === chapter.id ? ' aria-current="page"' : ""}><span>${escapeHtml(chapter.title)}</span>${icon(chapterIcons[chapter.id])}<small class="mw-num">${chapter.entries.length}</small></a>`;
     return head + chapter.entries.map((entry) => {
       // The directory says the section's own name, as its heading does; a baseline component's description is what the find field also looks through.
       const component = catalogComponents.get(entry.id);
@@ -212,46 +218,34 @@ function catalogIndex(chapters: readonly CatalogChapter[], page: CatalogPage, sa
   }).join("");
   const home = `<a class="mw-catalog__index-home" data-catalog-home href="${escapeHtml(href())}"${page === "overview" ? ' aria-current="page"' : ""}>${icon("grid")}<span>${escapeHtml(say("workbench.catalog-board.ds.index-overview"))}</span></a>`;
   const find = `<div class="mw-catalog__index-find"><input class="mw-input" type="search" data-catalog-find placeholder="${escapeHtml(say("workbench.catalog-board.ds.index-find-placeholder"))}" aria-label="${escapeHtml(say("workbench.catalog-board.ds.index-find-aria"))}" autocomplete="off"></div>`;
-  return `<nav class="mw-catalog__index" data-catalog-index data-catalog-page="${page}" aria-label="${escapeHtml(say("workbench.catalog-board.ds.index-nav-aria"))}" style="grid-row: 1 / span ${rows}">${find}${home}${links}<p class="mw-catalog__index-none" data-catalog-none hidden>${escapeHtml(say("workbench.catalog-board.ds.index-none"))}</p></nav>`;
+  const directory = page === "overview"
+    ? `${studioLinks(say, href)}<details><summary>${escapeHtml(say("workbench.catalog-board.studio.directory"))}${icon("chevron-down")}</summary>${links}</details>`
+    : links;
+  return `<nav class="mw-catalog__index" data-catalog-index data-catalog-page="${page}" aria-label="${escapeHtml(say("workbench.catalog-board.ds.index-nav-aria"))}" style="grid-row: 1 / span ${rows}">${find}${home}${directory}<p class="mw-catalog__index-none" data-catalog-none hidden>${escapeHtml(say("workbench.catalog-board.ds.index-none"))}</p></nav>`;
 }
 
 /** A chapter's own heading on its page: its name, what belongs in it, and how many specimens it holds. */
-function chapterHead(chapter: CatalogChapter, say: CatalogSay): string {
-  return `<header class="mw-catalog__chapter" id="chapter-${chapter.id}" data-catalog-chapter-head="${chapter.id}"><h1>${escapeHtml(chapter.title)}</h1><p>${escapeHtml(chapter.summary)}</p><small class="mw-num">${escapeHtml(say("workbench.catalog-board.ds.chapter-count", { count: chapter.entries.length }))}</small></header>`;
+function chapterHead(chapter: CatalogChapter, say: CatalogSay, gallery: boolean): string {
+  return `<header class="mw-catalog__chapter" id="chapter-${chapter.id}" data-catalog-chapter-head="${chapter.id}"><h1>${escapeHtml(chapter.title)}</h1><p>${escapeHtml(chapter.summary)}</p><small class="mw-num">${escapeHtml(say("workbench.catalog-board.ds.chapter-count", { count: chapter.entries.length }))}</small>${gallery ? topicNav(chapter.id, chapter.entries, say) : ""}</header>`;
 }
 
-/** The board's first page: how to use it, then every chapter with all of its specimens' names, so the whole board is one screen of links. */
-function catalogOverview(chapters: readonly CatalogChapter[], say: CatalogSay, href: CatalogHref): string {
-  const steps = ["find", "use", "add"].map((step, at) => `<li><span class="mw-num">${at + 1}</span><div><strong>${escapeHtml(say(`workbench.catalog-board.ds.overview-${step}-title`))}</strong><p>${escapeHtml(say(`workbench.catalog-board.ds.overview-${step}-body`))}</p></div></li>`).join("");
-  const cards = chapters.map((chapter) => `<article class="mw-catalog__chapter-card" data-catalog-card="${chapter.id}">
-      <a class="mw-catalog__chapter-card-head" href="${escapeHtml(href(chapter.id))}"><h2>${escapeHtml(chapter.title)}</h2><small class="mw-num">${chapter.entries.length}</small>${icon("chevron-right")}</a>
-      <p>${escapeHtml(chapter.summary)}</p>
-      <ul>${chapter.entries.map((entry) => `<li><a href="${escapeHtml(href(chapter.id, entry.id))}">${entry.title}</a></li>`).join("")}</ul>
-    </article>`).join("");
-  const total = chapters.reduce((sum, chapter) => sum + chapter.entries.length, 0);
-  return `<div class="mw-catalog__overview" data-catalog-overview>
-    <header class="mw-catalog__chapter"><h1>${escapeHtml(say("workbench.catalog-board.ds.overview-title"))}</h1><p>${escapeHtml(say("workbench.catalog-board.ds.overview-lede"))}</p><small class="mw-num">${escapeHtml(say("workbench.catalog-board.ds.overview-count", { chapters: chapters.length, count: total }))}</small></header>
-    <ol class="mw-catalog__overview-steps">${steps}</ol>
-    <div class="mw-catalog__chapter-cards">${cards}</div>
-  </div>`;
-}
-
-function swatch(token: string, label: string, role: string, fillToken?: string): string {
-  const fill = fillToken
-    ? `<i class="mw-swatch__fill" style="background: var(${fillToken})"></i>`
-    : "";
-  return `<div class="mw-swatch"><i class="mw-swatch__chip" style="background: var(${token})"></i>${fill}<span>${escapeHtml(label)}</span><small>${escapeHtml(role)}</small></div>`;
+function galleryEntry(entry: CatalogEntry, say: CatalogSay): string {
+  const html = drawEntry(entry, say);
+  const scene = entry.id === "arrival" ? welcomeSteps(say)
+    : entry.id === "composition-settings" ? stylePreview(say, "document")
+    : entry.id === "button" ? stylePreview(say, "button") : "";
+  return scene ? html.replace('<div class="mw-catalog__specimens">', match => scene + match) : html;
 }
 
 function paletteSection(say: CatalogSay): string {
-  const surfaces = MW_SURFACES.map((item) => swatch(item.token, item.label, say(SURFACE_ROLE_KEY[item.token]))).join("");
-  const type = MW_TYPE_TONES.map((item) => swatch(item.token, item.label, say(TYPE_TONE_ROLE_KEY[item.token]))).join("");
-  const action = MW_ACTION_TONES.map((item) => swatch(item.token, item.label, say(ACTION_TONE_ROLE_KEY[item.token]))).join("");
-  const hues = MW_HUES.map((hue) => swatch(`--hue-${hue.id}`, hue.label, say(HUE_ROLE_KEY[hue.id]), `--hue-${hue.id}-fill`)).join("");
-  const status = MW_STATUS_TONES.map((item) => swatch(item.token, item.label, say(STATUS_TONE_ROLE_KEY[item.token]))).join("");
-  const content = MW_CONTENT_SURFACES.map((item) => swatch(item.token, item.label, say(CONTENT_SURFACE_ROLE_KEY[item.token]))).join("");
-  const marks = MW_CONTENT_MARKS.map((item) => swatch(`--mark-${item.id}`, say(CONTENT_MARK_LABEL_KEY[item.id]), say(CONTENT_MARK_ROLE_KEY[item.id]), `--mark-${item.id}-fill`)).join("");
-  return section("palette", escapeHtml(say("workbench.catalog-board.ds.palette-title")), `<div class="mw-catalog__specimens">
+  const surfaces = MW_SURFACES.map((item) => colorSample(item.token, say(SURFACE_ROLE_KEY[item.token]))).join("");
+  const type = MW_TYPE_TONES.map((item) => colorSample(item.token, say(TYPE_TONE_ROLE_KEY[item.token]))).join("");
+  const action = MW_ACTION_TONES.map((item) => colorSample(item.token, say(ACTION_TONE_ROLE_KEY[item.token]))).join("");
+  const hues = MW_HUES.map((hue) => colorSample(`--hue-${hue.id}`, hue.label, say(HUE_ROLE_KEY[hue.id]), `--hue-${hue.id}-fill`)).join("");
+  const status = MW_STATUS_TONES.map((item) => colorSample(item.token, say(STATUS_TONE_ROLE_KEY[item.token]))).join("");
+  const content = MW_CONTENT_SURFACES.map((item) => colorSample(item.token, say(CONTENT_SURFACE_ROLE_KEY[item.token]))).join("");
+  const marks = MW_CONTENT_MARKS.map((item) => colorSample(`--mark-${item.id}`, say(CONTENT_MARK_LABEL_KEY[item.id]), say(CONTENT_MARK_ROLE_KEY[item.id]), `--mark-${item.id}-fill`)).join("");
+  return section("palette", escapeHtml(say("workbench.catalog-board.ds.palette-title")), `${paletteIntro(say)}<div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-surfaces")), `<div class="mw-swatch-row">${surfaces}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-type")), `<div class="mw-swatch-row">${type}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-action")), `<div class="mw-swatch-row">${action}</div>`)}
@@ -472,7 +466,7 @@ function arrivalSection(say: CatalogSay): string {
 
 function iconSection(say: CatalogSay): string {
   const groups = ICON_LIBRARY.map((group) => {
-    const items = group.icons.map((name) => `<li>${icon(name)}<span>${name}</span></li>`).join("");
+    const items = group.icons.map((name) => `<li><button type="button" data-catalog-name="${name}" title="${name}">${icon(name)}<span>${name}</span></button></li>`).join("");
     const label = Object.hasOwn(ICON_GROUP_KEY, group.id)
       ? say(ICON_GROUP_KEY[group.id as keyof typeof ICON_GROUP_KEY])
       : group.label;
@@ -566,35 +560,6 @@ const CATALOG_EXTRA_STYLES = `
   .mw-catalog__name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   @media (max-width: 760px), (pointer: coarse) { .mw-catalog__name { min-height: 44px; padding: 0 12px; } }
   @media (prefers-reduced-motion: reduce) { .mw-catalog__name { transition: none; } }
-  .mw-catalog__overview { display: grid; gap: 32px; }
-  .mw-catalog__overview-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-  .mw-catalog__overview-steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 16px; border-radius: var(--r-card, 12px); background: var(--surface-soft); }
-  .mw-catalog__overview-steps li > span { color: var(--accent); font-size: 12px; line-height: 22px; }
-  .mw-catalog__overview-steps strong { display: block; color: var(--ink); font-size: 15px; line-height: 22px; font-weight: var(--weight-title, 600); }
-  .mw-catalog__overview-steps p { margin: 4px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
-  .mw-catalog__chapter-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
-  .mw-catalog__chapter-card { display: grid; gap: 8px; min-width: 0; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--edge-highlight, none); }
-  .mw-catalog__chapter-card-head {
-    display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px 0 12px; border-radius: var(--radius-item, 8px);
-    color: var(--ink); text-decoration: none; transition: background-color var(--dur-hover, 130ms) var(--ease-quint);
-  }
-  .mw-catalog__chapter-card-head:hover { background: var(--nav-hover); }
-  .mw-catalog__chapter-card-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .mw-catalog__chapter-card-head h2 { margin: 0; font-size: 15px; font-weight: var(--weight-title, 600); }
-  .mw-catalog__chapter-card-head small { flex: 1; color: var(--faint); font-size: 12px; }
-  .mw-catalog__chapter-card-head svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform var(--dur-hover, 130ms) var(--ease-quint), color var(--dur-hover, 130ms) var(--ease-quint); }
-  .mw-catalog__chapter-card-head:hover svg { color: var(--ink); transform: translateX(2px); }
-  .mw-catalog__chapter-card > p { margin: 0; padding: 0 12px; color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
-  .mw-catalog__chapter-card > ul { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 4px 4px 4px; list-style: none; }
-  .mw-catalog__chapter-card li a {
-    display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: var(--r-tag, 6px);
-    color: var(--muted); font-size: 12px; text-decoration: none;
-    transition: background-color var(--dur-hover, 130ms) var(--ease-quint), color var(--dur-hover, 130ms) var(--ease-quint);
-  }
-  .mw-catalog__chapter-card li a:hover { color: var(--ink); background: var(--nav-hover); }
-  .mw-catalog__chapter-card li a:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; color: var(--ink); }
-  @media (max-width: 760px), (pointer: coarse) { .mw-catalog__chapter-card li a { min-height: 44px; padding: 0 12px; } .mw-catalog__chapter-card-head { min-height: 44px; } }
-  @media (prefers-reduced-motion: reduce) { .mw-catalog__chapter-card-head, .mw-catalog__chapter-card-head svg, .mw-catalog__chapter-card li a { transition: none; } }
 `;
 
 export interface CatalogOptions {
@@ -623,11 +588,11 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
   const href = options.href ?? samePageHref;
   const drawn = page === "overview" ? [] : chapters.filter(chapter => page === "all" || chapter.id === page);
   const body = page === "overview"
-    ? catalogOverview(chapters, say, href)
-    : drawn.map(chapter => `${chapterHead(chapter, say)}\n${chapter.entries.map(entry => drawEntry(entry, say)).join("\n")}`).join("\n");
+    ? studioOverview(say, href)
+    : drawn.map(chapter => `${chapterHead(chapter, say, page !== "all")}\n${chapter.entries.map(entry => page === "all" ? drawEntry(entry, say) : galleryEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}</style>
+    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;

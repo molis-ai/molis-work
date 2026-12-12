@@ -8,10 +8,20 @@
 
 ## 本地开发
 
+在开发模式下打开 `/__ui/catalog` 即可操作示例。总览里的待办、附件和发送都只在当前页面演示，重置即可还原。按 `⌘ K`、`Ctrl K` 或 `/` 搜索全部章节。标注在总览显示实测尺寸，在章节中显示用法与可复制的类名。
+
+每章按用途分组。点示例名可选择状态，也可用左右箭头逐个看。右上角「全部展开」恢复这一章的连续标本，`?chapter=all` 打开全目录。旧的 `#锚点` 和 `?section=锚点` 仍能定位。目录、标注和尺寸对照保留开发信息。
+
+- 上手引导（`?chapter=patterns#arrival`）可选择材料、预览简报和重置。版本审阅（`?chapter=patterns#compare-adopt-bar`）可采用或放弃样稿，再撤销决定。
+- 外观设置（`?chapter=composition#composition-settings`）可试字体、间距和强调色。按钮（`?chapter=controls#button`）可调尺寸、圆角和强调色。调节只影响旁边的示例。展开可查看原有标本及对照。
+- 颜色板（`?chapter=language#palette`）按用途、色系和内容标记选色。选择 HEX 或 CSS 后点击色块可更新预览并复制当前值或变量引用。右上角的外观菜单可切换明暗，并在极净原生和当前工作台间对照。预览皮肤只在当前标签页记住，不写入工作台外观设置。
+- 事项线（`?chapter=shell#work-line`）使用工作台部件和开发页专用的预览样式。可以选中事件、切换卡叠、尝试确认与撤销、移除与恢复附件，或从底栏计数进入对话清单。「标注」显示说明，「全部展开」可对照各状态。每个示例独立，不连接实际任务。
+
 ```bash
 pnpm --filter @molis-ai/molis-work-design-board build
 pnpm --filter @molis-ai/molis-work-design-board typecheck
 node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.test.ts tests/design-language.test.ts
+node scripts/run-tests.mjs tests/catalog-studio.e2e.test.ts tests/catalog-gallery.e2e.test.ts
 ```
 
 ## 开发要求

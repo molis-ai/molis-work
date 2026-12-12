@@ -94,6 +94,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `packages/observability` | 结构化日志、trace、diagnostic 与安全脱敏 | 各入口零散日志 | `absent` | F2、F3、保证 Goal | — |
 | `packages/test-kit` | 无业务判断的公共测试工具：包边界规则、无头 Chrome 启动与 DevTools 驱动（`/browser`）、访问本机 Host HTTP 管理接口的客户端（`/local-host-http`） | F3 boundary policy；`/browser`、`/local-host-http`（W2-11）；时钟、fake capability 与其余重复 harness 待迁移；缺片：时钟、fake capability 与其余重复 harness；后续：随 test-kit 收口迁移 | `slice` | F2、F3；后续测试基础设施 Goal | 平台包：@yijunw0212 |
 | `tooling/plugin-cli` | Plugin 作者的四条命令 `create`、`dev`、`pack`、`install`（无独立 `validate`/`sign`/`pack-content`/`pack-bundled`），以及经 Host 的本地开发与安装 | `create` 生成唯一 UUID 骨架；`pack` 边检查边生成显式文件列表的 JSON bundle（安装时按 UUID 加整包摘要认）；`dev` 与 `install` 经注入的 `PluginCliHost` 使用真实 Local Host；由 `apps/desktop/launchers/cli/main.ts` 装配 | `production` | DV3；入口表见 §8 | 工具：@yijunw0212 |
+| `tooling/translation-check` | 根据源码与词包快照检查界面文字 | 仓库门禁与插件 CLI 共用语法树扫描和词典检查 | `production` | 127-4c | 工具：@yijunw0212 |
 | `tooling/design-board` | 开发期设计系统组件板 `/__ui/catalog` 的服务端标本与浏览器示范脚本（dev-only，不进生产/桌面打包） | 按 `BLIND-27` 自 `packages/design-system/src/board` 拆出；仅挂 `devDependencies`，由宿主在 `MOLIS_WORK_DEVELOPER_MODE=1` 下按需加载，不进 Home 安装、桌面载荷与 npm 包 | `production` | BLIND-27；组件板规范见 `docs/design/DESIGN.md` | 工具：@yijunw0212 |
 
 `packages/contracts/modules`、`services`、`platform` 是同一个发布包的 subpath 分区，不是三个独立 npm package。

@@ -79,15 +79,14 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **开发和安装。** `molis-work plugin dev --locale <语言>` 选择预览语言；不传用 Manifest 的 `default`。请求的语言不在 `available`，或插件未声明 `ui.locales`，会报 `actions.input_invalid`。开发预览只在渲染时提供文字上下文。随应用和外部安装的插件沿同一声明路径。打包自动带上声明的语言文件，整包摘要覆盖这些文件。安装会拒绝不一致、缺文件或夹带未声明语言文件的包。
 
-**`pack` 查全部语言，`dev` 查这次用的。** `pack` 用同一套规则查全部声明语言（`packages/plugin-runtime/src/locale-packs.ts`，规则本身在 SDK 的 `parseLocalePack`、`inspectLocaleSet`）。`dev` 只读这次用的语言和默认语言两个文件，用同一套规则查：单个文件坏了（不是合法 JSON、有那五个字符、`owner` 或 `locale` 不符），或者这两种语言之间参数不一样、默认语言缺这次语言有的键，都拒绝运行（`plugin.package_invalid`）；没用到的语言它不读，全部语言的检查看 `pack`；这次的语言少几个键不挡运行，那几处显示默认语言的字。
+**`dev` 和 `pack` 都检查源码与全部声明语言。** 选择 `--locale` 只影响预览语言。检查器读取插件目录里的 `.ts`、`.tsx`、`.mts`、`.js` 和 `.mjs`，识别 SDK 取词调用、别名、转发函数和对照表。`dev` 在启动插件前检查，`pack` 在写包前检查，全程无需执行插件代码来找词。
+
+- 代码只能读取自己在 `ui.locales.text_prefix` 声明的前缀和平台公开的 `common.*`。平台提供公共词，插件不用在自己的词包里重复写。
+- 能确定编号的本插件词条必须在默认语言中存在。`ui.locales.available` 声明的每种语言都要有同一组键，每个键的命名参数也要一致。缺词、越界或参数不一致都会返回 `plugin.package_invalid`，退出码为 1。各语言还须通过 SDK 的文件检查，包括文件存在、`owner` 与 `plugin_uuid` 一致、`locale` 与文件名一致、键和占位符合法，以及文字不含 `<`、`>`、`&`、`"`、`'`。
+- 成功输出里的 `locale_notes` 列出未找到引用的词条（`ui.locale_unreferenced_key`）、运行时才确定编号的调用（`ui.locale_dynamic_key`），以及复数形式不全或未显示数字的提示。先检查引用，再从所有语言中删除确实不用的词条。动态调用建议改用写全编号的对照表。
+- 检查器比较各语言文件中的参数名。代码实际传给 `t` 的参数是否正确，还要看 `dev` 的 `rendered_ui`。
 
 清单顶层只能写 `PluginManifest` 定义的字段。打包或安装遇到其他字段时返回 `plugin.manifest_invalid`，`details.field` 指出字段名。
-
-**`pack` 的检查结果怎么读：**
-
-- 失败（退出码 1，`{"packed":false,"code":"plugin.package_invalid","message":…}`）：声明的文件缺失；`owner` 不是 `plugin_id`、`locale` 和文件名不同；键的形状不对或不以 `plugin_id` 最后一段开头；文字里有 `<`、`>`、`&`、`"`、`'`；占位符不合规或写了旧的 `{count|a|b}`；默认语言缺别的语言有的键；参数和默认语言不一样（问题记在非默认语言的文件上，`message` 写出两个文件各用什么参数、哪个是默认语言；写错的可能是任何一边，代码里 `t` 传的参数名以默认语言为准）。`message` 逐条写文件、位置（含行列）、原因和改法。
-- 通过但有提示：别的语言少几个键（`ui.locale_missing_key`）、少几种单复数形式（`ui.locale_plural_forms`，缺的用 `other`）、某种形式没写出数字（`ui.hidden_number`）。这些放进输出的 `locale_notes`，每条有 `file`、`code`、`locale`、`key`、`reason`、`fix`，不挡运行；少的键在那种语言里显示默认语言的字。
-- `pack` 只读语言文件，不跑代码。代码里写错的键，页面显示平台的「这句话暂时显示不了」，`dev` 的 stderr 有一行 `ui-text` `text-missing`，`fields` 里写出 `owner`、`key`、`locale`；代码传的参数名和文件不一样（文件写 `{keeper}`、代码传 `keepr`），页面原样显示 `{keeper}`，没有警告，要自己看 `rendered_ui`。
 
 **Refresh advisories.** The SDK’s `manifestAdvisories` inspects the JSON as authored, including topics skipped by the runtime reader. Author validation, packing and Studio builds can report the same field-level notes. Package code is inspected as text when available. These notes are informational throughout development, preview and installation. [Manifest blocks and refresh](../../skills/molis-plugin-dev/elements.md)
 
@@ -480,7 +479,7 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 
 创作台发布的分发包从插件设置导入。预览列出作者、范围和权限。同一 UUID 的内容有变化时，本人确认后替换。
 
-包使用 `{ payload: { manifest, files } }`。代码包包括下表中的文件，以及 Manifest `ui.locales.available` 声明的 `locales/<语言>.json`（缺词回退默认语言）、`prompts` 声明的单份英文提示词正文 `prompts/<prompt_id>.md`（运行期统一单点注入 `reply_language`）、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源：
+包使用 `{ payload: { manifest, files } }`。代码包包括下表中的文件，以及 Manifest `ui.locales.available` 声明的 `locales/<语言>.json`（打包时逐一检查缺译与参数）、`prompts` 声明的单份英文提示词正文 `prompts/<prompt_id>.md`（运行期统一单点注入 `reply_language`）、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源：
 
 | 文件 | 内容 |
 | --- | --- |

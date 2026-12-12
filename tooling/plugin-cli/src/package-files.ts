@@ -1,13 +1,12 @@
 import { PLUGIN_PACKAGE_FILES, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { constants } from "node:fs";
-import { lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
+import { lstat, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginLocales, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
 import { manifestAdvisories, manifestSvgIconPaths, parsePluginPackageManifest, promptBodyPath, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bundlePluginEntry } from "./bundle-entry.js";
-
-const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
+import { MAX_BUNDLE_BYTES, packageFileReader, readFileOrNull } from "./project-reader.js";
+import { validatePluginLocaleFiles } from "./validate.js";
 
 export async function readPluginPackageFile(file: string): Promise<PluginPackageBundle> {
   const stat = await lstat(file);
@@ -21,78 +20,37 @@ export async function writePluginPackageFile(file: string, bundle: PluginPackage
   await writeFile(file, encoded, { flag: "wx" });
 }
 
-/** Reads only explicitly named regular files below one package root. */
-export async function packageFileReader(directory: string): Promise<(name: string, limit?: number) => Promise<Buffer>> {
-  const root = await realpath(directory);
-  let bytesRead = 0;
-  return async (name: string, limit = MAX_BUNDLE_BYTES): Promise<Buffer> => {
-    assertPluginPackagePath(name);
-    const parts = name.split("/");
-    let location = root;
-    for (const [index, part] of parts.entries()) {
-      location = join(location, part);
-      const stat = await lstat(location);
-      if (stat.isSymbolicLink() || (index === parts.length - 1 ? !stat.isFile() : !stat.isDirectory())) {
-        throw pluginErrors.package_invalid("打包不接受 symlink 或非普通文件");
-      }
-      if (index === parts.length - 1) {
-        if (stat.size > limit) throw pluginErrors.package_invalid("Plugin 文件超过大小限制：" + name);
-      }
-    }
-    const handle = await open(location, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const stat = await handle.stat();
-      if (!stat.isFile() || stat.size > limit || bytesRead + stat.size > MAX_BUNDLE_BYTES) throw pluginErrors.package_invalid("Plugin 文件或总量超过大小限制");
-      const buffer = Buffer.alloc(stat.size + 1), { bytesRead: length } = await handle.read(buffer, 0, buffer.length, 0);
-      if (length !== stat.size) throw pluginErrors.package_invalid("Plugin 文件在读取时改变");
-      bytesRead += length;
-      return buffer.subarray(0, length);
-    } finally { await handle.close(); }
-  };
-}
-
-/** A declared language's file, or `null` when it is not there: the rules in `locale-packs.ts` say what that means. A link or anything else that is no plain file is still refused. */
-export async function readLocaleFileOrNull(read: Awaited<ReturnType<typeof packageFileReader>>, name: string): Promise<Buffer | null> {
-  return readFileOrNull(read, name);
-}
-
-/** An optional file, or `null` when it is not there; a link or anything else that is no plain file is still refused. */
-async function readFileOrNull(read: Awaited<ReturnType<typeof packageFileReader>>, name: string, limit?: number): Promise<Buffer | null> {
-  try {
-    return await read(name, limit);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-/** A packer reads precisely the locale files the parsed Manifest names. Every packer and the direct developer path use the same rules. */
-export async function packDeclaredLocales(manifest: PluginPackageBundle["payload"]["manifest"], files: PluginPackageBundle["payload"]["files"], read: Awaited<ReturnType<typeof packageFileReader>>): Promise<void> {
+/** Keep the text of the exact bytes being packaged for the caller's locale check. */
+export async function packDeclaredLocales(manifest: PluginPackageBundle["payload"]["manifest"], files: PluginPackageBundle["payload"]["files"], read: Awaited<ReturnType<typeof packageFileReader>>) {
   const source = new Map<string, string>();
   for (const file of pluginLocaleFilePaths(manifest)) {
     const present = files.find(({ path }) => path === file);
-    const bytes = present ? Buffer.from(present.content_base64, "base64") : await readLocaleFileOrNull(read, file);
+    const bytes = present ? Buffer.from(present.content_base64, "base64") : await readFileOrNull(read, file);
     if (bytes === null) continue;
     try { source.set(file, new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
     catch { throw pluginErrors.package_invalid(file + " 不是有效的 UTF-8"); }
     if (!present) files.push({ path: file, content_base64: bytes.toString("base64") });
   }
-  assertPluginLocales(manifest, file => source.get(file) ?? null);
+  return source;
 }
 
 /**
  * Packs a plugin project into the install format (`PLUGIN_PACKAGE_FILES`): `manifest.json`, the built `index.mjs`, an optional
- * `client.mjs`, the language files the Manifest declares, and the files its methods name. Nothing else is read: no `package.json`,
+ * `client.mjs`, the language files the Manifest declares, and the files its methods name. No other files are bundled: no `package.json`,
  * no glob, no lifecycle script, and a link or anything that is not a plain file below the project is refused.
  */
 export async function packPluginProject(directory: string, output: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
-  const bundle = await bundlePluginProject(directory, report);
+  const { bundle } = await preparePluginProject(directory, "pack", report);
   await writePluginPackageFile(output, bundle);
   return bundle;
 }
 
-/** The package `packPluginProject` writes, made in memory: what `install` hands the Host for a source directory. */
+/** What `install` hands the Host for a source directory, under runtime validation rules. */
 export async function bundlePluginProject(directory: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
+  return (await preparePluginProject(directory, "install", report)).bundle;
+}
+
+export async function preparePluginProject(directory: string, mode: "pack" | "install", report?: (notes: readonly ManifestAdvisory[]) => void) {
   const read = await packageFileReader(directory);
   const file = async (path: string) => ({ path, content_base64: (await read(path)).toString("base64") });
   const manifestFile = await file(PLUGIN_PACKAGE_FILES.manifest);
@@ -142,10 +100,13 @@ export async function bundlePluginProject(directory: string, report?: (notes: re
     await addTextFile(svgPath, true);
   }
   // The Manifest already says which language files ship; nothing has to repeat them.
-  await packDeclaredLocales(manifest, files, read);
+  const localeTexts = await packDeclaredLocales(manifest, files, read);
+  const localeNotes = mode === "pack"
+    ? await validatePluginLocaleFiles(join(directory, PLUGIN_PACKAGE_FILES.manifest), manifest, localeTexts)
+    : assertPluginLocales(manifest, path => localeTexts.get(path) ?? null);
   const bundle = parsePluginPackage({ payload: { manifest, files } });
   if (report) {
     report(manifestAdvisories(manifest, authoredSources));
   }
-  return bundle;
+  return { bundle, localeNotes };
 }

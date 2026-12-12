@@ -5,7 +5,9 @@ import { pluginErrors, type PluginPackagePayload, type PluginManifest, type Plug
 import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { completeContentPackagePayload, contentPackageDraft, parsePluginManifest, skillFromFolder } from '@molis-ai/molis-work-plugin-sdk';
-import { packDeclaredLocales, packageFileReader } from './package-files.js';
+import { assertPluginLocales } from '@molis-ai/molis-work-plugin-runtime';
+import { packDeclaredLocales } from './package-files.js';
+import { packageFileReader } from './project-reader.js';
 
 // A folder of Skill folders (each `<skill_id>/SKILL.md` with its `references/`, `scripts/`, `assets/`) packed into the content package
 // of a plugin with only declarations (specs/skill-packs/contract-design.md §3, §4.1): what `pack` makes of a directory with
@@ -77,7 +79,8 @@ export async function contentDraftFromFolder(directory: string, options: PackCon
   if (!localeSource) return draft;
   const manifest = parsePluginManifest({ ...draft.manifest, publisher });
   const files = [...draft.files];
-  await packDeclaredLocales(manifest, files, await packageFileReader(localeSource.directory));
+  const locales = await packDeclaredLocales(manifest, files, await packageFileReader(localeSource.directory));
+  assertPluginLocales(manifest, path => locales.get(path) ?? null);
   return { ...draft, files };
 }
 

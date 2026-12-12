@@ -592,8 +592,15 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-runtime",
-      "@molis-ai/molis-work-plugin-sdk"
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-translation-check"
     ]
+  }),
+  entry("tooling/translation-check", "@molis-ai/molis-work-contracts/platform/ui", {
+    maturity: "production",
+    capabilities: ["translation.check.v1"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
+    extraDependencies: { typescript: "^5.8.0" }
   }),
   entry("tooling/design-board", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "production",
@@ -619,6 +626,7 @@ export const WORKSPACE_GLOBS = [
   "plugins/native/*",
   "plugins/official-integrations/*",
   "tooling/plugin-cli",
+  "tooling/translation-check",
   "tooling/design-board",
 ];
 

@@ -8,7 +8,7 @@
 
 ## 一次典型调用
 
-runPluginCli 分发命令；pack 边查边打包：用公开 SDK 的 `parsePluginManifest` 查清单，按 Plugin Runtime 的规则读声明的语言文件（`blocking` 的失败，只缺译文的放进输出的 `locale_notes`），生成显式文件列表的 JSON bundle，声明的语言文件自动带上、不用写进 `files`，同一套规则不过就不写输出。目录里有 `pack-content.json` 与 `skills/` 的打成只有技能的内容包。dev 通过注入的 PluginCliHost 使用真实 Local Host；独立的 `molis-work-plugin` 没有 Host，`dev`、`install` 报 `plugin.host_required`。
+runPluginCli 分发命令；pack 边查边打包：用公开 SDK 的 `parsePluginManifest` 查清单，与 dev 共用翻译检查，缺词、越界取词和语言间参数不一致都会失败，未引用和动态取词放进 `locale_notes`，生成显式文件列表的 JSON bundle，声明的语言文件自动带上、不用写进 `files`，同一套规则不过就不写输出。目录里有 `pack-content.json` 与 `skills/` 的打成只有技能的内容包。dev 通过注入的 PluginCliHost 使用真实 Local Host；独立的 `molis-work-plugin` 没有 Host，`dev`、`install` 报 `plugin.host_required`。
 
 Author tools can pass a callback to `validatePluginManifestFile(file, report)` and `packPluginProject(directory, output, report)` to receive the SDK’s refresh advisories. The callback receives the list separately from the validated manifest or the written bundle. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 
@@ -68,7 +68,7 @@ Packs shipped with the app are built by `packBundledContent` from the same `pack
 - 负责：插件的创建、本地调试、打包（含 Manifest 与合同校验）和安装命令。
 - 不负责：SDK 与插件生命周期的实现。
 - 公开入口：`@molis-ai/molis-work-plugin-cli`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/tooling`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-runtime`、`@molis-ai/molis-work-plugin-sdk`（Manifest 解析）。方向：只依赖合同、plugin-sdk 与 plugin-runtime（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-runtime`、`@molis-ai/molis-work-plugin-sdk`（Manifest 解析）、`@molis-ai/molis-work-translation-check`（取词和语言文件检查）。方向：工具层使用合同、SDK 与插件运行时（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - `create` 要求父目录已存在、目标不存在或为空目录；`pack` 不覆盖输出，拒绝 symlink、越界路径与超过 64 MiB 的包；分发文件必须用 `package.json` 的 `files` 明确列出，不执行 glob 或生命周期脚本。
   - `pack` 只读源码目录，不启动插件；没有单独的 `validate` 命令。

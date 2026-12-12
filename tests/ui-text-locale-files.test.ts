@@ -190,7 +190,95 @@ test("FSS-53 pack does not follow a symbolic link out of the project", withProje
   await assert.rejects(packPluginProject(project, path.join(directory, "out.json")), { code: "plugin.package_invalid", message: /symlink/u });
 }));
 
-test("FSS-53 the CLI's pack reads the language files beside the Manifest: a bad placeholder fails it, a language short of a word only tells", withProject(async (directory) => {
+type LocaleIssue = { code: string; key: string | null; locale: string; file: string; line?: number; blocking: boolean };
+
+test("pack checks JS calls, forwarded keys, ownership and language arguments before writing", withProject(async directory => {
+  writeProject(directory, manifestOf());
+  const file = path.join(directory, "packed.json");
+  const entry = path.join(directory, "index.mjs");
+  const source = (key: string) => [
+    'import { t as translate } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'const label = key => translate.text(key);',
+    'const labels = Object.freeze({ saved: "notes.main.saved", other: "' + key + '" });',
+    'export const render = state => label(labels[state]);',
+  ].join("\n");
+  for (const [key, code] of [["notes.main.absent", "ui.locale_missing_key"], ["workbench.private.title", "ui.locale_key_owner"]] as const) {
+    writeFileSync(entry, source(key));
+    const output = outputOf();
+    assert.equal(await runPluginCli(["pack", directory, file], output), 1);
+    const refused = JSON.parse(output.lines[0]!);
+    assert.equal(refused.packed, false);
+    assert.equal(refused.code, "plugin.package_invalid");
+    assert.deepEqual(refused.details.locale_problems.map((issue: LocaleIssue) => [issue.code, issue.file, issue.line, issue.key]),
+      [[code, "index.mjs", 4, key]]);
+    assert.throws(() => lstatSync(file), { code: "ENOENT" });
+  }
+
+  writeFileSync(entry, source("common.error.internal"));
+  const zh = path.join(directory, "locales/zh.json");
+  writeFileSync(zh, packText("zh", { "notes.main.saved": "已保存 {total}" }));
+  const mismatch = outputOf();
+  assert.equal(await runPluginCli(["pack", directory, file], mismatch), 1);
+  const failure = JSON.parse(mismatch.lines[0]!);
+  assert.equal(failure.code, "plugin.package_invalid");
+  assert.deepEqual(failure.details.locale_problems.map(({ code, key }: LocaleIssue) => [code, key]), [["ui.locale_args", "notes.main.saved"]]);
+  assert.throws(() => lstatSync(file), { code: "ENOENT" });
+
+  writeFileSync(zh, GOOD["locales/zh.json"]!);
+  const clean = outputOf();
+  assert.equal(await runPluginCli(["pack", directory, file], clean), 0, clean.lines.join());
+  assert.equal(JSON.parse(clean.lines[0]!).locale_notes, undefined);
+  assert.equal(parsePluginPackage(JSON.parse(readFileSync(file, "utf8"))).payload.manifest.plugin_uuid, PLUGIN_ID);
+}));
+
+test("pack checks TypeScript against only the languages the plugin declares", withProject(async directory => {
+  writeProject(directory, manifestOf({}, { ...LOCALES, default: "zh", available: ["zh"] }), { "locales/zh.json": GOOD["locales/zh.json"]! });
+  const source = 'import * as ui from "@molis-ai/molis-work-plugin-sdk/ui"; export const word = () => ui.t("notes.main.saved");';
+  writeFileSync(path.join(directory, "labels.ts"), source);
+  writeFileSync(path.join(directory, "labels.test.ts"), 'globalThis.t("notes.test.only");');
+  const output = outputOf();
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out.json")], output), 0, output.lines.join());
+  assert.equal(JSON.parse(output.lines[0]!).locale_notes, undefined);
+}));
+
+test("pack reports a spliced key and an unused word while counting Manifest references", withProject(async directory => {
+  const title = "notes.main.title";
+  writeProject(directory, manifestOf({ name_text: { key: title } }), {
+    "locales/en.json": packText("en", { [title]: "Notes", "notes.main.unused": "Old" }),
+    "locales/zh.json": packText("zh", { [title]: "笔记", "notes.main.unused": "旧" }),
+  });
+  mkdirSync(path.join(directory, "src"));
+  writeFileSync(path.join(directory, "src/labels.js"), 'export const label = state => globalThis.t("notes.main." + state);');
+  writeFileSync(path.join(directory, "index.mjs"), 'export { label } from "./src/labels.js";');
+  const output = outputOf(), file = path.join(directory, "out.json");
+  assert.equal(await runPluginCli(["pack", directory, file], output), 0, output.lines.join());
+  const notes: LocaleIssue[] = JSON.parse(output.lines[0]!).locale_notes;
+  assert.deepEqual(notes.map(note => [note.code, note.key, note.file, note.blocking]), [
+    ["ui.locale_unreferenced_key", "notes.main.unused", "locales/en.json", false],
+    ["ui.locale_dynamic_key", null, "src/labels.js", false],
+  ]);
+  assert.ok(lstatSync(file).isFile());
+}));
+
+test("dev rejects a missing key in TSX before the Host starts, including without a locale declaration", withProject(async directory => {
+  let started = false;
+  const host = {
+    async runDevelopment() { started = true; throw new Error("unexpected development run"); },
+    async install() { return {}; },
+  };
+  for (const manifest of [manifestOf(), manifestOf({ ui: { contributions: [] } })]) {
+    writeProject(directory, manifest);
+    writeFileSync(path.join(directory, "page.tsx"), 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const page = <p>{t("notes.main.absent")}</p>;');
+    const output = outputOf();
+    assert.equal(await runPluginCli(["dev", directory], output, host), 1);
+    const error = JSON.parse(output.lines[0]!);
+    assert.equal(error.code, "plugin.package_invalid");
+    assert.equal(error.details.locale_problems[0].key, "notes.main.absent");
+    assert.equal(started, false);
+  }
+}));
+
+test("FSS-53 the CLI's pack reads the language files beside the Manifest: both a bad placeholder and a missing translation refuse packing", withProject(async (directory) => {
   const file = path.join(directory, "manifest.json");
   writeProject(directory, manifestOf());
   let output = outputOf();
@@ -206,8 +294,13 @@ test("FSS-53 the CLI's pack reads the language files beside the Manifest: a bad 
   writeFileSync(path.join(directory, "locales/en.json"), packText("en", { "notes.main.saved": "Saved {count}", "notes.main.more": "More" }));
   writeFileSync(path.join(directory, "locales/zh.json"), GOOD["locales/zh.json"]!);
   output = outputOf();
-  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-3.json")], output), 0, output.lines.join());
-  assert.deepEqual(JSON.parse(output.lines[0]!).locale_notes.map((note: { code: string; locale: string }) => [note.code, note.locale]), [["ui.locale_missing_key", "zh"]]);
+  const partial = path.join(directory, "out-3.json");
+  assert.equal(await runPluginCli(["pack", directory, partial], output), 1);
+  const missing = JSON.parse(output.lines[0]!);
+  assert.equal(missing.code, "plugin.package_invalid");
+  assert.deepEqual(missing.details.locale_problems.map(({ code, key, locale }: LocaleIssue) => [code, key, locale]),
+    [["ui.locale_missing_key", "notes.main.more", "zh"]]);
+  assert.throws(() => lstatSync(partial), { code: "ENOENT" });
   // Validation only reads data.
   assert.equal((await validatePluginManifestFile(file)).plugin_uuid, PLUGIN_ID);
 }));
@@ -363,12 +456,13 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
   assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-missing.json")], out), 1);
   assert.match(JSON.parse(out.lines[0]!).message, /notes\.perm\.read/u);
 
-  // Default locale complete while zh misses keys: non-blocking notes only.
+  // A word used only through a Manifest declaration must also be translated.
   writeProject(directory, manifest, { ...GOOD, "locales/en.json": packText("en", fullEn) });
   out = outputOf();
-  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-partial.json")], out), 0, out.lines.join());
-  const notes = JSON.parse(out.lines[0]!).locale_notes as Array<{ code: string; key: string }>;
-  assert.equal(notes.filter(item => item.code === "ui.locale_missing_key").length, 5);
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-partial.json")], out), 1);
+  const problems: LocaleIssue[] = JSON.parse(out.lines[0]!).details.locale_problems;
+  assert.deepEqual(problems.filter(item => item.code === "ui.locale_missing_key").map(item => item.key),
+    Object.keys(fullEn).filter(key => key !== "notes.main.saved"));
 
   // Args, plurals and multiline strings in any locale block validation.
   for (const [badKey, badVal] of [

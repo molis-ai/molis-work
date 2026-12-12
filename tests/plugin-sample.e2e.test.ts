@@ -296,8 +296,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.match(undeclared.stderr, /en、zh、ja/, "the error lists the languages it can draw in");
     // BL-plugin-dev-state-dir-before-locale-check: the language is checked before the state directory is made, so a refusal leaves none behind.
     assert.equal(existsSync(join(directory, "state-fr")), false, "a refused --locale makes no state directory");
-    // FSS-60 FSS-62 (#1976 review ① item 4): dev compares the language it draws in with the default, as validate does. Arguments that differ
-    // would leave `{names}` on the page, so the run stops and names both files; a language short of a key only shows the default's word.
+    // The CLI checks each declared language, even when drawing in a different language.
     writeFileSync(zhPath, zhSource.replace("来源：{names}", "来源：{who}"));
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
@@ -308,10 +307,18 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const zhWithoutTitle = JSON.parse(zhSource) as { messages: Record<string, unknown> };
     delete zhWithoutTitle.messages[`${pluginId}.main.title`];
     writeFileSync(zhPath, JSON.stringify(zhWithoutTitle, null, 2) + "\n");
-    const shortOfOne = devIn("zh", "state-zh-short");
-    assert.equal(shortOfOne.status, 0, shortOfOne.stderr);
-    assert.match(JSON.parse(shortOfOne.stdout).rendered_ui[0].html as string, /Local Plugin Sample/);
+    const shortOfOne = devIn("en", "state-zh-short");
+    assert.equal(shortOfOne.status, 1, shortOfOne.stdout);
+    assert.equal(refusal(shortOfOne).code, "plugin.package_invalid");
+    assert.equal(existsSync(join(directory, "state-zh-short")), false);
     writeFileSync(zhPath, zhSource);
+    const dynamic = join(project, "status.mts");
+    writeFileSync(dynamic, 'export const label = (state: string) => globalThis.t(`status.${state}`);');
+    const noted = devIn("zh", "state-with-notes");
+    assert.equal(noted.status, 0, noted.stderr);
+    const notes: { code: string; file: string }[] = JSON.parse(noted.stdout).locale_notes;
+    assert.ok(notes.some(note => note.code === "ui.locale_dynamic_key" && note.file === "status.mts"));
+    rmSync(dynamic);
     const manifestPath = join(project, "manifest.json");
     const originalManifest = readFileSync(manifestPath, "utf8");
     // FSS-60: a plugin that declares no languages has none to pick; asking for one says what to write first.

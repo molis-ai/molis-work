@@ -509,6 +509,9 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 
 ### 在同一插件中提供服务、来源和动作
 
+`connection_services` 声明插件带来哪些服务，平台据此在「设置 › 服务连接」展示登录方式。
+`connections.slots` 声明插件需要哪个服务的账号，具体账号由本人选择。只需要已有服务的账号时，槽里引用它的 `service_id`，不要再登记同名服务。插件自带服务又通过槽使用它时，两处都要写。登记服务本身不授予账号访问权。
+
 以[本地样例](../../examples/plugin-sample/)为例。在 `connection_services` 声明服务及其认证方式，在 `integrations` 写 `{ integration_id: "sample-results", kind: "source", service_id: "sample-notes" }`。前一个 ID 用来找实现，后一个 ID 指向服务。把查询写进同一份 Manifest 的 `actions`，把处理器和来源放进同一次启动的返回值。
 
 ```js
@@ -682,7 +685,7 @@ Projects 的同步生命周期只在可信 Host 预留许可 `authorizeLifecycle
 "connections": { "slots": [{ "slot_id": "github", "service_id": "github", "reason": "读取本人的 GitHub 通知" }] }
 ```
 
-`service_id` 对应已安装插件在 Manifest `connection_services[]` 中声明的服务。随应用提供的服务 ID 已保留，外部插件须用自己的 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
+`service_id` 对应已安装插件在 Manifest `connection_services[]` 中声明的服务。每个服务 ID 只由一个插件登记，多个插件可以在槽里引用同一个 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
 
 一条记录一个账号（例如每个订阅来源各用一个账号）时，槽写 `"binding": "per_record"`：人在某个项目里为插件的一条记录选账号（`connectors.plugin_slot.record.bind`，只对 `user`，项目取调用上下文），插件发请求时写 `record_key`（至多 128 个字符，不含 `/`、`:` 和控制字符），只在本项目的调用里有效；`describe(slot_id, record_key)` 读有没有绑、账号显示名和状态，看不到是哪条连接；插件删记录时用 `release(slot_id, record_key)` 解除，之后这条记录的请求不带凭据。插件不能绑账号。不写 `binding` 就是按安装（`installation`）：一个安装一个账号，各项目共用。绑了 OAuth 账号的请求得到 401 时，宿主刷新一次令牌、把同一个请求重发一次；第二次还是 401 就原样交回，插件看到的只有 `status`，看不到令牌。
 

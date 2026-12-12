@@ -4,6 +4,7 @@ import type {
   PluginContribution,
   PluginDefinition,
   PluginStartControl,
+  PluginStartContext,
   PluginDeployment,
   PluginManifest,
   PluginInstanceRecord,
@@ -15,7 +16,8 @@ import { buildEventContract, type PluginEventContract } from "./event-contract.j
 import { pluginManifestDigest } from "./identity.js";
 import { defaultGrants } from "./install-rules.js";
 import { ownerBuildConsents } from "./consent-rules.js";
-import { safeVersionDetails } from "./runtime-rules.js";
+import { pluginActivationOpen } from "./action-scope.js";
+import { safeErrorCode, safeVersionDetails, startRefusal } from "./runtime-rules.js";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
 import {
   resolvePluginActivation,
@@ -255,6 +257,17 @@ export class PluginSupervisor implements PluginHostLifecycle {
     } finally {
       if (this.#inFlight.get(pluginId) === entry) this.#inFlight.delete(pluginId);
     }
+  }
+
+  /** A deferred entrypoint failed after its declarations went live. Retire this activation before offering a retry. */
+  async reportStartFailure(activation: PluginStartContext, error: unknown): Promise<void> {
+    const { plugin_id, install_id } = activation;
+    const state = this.#states.get(plugin_id);
+    if (state?.status !== "running" || state.install_id !== install_id || !pluginActivationOpen(activation)) return;
+    await this.#runtime.reportCrash(install_id, safeErrorCode(error));
+    if (this.#states.get(plugin_id) !== state) return;
+    const refusal = startRefusal(error);
+    this.#fail(plugin_id, install_id, refusal.code, refusal.message, safeVersionDetails(refusal));
   }
 
   state(pluginId: string): PluginSupervisorState | null {

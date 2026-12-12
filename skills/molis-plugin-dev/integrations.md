@@ -1,6 +1,8 @@
 # Integrations, OAuth & MCP
 
-- Declare the service in `connection_services`, reference its `service_id` from a `source` entry in `integrations`, and declare actions in the same Manifest. Return `{ sources: { [integration_id]: pollingSource({ manifest, createProvider }) }, actions }` from `definePlugin`’s `start`. Capture the start context there if a provider needs it. See [the sample](../../examples/plugin-sample/index.mjs).
+- Use `connection_services` for services you bring to the platform. This grants no access to an account.
+- Use `connections.slots` with `connections:use` to request an account by `service_id`. The person chooses the account. Reference an existing service by ID without declaring it again. If you bring the service and use it through a slot, declare both.
+- For a feed, reference the service's `service_id` from a `source` entry in `integrations` and declare actions in the same Manifest. Return `{ sources: { [integration_id]: pollingSource({ manifest, createProvider }) }, actions }` from `definePlugin`’s `start`. Capture the start context there if a provider needs it. See [the sample](../../examples/plugin-sample/index.mjs).
 - Supply a matching `web_search[integration_id].search` for each declared web search. Declare `source_presentations` and supply `presentSource` together. Extra source and search keys fail startup.
 - On a `connection_services` entry, `category` describes whose work arrives (`organization` or `personal`, with `personal` implied when omitted). The separate `categories` list matches skills to services.
 - Use the optional `ui_kind` for connection-card presentation. It follows the same identifier syntax as `service_id`. The catalog uses `models` for model connections and `mcp` for MCP endpoint connections. Consumers can use an ordinary card for omitted or unfamiliar kinds. Connection methods and permissions come from their own declarations.

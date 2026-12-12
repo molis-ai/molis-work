@@ -61,7 +61,8 @@ if (!root || root.dataset.pluginTrustBound === "1") return;
 root.dataset.pluginTrustBound = "1";
 const readText = globalThis.t.text;
 const focusedInstall = new URLSearchParams(location.search).get("installation");
-const base = "/projects/" + encodeURIComponent(root.dataset.project || "") + "/api/plugin-trust";
+const projectApi = "/projects/" + encodeURIComponent(root.dataset.project || "") + "/api";
+const base = projectApi + "/plugin-trust";
 const $ = (name) => root.querySelector("[data-plugin-trust-" + name + "]");
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined && text !== null) node.textContent = text; return node; };
 const button = (text, variant) => { const node = el("button", "mw-btn " + variant + " mw-btn--sm", text); node.type = "button"; return node; };
@@ -250,6 +251,18 @@ if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_i
 else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : startRefusal(plugin.recovery_error) || "workbench.settings-plugins.retry-start") })));
 if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
+if (!pending && act !== homeApi && plugin.manifest_available && (plugin.state === "crashed" || plugin.state === "quarantined")) {
+const quarantined = plugin.state === "quarantined";
+const retry = button(readText(quarantined ? "workbench.unavailable-plugin-stage.release-quarantine-restart" : "workbench.home-plugin-page.retry-startup"), "mw-btn--secondary");
+retry.addEventListener("click", async () => {
+error.hidden = true; retry.disabled = true; retry.setAttribute("aria-busy", "true");
+try { await molisWorkRequest(projectApi + "/plugins/" + encodeURIComponent(plugin.plugin_id) + (quarantined ? "/release-quarantine" : "/restart"), { body: {} }); }
+catch (failure) { fail(failure); }
+await load().catch(fail);
+retry.disabled = false; retry.removeAttribute("aria-busy");
+});
+body.append(retry);
+}
 if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin, act)); box.append(summary, body);
 const item = el("li"); item.append(box); return item;
 };

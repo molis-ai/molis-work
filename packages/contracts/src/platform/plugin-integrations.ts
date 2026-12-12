@@ -45,13 +45,6 @@ export interface IntegrationConnectionGuide {
 }
 
 /**
- * What a plugin says about the accounts it works with and what it does with them (PG-046, specs/archive/repository-anti-corruption/slices/
- * feed-inbox-integration-registry.md). The platform builds one registry per Home from the declarations of the plugins installed in it;
- * nothing else names a service or an integration. Declaring a service gives no right to any connection: connections are granted per
- * installation (S-57), and a binding carries only the references of the connection a source already holds.
- */
-
-/**
  * What an integration does with a service's account: a Feed pulls from it, the 成果库 imports a document through it, or the platform's
  * web search (`web_search.query@1`, specs/assistant-service-connections §13.7) asks it when the person made it the default source.
  */
@@ -278,7 +271,7 @@ export type ConnectionServiceCategory = (typeof CONNECTION_SERVICE_CATEGORIES)[n
 /** R8 catalog data. This is the documented category of a service without an explicit declaration. */
 export const DEFAULT_CONNECTION_SERVICE_CATEGORY = "personal" satisfies ConnectionServiceCategory;
 
-/** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
+/** A service the plugin registers in the Home, including its connection methods and the words shown in settings. This grants no account access. */
 export interface PluginConnectionServiceDeclaration {
   readonly mark?: Exclude<UiIconDeclaration, string>;
   readonly service_id: string;

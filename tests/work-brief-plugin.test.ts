@@ -153,7 +153,7 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   const { owner, source, target, requests } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
-  const a = await source.bind(WORK_BRIEF_PLUGIN_ID), b = await target.bind(WORK_BRIEF_PLUGIN_ID);
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs"), b = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
   const risk = await call<{ risk: RiskRecord }>(source, riskActions.create, { title: "Do not change on restore", statement: "Monitor", impact: "high", likelihood: "low" });
   const action = (await source.actions().discover(caller)).find(view => view.capability_id === riskActions.addNote.capability_id)!;
   const saved = await call<BriefSaved>(source, workBriefActions.save, { request_id: once(), draft: {
@@ -659,11 +659,11 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
   assert.deepEqual(view.marks.map(mark => [mark.option_id, mark.state]), [[option_id, "unknown"]]);
   await assert.rejects(other(workBriefActions.get, { brief_id }), { code: "work_brief.not_found" });
   await assert.rejects(other(workBriefActions.setNext, { ...step, state: null }), { code: "work_brief.not_found" });
-  const binding = await target.bind(WORK_BRIEF_PLUGIN_ID);
+  const binding = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
   const local = binding.withReplica(replica => replica.next());
   assert.ok(local);
   const { key } = local;
-  const peer = await source.bind(WORK_BRIEF_PLUGIN_ID);
+  const peer = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
   const firstEvent = { ...local, revision: 1 };
   await peer.prepare(firstEvent);
   peer.withReplica(replica => replica.receive(firstEvent));
@@ -699,7 +699,7 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   const projectId = source.project().project_id;
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], projectId), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
-  const a = await source.bind(WORK_BRIEF_PLUGIN_ID), b = await target.bind(WORK_BRIEF_PLUGIN_ID);
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs"), b = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
 
   // Both devices independently create the partition's home brief offline (no personal brief since batch 109: the partition's brief is in its own library).
   const homeA = await call<BriefSaved>(source, workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "Device A home", supplied_by: "owner" }] } });
@@ -759,7 +759,7 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   const { owner, source } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(definition: Parameters<typeof ref>[0], input: unknown) => source.actions().invoke(caller, ref(definition), input) as Promise<T>;
-  const a = await source.bind(WORK_BRIEF_PLUGIN_ID);
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
 
   const forty = Array.from({ length: 40 }, (_, i) => ({ text: `结论 ${i + 1}`, supplied_by: "owner" as const }));
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: forty } });

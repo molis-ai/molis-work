@@ -167,6 +167,8 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   pinImageAccountByCard(f.home, connection, account.connection_id);
   const sealed = () => runWithMolisWorkHome(f.home, () => peekSealedEntry(account.credential_ref!));
   const original = sealed(); assert.ok(original);
+  // Finish the save's evidence writes before measuring discovery. They use their own keys from this store.
+  f.host.observation?.layer.flush();
   let decryptStack = '';
   const get = t.mock.method(secrets, 'get', () => { const error = new Error('Discovery must not decrypt'); decryptStack = error.stack ?? ''; throw error; });
   const list = await f.global.invoke(actions.connections, {});

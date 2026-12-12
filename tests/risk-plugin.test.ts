@@ -34,7 +34,7 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   await call(source, riskActions.addNote, { ...fields, text: "Original note" });
   const subject = { kind: "risk", id: linked.risk_id };
   await call(source, riskActions.addLink, { ...fields, subject });
-  const a = await source.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe"), b = await target.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe");
+  const a = await source.bind(RISK_PLUGIN_ID, "risks"), b = await target.bind(RISK_PLUGIN_ID, "risks");
   const projectId = source.project().project_id;
   const linkedKey = JSON.stringify([projectId, JSON.stringify([projectId, "risk", linked.risk_id])]);
   const next = () => {

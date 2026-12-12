@@ -40,8 +40,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
     if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
     const original = body.trim();
     if (!original) throw formErrors.invalid("收到的内容没有正文");
-    const { data, text_materials } = questionSource("form-handoff", { title, body: original });
-    const answer = await model.complete({ prompt_id: "form.receive-questions", data }, {
+    const { materials, text_materials } = questionSource("form-handoff", { title, body: original });
+    const answer = await model.complete({ prompt_id: "form.receive-questions", data: "", materials }, {
       output: { schema: handoffSchema, name: "form_handoff" }, signal: caller.signal, text_materials,
     });
     const result = answer.value as { description: string; questions: string[] } | undefined;

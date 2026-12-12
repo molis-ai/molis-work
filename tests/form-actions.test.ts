@@ -19,7 +19,7 @@ import { homeAgentDefinitions, hostCompleteText, rememberUiLocale, pluginPagesFo
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -376,6 +376,7 @@ function formSource(text: string) {
 
 test("Form uses the registered instruction across UI languages and reads both kinds of long input through the last question", async t => {
   const pages: string[] = [], systems: string[] = [], prompts: string[] = [];
+  const followUp = "Draft a survey about a delivery.";
   const endpoint = await loopbackModel(t, (_url, request) => {
     const wire = JSON.parse(request.body);
     const content = wire.messages.at(-1).content;
@@ -387,7 +388,7 @@ test("Form uses the registered instruction across UI languages and reads both ki
       cursor = page.next_cursor;
       if (!cursor) {
         const input = formSource(pages.join(""));
-        const question = (input.body ?? input.request).split("\r\n").at(-1);
+        const question = (input.answers?.[0]?.other ?? input.body ?? input.request).split("\r\n").at(-1);
         const response = input.source === "form-handoff" ? { description: "Source", questions: [question] }
           : { status: "done", questions: [{ type: "text", title: question }] };
         return cogniaScriptedResponse(undefined, JSON.stringify(response));
@@ -399,6 +400,10 @@ test("Form uses the registered instruction across UI languages and reads both ki
     }
     if (wire.tools?.[0]?.name === "submit_answer") {
       assert.equal(wire.tools.length, 1);
+      if (formSource(prompts.at(-1)!).request === followUp) {
+        return cogniaScriptedResponse({ name: "submit_answer", input: { status: "needs_input", why: "What should it cover?",
+          questions: [{ prompt: "Topic?", allow_other: true, options: [{ label: "Speed" }, { label: "Price" }] }] } });
+      }
       return cogniaScriptedResponse({ name: "submit_answer", input: { status: "done", questions: [{ type: "text", title: "短い設問" }] } });
     }
     assert.deepEqual(wire.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
@@ -464,6 +469,32 @@ test("Form uses the registered instruction across UI languages and reads both ki
     }
   }
   registry.reset(key, editor);
+
+  const ask = await f.bound.invoke(actions.draft, { id: form.id, prompt: followUp });
+  assert.equal(ask.status, "needs_input");
+  const lastQuestion = "Did the parcel arrive intact?";
+  const other = "梱包の状態\r\n" + "🟣b".repeat(9_000) + "\r\n" + lastQuestion;
+  pages.length = 0;
+  const answered = await f.bound.invoke(actions.draft, { id: form.id, prompt: followUp,
+    interaction: { interaction_id: ask.interaction.interaction_id, values: { q0: { picked: [], other } } } });
+  assert.equal(answered.status, "done");
+  assert.ok(pages.length > 1);
+  assert.deepEqual(formSource(prompts.at(-1)!), { source: "form-request", material_id: "form-request" });
+  assert.deepEqual(formSource(pages.join("")), { source: "form-request", request: followUp,
+    answers: [{ question: "Topic?", picked: [], other }] });
+  const reread = await f.bound.invoke(actions.get, { id: form.id });
+  assert.equal(reread.form.questions.at(-1)?.title, lastQuestion);
+
+  const notices = registry.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+  const drafts = registry.uses(key), handoffs = registry.uses(FORM_PLUGIN_ID + "/form.receive-questions");
+  assert.equal(drafts.length, 6);
+  assert.equal(handoffs.length, 1);
+  const calls = [...drafts, ...handoffs];
+  assert.equal(new Set(calls.map(item => item.call_id)).size, calls.length);
+  for (const call of calls) {
+    assert.ok(call.call_id);
+    assert.equal(notices.filter(item => item.call_id === call.call_id).length, 1);
+  }
 });
 
 test("B-F2: a workflow submits structured questions and retains the full source across retry", async t => {

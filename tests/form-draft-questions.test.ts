@@ -9,6 +9,8 @@ import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { formActions, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -42,7 +44,7 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[], r
   const heard: string[] = [], outputs: unknown[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
-    complete: async (prompt, request) => { heard.push(JSON.stringify(prompt)); outputs.push(request.output); return answer(await replies.shift()); } });
+    complete: async (prompt, request) => { heard.push(promptCallData(prompt)); outputs.push(request.output); return answer(await replies.shift()); } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
@@ -72,7 +74,8 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
   assert.deepEqual(f.notices, [{ topics: ["self", "search"], subjects: [{ kind: "form", id: f.form.id }] }]);
   assert.deepEqual(done.form.questions.map((question: { title: string; type: string }) => [question.type, question.title]),
     [["text", "你最常用的工具是什么？"], ["singleChoice", "你对内部试用满意吗？"], ["rating", "给内部试用打分"]]);
-  assert.match(f.heard[1]!, /合作伙伴/); assert.match(f.heard[1]!, /5 题/); assert.match(f.heard[1]!, /做一份试用反馈问卷/, "the original request goes on with the answer");
+  assert.deepEqual(parseFencedMaterials(f.heard[1]!), { source: "form-request", request: "做一份试用反馈问卷",
+    answers: [{ question: "给谁填？", picked: [], other: "合作伙伴" }, { question: "要几题？", picked: ["5 题"] }] });
   await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), (error: { code?: string }) => error.code === "form.invalid",
     "an answered question set is used once");
 });
@@ -231,8 +234,7 @@ test("RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode c
   assert.equal(done.status, "done", "a 500-character request is drafted");
   assert.equal(done.form.questions.length, 3);
   assert.equal(f.heard.length, 1);
-  const heardData = String(JSON.parse(f.heard[0]!).data);
-  assert.deepEqual(JSON.parse(heardData.split("\n")[2]!), { source: "form-request", request: wide(500) }, "the request goes to the model whole");
+  assert.deepEqual(parseFencedMaterials(f.heard[0]!), { source: "form-request", request: wide(500) }, "the request goes to the model whole");
   const longer = await f.call({ prompt: wide(501) });
   assert.equal(longer.status, "done", "B-F1: a request has no length bound, so 501 characters is drafted too");
   assert.equal(f.heard.length, 2);

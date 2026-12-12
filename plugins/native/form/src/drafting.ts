@@ -146,8 +146,8 @@ export function createFormDrafting(ports: FormDraftPorts) {
         if (prior) prior.row.pending = { actor: call.actor_id, answers, result };
         return result;
       };
-      const { data, text_materials } = questionSource("form-request", { request, ...(answers.length ? { answers } : {}) });
-      const answer = await ports.complete({ prompt_id: "form.draft-questions", data },
+      const { materials, text_materials } = questionSource("form-request", { request, ...(answers.length ? { answers } : {}) });
+      const answer = await ports.complete({ prompt_id: "form.draft-questions", data: "", materials },
         { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();
       if (answer.json_invalid) {

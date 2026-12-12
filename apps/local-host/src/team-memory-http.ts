@@ -3,16 +3,19 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import type { PersonalAccountLease } from './personal-auth.js';
+import { publications } from './team-memory-publications.js';
 import { requestTeamJson } from './team-cloud-request.js';
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from './web-http.js';
 
 interface MemoryAuthority {
+  home: string;
   lease: PersonalAccountLease;
   teamId: string;
   assertCurrent(): void;
 }
 
 const fields = new Map<string, readonly string[]>([
+  ['retry', ['teamId','clientId']],
   ['publish', ['clientId', 'confirmed', 'teamId', 'text']],
   ['review', ['id', 'teamId']], ['edit', ['id', 'teamId', 'text']],
   ['retract', ['id', 'teamId']], ['unpublish', ['id', 'teamId']],
@@ -24,9 +27,10 @@ function validWrite(action: string, body: Record<string, unknown>, team: string)
   const expected = fields.get(action);
   if (!expected || body.teamId !== team || Object.keys(body).length !== expected.length
     || !expected.every(key => Object.hasOwn(body, key))) return false;
-  if (action === 'publish' && (body.confirmed !== true || typeof body.clientId !== 'string'
+  if (action === 'publish' && body.confirmed !== true) return false;
+  if ((action === 'publish' || action === 'retry') && (typeof body.clientId !== 'string'
     || !/^[A-Za-z0-9._-]{1,160}$/u.test(body.clientId))) return false;
-  if (action !== 'publish' && (typeof body.id !== 'string' || !/^[0-9a-f]{64}$/u.test(body.id))) return false;
+  if (action !== 'publish' && action !== 'retry' && (typeof body.id !== 'string' || !/^[0-9a-f]{64}$/u.test(body.id))) return false;
   if (!expected.includes('text')) return true;
   const text = body.text;
   if (typeof text !== 'string' || !text || text.trim() !== text || Buffer.byteLength(text) > 16_000
@@ -51,7 +55,8 @@ export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResp
       sendLocalWebJson(res, 404, {error:'NOT_FOUND'});
       return;
     }
-    const dest = new URL('/v1/team-memory' + (read ? '' : '/' + action), origin);
+    const remote = action === 'retry' ? 'publish' : action;
+    const dest = new URL('/v1/team-memory' + (read ? '' : '/' + remote), origin);
     const body = read ? undefined : await readLocalWebBody(req, 128 * 1024);
     if (body && !validWrite(action, body, teamId)) {
       sendLocalWebJson(res, 400, {error:'INVALID_TEAM_PUBLICATION'});
@@ -70,13 +75,37 @@ export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResp
       dest.searchParams.set('after', after);
     }
     const signal = AbortSignal.any([lease.signal, control.signal, AbortSignal.timeout(15000)]);
-    const payload = body && JSON.stringify(body);
+    assertCurrent();
+    signal.throwIfAborted();
+    const store = publications(authority.home,lease,teamId);
+    const intent = remote === 'publish' && typeof body?.clientId === 'string'
+      ? store.prepare(body.clientId, typeof body.text === 'string' ? body.text : undefined) : undefined;
+    if (intent === null) {
+      sendLocalWebJson(res,409,{error:'TEAM_PUBLICATION_CHANGED',code:'TEAM_PUBLICATION_CHANGED'});
+      return;
+    }
+    const payload = body && JSON.stringify(intent ?? body);
     const response = await requestTeamJson(lease, signal, token => fetch(dest, {
       method: req.method, signal, redirect: 'error',
       headers: {Authorization:'Bearer ' + token, [TEAM_ID_HEADER]:teamId, 'Content-Type':'application/json'},
       ...(payload && {body:payload}),
     }), assertCurrent);
     if (!response.data) throw new Error('TEAM_MEMORY_UNAVAILABLE');
+    if (read && response.ok) {
+      if (response.data.viewerUserId !== lease.userId || response.data.teamId !== teamId) throw new Error('TEAM_SPACE_CHANGED');
+      sendLocalWebJson(res, response.status, {...response.data,pending:store.pending()});
+      return;
+    }
+    if (intent) {
+      const changed = response.status === 409 && response.data.error === 'TEAM_PUBLICATION_CHANGED';
+      if (response.ok && (typeof response.data.id !== 'string' || !/^[0-9a-f]{64}$/u.test(response.data.id))) throw new Error('TEAM_MEMORY_UNAVAILABLE');
+      // A refusal now says nothing about whether an earlier attempt committed.
+      if (response.ok || changed) store.settle(intent.clientId, intent.text);
+      if (changed) {
+        sendLocalWebJson(res,409,{error:'TEAM_PUBLICATION_CHANGED',code:'TEAM_PUBLICATION_CHANGED'});
+        return;
+      }
+    }
     sendLocalWebJson(res, response.status, response.data);
   } catch (error) {
     if (error instanceof ActionError) sendLocalWebRefusal(res, error);

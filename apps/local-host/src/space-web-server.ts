@@ -771,7 +771,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           }};
           authority.assertCurrent();
           if(url.pathname==='/api/team-ai')await handleTeamAiHttp(request,response,authority,home,entry.home,page);
-          else await handleTeamMemoryHttp(request,response,url,authority);
+          else await handleTeamMemoryHttp(request,response,url,{...authority,home:entry.home});
           return;
         }
         if(url.pathname==='/api/spaces'){

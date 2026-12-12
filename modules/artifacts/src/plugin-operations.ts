@@ -3,7 +3,7 @@ import type { ArtifactsApplicationApi, ProcessItemsApplicationApi, ProcessItemRe
 import { artifactLineHeadOf, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginArtifactWriter, PluginConsumableFilter, PluginProcessItemClient, PluginManifest, PluginConsumableVersion } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginArtifactErrors } from "./plugin-errors.js";
-import { pluginArtifactContracts, referenceInput, lineInput, processInput, artifactInput, filterInput, normalizeConsumableFilter, type PluginArtifactActionInput } from "./plugin-action-contracts.js";
+import { pluginArtifactContracts, referenceInput, ownInput, processInput, artifactInput, filterInput, normalizeConsumableFilter, type PluginArtifactActionInput } from "./plugin-action-contracts.js";
 
 export interface PluginArtifactOperationsInput {
   api: ArtifactsApplicationApi;
@@ -113,8 +113,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      const own = checked("own", lineInput(value));
-      const pinned = api.query.getLineVersion(project_id, own.artifact_id, own.version);
+      const own = checked("own", ownInput(value));
+      const pinned = "version_uuid" in own ? api.query.getArtifactVersion(project_id, own) : api.query.getLineVersion(project_id, own.artifact_id, own.version);
       if (pinned && !ownsRecord(pinned, manifest, null)) throw pluginArtifactErrors.plugin_denied("这条成果线不是这个插件的");
       return pinned;
     },
@@ -163,8 +163,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     },
     readOwn(value) {
       requirePermission("artifact:read");
-      const own = checked("process-own", lineInput(value));
-      return ownProcess(process.query.getLineVersion(project_id, own.artifact_id, own.version));
+      const own = checked("process-own", ownInput(value));
+      return ownProcess("version_uuid" in own ? process.query.getArtifactVersion(project_id, own) : process.query.getLineVersion(project_id, own.artifact_id, own.version));
     },
   } };
 }

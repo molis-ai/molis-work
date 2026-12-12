@@ -71,7 +71,7 @@ export interface PluginArtifactClient {
    * so it can recover or check its own pin; `read` answers only what the Plugin consumes and can still use. A version
    * another producer pinned is refused.
    */
-  readOwn(line: ArtifactLineReference): ArtifactVersionRecord | null;
+  readOwn(reference: ArtifactReference | ArtifactLineReference): ArtifactVersionRecord | null;
   /** All consumable fixed versions, or those `filter` keeps: 成果 first, then process items, in each owner's listing order. */
   listConsumable(filter?: PluginConsumableFilter): PluginConsumableVersion[];
 }
@@ -97,5 +97,5 @@ export interface PluginProcessItemClient {
   /** Latest own process version, including archived/unavailable versions, or null. Checks producer signature and personal owner. */
   head(artifactId: string): PluginProcessItemHead | null;
   /** Recover an own process version without consumes; producer upgrades with the same signature keep access. */
-  readOwn(line: ArtifactLineReference): ProcessItemRecord | null;
+  readOwn(reference: ArtifactReference | ArtifactLineReference): ProcessItemRecord | null;
 }

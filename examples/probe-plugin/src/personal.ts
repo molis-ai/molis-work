@@ -1,12 +1,13 @@
 // Compiled as the probe package's plugin.ts, only in the test's copy of the build.
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindActionHandler, createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, createActionDefinition, objectSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { probeManifest } from "./manifest.js";
 import { service, serviceCalls } from "./service.js";
 
-const read = createActionDefinition<Record<string, never>, { ready: boolean }>("probe.service.read", "query", {
+const input = objectSchema({});
+const read = createActionDefinition<InferActionInput<typeof input>, { ready: boolean }>("probe.service.read", "query", {
   title: "Check notebook", description: "Check the notebook service", audiences: ["user"], subject_kinds: [],
-  permissions: [], input_schema: objectSchema({}), output_schema: objectSchema({ ready: { type: "boolean" } }),
+  permissions: [], input_schema: input, output_schema: objectSchema({ ready: { type: "boolean" } }),
 });
 
 export function createProbePlugin(): PluginDefinition {

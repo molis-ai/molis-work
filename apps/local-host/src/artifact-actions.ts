@@ -16,6 +16,8 @@ import { documentImportConnections, documentImportConnectionStatus, documentImpo
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { refreshKeptVersionIndex } from "./kept-version-index.js";
+import { openAssetBlob } from "./asset-reader.js";
+import { homePermissionServiceNow } from "./home-side.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
 
@@ -117,6 +119,8 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
           return content.encoding === "utf8" ? content.data : null;
         } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
       },
+      keptContent: async (artifact, caller) => JSON.parse(new TextDecoder().decode(await openAssetBlob(
+        { homeDirectory: home, permissions: () => homePermissionServiceNow(home) }, caller, artifact.version_uuid).bytes())) as unknown,
       // Plugin input ports that take a version's type (artifact-positioning, 2026-10-04); only a project whose plugins run has them.
       pluginInputs: async artifact => artifactPluginInputs(await runningProjectPluginPlatforms(runtime.store, runtime.project_id), artifact),
       bindPluginInput: async (artifact, input, caller) => {

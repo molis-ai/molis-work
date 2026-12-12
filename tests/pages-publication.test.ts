@@ -60,6 +60,23 @@ test("a pin keeps the version with Pages and leaves the document's own row as it
   assert.match(await previewOf(f, pinned.artifact.version_uuid), /Approved text/u, "an edit never reaches a fixed version");
 });
 
+test("the version's text reaches whoever reads it through the 成果库: an assistant's context, a search, an export", async t => {
+  const f = await fixture(t);
+  const id = (await f.bound.invoke(pagesActions.create, { title: "Findable", body: body("A sentence only this version holds") })).document.id;
+  const { artifact } = await f.bound.invoke(pagesActions.promote, { id });
+  await f.bound.invoke(pagesActions.update, { id, body: body("Rewritten since") });
+  const context = await f.bound.invoke(artifactsActions.subject, { subject_id: artifact.version_uuid });
+  assert.match(context.content, /A sentence only this version holds/u);
+  assert.doesNotMatch(context.content, /"type":"paragraph"/u, "as the document reads, not the editor's structure");
+  const entries = (await f.bound.invoke(artifactsActions.searchEntries, { cursor: null, limit: 50 })).entries;
+  assert.match(entries.find(entry => entry.subject.id === artifact.version_uuid)!.summary, /A sentence only this version holds/u);
+  const exported = JSON.parse((await f.bound.invoke(artifactsActions.export, { reference: artifact })).content);
+  assert.deepEqual([exported.payload.title, pagesBodyContent(exported.payload.body)], ["Findable", body("A sentence only this version holds")]);
+  const read = (with_content?: boolean) => f.bound.invoke(artifactsActions.read, { reference: artifact, ...(with_content ? { with_content } : {}) });
+  assert.equal((await read()).selected!.payload, null, "a read that only asks what it is opens no content");
+  assert.equal((await read(true)).selected!.payload !== null, true);
+});
+
 test("pinning unchanged content answers the same version; changed content is the next one", async t => {
   const f = await fixture(t);
   const id = (await f.bound.invoke(pagesActions.create, { title: "Draft", body: body("One") })).document.id;

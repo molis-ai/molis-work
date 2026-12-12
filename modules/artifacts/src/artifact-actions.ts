@@ -1,10 +1,12 @@
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactConsumerType, ArtifactReference, ArtifactsApplicationApi, ArtifactsQueryApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ARTIFACT_FILE_IMPORT_ACTION, ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile, parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { readArtifactBrowser, readArtifactSelection, exportArtifactVersion, requireArtifactAnalysisRecord, artifactAnalysisContext, artifactVersionPath, importedFileOf, type ArtifactBrowserView } from "./artifact-browser.js";
+import { isOwnerKeptVersion } from "./owner-versions.js";
 import { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
 import { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
@@ -78,8 +80,8 @@ export const artifactsActions = {
   fileEntries,
   browser: define<{ reference?: ArtifactReference | null; supported_types?: ArtifactConsumerType[] }, ArtifactBrowserView>("browse", "浏览项目成果", "读取当前项目全部成果版本及指定的固定版本；保留原生产方、正文和可用状态", "query",
     object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser),
-  read: define<{ reference: ArtifactReference; supported_types?: ArtifactConsumerType[] }, Omit<ArtifactBrowserView, "versions">>("read", "读取固定成果版本", "按准确身份和版本读取成果及兼容性，不自动替换成最新版本", "query",
-    object({ reference, supported_types: consumerTypes }, ["reference"]), object(selection)),
+  read: define<{ reference: ArtifactReference; supported_types?: ArtifactConsumerType[]; with_content?: boolean }, Omit<ArtifactBrowserView, "versions">>("read", "读取固定成果版本", "按版本编号读取成果及兼容性，不自动替换成最新版本；插件自己保存的版本只答它的信息，with_content 为真时连正文一起读出", "query",
+    object({ reference, supported_types: consumerTypes, with_content: { type: "boolean" } }, ["reference"]), object(selection)),
   export: define<{ reference: ArtifactReference }, { filename: string; mime: string; content: string }>("export", "导出成果版本", "导出原成果记录为 JSON，不注册新版本或改变发布状态", "query", object({ reference }), object({ filename: text, mime: text, content: text })),
   importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactFileImport, ArtifactImportResult>("import.file", "导入本地文件", "把任何本地文件存为个人成果：Markdown、TXT、HTML 读出正文，其他文件保存原件（随请求附上最多 6 MB，交给宿主的原件不限大小）；同内容重复导入重用原版本", "local_write",
     object({ source: { const: "file" }, filename: { ...text, minLength: 1, maxLength: 255 }, content: { ...text, description: "文本文件的 UTF-8 全文；也可把文本文件随导入交给宿主" }, title: text,
@@ -144,6 +146,8 @@ export interface ArtifactActionPorts {
   searchableFields?(artifactTypeId: string, record: ArtifactVersionRecord): readonly string[] | undefined;
   /** A version's text as its type's owner previews it, for a workflow run that starts from it; null when there is none. */
   previewText?(artifact: ArtifactVersionRecord, caller: ActionExecutionContext): Promise<string | null>;
+  /** The JSON content of a version its owner keeps itself (batch 111), read for this caller; refused as any read of it is. */
+  keptContent?(artifact: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown>;
   /** Plugin input ports that take the version's type, read from the host's plugin wiring; absent where no plugins run. */
   pluginInputs?(artifact: ArtifactVersionRecord): Promise<ArtifactPluginInput[]>;
   /** Give the port this version, or with `restore` its former source; returns the ports as they are afterwards. */
@@ -211,11 +215,13 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       const text = /^text\//u.test(file.mime);
       return { title: file.filename, media_type: file.mime.split(";")[0]!.trim(), ...(text ? { text: file.bytes.toString("utf8") } : { bytes: new Uint8Array(file.bytes) }) };
     }),
-    bind(artifactsActions.subject, (input, caller) => {
+    bind(artifactsActions.subject, async (input, caller) => {
       const reference = parseArtifactSubjectId(input.subject_id);
       if (!reference) throw new ActionError("actions.input_invalid", "成果事项必须包含准确的成果 ID 和版本");
       const artifact = requireArtifactAnalysisRecord(ports.artifacts.query.getArtifactVersion(ports.projectId, reference),
         { project_id: ports.projectId, reference });
+      // A version its owner keeps is read as the owner shows it (a document as Markdown), else as its content.
+      const kept = isOwnerKeptVersion(artifact) ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(await keptContentOf(ports, artifact, caller)) : undefined;
       const scope = { kind: "personal" as const, id: ports.projectId };
       // Edges in this project's ledger name this project or no project (Goals' input bindings name none).
       const currentProject = (project: string | null | undefined) => project == null || project === ports.projectId;
@@ -224,24 +230,26 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         && edge.target.module === "artifacts" && edge.target.id === reference.version_uuid
         && currentProject(edge.target.project_id) && currentProject(edge.source.project_id) && edge.source.object_type !== undefined; })
         .map(edge => ({ kind: edge.source.object_type!, id: edge.source.id }));
-      return artifactAnalysisContext(artifact, attached, { request: input, caller });
+      return artifactAnalysisContext(artifact, attached, { request: input, caller }, kept);
     }),
-    bindSearchEntriesHandler(artifactsActions.searchEntries, () => {
+    bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
       const latest = new Map<string, ArtifactVersionRecord>();
       for (const record of ports.artifacts.query.listArtifacts(ports.projectId)) {
         if (record.lifecycle_state !== "active" || record.availability !== "available") continue;
         const current = latest.get(record.artifact_id);
         if (!current || record.version > current.version) latest.set(record.artifact_id, record);
       }
-      return [...latest.values()].map((record): SearchEntry => {
-        const summary = cutHead(payloadText(record.payload, searchText(record.title), searchableFields(ports.searchableFields?.(record.artifact_type_id, record))).join("\n"), 4000);
+      return Promise.all([...latest.values()].map(async (record): Promise<SearchEntry> => {
+        // A version whose owner cannot hand over its content now is still found by its title.
+        const content = isOwnerKeptVersion(record) ? await keptContentOf(ports, record, caller).catch(() => null) : record.payload;
+        const summary = cutHead(payloadText(content, searchText(record.title), searchableFields(ports.searchableFields?.(record.artifact_type_id, record))).join("\n"), 4000);
         // The summary is searched text read out of the payload by rules this build owns, so the revision covers it: an index made by an
         // earlier build, with other rules, reads the entry again instead of keeping its old summary until the next version.
         return { subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) }, revision: searchRevisionOf([`${record.version}:${record.content_digest}`, summary]),
           // An imported document is read as its text, so its text is indexed and organized (specs/project-knowledge PMAT-14); other types keep their summary.
           title: record.title, summary, updated_at: record.created_at, content: record.artifact_type_id === DOCUMENT_ARTIFACT_TYPE ? "context" : "summary",
           open: { surface: "artifacts", id: artifactVersionPath(record) } };
-      });
+      }));
     }),
     bindFileEntriesHandler(artifactsActions.fileEntries, () => {
       const latest = new Map<string, ArtifactVersionRecord>();
@@ -258,11 +266,12 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       ports.refreshKeptVersions?.();
       return readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);
     }),
-    bind(artifactsActions.read, input => {
+    bind(artifactsActions.read, async (input, caller) => {
       if (input.reference && !ports.artifacts.query.getArtifactVersion(ports.projectId, input.reference)) ports.refreshKeptVersions?.();
-      return readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types);
+      const selection = readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types);
+      return input.with_content && selection.selected ? { ...selection, selected: await withKeptContent(ports, selection.selected, caller) } : selection;
     }),
-    bind(artifactsActions.export, input => ({ filename: `artifact-v${exportedVersionNumber(ports.artifacts.query, ports.projectId, input.reference)}.json`, mime: "application/json", content: exportArtifactVersion(ports.artifacts.query, ports.projectId, input.reference) })),
+    bind(artifactsActions.export, async (input, caller) => ({ filename: `artifact-v${exportedVersionNumber(ports.artifacts.query, ports.projectId, input.reference)}.json`, mime: "application/json", content: exportArtifactVersion(await withKeptContent(ports, ports.artifacts.query.getArtifactVersion(ports.projectId, input.reference), caller)) })),
     bind(artifactsActions.importFile, (input, caller) => ports.importDocument(input, caller)),
     bind(artifactsActions.importExternal, (input, caller) => ports.importDocument(input, caller)),
     bind(artifactsActions.importSources, async () => ({ sources: await ports.importSources(), offered: (await ports.importOffered?.()) ?? [], connections: (await ports.importConnections?.()) ?? [] })),
@@ -297,4 +306,15 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
 /** The number a version shows on its line, for the exported file's name; the export itself refuses a version that is not here. */
 function exportedVersionNumber(query: ArtifactsQueryApi, projectId: string, reference: ArtifactReference): number | string {
   return query.getArtifactVersion(projectId, reference)?.version ?? reference.version_uuid;
+}
+
+async function keptContentOf(ports: ArtifactActionPorts, record: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown> {
+  if (!ports.keptContent || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "这一版由插件自己保存，现在读不到");
+  return ports.keptContent(record, caller);
+}
+
+/** The record with its content, for a version its owner keeps itself; any other already has it. One that is unavailable is answered as it is. */
+async function withKeptContent<R extends ArtifactVersionRecord | null>(ports: ArtifactActionPorts, record: R, caller: ActionCallContext): Promise<R> {
+  if (!record || !isOwnerKeptVersion(record) || record.availability !== "available" || record.media_type !== "application/json") return record;
+  return { ...record, payload: await keptContentOf(ports, record, caller) as ArtifactVersionRecord["payload"] };
 }

@@ -96,7 +96,7 @@ export class ContinuityService {
   private async artifacts(bound: ResolvedContinuityActions, scope: ProjectScope, team: boolean): Promise<ArtifactVersionRecord[]> {
     const records: ArtifactVersionRecord[] = [];
     for (const reference of scope.artifacts) {
-      const result = await this.actions.invoke<{selected:ArtifactVersionRecord|null}>(bound,"artifacts.read",{reference});
+      const result = await this.actions.invoke<{selected:ArtifactVersionRecord|null}>(bound,"artifacts.read",{reference,with_content:true});
       if (!result.selected || result.selected.version_uuid !== reference.version_uuid) throw new ImError("im.continuity.artifact_missing","共享成果的固定版本暂不可读取",503);
       if (team && result.selected.scope !== "team_project") throw new ImError("im.continuity.private_artifact","成果仍是私人版本。请在桌面明确共享后再邀请成员。",403);
       records.push(result.selected);
@@ -119,7 +119,7 @@ export class ContinuityService {
           title: a.title,
           plugin_id: a.producer_plugin_id,
           availability: a.availability,
-          content: a.content_kind === "inline" ? (typeof a.payload === "string" ? a.payload : JSON.stringify(a.payload, null, 2)) : "",
+          content: a.payload !== null ? (typeof a.payload === "string" ? a.payload : JSON.stringify(a.payload, null, 2)) : "",
         })),
         members: this.members(projectId),
       };
@@ -164,12 +164,12 @@ export class ContinuityService {
       return {format:"molis-work-assets",version:1,source_project_id:projectId,title:scope.title,sections:[],
         artifacts:artifacts.map(a => ({version_uuid:a.version_uuid,artifact_id:a.artifact_id,version:a.version,artifact_type_id:a.artifact_type_id,schema_version:a.schema_version,
           owner_actor_id:a.owner_actor_id,producer:{plugin_id:a.producer_plugin_id,binding_signature:a.producer_binding_signature},
-          content:a.content_kind === "inline" ? {kind:"inline",payload:a.payload} : {kind:"reference",content_ref:`unavailable://${a.version_uuid}`,digest:a.content_digest,size_bytes:a.size_bytes,available:false},
+          content:a.content_kind === "inline" || a.payload !== null ? {kind:"inline",payload:a.payload} : {kind:"reference",content_ref:`unavailable://${a.version_uuid}`,digest:a.content_digest,size_bytes:a.size_bytes,available:false},
           expected_digest:a.content_digest,metadata:typeof a.metadata.title === "string" ? {title:a.metadata.title} : {},scope:a.scope,
           // A 成果 travels with its origin, title and media type; its trace names process items that stay on the source device.
           origin:a.origin,title:a.title,media_type:a.media_type,trace:[],
           availability:a.availability,lifecycle_state:a.lifecycle_state,supersedes_version:null})),
-        dependencies:artifacts.map(a => ({plugin_id:a.producer_plugin_id,credential_required:a.content_kind === "reference"})),
+        dependencies:artifacts.map(a => ({plugin_id:a.producer_plugin_id,credential_required:a.content_kind === "reference" && a.payload === null})),
         notes:["只包含明确选中的固定成果版本。","不包含原项目完整事件历史、权限或完成验收证据。","外部引用不携带文件路径和凭据，换设备后保持不可用，须重新连接来源。"]};
     });
   }

@@ -22,6 +22,7 @@ export const SYNC_PROJECT_RECYCLE_SCRIPT=String.raw`
                 if(row.isConnected)renderRow(row,next);root.querySelector('[data-sync-reload]')?.click();
               }catch(failure){problem.textContent=failure.message;problem.hidden=false;}
             }),problem);
+          const change=row.querySelector("button");change.disabled=item.canChange===false;if(change.disabled)change.title=readText("common.error.team-policy-denied");
         };
         for(const item of response.items){const row=node('section','settings-section');renderRow(row,item);body.append(row);}
         sheet("workbench.settings-sync-projects.project-recycle-bin",body,[]);

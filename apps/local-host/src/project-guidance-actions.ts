@@ -4,7 +4,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 /** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.values(a);
@@ -15,7 +15,7 @@ export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.
  * caller still replays.
  */
 export function projectGuidanceActionProvider(projectId: string, db: SqliteDatabase, now: () => Date = () => new Date()): ActionProviderRegistration {
-  const store = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), now,
+  const store = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), now, trackTeamDrafts:readDatabaseSpace(db)?.kind==='team',
     requestHash: value => createHash("sha256").update(canonicalJsonText(value)!).digest("hex") });
   const actor = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用不属于当前项目");

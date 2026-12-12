@@ -135,7 +135,13 @@ test('tenant catalog and guidance use the personal two-field transport with live
   assert.deepEqual((await ok(call('/v1/policy', undefined, {tenant: null}))).selections, []);
   assert.equal(balanceReads, 0);
 
-  const plugins = {...create, mutation: {...create.mutation, base: revision, operationId: 'plugins', value: {...value, plugins: ['editor']}}};
+  const pages = '94020ba8-1177-4976-a21a-f2ee58b702e2';
+  const otherPlugin = '11111111-1111-4111-8111-111111111111';
+  const plugins = {...create, mutation: {...create.mutation, base: revision, operationId: 'plugins', value: {...value, plugins: [pages]}}};
+  for (const invalid of [['pages'], [pages.toUpperCase()], [pages, pages], [pages, otherPlugin]]) {
+    const bad = {...plugins, mutation: {...plugins.mutation, value: {...value, plugins: invalid}}};
+    await deny(call('/v1/changes', bad), 403, 'TEAM_PERSONAL_ASSET');
+  }
   await deny(call('/v1/changes', plugins, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
   await deny(call(check, plugins, {user: 'admin'}), 403, 'TEAM_POLICY_DENIED');
   const pluginRevision = (await ok(call('/v1/changes', plugins))).revision;

@@ -34,6 +34,9 @@
       "maxBytes": 950000,
       "assets": [
         "/assets/molis-work-plugin-base.css",
+        "/assets/mw-chevron.svg",
+        "/assets/mw-chevron-dark.svg",
+        "/assets/mw-chevron-mask.svg",
         "/assets/molis-work-plugin-frame.js",
         "/assets/molis-work-composer.js",
         "/desktop/pty-client.js"

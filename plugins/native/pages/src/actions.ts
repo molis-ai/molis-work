@@ -40,7 +40,7 @@ const text = { type: "string" };
 
 const id = { type: "string", minLength: 1, pattern: "\\S" };
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
-const body = object({ type: { const: "doc" }, content: array({}) }, ["type"]);
+const body = object({ type: { const: "doc" }, content: array({}), room_checkpoint: { type: "string", maxLength: 160 } }, ["type"]);
 const pageProperties = { id, project_id: id, title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: text,
   artifact_id: text, artifact_version: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
 const page = object({ ...pageProperties, publication_pending: object({ version: { type: "integer", minimum: 1 }, source_version: { type: "integer", minimum: 1 }, goal_id: text }) }, Object.keys(pageProperties));

@@ -42,6 +42,10 @@
       "types": "./dist/ui.d.ts",
       "import": "./dist/ui.js"
     },
+    "./realtime-room": {
+      "types": "./dist/realtime-room.d.ts",
+      "import": "./dist/realtime-room.js"
+    },
     "./browser": {
       "types": "./dist/browser.d.ts",
       "import": "./dist/browser.js"

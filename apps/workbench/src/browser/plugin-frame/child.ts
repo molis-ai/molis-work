@@ -21,6 +21,7 @@ import { childTerminal } from "./terminal.js";
 import { pageConfirmBox } from "./confirm-box.js";
 import { pageDialogs } from "./dialogs.js";
 import { childView, collapsePage, pageSelection } from "./view.js";
+import { frameRealtime } from './realtime.js';
 import { childDrafts } from "./drafts.js";
 import { childNavigation } from "./navigation.js";
 import { childIntake } from "./intake.js";
@@ -220,9 +221,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const ownUrlListeners = new Set<(change: { readonly pathname: string; readonly hash: string }) => void>();
   scope.own(() => { ownUrlListeners.clear(); });
   const host = { root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, onToolbarAction: toolbarActions.onToolbarAction, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
+    ...(config.realtime ? { realtime: frameRealtime(route('/api/host/plugin-realtime'), fetchThroughPort, scope.signal) } : {}),
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
-    ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope),
+    ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope, config.teamDrafts),
     reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope, credentials.take),
     returns: childReturns(port, scope),
     ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, credentials.take),

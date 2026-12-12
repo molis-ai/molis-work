@@ -1,6 +1,6 @@
 # Molis Work cloud server
 
-The cloud endpoints for personal sync (`src/sync`) and team discussions (`src/im`) both run in this Rust library. Sync uses D1 and R2. Discussion rooms, topics, messages and read positions live in D1. The Cloudflare Worker registers the fetch and scheduled event handlers in [apps/sync-worker](../apps/sync-worker/README.md).
+The cloud endpoints for personal and team sync, discussions, team memory and approval votes run in this Rust library. Sync uses D1 and R2. Discussion rooms, memory publications and approval votes use D1. The [Worker entry](../apps/sync-worker/README.md) also routes authenticated realtime rooms and team inference.
 
 ## Development requirements
 
@@ -11,6 +11,14 @@ Keep D1 migrations in `migrations/`. Run formatting and WASM Clippy against `Car
 The desktop Host uses its active account token. Every discussion request checks the current user through Auth v1 and checks team membership before accessing the room. Active members can read and write explicitly shared projects. A disabled team's owners and administrators can read existing discussions.
 
 Publish a project with `POST /v1/im/shares` using `tenantId`, `localProjectId` and `title`. The response's project ID is scoped to the verified publisher. Team members discover projects through `GET /v1/im/shares?tenantId=…` and open a room with `POST /v1/im/rooms/ensure`. Only the publisher can withdraw the share through `POST /v1/im/shares/revoke`. Every write's own D1 transaction checks that the project is still shared and that the author is still a member: the Worker counts each refusal Auth gives an account for a team (`im_member_denials`), and a write commits only while that count is what it was before its own membership check began.
+
+A project in a team catalog can open its own room using the same room endpoint and its catalog project ID. The room retains that catalog as its owner. Admission checks current Auth membership and the Billing seat. Opening an existing room requires `work.im.read`. Creating a room also requires `work.im.post` and a writable team. The existing D1 guard checks that the catalog project remains active when a write commits.
+
+## Team memory and approval votes
+
+`/v1/team-memory` returns the tenant's published plain text and body-free withdrawals. An author can withdraw their own publication during plan read-only status while retaining a seat. The unique per-tenant revision index is part of the first D1 baseline for team memory.
+
+`POST /v1/team/approvals/vote` uses an interactive Auth product session, a current tenant grant and an active catalog project. The tenant, project, review version and verified user identify one vote. Repeating it is idempotent, and changing a recorded vote returns a conflict.
 
 Discussion write bodies are read through the same streaming bound as sync batches: above 2 MiB they are refused with 413 `ITEM_TOO_LARGE` before being buffered. Both APIs return failures through `src/http.rs` as an HTTP status and a stable code in `{"error":code}`. The desktop Host presents the message in the current language.
 

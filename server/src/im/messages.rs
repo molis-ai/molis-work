@@ -72,3 +72,26 @@ pub(super) async fn changes(db: &D1Database, room: &Value, req: &Request) -> Api
     response.headers_mut().set("ETag", &etag)?;
     Ok(response)
 }
+
+/// Advance the cursor so a reader replaces the cached message with its redaction.
+pub(super) async fn retract(
+    db: &D1Database,
+    mut batch: Vec<D1PreparedStatement>,
+    room: &str,
+    input: &Value,
+) -> ApiResult<Value> {
+    let id = string(input, "messageId", 500)?;
+    batch.push(db.prepare("UPDATE im_messages SET body='…',subjects_json='[]',quote_id=NULL,shared_message_id=NULL,
+        sequence=(SELECT MAX(sequence)+1 FROM im_messages) WHERE room_id=?1 AND id=?2")
+        .bind(&[room.into(), id.into()])?);
+    batch.push(db.prepare("UPDATE im_rooms SET last_sequence=(SELECT MAX(sequence) FROM im_messages WHERE room_id=?1)
+        WHERE id=?1 AND EXISTS(SELECT 1 FROM im_messages WHERE room_id=?1 AND id=?2)").bind(&[room.into(),id.into()])?);
+    batch.push(
+        db.prepare("SELECT id FROM im_messages WHERE room_id=?1 AND id=?2")
+            .bind(&[room.into(), id.into()])?,
+    );
+    let mut result = db.batch(batch).await.map_err(access::transaction_error)?;
+    rows(&result.pop().ok_or(Failure(503, "IM_UNAVAILABLE"))?)?
+        .pop()
+        .ok_or(Failure(404, "NOT_FOUND"))
+}

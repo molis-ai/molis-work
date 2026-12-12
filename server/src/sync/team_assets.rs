@@ -40,6 +40,17 @@ pub(super) fn project(id: &str) -> bool {
     id != "personal" && identifier(id)
 }
 
+// Match the platform's lowercase UUID spelling and reject aliases in a team catalog.
+fn plugin_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            14 => matches!(byte, b'1'..=b'8'),
+            19 => matches!(byte, b'8' | b'9' | b'a' | b'b'),
+            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+        })
+}
+
 // Team DTOs are an explicit privacy boundary. The opaque personal transport is tolerant
 // of extra fields, but arbitrary trailing data in an inspectable team DTO stays private.
 fn exact_fields(value: &Value, keys: &[&str]) -> bool {
@@ -52,9 +63,12 @@ fn catalog_value(space: &str, key: &str, value: &Value) -> bool {
     let metadata = &value["project"];
     let shape = if let Some(plugins) = value.get("plugins") {
         exact_fields(value, &["format", "spaceId", "project", "plugins"])
-            && plugins
-                .as_array()
-                .is_some_and(|ids| ids.iter().all(|id| id.as_str().is_some_and(identifier)))
+            && plugins.as_array().is_some_and(|ids| {
+                ids.iter().all(|id| id.as_str().is_some_and(plugin_uuid))
+                    && ids
+                        .windows(2)
+                        .all(|pair| pair[0].as_str() < pair[1].as_str())
+            })
     } else {
         exact_fields(value, &["format", "spaceId", "project"])
     };

@@ -34,3 +34,7 @@ All model calls and Agent turns flow through Local Host → `horizontal/agent-ho
 - **Never mechanically kill healthy runs**: Do not impose business wall-clock kills or auto-abort runs on repeated tool calls/failures (surface objective repeat counts in context and provide one-click Stop; mid-stream disconnect retries default to `<= 2`; persisted artifacts stay outside the 512 MiB memory pool).
 - **Subagent `reconcile-required` tree pause (`C-08`)**: When any subagent enters `reconcile-required`, immediately pause all non-read-only writes and new dispatches across the session tree until the person resolves the reconciliation card. Roleless subagents inherit assistant memory/preferences without widening parent permissions.
 - **Read-only web/search/transcribe**: Web search (`connectors.web_search.query`) is a `read` effect: no approval popup, still enforcing `C-04` SSRF checks. Public web fetch and speech transcription follow the same rule once they are offered to Agents (today `horizontal/agent-host/src/tool-catalog.ts` does not offer them).
+
+### Team inference tests
+
+Exercise BYOK through the initiating member’s personal model configuration and verify attribution to that member. Check managed inference separately. In environments without a managed inference binding, verify the unavailable response and the Billing hold count.

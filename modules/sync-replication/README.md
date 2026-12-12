@@ -1,5 +1,9 @@
 # 空间同步协调
 
+An inline team registration may opt in to refused-upload reconciliation. An atomic rejected batch is isolated one operation at a time. When the receive stream has already held a key as a conflict, the frozen operation goes only to the read-only policy check. A permit or an unknown result preserves both sides. An exact policy denial triggers a point read bound to the space, the two-field collection identity and the key. That scan is independent of the download cursor. The owner rechecks authorization and settles the matching frozen prefix inside its existing lifecycle and commit boundary.
+
+An opted-in team device may subscribe to payload-free change hints. A hint wakes the ordinary scheduler, which reads the selected collections from the current authorized tenant. Stopping automatic sync or retiring the account closes that subscription with the device's abort signal.
+
 空间级策略、增量传输、重试和状态。插件通过公共条目适配器提供格式与落库；不认识 Pages 的表结构。
 
 Personal and team registrations name every collection by the same `[plugin_uuid, collection_id]` pair. A trusted team authority adds its tenant selector to the existing transport and handles confirmed revocation. A team round must carry the server's read-only bit. Read-only rounds pull selected collections and keep uploads queued.

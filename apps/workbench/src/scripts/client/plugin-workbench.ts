@@ -128,7 +128,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
       card.hidden = (onlyAdded && !added) || !((card.querySelector("h2").textContent + " " + card.querySelector("p").textContent).toLocaleLowerCase().includes(query));
       if (!card.hidden) count++;
       const button = card.querySelector("[data-market-add]");
-      button.disabled = !current?.revision || pending || marketDirty;
+      button.disabled = !current?.revision || current.canManagePlugins !== true || pending || marketDirty;
       button.dataset.marketMembership = added ? "added" : "available";
       const action = added ? globalThis.t.text("workbench.plugin-workbench.remove") : globalThis.t.text("workbench.plugin-workbench.add");
       button.textContent = action;
@@ -145,7 +145,8 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         ? relation(neededBy.filter(id => addedIds.includes(id)), "workbench.plugin-workbench.removing-also-removes-list")
         : [relation(needs.filter(id => !addedIds.includes(id)), "workbench.plugin-workbench.also-adds-list"),
           relation(neededBy.filter(id => !addedIds.includes(id)), "workbench.plugin-workbench.plugins-that-depend-not-added-list")].filter(Boolean).join(" · ");
-      if (title) button.title = title; else button.removeAttribute("title");
+      if (current?.canManagePlugins === false) button.title = readText("common.error.team-policy-denied");
+      else if (title) button.title = title; else button.removeAttribute("title");
       const update = added && currentProject ? updates?.find(item => item.plugin_id === card.dataset.marketPlugin) : null;
       const upgradeButton = card.querySelector("[data-market-upgrade]");
       upgradeButton.dataset.marketUpgrade = update?.plugin_id || "";
@@ -284,6 +285,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         : await host.membership.save(targetProject, pluginId, !removing, expectedRevision);
       if (result) Object.assign(project, { plugins: result.plugins, revision: result.revision });
       if (error) {
+        if (error.code === "TEAM_POLICY_DENIED") project.canManagePlugins = false;
         if (readbackRequired) { project.revision = undefined; marketDirty = true; retry.hidden = false; }
         if (error.code === "actions.conflict") conflictIntent = (removing ? readText("workbench.plugin-workbench.remove") : readText("workbench.plugin-workbench.add")) + " " + marketName(pluginId) + " · " + project.display_name;
         molisWorkRequest.show(status, error);

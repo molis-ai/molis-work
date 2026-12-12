@@ -16,11 +16,15 @@ import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } fro
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
+import { shellPageRead, webManagementAuthenticated } from "./web-sessions.js";
+import { requestHost } from "./web-http.js";
+import { castTeamApproval } from "./team-approval-vote.js";
+import type { PersonalAccountLease } from "./personal-auth.js";
 
 interface Entry {
   readonly host: MolisWorkLocalHost;
   readonly project: LocalHostProjectReference;
+  readonly vote?: ProtectedReviewEntry["vote"];
 }
 const door = webEntryDoor<Entry>("project:approvals", () => "当前操作需要受保护的项目审批入口");
 
@@ -33,13 +37,13 @@ export function projectReviewPerson({ host, project }: Entry, signal: AbortSigna
   }, { activatePlugins: true });
 }
 
-async function controls({ host, project }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
+async function controls({ host, project, vote }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
   const assertCurrent = () => { exposed.signal?.throwIfAborted(); requireSynchronous(exposed.assert_authority_current?.()); };
   const action = exposed.user_action;
   if (action?.source !== "web") throw new ActionError("actions.forbidden", "原决定入口已关闭");
   const caller = await projectReviewPerson({ host, project }, exposed.signal, assertCurrent);
   // A nested dispatch must carry the identical audit locator that the protected entry originally issued.
-  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent };
+  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote };
 }
 
 /**
@@ -120,14 +124,16 @@ export function projectRulesFromSettings(input: {
 }
 
 export async function handleProjectReviewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
-  project: LocalHostProjectReference, accountCurrent?: () => void) {
+  project: LocalHostProjectReference, accountCurrent?: () => void, lease?: PersonalAccountLease) {
   const read = request.method === "POST" && url.pathname === "/api/project-approvals/request";
   if (!read && (request.method !== "POST" || url.pathname !== "/api/project-approvals/decide")) return false;
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "需要当前页面的本人身份");
     control.assertCurrent();
-    const call = { host, request, reference: project, entry: { host, project }, assertCurrent: control.assertCurrent };
+    const vote: ProtectedReviewEntry["vote"] = lease && shellPageRead(request, "http://" + requestHost(request))
+      ? (team, command, signal) => castTeamApproval(lease, team, command, control.assertCurrent, signal) : undefined;
+    const call = { host, request, reference: project, entry: { host, project, vote }, assertCurrent: control.assertCurrent };
     const body: unknown = await readLocalWebBody(request);
     const result = read ? await door.invoke(call, projectReviewEntryActions.read.definition, body as TrustedReviewRead)
       : await door.invoke(call, projectReviewEntryActions.decide.definition, body as TrustedReviewCommand);

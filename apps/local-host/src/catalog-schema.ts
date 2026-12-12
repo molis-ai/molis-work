@@ -8,14 +8,15 @@ import { createPluginTerminalPanelTables } from "./plugin-terminal-panels.js";
 import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, catalogErrors, isOwnedCatalogOwner } from "./project-catalog-contract.js";
 import {createProjectCatalogReplicationSchema} from './project-catalog-replication-schema.js';
 import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
+import type {StorageSpace} from '@molis-ai/molis-work-contracts/platform/storage';
 
 /** A new catalog: every owner's current tables on one local connection, at the catalog's version. */
-export function initializeCatalog(storage: LocalSqliteStorage, personal = readDatabaseSpace(storage.db)?.kind === "personal"): void {
+export function initializeCatalog(storage: LocalSqliteStorage, kind:StorageSpace['kind'] = readDatabaseSpace(storage.db)?.kind ?? 'local'): void {
   const db = storage.db;
   const metadata = new LocalCatalogMetadata(db);
   metadata.create();
   createProjectsSchema(db);
-  createProjectCatalogReplicationSchema(db, personal);
+  createProjectCatalogReplicationSchema(db, kind);
   createRuntimeContextBindingTables(db);
   createRuntimeContextSetupRequestTable(db);
   createRuntimeContextSuggestionRejectionTable(db);
@@ -24,7 +25,7 @@ export function initializeCatalog(storage: LocalSqliteStorage, personal = readDa
   metadata.initialize(CATALOG_OWNER, CATALOG_SCHEMA_VERSION);
 }
 
-const catalogStatements = new Map<boolean, string>();
+const catalogStatements = new Map<StorageSpace['kind'], string>();
 let cachedRequiredTables: ReadonlySet<string> | undefined;
 
 function catalogTables(db: SqliteDatabase): Set<string> {
@@ -37,7 +38,7 @@ function requiredCatalogTables(): ReadonlySet<string> {
   const reference = new LocalSqliteStorage(":memory:");
   try {
     createContextLedgerSchema(reference.db);
-    initializeCatalog(reference, false);
+    initializeCatalog(reference, 'local');
     cachedRequiredTables = catalogTables(reference.db);
     return cachedRequiredTables;
   } finally {
@@ -57,25 +58,24 @@ export function assertCatalogRequiredTables(storage: LocalSqliteStorage, databas
 }
 /**
  * The catalog is built in code. The upgrade process also needs the schema as text. The
- * personal space's catalog journals its projects
- * for sync, so its triggers differ from every other catalog's: each kind has its own text.
+ * Cloud catalogs journal their projects. Only a personal catalog journals the person's partition enablement.
  */
-function catalogSchemaStatements(personal: boolean): string {
-  const known = catalogStatements.get(personal);
+function catalogSchemaStatements(kind: StorageSpace['kind']): string {
+  const known = catalogStatements.get(kind);
   if (known !== undefined) return known;
   const reference = new LocalSqliteStorage(":memory:");
   try {
     createContextLedgerSchema(reference.db);
-    initializeCatalog(reference, personal);
+    initializeCatalog(reference, kind);
     const objects = reference.db.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as Array<{ sql: string }>;
     const statements = objects.map(({ sql }) => `${sql};`).join("\n");
-    catalogStatements.set(personal, statements);
+    catalogStatements.set(kind, statements);
     return statements;
   } finally { reference.close(); }
 }
 
 /** The catalog's one current schema. Its version is in `catalog_meta` (`catalogSchemaVersion`). */
-export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, get schema() { return catalogSchemaStatements(false); } };
+export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, get schema() { return catalogSchemaStatements('local'); } };
 
 export function assertOwnedCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogOwner(new LocalCatalogMetadata(storage.db).owner(),databasePath);

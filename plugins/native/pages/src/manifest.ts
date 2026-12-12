@@ -20,6 +20,7 @@ const PAGES_IMPORT_BYTES = 15_000_000;
 export const pagesManifest: PluginManifest = {
   plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
+  realtime: { rooms: true },
   presentation: pagesPresentation,
   name: "Pages",
   summary: "写文档，可导出 Markdown / PDF。", summary_text: { key: "pages.directory.summary" },

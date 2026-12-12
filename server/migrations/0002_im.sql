@@ -7,6 +7,8 @@ CREATE TABLE im_rooms (
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  catalog_space TEXT,
+  archived_at INTEGER,
   last_sequence INTEGER NOT NULL DEFAULT 0 CHECK (last_sequence >= 0),
   UNIQUE (tenant_id, project_id)
 );

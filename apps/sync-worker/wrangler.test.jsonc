@@ -3,6 +3,8 @@
   "name": "molis-work-test",
   "account_id": "200c8682734af6babc8d4ae4afaff221",
   "main": "dist/index.js",
+  "durable_objects": {"bindings":[{"name":"REALTIME_ROOMS","class_name":"RealtimeRoom"},{"name":"TEAM_AI_INVOCATIONS","class_name":"TeamAIInvocation"}]},
+  "migrations": [{"tag":"realtime-v1","new_sqlite_classes":["RealtimeRoom"]},{"tag":"team-ai-v1","new_sqlite_classes":["TeamAIInvocation"]}],
   "compatibility_date": "2026-09-19",
   "workers_dev": false,
   "preview_urls": false,
@@ -26,8 +28,8 @@
   "build": {"command": "node build.mjs", "watch_dir": ["src", "../../server/src"]},
   "d1_databases": [{
     "binding": "DB",
-    "database_name": "molis-work-server-db-test",
-    "database_id": "9943da1d-1e39-4c0d-8ae7-3fc1e1cc6260",
+    "database_name": "molis-work-team-b3-l6qmc7l2",
+    "database_id": "5255ee61-06e8-438d-b3ec-5bc9149b39f3",
     "migrations_dir": "../../server/migrations"
   }],
   "r2_buckets": [{

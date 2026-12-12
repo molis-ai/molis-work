@@ -1,4 +1,4 @@
-import type { ActionHandlerBinding, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPreparedGoalAction, goalAction } from "./action-contract.js";
 import { goalsCollectionAction } from "./collection-action.js";
 import { goalDocumentAction, type GoalAcceptanceViews } from "./document-action.js";

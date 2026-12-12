@@ -1,5 +1,5 @@
 import type { TextArgValue } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CODING_PLUGIN_ID } from "./manifest.js";
+import { CODING_PLUGIN_ID } from "./contract.js";
 import { say, t, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** A value is an SDK text argument or another of Coding's keys read in the same language (a field's name). */

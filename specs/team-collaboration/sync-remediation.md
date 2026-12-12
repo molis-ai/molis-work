@@ -134,7 +134,9 @@
 
 **修改**　用 [Team::status](../../server/src/sync/team.rs) 中同一有效策略导出创建能力，同步修改 [storage 合同](../../packages/contracts/src/platform/storage.ts)、[状态解析](../../apps/local-host/src/team-spaces.ts)、[目录权限适配](../../apps/local-host/src/team-catalog-access.ts)、界面和夹具。[项目目录](../../apps/local-host/src/project-catalog.ts)的 `createProject` 与 `createProjectAndBindRuntimeContext` 都在准备文件前和实际提交时复核创建权与当前账号。等待后重用同一份旧状态不足以证明仍有权。远端首次拒绝时按原操作回滚，保留无关本地改动和下载游标。
 
-**验收**　拒绝、准备中降权、切号时均无成功提示、目录残留、项目记录、运行绑定或待发操作。获权者能创建，已获准接收项目的成员无需本机创建权即可同步。个人项目和只读续费恢复不受影响。
+**提交边界**　只有需要复核创建权的团队请求才在目录事务内同步移入项目文件。个人创建和接收同步仍在取锁前异步移入，保留原有的中断恢复点。移入过程中切换运行上下文或关闭 Host 时，提交前必须停止并清理本次创建的临时项目，不能误删其他请求已接管的固定标识项目。
+
+**验收**　拒绝、准备中降权、切号时均无成功提示、目录残留、项目记录、运行绑定或待发操作。获权者能创建，已获准接收项目的成员无需本机创建权即可同步。个人项目和只读续费恢复不受影响。用 `node scripts/run-tests.mjs tests/security-invariants-home-context-lifecycle.test.ts tests/project-catalog-preservation.test.ts tests/team-catalog-access.test.ts` 验证取消、并发接管和提交时复核。
 
 ### P1-2　Worker 接受的团队目录必须能被 Host 应用
 

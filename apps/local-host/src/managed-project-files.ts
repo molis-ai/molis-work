@@ -68,22 +68,28 @@ async provisionCreatedProject<T>(
       beforeEffect();
       await validateManagedProject(path.join(stagingDirectory, "molis-work.db"), record.project_id);
       beforeEffect();
-      const promote = () => {
-        try {
-          renameSync(stagingDirectory, projectDirectory);
-          promoted = true;
-        } catch (error) {
-          if (!input.projectId || !["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-          // A competing stable request owns this directory. Adopt only its validated database.
-        }
-        validateManagedProject(record.database_path, record.project_id);
+      const requireStableCollision = (error: unknown) => {
+        // A competing stable request owns this directory. Adopt only its validated database.
+        if (!input.projectId || !["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
       };
-      // A denied team creation must never expose a directory, even for a stable onboarding ID.
-      // Local and synced projects retain their crash recovery point before lock acquisition.
-      if (!beforeAcquire) promote();
+      if (!beforeAcquire) {
+        // Local and synced projects publish asynchronously, retaining the cancellation and recovery point before the lock.
+        try {
+          await fs.rename(stagingDirectory, projectDirectory);
+          promoted = true;
+        } catch (error) { requireStableCollision(error); }
+        validateManagedProject(record.database_path, record.project_id);
+      }
       const result = await this.commit(() => {
         beforeEffect();
-        if (beforeAcquire) promote();
+        if (beforeAcquire) {
+          // Only a reauthorized team creation may publish inside the synchronous catalog transaction.
+          try {
+            renameSync(stagingDirectory, projectDirectory);
+            promoted = true;
+          } catch (error) { requireStableCollision(error); }
+          validateManagedProject(record.database_path, record.project_id);
+        }
         return commit(record);
       }, beforeAcquire);
       if (!promoted) await fs.rm(stagingDirectory, { recursive: true, force: true });

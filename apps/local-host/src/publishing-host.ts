@@ -1,8 +1,8 @@
-import { ActionError, type ActionExecutionContext, type ActionHandlerBinding, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { publishingActions, type PublishedItemInput } from "@molis-ai/molis-work-contracts/services/placement";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PublishingService, publishingErrors, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
@@ -82,23 +82,21 @@ function ownProject(caller: ActionExecutionContext, projectId: string): string {
 
 /** `service` works for one call: what it asks of plugins ends with that call, its authority and its Host. `after`: something may be left to carry out. */
 export function publishingHandlers(service: (caller: ActionExecutionContext) => PublishingService, after: () => void): ActionHandlerBinding[] {
-  const item = (caller: ActionExecutionContext, input: unknown) => { const value = input as PublishedItemInput; return { ...value, project_id: ownProject(caller, value.project_id) }; };
   return [
-    { ...publishingActions.publish, handle: (caller, input) => service(caller).publish(caller, input as never).finally(after) },
-    { ...publishingActions.targets, handle: (caller, input) => service(caller).targets((input as { subject: { kind: string; id: string } }).subject) },
-    { ...publishingActions.withdraw, handle: (caller, input) => service(caller).withdraw(caller, (input as { version_uuid: string }).version_uuid).finally(after) },
-    { ...publishingActions.references, handle: (caller, input) => ({ references: service(caller).references(ownProject(caller, (input as { project_id: string }).project_id)) }) },
-    { ...publishingActions.reference, handle: (caller, input) => { const at = item(caller, input); return service(caller).reference(at.project_id, at.reference_id); } },
-    { ...publishingActions.subject, handle: async (caller, input) => {
-      const request = input as SubjectContextRequest;
-      return subjectContextPage(await service(caller).subject(caller, caller.project_id!, request.subject_id), request, caller);
-    } },
-    { ...publishingActions.open, handle: (caller, input) => { const at = item(caller, input); return service(caller).open(caller, at.project_id, at.reference_id, at.version_uuid); } },
-    { ...publishingActions.choose, handle: async (caller, input) => {
-      const at = item(caller, input);
+    bindActionHandler(publishingActions.publish, (input, caller) => service(caller).publish(caller, input).finally(after)),
+    bindActionHandler(publishingActions.targets, (input, caller) => service(caller).targets(input.subject)),
+    bindActionHandler(publishingActions.withdraw, (input, caller) => service(caller).withdraw(caller, input.version_uuid).finally(after)),
+    bindActionHandler(publishingActions.references, (input, caller) => ({ references: service(caller).references(ownProject(caller, input.project_id)) })),
+    bindActionHandler(publishingActions.reference, (input, caller) => service(caller).reference(ownProject(caller, input.project_id), input.reference_id)),
+    bindActionHandler(publishingActions.subject, async (input, caller) =>
+      subjectContextPage(await service(caller).subject(caller, caller.project_id!, input.subject_id), input, caller)),
+    bindActionHandler(publishingActions.open, (input, caller) => service(caller).open(caller, ownProject(caller, input.project_id), input.reference_id, input.version_uuid)),
+    bindActionHandler(publishingActions.choose, async (input, caller) => {
+      const projectId = ownProject(caller, input.project_id);
       await caller.beforeEffect();
-      return { reference: service(caller).choose(at.project_id, at.reference_id, at.version_uuid!) };
-    } },
-    { ...publishingActions.saveCopy, handle: (caller, input) => { const at = item(caller, input); return service(caller).saveCopy(caller, at.project_id, at.reference_id, at.request_id!, at.version_uuid); } },
+      return { reference: service(caller).choose(projectId, input.reference_id, input.version_uuid) };
+    }),
+    bindActionHandler(publishingActions.saveCopy, (input, caller) =>
+      service(caller).saveCopy(caller, ownProject(caller, input.project_id), input.reference_id, input.request_id, input.version_uuid)),
   ];
 }

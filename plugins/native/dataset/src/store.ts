@@ -7,13 +7,13 @@ import type {
   DatasetColumn,
   DatasetColumnInput,
   DatasetColumnType,
-  DatasetEditedCell,
   DatasetRecord,
   DatasetRow,
   DatasetRowInput,
   DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
+import type { DatasetCreate, DatasetEditedCell, DatasetUpdate } from "./action-schema.js";
 import { DATASET_TABLE_BODY_BYTES, datasetContent, datasetSaveBodyBytes } from "./contract.js";
 import { datasetErrors } from "./error.js";
 import { DATASET_DATABASE } from "./database.js";
@@ -89,7 +89,7 @@ export class DatasetStore {
     return fromRow(row, this.partition);
   }
 
-  create(input: { title?: string }): DatasetRecord {
+  create(input: DatasetCreate): DatasetRecord {
     const now = new Date().toISOString();
     const record: DatasetRecord = {
       id: crypto.randomUUID(),
@@ -109,18 +109,7 @@ export class DatasetStore {
     return record;
   }
 
-  update(id: string, patch: {
-    title?: string;
-    description?: string;
-    columns?: readonly DatasetColumnInput[];
-    rows?: readonly DatasetRowInput[];
-    /** The table version the page or tool read; columns and rows saved with it keep what was added or changed after it. */
-    read_version?: number;
-    /** The columns and rows the person added or changed since that read; without it, every sent one that differs counts. */
-    edited?: readonly string[];
-    /** The cells the person changed since that read: of a row another writer also changed, only these are the person's. */
-    edited_cells?: readonly DatasetEditedCell[];
-  }): DatasetRecord {
+  update(id: string, patch: Omit<DatasetUpdate, "id">): DatasetRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const edited = patch.edited || patch.edited_cells ? new Set([...patch.edited ?? [], ...(patch.edited_cells ?? []).map(cell => cell.row_id)]) : undefined;
@@ -478,7 +467,7 @@ const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("adde
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw datasetErrors.invalid("列须是列表");
-  return value.map((column, index) => ({
+  return value.map((column: DatasetColumnInput, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
     type: column.type && COLUMN_TYPES.includes(column.type) ? column.type : "text",
@@ -519,7 +508,7 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   let rows: readonly DatasetRow[] = current;
   if (input !== undefined) {
     if (!Array.isArray(input)) throw datasetErrors.invalid("行须是列表");
-    const body = input.map(row => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
+    const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
     const cellsOf = new Map<string, string[]>();
     for (const cell of editedCells ?? []) cellsOf.set(cell.row_id, [...cellsOf.get(cell.row_id) ?? [], cell.column_id]);
@@ -535,13 +524,13 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   return stampItems(current, fitted, version, sameRow);
 }
 
-function normalizeColumnName(value: string, index: number): string {
+function normalizeColumnName(value: string | undefined, index: number): string {
   return String(value ?? "").trim() || `列 ${index + 1}`;
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {
   if (!Array.isArray(rows)) throw datasetErrors.invalid("行须是列表");
-  return rows.map((row) => ({
+  return rows.map((row: DatasetRowInput) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
     ...stamps(row),

@@ -196,9 +196,9 @@ export const characterRoleActions: {
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
   pluginTemplates: roleAction("characters.roles.templates.list", "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
-    input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
+    input: inputSchemaFor<Record<string, never>>()(objectSchema({})), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
   adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
-    input: objectSchema({ ...pluginTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
+    input: inputSchemaFor<PluginRoleTemplateRef & { request_id: string }>()(objectSchema({ ...pluginTemplateRef, request_id: observation })), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   fromTemplate: roleAction("characters.from_template", "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   read: roleAction("characters.roles.read", "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",

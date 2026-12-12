@@ -4,19 +4,19 @@ const CLAMP = "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-
 /** Placement slot and target label styles rendered inside framed plugin documents (102-1). */
 export const PLACEMENT_SLOT_STYLES = `
   /* The bar gives way in a crowded header: the location ellipsizes rather than pushing the plugin's own buttons out. */
-  [data-placement-slot], .plugin-stage-detail-bar > span[data-placement-slot] { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
-  :is([data-placement-slot], .placement-bar > span, .placement-bar-saved):empty { display: none; }
+  [data-placement-slot], .plugin-stage-detail-bar > span[data-placement-slot] { display: inline-flex; flex: 0 1 auto; max-width: 100%; overflow: hidden; }
+  :is([data-placement-slot], .placement-bar > span):empty { display: none; }
   .placement-bar, .placement-target { display: inline-flex; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); }
-  .placement-bar > .placement-bar-where, .placement-target b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .placement-bar > .placement-bar-where, .placement-target b { overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
   .placement-bar {
-    align-items: center; height: 26px; padding: 0 4px; gap: 0; font: inherit; font-size: 12px;
+    align-items: center; height: 26px; padding: 0 4px; font: inherit; font-size: 12px;
     background: transparent; border: 1px solid var(--line); border-radius: 13px; cursor: pointer;
     &:is(:hover, :focus-visible) { background: var(--nav-hover); border-color: var(--line-strong); color: var(--ink); }
     > span { display: inline-flex; align-items: center; padding: 0 6px; white-space: nowrap; & + span:not([hidden]) { border-left: 1px solid var(--line); } }
-    > .placement-bar-where { display: block; color: var(--ink); flex: 0 1 auto; }
+    > .placement-bar-where { display: block; color: var(--ink); }
     @media (max-width: 760px) {
       > :is(.placement-bar-access, .placement-bar-links) { display: none; }
-      > .placement-bar-where { display: block; max-width: 8em; }
+      > .placement-bar-where { max-width: 8em; }
     }
     /* Beside a title in a narrow share of an editor's bar, the place's name is what stays; who can see it is in the panel it opens. */
     @container stage-about (max-width: 420px) { > :is(.placement-bar-access, .placement-bar-links) { display: none; } }

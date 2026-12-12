@@ -136,7 +136,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border
 `;
 
 const STAGE_ENTRY_LAYER_STYLES = `
-  .mw-stage-leading strong, .mw-entry-source, .mw-stage-entry > time, .plugin-stage-fact, .plugin-stage-meta, .plugin-stage-detail-bar > h1, .plugin-stage-list .mw-collection-fold > summary strong {
+  .mw-stage-leading strong, .mw-entry-source, .mw-stage-entry > time, .plugin-stage-fact, .plugin-stage-meta, .plugin-stage-list .mw-collection-fold > summary strong {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .mw-entry-source, .mw-stage-entry > time, .plugin-stage-fact, .plugin-stage-meta { font-size: 11px; line-height: 18px; }
@@ -152,12 +152,12 @@ const STAGE_ENTRY_LAYER_STYLES = `
     > time { font-variant-numeric: tabular-nums; }
     .mw-entry-status { flex: none; min-width: 0; justify-self: end; > span { overflow: visible; text-overflow: clip; } }
   }
-  .mw-stage-leading { display: flex; align-items: center; gap: 8px; min-width: 0; grid-column: 1; overflow: hidden; strong { flex: 1; font-size: 13px; line-height: 18px; font-weight: var(--weight-control); } }
+  .mw-stage-leading { display: flex; align-items: center; gap: 8px; grid-column: 1; overflow: hidden; strong { flex: 1; font-size: 13px; line-height: 18px; font-weight: var(--weight-control); } }
 `;
 
 /** Structured plugin-frame stage rules: drops outer-shell prefixes and shell-only artifact-detail rules with zero regex transforms (102-1). */
 export const PLUGIN_STAGE_LAYER_STYLES = STAGE_ENTRY_LAYER_STYLES + `
-  body > .plugin-stage-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; padding: 0; background: var(--paper); }
+  body > .plugin-stage-shell { position: absolute; inset: 0; overflow: hidden; padding: 0; background: var(--paper); }
   .plugin-stage-shell [hidden] { display: none !important; }
   .plugin-stage-list, .plugin-stage-workspace { overflow: auto; overscroll-behavior: contain; background: var(--paper); }
   .plugin-stage-list {
@@ -166,7 +166,7 @@ export const PLUGIN_STAGE_LAYER_STYLES = STAGE_ENTRY_LAYER_STYLES + `
       margin: 0 0 12px; border: 0;
       > summary {
         display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--ink-soft); list-style: none; cursor: pointer;
-        &::-webkit-details-marker, &::marker { display: none; }
+        &::-webkit-details-marker { display: none; }
         &:hover { color: var(--ink); background: var(--nav-hover); }
         strong { flex: 1; font-size: 12px; font-weight: var(--weight-control); }
         small { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--faint); }
@@ -187,8 +187,8 @@ export const PLUGIN_STAGE_LAYER_STYLES = STAGE_ENTRY_LAYER_STYLES + `
     }
   }
   .plugin-stage-chrome {
-    position: absolute; top: 18px; left: 24px; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
-    width: max-content; max-width: calc(100% - 40px); background: transparent; isolation: isolate; pointer-events: auto;
+    position: absolute; top: 18px; left: 24px; z-index: 20; display: flex; align-items: center; gap: 8px;
+    width: max-content; max-width: calc(100% - 40px); pointer-events: auto;
     .tree-create { flex: none; width: auto; svg { width: 14px; height: 14px; } }
   }
   .plugin-stage-kind, .plugin-stage-fact, .plugin-stage-meta { justify-self: start; max-width: 100%; }

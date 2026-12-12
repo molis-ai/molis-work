@@ -21,7 +21,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   // The market entry is the button at the head of the switcher, in the bar's Dock menu; its count lights the switcher's dot too.
   const marketLink = document.querySelector('[data-global-menu] [data-plugin-id="market"]');
   const updateCount = marketLink?.querySelector("[data-market-update-count]");
-  let projects = null, updates = null, marketRequest = null, updatesRequest = null, pending = false, marketDirty = true, marketRevision = 0;
+  let projects = null, updates = null, marketRequest = null, updatesRequest = null, pending = false, marketDirty = true, marketRevision = 0, sayingReading = false;
   let conflictIntent = "";
   // What a market card brings or takes, from the Host's own marks on the cards (W5-02 B1): the same data the Projects service applies.
   const listOf = (value) => (value || "").split(" ").filter(Boolean);
@@ -170,8 +170,11 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   const loadMarket = async () => {
     if (marketRequest || pending) return marketRequest;
     const revision = marketRevision, selectedProject = selector.value;
-    marketDirty = true; selector.disabled = true;
-    status.textContent = globalThis.t.text("workbench.plugin-workbench.loading-projects"); retry.hidden = true;
+    // The first read and a retry say they are reading. Following a change in the background leaves the line alone: it may be
+    // the receipt of what the person just did, and clearing it moves every card under the pointer.
+    sayingReading ||= !projects || !retry.hidden;
+    marketDirty = true; selector.disabled = true; retry.hidden = true;
+    if (sayingReading) status.textContent = globalThis.t.text("workbench.plugin-workbench.loading-projects");
     marketRequest = (async () => {
       try {
         const latest=(await molisWorkRequest("/api/settings/project-plugins",{fallback:globalThis.t.text("workbench.plugin-workbench.could-not-load-project-plugins")})).projects;
@@ -183,8 +186,10 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         if (projects.some(project => project.project_id === selectedProject)) selector.value = selectedProject;
         else if (projects.some(project => project.project_id === projectId)) selector.value = projectId;
         selector.disabled = !projects.length;
-        status.textContent = conflictIntent ? readText("workbench.plugin-workbench.review-the-current-plugins-before-trying-again-intent", { intent: conflictIntent })
-          : projects.length ? "" : readText("workbench.plugin-workbench.create-project-before-adding-plugins");
+        if (conflictIntent) status.textContent = readText("workbench.plugin-workbench.review-the-current-plugins-before-trying-again-intent", { intent: conflictIntent });
+        else if (!projects.length) status.textContent = readText("workbench.plugin-workbench.create-project-before-adding-plugins");
+        else if (sayingReading) status.textContent = "";
+        sayingReading = false;
         if (updateError) { molisWorkRequest.show(status, updateError); retry.hidden = false; }
         filter();
       } catch (error) { if (revision === marketRevision) { molisWorkRequest.show(status,error); retry.hidden = false; } }

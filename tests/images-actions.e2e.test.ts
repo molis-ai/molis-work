@@ -137,10 +137,35 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       await click(row);
       await waitFor("document.querySelector('[data-images-copy-text]')");
       if (kind === "generated_image") await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+      const reopen = async (expected: string) => {
+        await click('[data-images-job="' + job.id + '"]');
+        await waitFor("!document.querySelector('[data-images-copy-text]')");
+        await click(row);
+        await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(expected));
+      };
+      if (kind === "image_job") {
+        await input("[data-images-copy-text]", "");
+        await click("[data-images-save-copy]");
+        await waitFor("!document.querySelector('[data-images-note]').hidden && document.querySelector('[data-images-note]').classList.contains('is-error')");
+        await reopen("");
+      }
       await input("[data-images-copy-text]", label);
+      await reopen(label);
+      assert.notEqual((await api("GET", "/jobs/" + open.id)).job.prompt, label);
+      if (kind === "image_job") {
+        await navigate(() => command("Page.reload", {}, sessionId));
+        await clientReady();
+        await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
+        await click(row);
+        await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(label));
+      }
       await click("[data-images-save-copy]");
       await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(label));
       assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, label);
+      await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
+      await click("[data-images-workspace] [data-images-refresh]");
+      await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");
+      await reopen("另一处保存的描述");
     }
     assert.equal(calls, 1, "saving or editing a local copy never generates again");
   }

@@ -70,11 +70,13 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
 
 async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string) {
   const field = page.field<HTMLTextAreaElement>("copy-text");
+  const draft = page.s.copyDraft;
   const context = page.projectId();
   await whileBusy(page, target, async () => {
     field.readOnly = true;
     try {
       const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt: field.value });
+      await draft?.clear();
       if (!page.life.alive || page.projectId() !== context) return;
       rememberJob(page, job);
       if (page.s.jobId === id) page.say(uiText.text("images.status.saved"));

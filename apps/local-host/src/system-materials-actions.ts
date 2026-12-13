@@ -314,16 +314,19 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       if (result.outcome === "bytes") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, bytes: Buffer.from(result.data, "base64") });
       if (result.outcome === "text") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, text: result.text });
       if (result.outcome === "missing") throw unavailable("文件已不存在");
+      // Size is checked before binary detection. Office containers cannot be read in text windows. RTF is textual.
+      if (result.outcome === "binary" || (result.outcome === "too-large" && format?.office && format.office !== "rtf")) {
+        return fileContentOf({ subject: input.subject, revision: "unreadable", title, media_type: media,
+          text: readWorkbenchText("workbench.assistant-conversation.material-has-no-text-preview") });
+      }
       const why = result.outcome === "too-large"
         ? readWorkbenchText("workbench.assistant-attachments.file-too-large-bring-only-part-need")
-        : result.outcome === "binary"
-          ? readWorkbenchText("workbench.assistant-conversation.material-has-no-text-preview")
-          : result.outcome === "denied"
-            ? readWorkbenchText("common.presentation.forbidden")
-            : readWorkbenchText("workbench.side-panel-files.cannot-preview-here");
+        : result.outcome === "denied"
+          ? readWorkbenchText("common.presentation.forbidden")
+          : readWorkbenchText("workbench.side-panel-files.cannot-preview-here");
       // A text file too long for one read is named by its size, the revision a windowed read answers to; the reader reads it on.
       return fileContentOf({ subject: input.subject, revision: result.outcome === "too-large" ? `size:${result.bytes}` : "unreadable",
-        title, media_type: result.outcome === "binary" ? media : "text/plain", text: why });
+        title, media_type: "text/plain", text: why });
     }),
     // A project-folder file's context by the shared subject protocol (Placement follows it into a Goal): its text page by page under
     // the caller's folder authority, and the revision a live reference compares with (the content's SHA, or its size when too long).

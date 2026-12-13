@@ -12,7 +12,7 @@ const search = serviceAction("onedrive.file.search", {
 }, ({ query }, call) => searchDrive(call, "me/drive", query));
 
 const scopes = ["Files.ReadWrite"];
-const put = { ...upload, path: "/v1.0/me/drive/root:/Upload.bin:/content" };
+const put = upload("/v1.0/me/drive/root:/Upload.bin:/content");
 const create = serviceAction("onedrive.file.upload", {
   title: "Upload a file to OneDrive", description: "Save the selected file as Upload.bin in the drive root. Graph assigns a new name on conflict.",
   title_text: { key: "onedrive.file.upload" }, description_text: { key: "onedrive.file.upload.description" },

@@ -43,7 +43,7 @@ const thread = serviceAction("gmail.thread.read", {
 });
 
 const scopes = ["https://www.googleapis.com/auth/gmail.compose"];
-const send = { method: "POST", path: "/upload/gmail/v1/users/me/drafts", query: { uploadType: "media" },
+const send = { method: "POST", path: "/upload/gmail/v1/users/me/drafts?uploadType=media",
   upload: { field: "file", content_type: "message/rfc822" },
   definite_failures: accessFailures } as const;
 const receipt = objectSchema({ id: str });

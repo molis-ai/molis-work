@@ -44,15 +44,15 @@ const read = serviceAction("vercel.deployment.read", {
   return { id, name, url, readyState, logs };
 });
 
-const send = { method: "POST", path: "/v13/deployments",
+const send = { method: "POST", path: "/v13/deployments?teamId={teamId}",
   definite_failures: requestFailures } as const;
 
 const redeploy = serviceAction("vercel.deployment.redeploy", {
   title: "Vercel · Redeploy", description: "Redeploy the specified Vercel deployment using its existing settings.",
   title_text: { key: "vercel.deployment.redeploy" }, description_text: { key: "vercel.deployment.redeploy.help" },
   account: { ...account, scopes: ["read-write:deployment"], send }, effect: "external_send",
-  input: objectSchema({ name: str, deploymentId: str }), output: detail,
-}, async (input, { request }) => {
+  input: objectSchema({ name: str, deploymentId: str, teamId: segment }), output: detail,
+}, async ({ teamId, ...input }, { request }) => {
   const { data: { id, name, url, readyState } } = await request(send.path, { method: send.method,
     headers: { "content-type": "application/json" }, body: JSON.stringify(input), response: detail });
   return { id, name, url, readyState };

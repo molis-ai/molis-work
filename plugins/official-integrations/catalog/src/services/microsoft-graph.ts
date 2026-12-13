@@ -27,8 +27,10 @@ const item = objectSchema({ ...file.properties, file: objectSchema({}) }, file.r
 const response = objectSchema({ value: arraySchema(item), "@odata.nextLink": str }, ["value"]);
 export const uploadFile = { oneOf: [MATERIAL_REF_SCHEMA, { ...ARTIFACT_REFERENCE_SCHEMA, additionalProperties: false }] };
 // Graph replaces the existing file by default. Request a new name on every conflict.
-export const upload = { method: "PUT", query: { "@microsoft.graph.conflictBehavior": "rename" },
-  upload: { field: "file", content_type: "application/octet-stream" }, definite_failures } as const;
+export function upload(path: string) {
+  return { method: "PUT", path: path + "?%40microsoft.graph.conflictBehavior=rename",
+    upload: { field: "file", content_type: "application/octet-stream" }, definite_failures } as const;
+}
 export const filePage = objectSchema({ items: arraySchema(file), next_cursor: cursor });
 
 export async function searchDrive(call: ServiceCall, drive: string, query: string) {

@@ -306,12 +306,16 @@ test("Manifest binds reads and sends to declared origins and only scope-free ser
   const manifest = integrationPackage(undefined, { connectionsUse: true, origins: ["https://api.example.org", other] }).payload.manifest;
   const service = manifest.connection_services![0]!;
   const account = { service_id: service.service_id, methods: ["token"] } as const;
-  const write = (origin: string) => serviceAction("example.send", {
-    effect: "external_send", title: "Send", description: "Send an item", input: objectSchema({}), output: objectSchema({}),
-    account: { ...account, scopes: [], send: { method: "POST", path: "/items", origin } },
+  const write = (origin: string, path = "/items") => serviceAction("example.send", {
+    effect: "external_send", title: "Send", description: "Send an item", input: objectSchema({ team: { type: "string" } }), output: objectSchema({}),
+    account: { ...account, scopes: [], send: { method: "POST", path, origin } },
   }, async () => ({})).definition;
   const read = (origin: string) => reader({ ...account, post: { path: "/find", parameters: [], fixed: {}, origin } });
   assert.doesNotThrow(() => parsePluginManifest({ ...manifest, actions: [read(other), write(other)] }));
+  assert.doesNotThrow(() => parsePluginManifest({ ...manifest, actions: [write(other, "/items?notify=true&team={team}")] }));
+  for (const path of ["/items?{team}=one", "/items?team=prefix{team}", "/items?team={other}", "/items?team={team}#extra"]) {
+    assert.throws(() => parsePluginManifest({ ...manifest, actions: [write(other, path)] }), { code: "plugin.declaration_invalid" });
+  }
   for (const action of [read, write]) {
     assert.throws(() => parsePluginManifest({ ...manifest, actions: [action("https://other.example.org")] }), { code: "plugin.declaration_invalid" });
   }
@@ -330,6 +334,37 @@ test("Manifest binds reads and sends to declared origins and only scope-free ser
     connection_services: [{ ...service, parameter_headers: ["X-Forwarded-Host", "x-file-arg"] }] }), { code: "plugin.declaration_invalid" });
   assert.throws(() => parsePluginManifest({ ...manifest, actions: [reader({ ...account, post: { ...post, json_header: "Authorization" } })] }),
     { code: "plugin.declaration_invalid" });
+});
+
+test("a Vercel team stays one query value in the approved address and the actual redeploy", async t => {
+  const { home, host, token, call, agent, project, view } = await setup(t);
+  const connectionId = token("vercel");
+  const id = "vercel.deployment.redeploy", body = { name: "site", deploymentId: "dpl_1" };
+  const input = { ...body, teamId: "a&other=b#fragment" };
+  const address = "https://api.vercel.com/v13/deployments?teamId=a%26other%3Db%23fragment";
+  const receipt = { id: "dpl_2", name: "site", url: "site.example.org", readyState: "BUILDING" };
+  const sent = oauthNetwork(t, (_, init) => {
+    assert.deepEqual(JSON.parse(init.body), body);
+    return Response.json(receipt);
+  });
+  const target = { plugin_id: "consumer", install_id: "test", service_id: "vercel", slot_id: "work" };
+  withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id,
+    slotId: target.slot_id, serviceId: target.service_id, connectionId }));
+  const grant = (grantedScopes: string[]) => withConnectorProtocols(home, store =>
+    store.save({ connectionId, protocol: "token", serviceId: "vercel", grantedScopes }));
+  grant([]);
+  await assert.rejects(createPluginConnectionsPort(home).request(target, { ...connectorControl(), method: "POST",
+    url: new URL("https://api.vercel.com/v13/deployments"), headers: json, body: JSON.stringify(body) }), { code: "plugin.connections_read_only" });
+  grant(["read-write:deployment"]);
+  await assert.rejects(call(id, { ...body, teamId: "a\\b" }), { code: "service.forbidden" });
+  const held = host.prepareActionReview(agent, view(id), input, project.reference);
+  const card = actionToolReview(view(id), id, input, held.accountSelection);
+  assert.ok(card.fields.some(field => field.value === "POST " + address));
+  const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
+  await assert.rejects(call(id, { ...body, teamId: "other" }, reviewed), { code: "actions.offer_changed" });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await call(id, input, reviewed), receipt);
+  assert.deepEqual(sent, [address]);
 });
 
 test("a Box file follows confirmed hops without forwarding the bearer, and refuses a later unlisted hop", async t => {

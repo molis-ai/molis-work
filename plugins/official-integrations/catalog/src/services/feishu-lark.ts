@@ -12,7 +12,7 @@ const document = objectSchema({ document_id: str });
 const fields = { msg_type: { type: "string", const: "text" }, content: str } as const;
 const headers = { "content-type": "application/json" };
 const definite_failures = { ...accessFailures, 99991672: "scope_required" } as const;
-const send = { method: "POST", path: "/open-apis/im/v1/messages", query: { receive_id_type: "chat_id" }, definite_failures } as const;
+const send = { method: "POST", path: "/open-apis/im/v1/messages?receive_id_type=chat_id", definite_failures } as const;
 const reply = { method: "POST", path: "/open-apis/im/v1/messages/{message_id}/reply", definite_failures } as const;
 const create = { method: "POST", path: "/open-apis/docx/v1/documents", definite_failures } as const;
 const scopes = ["im:message:send_as_bot"];

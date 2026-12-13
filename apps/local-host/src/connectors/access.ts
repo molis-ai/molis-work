@@ -692,7 +692,8 @@ export function matchesDeliveryPath(template: string, url: URL): boolean {
     catch { throw new ActionError("plugin.connections_read_only", "Invalid request path", { text_key: "common.service.forbidden" }); }
   };
   const parts = segments(url.pathname);
-  const expected = segments(template);
+  // C-08: a different query cannot turn a delivery endpoint into a read.
+  const expected = segments(template.split("?", 1)[0]!);
   return parts.length === expected.length && expected.every((segment, i) => segment.startsWith("{") || segment === parts[i]);
 }
 

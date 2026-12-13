@@ -15,7 +15,7 @@ const search = serviceAction("sharepoint.file.search", {
 });
 
 const scopes = ["Files.ReadWrite.All"];
-const put = { ...upload, path: "/v1.0/sites/{siteId}/drive/root:/Upload.bin:/content" };
+const put = upload("/v1.0/sites/{siteId}/drive/root:/Upload.bin:/content");
 const create = serviceAction("sharepoint.file.upload", {
   title: "Upload a file to SharePoint", description: "Save the selected file as Upload.bin in the drive root. Graph assigns a new name on conflict.",
   title_text: { key: "sharepoint.file.upload" }, description_text: { key: "sharepoint.file.upload.description" },

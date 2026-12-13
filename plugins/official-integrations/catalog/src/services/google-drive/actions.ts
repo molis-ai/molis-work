@@ -40,7 +40,7 @@ const download = serviceAction("google-drive.file.read", {
   return { file: data };
 });
 
-const send = { method: "POST", definite_failures, path: "/upload/drive/v3/files", query: { uploadType: "multipart" },
+const send = { method: "POST", definite_failures, path: "/upload/drive/v3/files?uploadType=multipart",
   upload: { field: "file", content_type: "application/octet-stream", metadata_part: { filename: "name" } } } as const;
 const scopes = ["https://www.googleapis.com/auth/drive.file"];
 const upload = serviceAction("google-drive.file.upload", {
@@ -53,7 +53,7 @@ const upload = serviceAction("google-drive.file.upload", {
   return { id, name, mimeType };
 });
 
-const patch = { method: "PATCH", path: "/drive/v3/files/{fileId}", query: { supportsAllDrives: "true" }, definite_failures } as const;
+const patch = { method: "PATCH", path: "/drive/v3/files/{fileId}?supportsAllDrives=true", definite_failures } as const;
 const rename = serviceAction("google-drive.file.rename", {
   title: "Rename a Google Drive file", description: "Change the name of a file created or opened with this app.",
   title_text: { key: "google-drive.file.rename" }, description_text: { key: "google-drive.file.rename.description" },

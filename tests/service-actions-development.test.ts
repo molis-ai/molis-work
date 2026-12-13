@@ -137,8 +137,9 @@ test("development and task actions reach the provider through the selected accou
       ["/v3/deployments/dpl_1/events?teamId=t1&follow=0&limit=-1", [{ created: 1, type: "stdout", payload: { text: "built" } }]],
     ], { ...detail, logs: [{ created: 1, type: "stdout", text: "built" }] });
     const next = { ...detail, id: "dpl_2", readyState: "BUILDING" };
-    await vercel.send("vercel.deployment.redeploy", "/v13/deployments", "read-write:deployment",
-      { name: "site", deploymentId: "dpl_1" }, { ...next, projectSettings: {} }, next);
+    const body = { name: "site", deploymentId: "dpl_1" };
+    await vercel.send("vercel.deployment.redeploy", "/v13/deployments?teamId=t1", "read-write:deployment",
+      { ...body, teamId: "t1" }, { ...next, projectSettings: {} }, next, { method: "POST", body });
   });
 
   await t.test("Cloudflare lists Workers under the specified account", async context => {

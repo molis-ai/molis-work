@@ -366,12 +366,11 @@ export interface ActionAccount {
       /** Carry the JSON arguments in a protocol header instead of the request body. */
       readonly json_header?: string }
   );
-  /** Path fields are not included in the JSON body. A file replaces the body entirely. */
+  /** Each placeholder fills one path segment or query value. These fields are omitted from the body. */
   readonly send?: {
     readonly method: "POST" | "PUT" | "PATCH";
     readonly path: string;
     readonly origin?: string;
-    readonly query?: Readonly<Record<string, string>>;
     readonly encoding?: "rfc5322";
     readonly upload?: {
       readonly field: string;

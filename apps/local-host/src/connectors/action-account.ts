@@ -186,7 +186,6 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const path = send?.path ?? nextPath ?? post?.path;
   const target = path ? actionTarget(path, fields, origin, id) : undefined;
   const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], stores);
-  if (target && send?.query) target.url.search = new URLSearchParams(send.query).toString();
   if (target && send?.upload && file) {
     delete target.content[send.upload.field];
     const part = send.upload.metadata_part;

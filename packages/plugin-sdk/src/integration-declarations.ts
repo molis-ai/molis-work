@@ -114,10 +114,23 @@ export function validServiceAction(definition: ActionDefinition, services: reado
   const { properties, required } = input;
   const field = (name: string) => name !== "account" && Object.hasOwn(properties, name) && Array.isArray(required) && required.includes(name);
   const request = send ?? post;
-  if (request !== undefined && (!isRecord(request) || !fixedPath(request.path) ||
-    request.origin !== undefined && !service.origins?.includes(request.origin))) return false;
-  const segments = request?.path.split("/") ?? [];
-  for (const part of segments) {
+  let parts: string[] = [];
+  if (request !== undefined) {
+    if (!isRecord(request) || typeof request.path !== "string" ||
+      request.origin !== undefined && !service.origins?.includes(request.origin)) return false;
+    const [path, query, extra] = request.path.split("?");
+    if (!fixedPath(path) || extra !== undefined) return false;
+    parts = path.split("/");
+    if (query !== undefined) {
+      if (!send) return false;
+      for (const parameter of query.split("&")) {
+        const value = /^[\w.@%~-]+=([^=#\\\s\p{Cc}]+)$/u.exec(parameter)?.[1];
+        if (!value) return false;
+        parts.push(value);
+      }
+    }
+  }
+  for (const part of parts) {
     if (!/[{}]/u.test(part)) continue;
     const name = /^\{([a-zA-Z_]\w*)\}$/u.exec(part)?.[1];
     if (!name || !field(name)) return false;
@@ -131,7 +144,7 @@ export function validServiceAction(definition: ActionDefinition, services: reado
   if (send.encoding !== undefined && (send.encoding !== "rfc5322" || send.upload !== undefined ||
     !["to", "subject", "text"].every(field) || Object.hasOwn(properties, "raw") ||
     Object.values(properties).some(schema => !isRecord(schema) || schema.type !== "string"))) return false;
-  if (send.query !== undefined && (!isRecord(send.query) || Object.values(send.query).some(value => typeof value !== "string"))) return false;
+  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "upload", "definite_failures"].includes(key))) return false;
   const file = send.upload;
   if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
     !/^[\w.+-]+\/[\w.+-]+$/u.test(file.content_type) ||
@@ -140,7 +153,7 @@ export function validServiceAction(definition: ActionDefinition, services: reado
       : !isRecord(file.metadata_part) || typeof file.metadata_part.filename !== "string" ||
         !/^\w+$/u.test(file.metadata_part.filename) || Object.hasOwn(properties, file.metadata_part.filename))) ||
     file.metadata_part === undefined && file.json_header === undefined && Object.keys(properties).some(name =>
-      name !== "account" && name !== file.field && !segments.includes("{" + name + "}")))) return false;
+      name !== "account" && name !== file.field && !parts.includes("{" + name + "}")))) return false;
   return effect === "external_send" && definition.operation === "command" && delegation === "confirmation-only" &&
     (send.definite_failures === undefined || isRecord(send.definite_failures) && Object.values(send.definite_failures).every(reason => SERVICE_SEND_FAILURES.includes(reason))) &&
     ["POST", "PUT", "PATCH"].includes(send.method);

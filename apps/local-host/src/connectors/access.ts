@@ -1,7 +1,7 @@
 import { catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
-import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebSearchDriverResult } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { connectorRequestServiceFrom, type IntegrationSourceBinding, type IntegrationSourceReadMethod, type PluginConnectionServiceDeclaration, type PluginConnectionCredentialDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -21,7 +21,7 @@ import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "../host-log.js";
-import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, syncIntegrationRegistry, homeIntegrationRegistry } from "../integration-registry.js";
+import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, integrationRegistryFor, syncIntegrationRegistry, homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
 import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
 import { type WebSearchDefault, readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
@@ -176,6 +176,7 @@ async function withAccount<T>(home: string, declaration: PluginConnectionService
       const origin = reachable(service, dispatch.url, "检查账号");
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
       refuseCredentialHeaders(service, dispatch);
+      if (connection && !scope.delivery) checkAccountRead(home, id, connection.connection_id, dispatch);
       const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
         current();
         const url = service.tenant?.gateway && method === "oauth" ? gatewayUrl(service.tenant, id, dispatch.url, origin, authExtras) : dispatch.url;
@@ -503,11 +504,6 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       if (!service) throw pluginRequestErrors.service_unknown(`平台没有登记服务 ${target.service_id} 的请求来源`);
       const what = `连接槽 ${target.slot_id}`, origin = reachable(service, dispatch.url, what);
       const connection = boundConnection(home, target, service, origin);
-      if (connection && dispatch.method !== "GET" && dispatch.method !== "HEAD") {
-        const additional = syncIntegrationRegistry(home)?.connectionService(target.service_id)?.declaration.additional_scopes;
-        if (additional?.length && withConnectorProtocols(home, store => store.get(connection.connection_id)?.grantedScopes?.some(scope => additional.includes(scope)), true))
-          throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
-      }
       return sendThrough(home, target.service_id, service, connection, dispatch, what, options);
     },
     describe(target) {
@@ -604,12 +600,29 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
   return origin;
 }
 
+/** Only a reviewed delivery can use an upgraded grant to write, including through a GET endpoint. */
+function checkAccountRead(home: string, id: string, connectionId: string, dispatch: PluginConnectionDispatch) {
+  const service = integrationRegistryFor(home).connectionService(id);
+  const additional = service?.declaration.additional_scopes;
+  if (!service || !additional?.length || !withConnectorProtocols(home, store =>
+    store.get(connectionId)?.grantedScopes?.some(scope => additional.includes(scope)), true)) return;
+  const check = (url: URL) => {
+    if (dispatch.method !== "GET" && dispatch.method !== "HEAD" || service.sendPaths.some(path =>
+      decodeURIComponent(url.pathname) === decodeURIComponent(new URL(path, url.origin).pathname))) {
+      throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
+    }
+  };
+  check(dispatch.url);
+  return check;
+}
+
 /**
  * Where a redirect of a request sent to `sentTo` may lead (a refusal here means the redirect comes back as it is, unfollowed): for a tenant's service, or an account pinned to its site, nowhere but that same
  * origin (a gateway's included), so a redirect never widens the pin; otherwise any origin the service may reach.
  */
-function followWithin(service: ConnectorRequestService, pinned: string | null, sentTo: URL, what: string): (next: URL) => void {
+function followWithin(service: ConnectorRequestService, pinned: string | null, sentTo: URL, what: string, checkRead?: (url: URL) => void): (next: URL) => void {
   return next => {
+    checkRead?.(next);
     if (service.tenant || pinned !== null) {
       if (next.origin !== sentTo.origin) throw pluginRequestErrors.origin_refused(`${what}只能请求 ${sentTo.origin}`);
     } else reachable(service, next, what);
@@ -619,18 +632,15 @@ function followWithin(service: ConnectorRequestService, pinned: string | null, s
 function refuseCredentialHeaders(service: ConnectorRequestService, dispatch: PluginConnectionDispatch) {
   // Refuse plugin-supplied headers matching any custom `{ header }` credential scheme declared on this service, even on unbound
   // slots or alongside OAuth (C-02, S-57, S-69, S-95).
-  const declaredCredentialHeaders = new Set<string>();
+  // A caller cannot change the method the Host approved for this credential.
+  const reserved = new Set(["x-http-method-override", "x-http-method", "x-method-override"]);
   for (const scheme of Object.values(service.credential)) {
     if (scheme && typeof scheme === "object" && "header" in scheme) {
-      declaredCredentialHeaders.add(scheme.header.toLowerCase());
+      reserved.add(scheme.header.toLowerCase());
     }
   }
-  if (declaredCredentialHeaders.size > 0) {
-    for (const name of Object.keys(dispatch.headers)) {
-      if (declaredCredentialHeaders.has(name.toLowerCase())) {
-        throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
-      }
-    }
+  for (const name of Object.keys(dispatch.headers)) {
+    if (reserved.has(name.toLowerCase())) throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定`);
   }
 }
 
@@ -644,6 +654,7 @@ async function sendThrough(home: string, service_id: string, service: ConnectorR
     return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options);
   }
   const { connection_id, auth_method, revision, pinned } = connection, scheme = service.credential[auth_method]!;
+  const checkRead = checkAccountRead(home, service_id, connection_id, dispatch);
   return withConnectorRequest(home, connection_id, dispatch.signal, async signal => {
     // The token, refreshed or not, stays here: a refusal names no credential, and the refreshed token is not in the answer.
     const current = () => { signal.throwIfAborted(); dispatch.current(); };
@@ -663,7 +674,7 @@ async function sendThrough(home: string, service_id: string, service: ConnectorR
       let header: Record<string, string>;
       try { if (!url) throw new Error("no gateway"); header = credentialHeader(scheme, auth_method === "token" ? tokenParts(service_id, token, home) : { token }); }
       catch { throw pluginRequestErrors.connection_unavailable("所绑定的账号缺少发请求要用的信息，请在设置里重新连接"); }
-      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what), options);
+      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what, checkRead), options);
     };
     const answer = async (): Promise<PluginConnectionResponse> => {
       const first = await sendWith(await access(resolveApiConnection(home, connection_id, control, service_id, false, options)));
@@ -802,7 +813,7 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
     failure: (reason, detail, outcome) => {
       if (outcome === "unknown" && (check || dispatch.method !== "GET" && dispatch.method !== "HEAD")) {
         return check ? new ActionError("actions.outcome_unknown", detail + "；请求已发出，结果尚未确认，请先核对再决定是否重试")
-          : new ActionError("actions.outcome_unknown", "Account request outcome is unknown", { text_key: "common.service.unknown" });
+          : serviceOutcomeUnknown();
       }
       return FAILURES[reason](check ? detail : "账号请求失败");
     } });

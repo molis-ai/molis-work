@@ -95,7 +95,16 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
   },
 ];
 
+/** The account may outlive the executable plugin. Keep its reserved delivery paths with the service. */
+export function serviceDeclaration(manifest: PluginManifest, declaration: PluginConnectionServiceDeclaration) {
+  const sendPaths = (manifest.actions ?? []).flatMap(({ action }) =>
+    action.effect === "external_send" && action.account?.service_id === declaration.service_id && action.account.send
+      ? [action.account.send.path] : []);
+  return { declaration, sendPaths };
+}
+
 export interface RegisteredConnectionService {
+  readonly sendPaths: readonly string[];
   readonly installId?: string;
   readonly generation?: string;
   readonly pluginName?: string;
@@ -136,7 +145,7 @@ export class IntegrationDeclarations {
   constructor(platform: readonly PluginConnectionServiceDeclaration[] = [], private readonly home?: HomeServices) {
     for (const declaration of platform) {
       if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`平台声明了重复的连接服务 ${declaration.service_id}`);
-      this.services.set(declaration.service_id, { declaration, owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
+      this.services.set(declaration.service_id, { declaration, sendPaths: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
     }
   }
 
@@ -190,7 +199,7 @@ export class IntegrationDeclarations {
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const markUri = declaration.mark && icons?.[declaration.mark.svg_path];
-      this.services.set(declaration.service_id, { declaration, facts: { origins: declaration.origins ?? [] }, owner: manifest.plugin_uuid, textOwner, word, markUri });
+      this.services.set(declaration.service_id, { ...serviceDeclaration(manifest, declaration), facts: { origins: declaration.origins ?? [] }, owner: manifest.plugin_uuid, textOwner, word, markUri });
     }
     for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid, ...(manifest.limits && { limits: manifest.limits }) });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });

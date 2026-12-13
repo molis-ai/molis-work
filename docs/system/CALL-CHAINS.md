@@ -174,10 +174,11 @@
 
 ### 在动作中使用服务账号
 
-1. 目录直接读 Manifest 的 `action.owner_only` 和 `action.account`。`connectors.accounts.list` 与 `resolveActionAccount` 共用账号筛选规则。Host 按服务、登录方式、调用人和绑定槽缩小选择，返回标签和引用。多选时等本人选择，指定失效账号时终止。
+1. 目录直接读 Manifest 的 `action.owner_only` 和 `action.account`。`connectors.accounts.list` 与 `resolveActionAccount` 共用账号筛选规则。查询和读取沿用 `connectors.records.read` 的受众与 `connectionAccess`。插件可用本安装绑定的账号（记录槽限本项目），也可按个人空间的授权读取。助理遵循本工作的选择。本人、项目 Agent 和外部 MCP 没有额外的账号筛选。多个账号须本人选择，缺权项标出 `missing_scopes`。
 2. Agent 发送先经 `prepareActionReview`，把原动作、账号、参数和当前权限检查一起保留。审查单显示账号、目标和正文。每次都要确认。缺少权限只引导本人在原连接授权，OAuth 交换确认授权范围和账号身份后才提交，不连带执行动作。
 3. `registerActionExecution` 校验输入后调用 `project-host.ts` 的 `inputAuthority`。`pluginActionProvider` 去掉用户传入的账号引用。worker 的 `serviceAction` 用相对路径调用 `actionAccountRequest` → `withConnectorRequest` → `withAccount` → `sendOnce`。发送只能使用声明的地址、方法和确认的原文，一次调用只发一次。
-4. 每次请求和交付结果前重新检查原插件、调用权限、槽和连接。撤回后拒绝后续请求和结果。无法确认发送结果时返回 `actions.outcome_unknown`，由本人核对目标。
+4. 每次请求和交付结果前重新检查原插件、调用权限、槽和连接。撤回后拒绝后续请求和结果。发出后只有 `send.definite_failures` 声明的错误码能确认未送达。其他失败包括撤权、取消和交付失败，返回 `actions.outcome_unknown`，由本人核对目标。
+5. `HomeServices` 随服务保存 Manifest 声明的发送路径。连接已取得额外权限时，`sendThrough` 和 `withAccount` 只准未获发送确认的请求使用 GET 或 HEAD，并拒绝发送路径及指向它的跳转。
 
 ### 服务连接的账号检查、预览和命令行登录
 

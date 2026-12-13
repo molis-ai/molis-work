@@ -109,9 +109,9 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       };
       // The call stays current until its work settles, whether or not the caller is still waiting for it.
       const settled = pending.then(deliver).finally(() => { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); });
-      if (!clock) return settled;
-      void settled.catch(() => {});
-      return clock.wait(settled).finally(() => clock.dispose());
+      if (clock) void settled.catch(() => {});
+      const answer = clock ? clock.wait(settled).finally(() => clock.dispose()) : settled;
+      return checkInputAuthority?.rethrow ? answer.catch(checkInputAuthority.rethrow) : answer;
     } catch (error) { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); throw error; }
   };
 }

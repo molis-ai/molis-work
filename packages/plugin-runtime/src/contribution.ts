@@ -200,14 +200,15 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
 
 function assertActions(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
-  const expectedActions = new Set((manifest.actions ?? []).map(d => `${d.capability_id}`));
+  const expectedActions = new Map((manifest.actions ?? []).map(d => [d.capability_id, d.action]));
   const actions = new Set<string>();
   for (const h of contribution.actions ?? []) {
     const key = `${h.capability_id}`;
     if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`能力 ${key} 未声明、重复或缺少处理器`);
+    if ("owner_only" in h && !expectedActions.get(key)?.owner_only) problems.push(`能力 ${key} 的 owner_only 必须在 Manifest 中声明`);
     actions.add(key);
   }
-  for (const key of expectedActions) if (!actions.has(key)) problems.push(`声明的能力 ${key} 没有兑现`);
+  for (const key of expectedActions.keys()) if (!actions.has(key)) problems.push(`声明的能力 ${key} 没有兑现`);
   const expectedScenes = new Set((manifest.action_scenes ?? []).map(d => `${d.scene_id}@${d.version}`));
   const scenes = new Set<string>();
   for (const h of contribution.action_scenes ?? []) {

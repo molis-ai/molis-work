@@ -358,6 +358,16 @@ test("a route without a page loads on first request and stays alive while stream
   assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
 });
 
+test("a handler cannot make an offered action owner-only when its worker loads", async t => {
+  const definition = await installed(`export default { start() { return { actions: [
+    { capability_id: "counter.count", owner_only: true, handle() { return 1; } }
+  ] }; } };`, manifest({ actions: [serviceAction("counter.count")] }));
+  const here = context("owner");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  await assert.rejects(async () => action(contribution, "counter.count")(), { code: "plugin.contribution_unredeemed" });
+});
+
 test("an undelivered declaration fails the first call by name and leaves no worker", async t => {
   const loads = t.mock.method(host, "load");
   const definition = await installed("export default { start() { return {}; } };");

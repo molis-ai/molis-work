@@ -1158,10 +1158,15 @@ export function hasConnectorPluginBindings(homeDirectory: string, scopeId: strin
  * Whether this connection is bound to the calling plugin's own installation: its installation slot, or a record slot in the space it runs in.
  * The installation is the one the Host issued the call for (`host_plugin`, S-15), never one a caller carried in.
  */
-export function boundToCallingPlugin(home: string, caller: ActionCallContext, connectionId: string): boolean {
+function callerBindings(home: string, caller: ActionCallContext, connectionId: string) {
   const install = caller.host_plugin?.install_id;
-  return install !== undefined && (withConnectorConnections(home, store => store.pluginBindings(connectionId)
-    .some(row => row.install_id === install && (row.project_id === undefined || row.project_id === caller.project_id)), true) ?? false);
+  if (install === undefined) return [];
+  return withConnectorConnections(home, store => store.pluginBindings(connectionId)
+    .filter(row => row.install_id === install && (row.project_id === undefined || row.project_id === caller.project_id)), true) ?? [];
+}
+
+export function boundToCallingPlugin(home: string, caller: ActionCallContext, connectionId: string): boolean {
+  return callerBindings(home, caller, connectionId).length > 0;
 }
 
 /**
@@ -1170,10 +1175,16 @@ export function boundToCallingPlugin(home: string, caller: ActionCallContext, co
  * runs in (the switch's reverse direction names connected services); the personal space's own plugins and the person are not narrowed.
  * Holding `connections:use` is asked separately, by the permission service, before the handler runs.
  */
+export function connectionAccess(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
+  connectionId: string, capabilityId: string) {
+  if (caller.audience !== "plugin") return [];
+  const bindings = callerBindings(home, caller, connectionId);
+  if (bindings.length || pluginReachesPersonalSpace(service, caller, capabilityId)) return bindings;
+}
+
 export function requireConnectionForCaller(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
   connectionId: string, capabilityId: string): void {
-  if (caller.audience !== "plugin" || boundToCallingPlugin(home, caller, connectionId)) return;
-  if (!pluginReachesPersonalSpace(service, caller, capabilityId)) throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
+  if (!connectionAccess(home, service, caller, connectionId, capabilityId)) throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
 }
 
 /**

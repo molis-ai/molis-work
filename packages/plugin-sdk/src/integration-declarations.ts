@@ -1,4 +1,4 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACCOUNT_READ_AUDIENCES, SERVICE_SEND_FAILURES, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern } from "./oauth-pattern.js";
 import { isRecord } from "./json-value.js";
@@ -63,8 +63,10 @@ export function validServiceAction(definition: ActionDefinition, services: reado
     if (!Array.isArray(account.scopes) || account.scopes.some(scope => !declared.has(scope))) return false;
   }
   const send = account.send;
-  if (!send) return send === undefined && effect === "read" && definition.operation === "query";
+  if (!send) return send === undefined && effect === "read" && definition.operation === "query" &&
+    Array.isArray(definition.action.audiences) && definition.action.audiences.every(audience => ACCOUNT_READ_AUDIENCES.some(allowed => allowed === audience));
   return effect === "external_send" && definition.operation === "command" && delegation === "confirmation-only" &&
+    isRecord(send.definite_failures) && Object.values(send.definite_failures).every(reason => SERVICE_SEND_FAILURES.includes(reason)) &&
     Boolean(account.scopes?.length) && ["POST", "PUT", "PATCH"].includes(send.method) &&
     typeof send.path === "string" && /^\/(?!\/)[^?#\\]+$/u.test(send.path);
 }

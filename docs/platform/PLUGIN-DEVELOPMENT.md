@@ -603,11 +603,11 @@ export default definePlugin({
 });
 ```
 
-- 调用 `connectors.accounts.list`，传入 `{ service_id: "notes", methods: ["token"] }`。用返回的 `label` 显示选项，把选中的 `account` 原样传给动作。省略时只有一个可用账号才自动选择。遇到 `service.account_choice`，页面展示 `details.accounts`，Agent 请本人选择。指定的账号不可用时保留原选择，按错误提示修复。
+- 调用 `connectors.accounts.list`，传入 `{ service_id: "notes", methods: ["token"] }`。用返回的 `label` 显示选项，把选中的 `account` 原样传给动作。省略时只有一个可用账号才自动选择。遇到 `service.account_choice`，页面展示 `details.accounts` 和各选项的 `missing_scopes`，Agent 请本人选择。只有一个账号已补权限时也要让本人选。指定的账号不可用时保留原选择，按错误提示修复。
 - Host 在调用前拿走 `account`。处理器只能传以单个斜杠开头的相对路径。分页从响应中取下一页标记，用 `cursor.next(value)` 和 `cursor.read()` 传递，始终自己构造路径。不要跟随服务给的链接或传凭据。见 [GitHub 搜索](../../plugins/official-integrations/catalog/src/services/github/actions.ts)。
-- 发送用 `effect: "external_send"`，在 `account` 声明 `scopes` 和固定的 `send: { method: "POST", path: "/messages" }`。把目标和正文直接声明成输入字段，按原值用 `JSON.stringify(input)` 发送，头为 `{ "content-type": "application/json" }`。Agent 每次都要本人确认账号、目标和内容。其他插件和自动工作流不能发送。
+- 发送用 `effect: "external_send"`，在 `account` 声明 `scopes` 和固定的 `send: { method: "POST", path: "/messages", definite_failures: { msg_too_long: "invalid" } }`。只列服务保证没有发出的错误码，用 `refuse(code)` 交给 SDK 处理。没有这类码时声明空对象。发送后其他错误和撤权都按结果未知处理。把目标和正文直接声明成输入字段，按原值用 `JSON.stringify(input)` 发送，头为 `{ "content-type": "application/json" }`。Agent 每次都要本人确认账号、目标和内容。其他插件和自动工作流不能发送。
 - 服务将可补的权限列在 `additional_scopes`，`scope_upgrade` 选 `incremental` 或 `reconnect`。缺权时按 `service.scope_required` 提示在原账号补授权或更换密钥。补完让本人重新决定是否发送。遇到 `actions.outcome_unknown` 先去目标处核实，禁止自动重发。见 [Slack 发送](../../plugins/official-integrations/catalog/src/services/slack/actions.ts)。
-- 目录包按 `src/services/<service_id>/actions.ts` 发现动作。文件默认导出 `{ actions: [read] }`，额外权限也在同一对象声明。独立安装的插件直接按上例注册，见[探针插件](../../examples/probe-plugin/src/service.ts)。
+- 目录包按 `src/services/<service_id>/actions.ts` 发现动作。动作引用的账号必须属于目录所指的服务。文件默认导出 `{ actions: [read] }`，额外权限也在同一对象声明。独立安装的插件直接按上例注册，见[探针插件](../../examples/probe-plugin/src/service.ts)。
 
 ### 服务标识和接入方式
 

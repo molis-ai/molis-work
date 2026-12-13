@@ -1,14 +1,13 @@
-import { ActionError, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
 const sent = objectSchema({ channel: str, ts: str });
 const response = objectSchema({ ok: { type: "boolean" }, ...sent.properties, error: str }, ["ok"]);
-const failures = new Map<string, Parameters<ServiceCall["refuse"]>[0]>([
-  ["missing_scope", "scope_required"], ["channel_not_found", "not_found"], ["invalid_auth", "reauth_required"],
-  ["token_revoked", "reauth_required"], ["token_expired", "reauth_required"], ["not_in_channel", "forbidden"], ["ratelimited", "rate_limited"],
-]);
-const send = { method: "POST", path: "/api/chat.postMessage" } as const;
+const send = { method: "POST", path: "/api/chat.postMessage", definite_failures: {
+  msg_too_long: "invalid", channel_not_found: "not_found", not_in_channel: "forbidden", missing_scope: "scope_required",
+  invalid_auth: "reauth_required", token_revoked: "reauth_required", token_expired: "reauth_required", ratelimited: "rate_limited",
+} } as const;
 const scopes = ["chat:write"];
 const message = serviceAction("slack.message.send", {
   title: "Send a message", description: "Post a message or reply in a Slack conversation.",
@@ -18,8 +17,8 @@ const message = serviceAction("slack.message.send", {
   input: objectSchema({ channel: str, text: { ...str, maxLength: 40_000 }, thread_ts: str }, ["channel", "text"]), output: sent,
 }, async (input, { request, refuse }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" }, body: JSON.stringify(input), response });
-  if (!data.ok && data.error) return refuse(failures.get(data.error) ?? "upstream");
-  if (!data.ok || !data.channel || !data.ts) throw new ActionError("actions.outcome_unknown", "Missing Slack receipt", { text_key: "common.service.unknown" });
+  if (!data.ok) return refuse(data.error);
+  if (!data.channel || !data.ts) return refuse();
   return { channel: data.channel, ts: data.ts };
 });
 

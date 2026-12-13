@@ -253,6 +253,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         const { action, ...identity } = original;
         const definition = { ...identity, action: snapshotActionDeclaration(action) };
         const handler = handlers.get(actionKey(definition))!;
+        if ("owner_only" in handler && !definition.action.owner_only)
+          throw new ActionError("actions.unredeemed", `能力 ${actionKey(definition)} 的 owner_only 必须在声明中指定`);
         if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `能力 ${actionKey(definition)} 缺少执行处理器`);
         const validateInput = compile(original.action.input_schema, definition.action.input_schema);
         const validateOutput = definition.action.output_schema ? compile(original.action.output_schema!, definition.action.output_schema) : undefined;

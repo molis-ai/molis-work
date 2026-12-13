@@ -4,7 +4,7 @@ import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-co
 import type { ConnectorAddressFacts } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginTextOwner, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { connectorWords, type RegisteredConnectionService } from "../integration-declarations.js";
+import { connectorWords, serviceDeclaration, type RegisteredConnectionService } from "../integration-declarations.js";
 import { inConnectorTransaction, invalidateConnectorRequests, readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./store.js";
 
 type Service = PluginConnectionServiceDeclaration;
@@ -79,7 +79,7 @@ function registered(row: ServiceRow): RegisteredConnectionService {
   const word = connectorWords(words.owner, words.default ? {
     owner: row.plugin_id, textOwner: words.owner, default: words.default, pack: locale => words.packs[locale] ?? null,
   } : null);
-  return { owner: row.plugin_id, installId: row.install_id, declaration: JSON.parse(row.declaration), facts: JSON.parse(row.facts), textOwner: words.owner, word,
+  return { owner: row.plugin_id, installId: row.install_id, ...JSON.parse(row.declaration), facts: JSON.parse(row.facts), textOwner: words.owner, word,
     pluginName: words.name_text ? word(words.name_text) : words.name, generation: row.generation, markUri: row.mark ?? undefined };
 }
 
@@ -103,7 +103,7 @@ export class HomeServices {
       mark: service.mark && icons?.[service.mark.svg_path] }));
     this.change(manifest.plugin_uuid, (db, held, changed) => {
       for (const { service, words, mark } of entries) {
-        const id = service.service_id, declaration = stable(service);
+        const id = service.service_id, declaration = stable(serviceDeclaration(manifest, service));
         const old = held.get(id);
         held.delete(id);
         if (old?.declaration === declaration && old.installed && old.install_id === installId) {

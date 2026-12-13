@@ -286,6 +286,8 @@ export interface ActionInputAuthority {
   assertCurrent(): void;
   readonly selection?: { account: string; label: string };
   open?(caller: ActionExecutionContext): ActionAccountClient;
+  /** A sent operation can lose its reply at any point, including during the last authority check. */
+  rethrow?(error: unknown): never;
   dispose?(): void;
 }
 
@@ -324,12 +326,20 @@ export interface AgentActionScenario {
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
 }
 
+export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "mcp"] as const;
+export const SERVICE_SEND_FAILURES = ["reauth_required", "scope_required", "forbidden", "not_found", "rate_limited", "invalid"] as const;
+
 export interface ActionAccount {
   readonly service_id: string;
   readonly methods: readonly ("token" | "oauth")[];
   readonly scopes?: readonly string[];
   /** A single JSON delivery of the reviewed input, without the Host's account selector. */
-  readonly send?: { readonly method: "POST" | "PUT" | "PATCH"; readonly path: string };
+  readonly send?: {
+    readonly method: "POST" | "PUT" | "PATCH";
+    readonly path: string;
+    /** Provider codes that guarantee no delivery, mapped to the refusal the caller can act on. */
+    readonly definite_failures: Readonly<Record<string, typeof SERVICE_SEND_FAILURES[number]>>;
+  };
 }
 
 export interface ActionMetadata {
@@ -725,6 +735,11 @@ export const SERVICE_REFUSAL_KEYS = {
   forbidden: "common.service.forbidden", not_found: "common.service.not-found", rate_limited: "common.service.rate-limited",
   upstream: "common.service.upstream", invalid: "common.service.invalid", unknown: "common.service.unknown",
 } as const;
+
+export function serviceOutcomeUnknown(): ActionError {
+  return new ActionError("actions.outcome_unknown", "Delivery could not be confirmed", { text_key: SERVICE_REFUSAL_KEYS.unknown });
+}
+
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...Object.values(SERVICE_REFUSAL_KEYS),
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),

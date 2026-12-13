@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { join } from "node:path";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { readConnectorConnectionView } from "../apps/local-host/dist/connectors/access.js";
+import { createPluginConnectionsPort, sourceAccountRequests, readConnectorConnectionView } from "../apps/local-host/dist/connectors/access.js";
 import { ApiOAuthError, startApiOAuth, completeApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
 import { pluginBindingScope } from "../apps/local-host/dist/connectors/store.js";
+import { connectorControl } from "./fixtures/connector-control.js";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -35,7 +38,7 @@ async function setup(t: TestContext) {
 }
 
 test("GitHub worker selects only a usable account, pins pagination and classifies HTTP errors", async t => {
-  const { home, call } = await setup(t);
+  const { home, call, person } = await setup(t);
   const query = "repo:example/docs";
   const search = (account?: string, cursor?: string) => call("github.issue.search", { query,
     ...(account ? { account } : {}), ...(cursor ? { cursor } : {}) });
@@ -57,6 +60,9 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
   const expired = token("Expired", "oauth");
   await assert.rejects(search(expired), { code: "service.reauth_required" });
   const first = token("Work");
+  const workflow = { ...person, audience: "workflow" as const };
+  await assert.rejects(call("connectors.accounts.list", { service_id: "github", methods: ["token"] }, workflow), { code: "actions.forbidden" });
+  await assert.rejects(call("github.issue.search", { query }, workflow), { code: "actions.forbidden" });
   const page = await search() as { next_cursor: string; items: { title: string }[] };
   assert.equal(page.items[0]?.title, "Readme");
   assert.ok(page.next_cursor);
@@ -87,7 +93,7 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
   }
 });
 
-test("a calling plugin can search only with its own bound slot and cannot send", async t => {
+test("a calling plugin reads through its binding or the personal space grant and cannot send", async t => {
   const consumer = callerPlugin("service-reader", { "connections:use": true });
   consumer.definition.manifest.connections = { slots: [{ slot_id: "repo", service_id: "github", reason: "Find issues" }] };
   const { home, host, createProject } = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [consumer.definition] } } });
@@ -118,6 +124,94 @@ test("a calling plugin can search only with its own bound slot and cannot send",
   withConnectorConnections(home, store => store.unbind(scopeId, consumer.id, "repo"));
   await assert.rejects(search(mine), { code: "service.account_unavailable" });
   assert.equal(sent.length, 1);
+  const scope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID } as const;
+  const owner = { principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID } as const;
+  for (const grant of [capability.spaceCross, capability.spaceUse(project.project_id)]) {
+    await host.permissions!.service.patchToggle(owner, { scope, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: grant, enabled: true });
+  }
+  const visible = await client.invoke(caller, ref("connectors.accounts.list"), { service_id: "github", methods: ["token"] }) as { account: string }[];
+  assert.deepEqual(new Set(visible.map(row => row.account)), new Set([mine, other]));
+  await assert.rejects(search(), { code: "service.account_choice" });
+  assert.deepEqual((await search(mine) as { items: unknown[] }).items, []);
+});
+
+async function authorize(home: string, origin: string, connectionId?: string, withhold = false) {
+  const start = await startApiOAuth(home, { serviceId: "slack", displayName: "Design team", origin,
+    ...(connectionId ? { connectionId, clientId: "", additionalScopes: ["chat:write"] } : { clientId: "app-id", clientSecret: "private-app-secret" }) });
+  const params = new URL(start.authorization_url).searchParams;
+  const scope = params.get("scope")!;
+  assert.equal(scope.split(",").includes("chat:write"), Boolean(connectionId));
+  await completeApiOAuth(home, { origin, state: params.get("state")!, code: "valid-code" }, async url =>
+    Response.json(String(url).endsWith("/api/auth.test") ? { ok: true, user_id: "U1", team_id: "T1", user: "Emma" }
+      : { ok: true, scope: withhold ? "channels:read" : scope, access_token: "private-slack-key" }));
+  return start.connection_id;
+}
+
+test("a send asks even when only one account has the scope, and only declared failures mean it did not land", async t => {
+  const { home, origin, call, person } = await setup(t);
+  const id = await authorize(home, origin);
+  await authorize(home, origin, id);
+  const other = withConnectorConnections(home, store =>
+    store.createToken({ serviceId: "slack", displayName: "Another team", token: "other-private-key" })).connection_id;
+  const input = { channel: "C_TEAM", text: "One copy" };
+  const send = (account?: string, signal?: AbortSignal) =>
+    call("slack.message.send", { ...input, ...(account && { account }) }, { ...person, signal });
+  let answer = () => Response.json({ ok: true, ...input, ts: "1.0" });
+  const requests = oauthNetwork(t, () => answer());
+  await assert.rejects(send(), (error: any) => {
+    assert.equal(error.code, "service.account_choice");
+    const choices = new Map(error.details.accounts.map((item: any) => [item.account, item.missing_scopes]));
+    assert.deepEqual(choices, new Map([[id, undefined], [other, ["chat:write"]]]));
+    return true;
+  });
+  await assert.rejects(send(other), { code: "service.scope_required" });
+  assert.deepEqual(requests, []);
+  for (const [error, code] of [
+    ["msg_too_long", "service.invalid"], ["channel_not_found", "service.not_found"], ["ratelimited", "service.rate_limited"],
+    ["internal_error", "actions.outcome_unknown"], ["unexpected", "actions.outcome_unknown"], [undefined, "actions.outcome_unknown"],
+  ] as const) {
+    answer = () => Response.json({ ok: false, error });
+    await assert.rejects(send(id), { code });
+  }
+  answer = () => new Response("no receipt", { status: 400 });
+  await assert.rejects(send(id), { code: "actions.outcome_unknown" });
+  const cancelled = new AbortController();
+  answer = () => { cancelled.abort(); return Response.json({ ok: true, channel: input.channel, ts: "2.0" }); };
+  await assert.rejects(send(id, cancelled.signal), { code: "actions.outcome_unknown" });
+  answer = () => {
+    withConnectorConnections(home, store => store.setEnabled(id, false));
+    return Response.json({ ok: true, channel: input.channel, ts: "3.0" });
+  };
+  await assert.rejects(send(id), { code: "actions.outcome_unknown" });
+  await assert.rejects(send(id), { code: "service.account_unavailable" });
+  assert.equal(requests.length, 9);
+});
+
+test("a slot and a source can still read after a scope upgrade but cannot use the service's send path", async t => {
+  const { home, origin } = await setup(t);
+  const id = await authorize(home, origin);
+  await authorize(home, origin, id);
+  const registry = await homeIntegrationRegistry(home);
+  const target = { service_id: "slack", install_id: "test-install", slot_id: "team", plugin_id: "reader" };
+  withConnectorConnections(home, store => store.bind({ scopeId: pluginBindingScope(target), pluginId: target.plugin_id,
+    slotId: target.slot_id, serviceId: target.service_id, connectionId: id }));
+  const slot = createPluginConnectionsPort(home);
+  const source = sourceAccountRequests(home, { ...target, connection_id: id, requestService: registry.requestService("slack"),
+    readMethods: ["GET", "POST"], granted: () => true });
+  const read = "https://slack.com/api/conversations.list";
+  const post = "https://slack.com/api/chat.postMessage?channel=C1&text=blocked";
+  const sent = oauthNetwork(t, url => url === read ? Response.json({ ok: true }) : Response.redirect(post));
+  for (const request of [slot.request.bind(slot, target), source.request.bind(source)]) {
+    const query = { ...connectorControl(), url: new URL(read), method: "GET" as const, headers: {} };
+    assert.equal((await request(query)).status, 200);
+    await assert.rejects(request({ ...query, method: "POST" }), { code: "plugin.connections_read_only" });
+    await assert.rejects(request({ ...query, url: new URL(post) }), { code: "plugin.connections_read_only" });
+    for (const name of ["X-Http-Method-Override", "x-http-method", "x-method-override"]) {
+      await assert.rejects(request({ ...query, headers: { [name]: "POST" } }), { code: "plugin.connections_request_invalid" });
+    }
+    assert.equal((await request({ ...query, url: new URL(read + "?redirect") })).status, 302);
+  }
+  assert.deepEqual(sent, [read, read + "?redirect", read, read + "?redirect"]);
 });
 
 test("Slack scope upgrade keeps the same account, never replays, and every Agent send waits for the person", { timeout: 60_000 }, async t => {
@@ -132,25 +226,14 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
     delivered.push(JSON.parse(init.body));
     return Response.json({ ok: true, channel: input.channel, ts: "11.22" }, { status });
   });
-  async function authorize(connectionId?: string, withhold = false) {
-    const start = await startApiOAuth(home, { serviceId: "slack", displayName: "Design team", origin,
-      ...(connectionId ? { connectionId, clientId: "", additionalScopes: ["chat:write"] } : { clientId: "app-id", clientSecret: "private-app-secret" }) });
-    const params = new URL(start.authorization_url).searchParams;
-    const scope = params.get("scope")!;
-    assert.equal(scope.split(",").includes("chat:write"), Boolean(connectionId));
-    await completeApiOAuth(home, { origin, state: params.get("state")!, code: "valid-code" }, async url =>
-      Response.json(String(url).endsWith("/api/auth.test") ? { ok: true, user_id: "U1", team_id: "T1", user: "Emma" }
-        : { ok: true, scope: withhold ? "channels:read" : scope, access_token: "private-slack-key" }));
-    return start.connection_id;
-  }
-  const id = await authorize();
+  const id = await authorize(home, origin);
   const connection = () => readConnectorConnectionView(home, id);
   const initial = connection();
   assert.deepEqual(initial?.missing_scopes, ["chat:write"]);
   await assert.rejects(call(operation, input), { code: "service.scope_required" });
-  await assert.rejects(authorize(id, true), ApiOAuthError);
+  await assert.rejects(authorize(home, origin, id, true), ApiOAuthError);
   assert.deepEqual(connection(), initial);
-  assert.equal(await authorize(id), id);
+  assert.equal(await authorize(home, origin, id), id);
   assert.equal(connection()?.missing_scopes, undefined);
   await assert.rejects(call(operation, input, { ...person, audience: "workflow" }), { code: "actions.forbidden" });
   const agent = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" as const }, audience: "agent" as const };

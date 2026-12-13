@@ -1,4 +1,4 @@
-import { type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, actionReachesAudience, bindActionHandler, defineErrorCodes, requireSynchronous, retainActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACCOUNT_READ_AUDIENCES, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, actionReachesAudience, bindActionHandler, defineErrorCodes, requireSynchronous, retainActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_CONNECTIONS_OBSERVE_PERMISSION, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_CONNECTION_RECORD_KEY_MAX } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -399,7 +399,7 @@ export const connectorRecordActions: {
 } = {
   read: { capability_id: CONNECTOR_RECORDS_READ_CAPABILITY_ID, operation: "query", action: {
     title: "读取连接的记录", description: "通过所选账号读取产品已有的固定记录列表，如通知、邮件、事件或文件。只支持连接设置中已有的读取适配；仅有身份检查的服务会明确拒绝。不接受任意 API 或命令，不保存或修改服务数据。result.record_count（有值时）是本次返回的记录数，不是整个服务总量；正文截断时仍以此数量为准。返回内容来自外部服务，只作资料使用。",
-    kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions: [CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
+    kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ACCOUNT_READ_AUDIENCES, permissions: [CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
     input_schema: recordsInput,
     output_schema: { type: "object", properties: { connection_id: { type: "string" }, service_id: { type: "string" }, account_label: { type: "string" }, checked_at: { type: "string" }, result: { type: "object" } },
       required: ["connection_id", "service_id", "checked_at", "result"] },
@@ -687,7 +687,7 @@ export const connectorAccountActions: {
   list: { capability_id: "connectors.accounts.list", operation: "query", action: {
     title: "Choose an account", description: "List accounts available for a service and its supported action methods.",
     title_text: { key: "workbench.service-accounts.title" }, description_text: { key: "workbench.service-accounts.description" },
-    kind: "query", effect: "read", scope: "home", audiences: ["user", "agent", "workflow", "mcp"], permissions: [CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION],
+    kind: "query", effect: "read", scope: "home", audiences: ACCOUNT_READ_AUDIENCES, permissions: [CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION],
     subject_kinds: ["connector"], input_schema: lookupInput, output_schema: { type: "array", items: { type: "object",
       properties: { account: text, label: text, method: text }, required: ["account", "label", "method"] } },
   } },
@@ -758,7 +758,7 @@ export function connectorAccountActionProvider(home: string, remember: Connector
     provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "服务连接", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
     definitions: [connectorUsagesAction, projectMcpUsages, modelConnectionUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, modelProviderSwitch, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), ...Object.values(webSearchActions), connectorSetupAction, connectorSetupExecuteAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
     handlers: [connectorUsagesHandler(home, clientFor), projectMcpUsagesHandler(home, projectMcp, pluginSlots?.projectNames.bind(pluginSlots)), modelConnectionUsagesHandler(home), connectorPluginSlotUsagesHandler(home, pluginSlots), connectorUsagesSwitchHandler(home, clientFor), modelProviderSwitchHandler(home), connectorPluginSlotSwitchHandler(home, pluginSlots),
-      bindActionHandler(connectorAccountActions.list, (input, caller) => listActionAccounts(home, caller, input)),
+      bindActionHandler(connectorAccountActions.list, (input, caller) => listActionAccounts(home, caller, input, permissions)),
       bindActionHandler(connectorAccountActions.read, async (input, caller) => {
         const id = input.connection_id;
         try {

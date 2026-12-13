@@ -123,6 +123,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 - *（已按[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-03 勘误移除：原稿 `modules/judgment-rules/src/provider.ts:101-120` 路径为误写，现役仓库中并无此文件，不列入登记清单。）*
 - *（已按[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)删除：`plugins/native/goals/src/work-prompt.ts` 已随第 113 批对象终端退场，本批不再登记或转 Skill。）*
 - **独立保留边界与 `G-2` 域隔离（[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ④⑤）**：`modules/projects` 下的 **`project-guidance`（「项目指导」）** 业务数据与独立项目设置入口保持独立存在（不并入 `116` 记忆卡片；单点注入归 `62-4B`，单行容错与去摩擦归 `118-2`），本批仅登记其 `projectGuidancePromptPrefix` 外壳词；划选自动推荐体验 100% 保留；**`modules/acceptance`（归 `121-2`）与 `modules/characters/src/roles.ts`（`CharacterMembers`，归 `91B-0`）不进本批**。
+- 划选推荐的候选含义由各提供者写在 `fragment_offer_choices[].hint`，官方为英文。界面沿用 `title_text`、`hint_text` 两个显示引用，推荐记录只传最近操作的稳定键。本人选中文字保留在带来源的资料里。选中文字后应自动高亮可用动作，切界面只换展示，实际执行仍由人点选。
 - Coding 插件 `skills.ts` 里 4 个方法的名称和摘要（进模型的技能目录）改英文，界面显示走词条。
 
 同时要改：

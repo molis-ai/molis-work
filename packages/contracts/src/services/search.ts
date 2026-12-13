@@ -156,7 +156,9 @@ const metadata = {
  * workbench shows the result in its own search palette, so nothing is written and the person opens what they choose.
  */
 export const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
-  { offer_id: "find", title: "在项目里查找", intent: "understand", apply: "result", hint: "在本项目与个人资料里查找这个词还出现在哪里",
+  { offer_id: "find", title: "Find in project", intent: "understand", apply: "result",
+    hint: "Find other occurrences of the selected word in this project and personal materials.",
+    title_text: { key: "workbench.contextual.find.title" }, hint_text: { key: "workbench.contextual.find.hint" },
     action: { capability_id: "search.query" }, granularities: ["word"] },
 ];
 

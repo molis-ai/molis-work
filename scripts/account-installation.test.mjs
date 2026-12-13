@@ -135,7 +135,7 @@ try{
  await page.evaluate("document.querySelector('dialog.account-dialog').close()");
  const syncSettings=navigationTo(url=>url.origin===origin);
  await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncSettings;
- await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人空间，再进行同步或复制。'");
+ await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人云空间，再进行同步或复制。'");
  assert.equal(await page.evaluate("document.querySelector('[data-sync-login]').hidden"),true);
  const back=navigationTo(url=>url.origin===origin&&url.pathname==='/');
  await page.command('Page.navigate',{url:origin});await back;

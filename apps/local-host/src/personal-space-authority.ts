@@ -12,6 +12,6 @@ export function bindPersonalSpaceAuthority(home: string, spaceId: string, assert
 /** Local retained snapshots are account content, even when cloud synchronization is not selected. */
 export function assertPersonalSpaceAuthority(home: string, spaceId: string): void {
   const authority = surfaces.get(realpathSync(home));
-  if (!authority || authority.spaceId !== spaceId) throw new ActionError('actions.forbidden', '当前个人空间没有活动账号授权');
+  if (!authority || authority.spaceId !== spaceId) throw new ActionError('actions.forbidden', '当前工作空间没有活动账号授权');
   authority.assertCurrent();
 }

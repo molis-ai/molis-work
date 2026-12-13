@@ -37,7 +37,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<LocalSyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);
-  if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', '同步目录只接受当前个人空间');
+  if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', '同步目录只接受当前个人云空间');
   const grouped = new Map<string, RuntimeSyncOwner[]>();
   type SyncPlatform = { readonly supervisor: PluginHostLifecycle; readonly runtime: { get(id: string): PluginInstanceRecord } };
   const collect = async (platform: SyncPlatform | null, projectId: string | null) => {

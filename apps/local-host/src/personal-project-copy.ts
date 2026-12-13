@@ -41,9 +41,9 @@ function assertSpaces(sourceHome: string, targetHome: string, targetSpaceId: str
   authorize();
   const source = readStorageSpace(sourceHome);
   const target = readStorageSpace(targetHome);
-  if (!source || source.kind !== "local") throw errors.copy_space_invalid("复制来源必须是本地空间");
+  if (!source || source.kind !== "local") throw errors.copy_space_invalid("复制来源必须是本地工作空间");
   if (!target || target.kind !== "personal" || target.spaceId !== targetSpaceId) {
-    throw errors.copy_space_invalid("目标账号或个人空间已变化，请重新预览后确认");
+    throw errors.copy_space_invalid("目标账号或个人云空间已变化，请重新预览后确认");
   }
   return { source, target };
 }
@@ -56,7 +56,7 @@ export async function listCopyableLocalProjects(
 ): Promise<readonly CopyableLocalProject[]> {
   authorize();
   const source = readStorageSpace(sourceHome);
-  if (!source || source.kind !== "local") throw errors.copy_space_invalid("复制来源必须是本地空间");
+  if (!source || source.kind !== "local") throw errors.copy_space_invalid("复制来源必须是本地工作空间");
   return sourceWithCatalog({ homeDirectory: sourceHome }, catalog => {
     authorize();
     return catalog

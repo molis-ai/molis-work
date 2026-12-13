@@ -42,7 +42,7 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
   const check = () => {
     context.authorize();
     const space = readStorageSpace(home);
-    if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', '同步配置不属于当前个人空间');
+    if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', '同步配置不属于当前个人云空间');
   };
   type HomeDatabase = ReturnType<typeof openHomeBlockDatabase>;
   const borrow = syncOwnerConnection<HomeDatabase>();

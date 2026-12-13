@@ -35,7 +35,7 @@ export function createProjectGuidanceSyncRegistration(home: string, spaceId: str
   const homeSpace=readStorageSpace(home);
   const team=homeSpace?.kind==='team'?homeSpace:undefined;
   if(team&&team.spaceId!==spaceId||teamSpaceId!==undefined&&team?.spaceId!==teamSpaceId)
-    throw new ActionError('actions.forbidden','项目长期说明与当前团队空间不一致');
+    throw new ActionError('actions.forbidden','项目长期说明与当前团队工作空间不一致');
   return projectPlatformSyncRegistration({ owner: "project-guidance", journal: PROJECT_GUIDANCE_JOURNAL, replica: projectGuidanceReplica,
     denied: "项目长期说明同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) + "/settings/guidance" },
   home, spaceId, check, withCatalog, readCatalog, selected, team);

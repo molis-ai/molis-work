@@ -74,7 +74,7 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
     const saved = (await web.get<{ instance: WorkflowInstance }>(path + "/instances/" + instance.instance_id)).instance;
     const receiverName = pageTextForPacks(locale, [shippedPagePack("ppt", locale)])("ppt.directory.name");
     assert.equal(await evaluate("document.querySelector('[data-wf-stage-head] strong').textContent"), receiverName);
-    const target = await browser.evaluate<string | null>(`document.querySelector('iframe[data-plugin-embedded="${PPT_PLUGIN_ID}"]')?.src ?? null`);
+    const target: string | null = await browser.evaluate<string | null>(`document.querySelector('iframe[data-plugin-embedded="${PPT_PLUGIN_ID}"]')?.src ?? null`);
     assert.ok(target, "the handoff opens the receiver's actual work surface");
     assert.equal(new URL(target).searchParams.get("paneItem"), saved.steps[1]!.item!.item_id);
     await click('[data-wf-vchain] [data-wf-step="0"]');

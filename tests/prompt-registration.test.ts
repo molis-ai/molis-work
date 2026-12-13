@@ -494,7 +494,6 @@ const PENDING_PLUGIN_DATA: Readonly<Record<string, string>> = {
   "plugins/native/form/src/content-actions.ts · answer · form.receive-questions": "127-2b(form)",
   "plugins/native/form/src/drafting.ts · answer · form.draft-questions": "127-2b(form)",
   "plugins/native/goals/src/split-steps.ts · reply · goals.fragment.split": "127-2b(goals)",
-  "plugins/native/issues/src/naming.ts · result · issues.name": "127-2b(issues)",
   "plugins/native/lingguang/src/actions.ts · conversationPrompt · lingguang.conversation": "127-2b(lingguang)",
   "plugins/native/pages/src/ai-run.ts · output · pages.writing-assistant": "127-2b(pages)",
   "plugins/native/pages/src/generate.ts · prompt · pages.generate-from-materials": "127-2b(pages)",

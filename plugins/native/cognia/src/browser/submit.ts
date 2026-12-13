@@ -1,3 +1,4 @@
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { entryTable, setBusy, setStep, showDraft } from "./dialog.js";
@@ -113,7 +114,11 @@ export function installSubmit(page: CogniaPage): void {
     try {
       await runStep(page, data);
     } catch (error) {
-      fail(page, messageOf(error));
+      const failure = error as UiRequestFailure;
+      const body = failure?.body as { details?: { json_invalid?: unknown; text?: unknown } } | undefined;
+      const details = previousFlow === "ai" && failure?.code === "cognia.model_invalid" ? body?.details : undefined;
+      const reply = details?.json_invalid === true && typeof details.text === "string" ? details.text : undefined;
+      fail(page, messageOf(error), reply);
     } finally {
       setBusy(page, false);
       if (page.flow === previousFlow) page.submit.textContent = previousLabel;

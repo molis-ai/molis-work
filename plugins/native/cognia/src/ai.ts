@@ -74,7 +74,8 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   const catalog = candidates.map((m, i) => ({ label: "M" + (i + 1), title: m.title, path: m.path, tags: m.tags, aliases: m.aliases }));
   const reply = await complete({ prompt_id: "cognia.pick", data: JSON.stringify({ question }), materials: catalog }, { output: PICK_OUTPUT, signal });
   requireCognia(!signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
-  if (reply.json_invalid) throw cogniaErrors.model_invalid(`模型未能选出资料。\n${reply.text}`);
+  if (reply.json_invalid) throw cogniaErrors.model_invalid("The model returned an invalid source selection.",
+    { json_invalid: true, text: reply.text }, { key: "cognia.ai.invalid-selection" });
   const { labels } = reply.value as { labels: string[] };
   const chosen = [...new Set(labels)].flatMap(label => {
     const index = catalog.findIndex(entry => entry.label === label);

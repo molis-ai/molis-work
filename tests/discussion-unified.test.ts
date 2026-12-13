@@ -74,16 +74,17 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
 // 决定 91: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut
 // into the topic's title. The shipped `onTopic` runs on a small port.
 test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
+  installHostUiText();
   const from = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onTopic = async (msg) => {"), to = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onShare = ", from);
   assert.ok(from > 0 && to > from, "the discussion script still starts topics from a message in onTopic");
   const start = async (typed: string | null, body: string) => {
     const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
-    const onTopic = new Function("state", "say", "imApi", "refreshRoom", "selectTarget", "setError", "errorText", "crypto", "globalThis",
+    const onTopic = new Function("state", "imApi", "refreshRoom", "selectTarget", "setError", "errorText", "crypto", "globalThis",
       `${DISCUSSION_UNIFIED_CLIENT_SCRIPT.slice(from, to)}\nreturn onTopic;`)(
-      { room: { id: "room-1" } }, (key: string) => key, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
+      { room: { id: "room-1" } }, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
       async () => undefined, async () => undefined, () => undefined, String, { randomUUID: () => "c-1" },
-      { molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
-    await onTopic({ id: "m-1", body });
+      { t, molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
+    await runWithLocale("zh", () => onTopic({ id: "m-1", body }));
     return asked;
   };
   const long = "第一句话。" + "很长的一段原话".repeat(5000);

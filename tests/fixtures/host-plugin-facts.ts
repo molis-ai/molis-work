@@ -1,8 +1,7 @@
 import { builtinMarketDirectory, defaultProjectPluginUuids, mergePluginDirectories, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import type { PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
-
-type PluginDirectory = Parameters<typeof mergePluginDirectories>[0];
 
 /**
  * What the Host adds to a page's view before it is drawn (W5-02 B1): the plugins the page shows, worked out by the Host's own

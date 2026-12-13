@@ -1,6 +1,6 @@
 # Cognia
 
-领域和来源分别发布，不自动带出下属资料。另存的来源可以上传文件，需重新选择本地目录才能读取本机文件。发布资料保留正文或原附件，不带原目录、授权与领域编号。
+领域和来源分别发布，不自动带出下属资料。另存的来源可以上传文件，需重新选择本地目录才能读取本机文件。发布资料保留正文或原附件，不带原目录、授权与领域编号。另存的附件可修改标题和领域，更新动作保留空正文和原文件字节。导入的附件仍在来源中修改。
 
 The library rereads on a manual refresh and on this plugin's own write notices. Material search returns `items` and `next_cursor`; the workspace cursor advances materials, domains, sources and drafts together. A refresh keeps the open fixed revision and the draft being edited.
 
@@ -18,13 +18,13 @@ Cognia registers three editable English prompts in its Manifest. A single edit a
 
 The model supplies the draft title, body and cited source labels. Only supplied sources listed in `cited` become fixed references. The body retains every citation marker as written. With no matching labels, the draft is marked **No sources cited** in the review list, in the draft and after adoption. A marker alone cannot create a source link. An answer outside the schema stays verbatim in an uncited review draft, named after the question or the selected materials. If material selection fails schema validation, the error shows the original reply. Generated drafts survive restart and enter knowledge only after **Save to knowledge base**. Missing configuration or model failure leaves local reading/import intact. Actual model usage follows the configured provider's billing.
 
-Cognia declares 25 capabilities in `src/actions.ts` (22 knowledge-base actions plus the standard `cognia.search.entries`, `cognia.subject.read` and `cognia.files.entries`); its manifest derives both actions and permission declarations from that definition. Each partition's instance registers their handlers for that partition. HTTP and onboarding material imports call the bound action service, and MCP clients use only granted action tools; the original store remains the only business/data owner.
+[Manifest](src/manifest.ts) 从[动作声明](src/actions.ts)取得全部能力和所需权限，其中包括领域、来源、资料的[固定、预览与另存](src/publication.ts)。每个分区注册自己的处理器。HTTP、引导导入和获授权的 MCP 工具经过同一动作服务，资料读写归 `CogniaStore`。
 
 `cognia:read` covers imported knowledge. Mutations require both read and `cognia:write`, because their results disclose records. `model:invoke` is additionally required for synthesis and questions. Only the user can request directory scans and local directory previews, which require `directory:read`. Upload previews need no filesystem access. The declared permissions never grant themselves to callers. Directory import declares its scan/preview dependencies in the same catalog.
 
 Authorized MCP clients use individual registered capabilities, including writes, through the same handlers. Download actions return original bytes as Base64, filename and MIME; HTTP preserves inert attachment delivery. Existing HTTP mutations retain the Host same-origin/control-token gate. Production client grant management and general workflow mapping remain part of the system migration.
 
-`cognia.material.get` returns an `etag` of the complete selected material as an optional observation baseline; `cognia.material.update` saves last-write-wins (D6) and returns `previous` alongside the new revision (all prior revisions remain in `cognia_versions` for undo). MCP tools are `cognia.material.get` and `cognia.material.update`.
+`cognia.material.update` saves last-write-wins (D6) and returns `previous` alongside the new revision (all prior revisions remain in `cognia_versions` for undo). MCP tools are `cognia.material.get` and `cognia.material.update`.
 
 Synthesis accepts either `material_refs` (each containing `id` and positive `revision`) or `material_ids` (current version when invoked), never both. The UI sends the displayed revisions, including historical citations. AI reads immutable version snapshots in a short store operation, releases the store while awaiting Prologue, and persists a validated draft in another short transaction. Edits during generation do not change its evidence; deleting the target domain rejects draft persistence and leaves the materials available for retry. Discovery inspects model/connection metadata without decrypting credentials. Execution resolves the selected credential and revalidates the model/connection before and after the run. Cancellation, model failure and an empty answer do not save drafts.
 

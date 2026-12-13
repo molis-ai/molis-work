@@ -1,3 +1,4 @@
+import { ASSISTANT_MATERIAL_TITLE } from "./assistant-attachments.js";
 import { ASSISTANT_SUBTASK_ENTRY_PART } from "./assistant-subtask-entry.js";
 import { ASSISTANT_REVIEW_PART } from "./assistant-review.js";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -173,10 +174,11 @@ ${ASSISTANT_REVIEW_PART}
   };
   const EXPIRED_IMAGE = "workbench.assistant-conversation.image-no-longer-kept-add-again";
   /** One thing a message carried: its kind at a glance, its name; an object opens where it lives. */
+  const materialTitle = ${ASSISTANT_MATERIAL_TITLE};
   const attachmentChip = (material) => {
-    const title = String(material.title || "");
+    const title = materialTitle(material);
     const icon = material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
-      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(title)) || [null, "file"])[1];
+      : material.object ? objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(material.title)) || [null, "file"])[1];
     const surf = material.source && material.source.surface && material.source.surface !== "page" ? material.source.surface : "";
     const named = material.object && surf ? { subject: { kind: material.object.kind, id: material.object.id }, title: material.object.title || title, open: { surface:surf, id: material.object.id } } : null;
     const open = named ? () => showObject(named) : readBack(material, title);

@@ -27,6 +27,21 @@ export function isArtifactDocumentAction(action: TypedActionShape): boolean {
 export const DOCUMENT_GENERATION_ROLES = ["generate", "generations.get", "generations.list", "document.get"] as const;
 export type DocumentGenerationRole = (typeof DOCUMENT_GENERATION_ROLES)[number];
 
+/**
+ * An unedited preset is a choice, never a localized instruction. A person's own nonblank text
+ * takes precedence over the initial choice. Persist only the effective choice or the exact words.
+ * The provider owns the wording. Retry restores the same choice and the original material snapshots.
+ */
+export const DOCUMENT_GENERATION_MODE = {
+  type: "string", enum: ["compose", "verify", "synthesize"],
+  description: "Choose compose for a draft, verify for a verification checklist or synthesize to combine documents. Leave instructions empty for a preset.",
+} as const;
+export type DocumentGenerationMode = (typeof DOCUMENT_GENERATION_MODE.enum)[number];
+export const DOCUMENT_GENERATION_REQUIREMENTS = [
+  { properties: { instructions: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["instructions"] },
+  { properties: { instructions: { const: "" } }, required: ["mode", "instructions"] },
+] as const;
+
 export const DOCUMENT_GENERATION_PROTOCOL: Record<DocumentGenerationRole, { readonly input_type: string; readonly output_type: string }> = {
   "generate": {
     input_type: "molis.docgen.generate.input.v1",

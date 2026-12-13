@@ -535,7 +535,7 @@
     "feed.actions.sources-disconnect.title": "ソースのアカウント連携を解除",
     "feed.actions.sources-disconnect.description": "アカウント連携ソースに紐付いたアカウントを解除します。公開ソースは一時停止または削除してください。",
     "feed.actions.sources-sync.title": "今すぐ取得",
-    "feed.actions.sources-sync.description": "ソースから今すぐ新着記事を取得し、現在の振り分けルールで処理します。同じリクエストを再試行しても重複しません。",
+    "feed.actions.sources-sync.description": "ソースから今すぐ新着記事を取得し、現在の振り分けルールで処理します。取得済みの記事は重複しません。",
     "feed.actions.sources-tick.title": "期限の来たソースを取得",
     "feed.actions.sources-tick.description": "有効で取得時刻に達したソースから新着を取得し、次回取得時刻を更新します。",
     "feed.actions.items-admission.title": "Inbox 追加の可否を確認",

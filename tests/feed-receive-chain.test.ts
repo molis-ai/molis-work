@@ -121,7 +121,7 @@ test("J3A-01: Sources owner refusals leave both the source and its durable event
     const sourceId = createSource(store), sources = new SourcesModule(fromProjectConnection(store.db));
     const before = sources.query.get(DEMO_PROJECT_ID, sourceId), events = sources.events.list(DEMO_PROJECT_ID, sourceId);
     assert.throws(() => sources.query.get(DEMO_PROJECT_ID, "missing-source"), { code: "sources.not_found", message: /找不到/ });
-    assert.throws(() => sources.commands.save({ ...before, schedule: { mode: "interval", enabled: true, interval_minutes: 1, next_pull_at: null } }), { code: "sources.invalid_schedule", message: /来源计划/ });
+    assert.throws(() => sources.commands.save({ ...before, schedule: { mode: "interval", enabled: true, interval_minutes: 0, next_pull_at: null } }), { code: "sources.invalid_schedule", message: /来源计划/ });
     assert.deepEqual(sources.query.get(DEMO_PROJECT_ID, sourceId), before);
     assert.deepEqual(sources.events.list(DEMO_PROJECT_ID, sourceId), events);
     sources.commands.retire(DEMO_PROJECT_ID, sourceId, "retain_history");

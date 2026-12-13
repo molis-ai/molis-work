@@ -106,7 +106,7 @@
 | 插件 | 用户入口与效果 | 调用与复验（测试文件名省略 `.test.ts`） |
 | --- | --- | --- |
 | Coding | 会话角色和四个方法，自动目录标题来自显示词条。续跑、历史、手动纠偏、计划与补充保留原文和来源。提交及会话标题按结构化结果采用 | `roles.ts`、`material-labels.ts`、`drafts.ts`、宿主 `model-draft.ts`。复验 `coding-auto-skills`、`coding-skill-labels.e2e`、`coding-original-inputs`、`coding-commit-draft`、`coding-session-title` |
-| Cognia | 提问与证据分别发送。没有可核验引用时仍保留回答并标识未附出处 | `ai.ts`、`plugin.ts`。复验 `cognia-ai`、`cognia-prologue`、`cognia-review.e2e` |
+| Cognia | 提问与证据分别发送。没有可核验引用时仍保留回答并标识未附出处。未接文字模型时，用户能看到当前语言的设置入口，模型读到 `actions.connection_required`，整理和提问均不派发 | `ai.ts`、`plugin.ts`、`actions.ts`。复验 `cognia-ai`、`cognia-prologue`、`cognia-http`、`cognia-review.e2e` |
 | Dataset | 在打开的表里命名一列。只交付命名要求，不附上表的内容。超长要求可读到末句 | `actions.ts`。复验 `dataset-column.e2e`、`dataset-actions` |
 | Feed | 信息计划与收件箱准入各用自己的声明，保留询问结果和项目资料边界 | `information-plan.ts`、`scenes.ts`。复验 `feed-prompts`、`feed-inbox-pages-loop` |
 | Form | 生成题目、回答追问，保存失败后重试同一份答案。公开的 `PluginModelRetry.recheck` 只复核原结果，原调用的 `validateResult` 仍不能跨动作使用。换人、换项目、换插件或换模型绑定均不能沿用旧结果 | `drafting.ts`、`actions.ts`、`content-actions.ts`。复验 `plugin-model-retry`、`form-draft-binding`、`form-draft-retry`、`form-actions.e2e` |

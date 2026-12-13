@@ -2,8 +2,8 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { cogniaPublications, publicationHandlers } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionAvailability, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionCallContext, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { generateCogniaDraft, type CogniaAiPorts } from "./ai.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
 import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Draft, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
@@ -66,8 +66,8 @@ export interface CogniaActionPorts extends CogniaStores {
 export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHandlerBinding[] {
   const model = () => { try { return ports.model(); } catch { return {}; } };
   const availability = (ai: ReturnType<typeof model>): ActionAvailability => ai.complete ? { available: true }
-    : platformActionUnavailable("actions.connection_required", ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接");
-  const available = () => availability(model());
+    : { available: false, code: "actions.connection_required", reason: ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接" };
+  const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, availability(model()));
   const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; const term = query?.trim().split(/\s+/u)[0], index = term ? body.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : index < 0 ? "" : body.slice(Math.max(0, index - 60), index + 120) }; };
   return [
     ...publicationHandlers(ports.fixedVersions, ports),

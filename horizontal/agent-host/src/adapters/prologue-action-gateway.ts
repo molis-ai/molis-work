@@ -80,12 +80,34 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
 type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string) => Promise<string>;
+function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
+  switch (error.details?.reason) {
+    case "no-character": return feedback("memoryNoCharacter");
+    case "already-suggested": return feedback("memoryAlreadySuggested");
+    case "already-kept": return feedback("memoryAlreadyKept");
+    case "pending-full": return feedback("memoryPendingFull");
+    case "formation-off": return feedback("memoryOff");
+    case "suggestion-off": return feedback(error.details.scope === "project" ? "memoryProjectSuggestionsOff" : "memoryPersonalSuggestionsOff");
+    default: return feedback(error.code === "memory.off" ? "memoryOff" : "memoryDenied");
+  }
+}
+
 function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback): Record<string, ToolRunner> {
   const available = () => { if (!given) throw new ActionError("actions.forbidden", feedback("memoryOff")); return given; };
   const without = (tool: string): never => { throw new ActionError("actions.forbidden", feedback("memoryUnavailable", { tool })); };
   const text = (value: unknown, field: string) => requireText(feedback, value, field);
+  const receipt = <T extends { note?: Parameters<GatewayFeedback>[0] }>(result: T) =>
+    result.note ? { ...result, note: feedback(result.note) } : result;
+  // Only the authority's structured refusal reaches the next send. Keep the original code and cancellation semantics.
+  const memoryTool = (run: GatewayToolRun) => guarded(async (...args) => {
+    try { return await run(...args); }
+    catch (error) {
+      if (!(error instanceof ActionError) || !(error.code.startsWith("memory.") || error.code.startsWith("assistant."))) throw error;
+      throw new ActionError(error.code, memoryRefusal(error, feedback), { kind: error.kind });
+    }
+  });
   return {
-    [MEMORY_TOOLS.remember]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
+    [MEMORY_TOOLS.remember]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : args.scope === "character" ? "character" : null;
       if (!scope) throw new ActionError("actions.reference_invalid", feedback("memoryScope"));
       const kind = args.kind === undefined ? undefined : ["preference", "convention", "fact", "experience"].includes(String(args.kind)) ? args.kind as "preference" | "convention" | "fact" | "experience" : null;
@@ -94,31 +116,36 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
       if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now()))
         throw new ActionError("actions.reference_invalid", feedback("memoryExpires"));
       const remember = available().remember ?? without(MEMORY_TOOLS.remember);
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), scope, said: text(args.said, "said"),
+      const result = await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), scope, said: text(args.said, "said"),
         ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces") } : {}),
-        ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id })));
+        ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id }));
+      const applies = feedback(result.scope === "personal" ? "memoryPersonal" : result.scope === "project" ? "memoryProject" : "memoryCharacter");
+      return JSON.stringify({ ...receipt(result), applies });
     }),
     // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
-    [MEMORY_TOOLS.list]: guarded(async (args, { signal }, operation_id) => {
+    [MEMORY_TOOLS.list]: memoryTool(async (args, { signal }, operation_id) => {
       const request = lookupPage(args);
       const memories = await available().list({ signal, operation_id });
       return JSON.stringify(pageByKey(memories, request, 40, memory => JSON.stringify([memory.scope, memory.memory_id]), reader, ["memories"]));
     }),
-    [MEMORY_TOOLS.forget]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
+    [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.forget, () => forget(text(args.memory_id, "memory_id"), { signal, operation_id })));
+      const result = await dispatchWrite(MEMORY_TOOLS.forget, () => forget(text(args.memory_id, "memory_id"), { signal, operation_id }));
+      return JSON.stringify(receipt(result));
     }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05): it runs at once, as the person's own memory tools do.
-    [MEMORY_TOOLS.erase]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
+    [MEMORY_TOOLS.erase]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const erase = available().erase ?? without(MEMORY_TOOLS.erase);
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.erase, () => erase({ memory_id: text(args.memory_id, "memory_id"), passage: text(args.passage, "passage") }, { signal, operation_id })));
+      const result = await dispatchWrite(MEMORY_TOOLS.erase, () => erase({ memory_id: text(args.memory_id, "memory_id"), passage: text(args.passage, "passage") }, { signal, operation_id }));
+      return JSON.stringify(receipt(result));
     }),
-    [MEMORY_TOOLS.propose]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
+    [MEMORY_TOOLS.propose]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
       if (!scope) throw new ActionError("actions.reference_invalid", feedback("suggestScope"));
       const propose = available().propose;
       if (!propose) throw new ActionError("actions.forbidden", feedback("noProposal"));
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), scope, why: text(args.why, "why"), applies: text(args.applies, "applies") }, { signal, operation_id })));
+      const result = await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), scope, why: text(args.why, "why"), applies: text(args.applies, "applies") }, { signal, operation_id }));
+      return JSON.stringify(receipt(result));
     }),
   };
 }

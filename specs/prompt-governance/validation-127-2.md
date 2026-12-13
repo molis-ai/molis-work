@@ -64,7 +64,7 @@
 
 - [PR CI](https://github.com/molis-ai/molis-work/actions/runs/49137648015) 与 [Full](https://github.com/molis-ai/molis-work/actions/runs/49137148787) 首轮都失败。Full 的 14 个分片里 9 个报错，跨两次检查去重后共 17 份失败或超时。当前草稿的修正复验以新提交的日志为准，首轮结果保留。
 - 从合同包所有公开入口装载了 291 个动作。`action-catalog-wording` 同时检查仅本人或插件能用的动作，并实际从三语宿主读取目录、解析能力库、比对 SDK 的注册与权限。`agent.delegations.prepare` 可供模型查看候选。保存、收窄、撤销、核对停止结果和调整权限方式仍限本人。场景只有草稿读取与保存给模型。`blueprints.packs.save` 是公开的个人场景包约定，当前场景服务尚未绑定，不能据声明认定它已执行。见 `blueprint-adoption-contract` 和 `blueprint-adoption-service`。
-- 工具标题和说明分开核验。按提供者和动作精确取展示词条，切成英文或日文后仍能用中文操作名搜索。同一项目宿主在三种界面下给 SDK 的 612 个目录工具相同，个人空间为 142 个，另各有建议工具。显示用对象种类、原对象名称、界面反馈与本人自写内容不作批量替换。
+- 工具标题和说明分开核验。按提供者和动作精确取展示词条，切成英文或日文后仍能用中文操作名搜索。同一项目宿主在三种界面下给 SDK 的 612 个目录工具相同，个人空间为 142 个。建议工具仅在角色获准时另加，宿主的写后检查不向模型展示。显示用对象种类、原对象名称、界面反馈与本人自写内容不作批量替换。
 - 网站访问被明确禁止时，驱动以 `actions.forbidden` 拒绝。宿主把登记的 `system:computer/surface.denied` 和 `EFFECT_NOT_AUTHORIZED` 交给模型，被禁页面不被读取。驱动结果未知和部分执行仍按各自的核对路径处理。`work-policies` 还核对拒绝说明确实随请求发出并计一次，驱动诊断没有进入模型。加入这条后本地复查共 380 个登记键，前文的 379 为首轮检出。
 - 恢复、角色、压缩、图片和失败记账测试改用真实声明与材料结构。Coding 的 HTTP 测试从四份方法文件核对重启后的节选，夹具关闭本次扩展进程和数据库。PPT 的排序键留在内部，收件箱使用公共输入框自适应。`workbench-language`、`visual-compare`、`inbox-pages-recovery` 和 `ppt-outline` 在隔离测试浏览器合计 19 项通过。
 - 修正后 `pnpm t1` 构建通过。受影响测试 1,458 份预计 403 分钟，在本地启动前由时长限制拒绝。健康、依赖边界、lint、敏感信息检查另跑通过。未在本地启动 Full，未改变验证规则。
@@ -74,6 +74,15 @@
 - 外部客户端有独立的动作目录。`mcp-server.ts` 取得当前客户端的可见动作和授权，`assembleMcpCatalog` 再按提供者与动作过滤，`actionMcpToolDefinition` 编码模型可读的说明和参数。插件创作台的发送和控制可以出现在获准的外部客户端，普通助理自身无权发起这两项操作。删除草稿、修改标准和代答问题的限制保留。复验 `action-catalog-wording`、`mcp-action-catalog` 和 `security-invariants-plugin-studio-sandbox`。目录测试用内存中的逐项授权覆盖所有候选，也验证未授权清单不包含动作。
 - `agent.delegations.prepare` 经宿主原有权限服务、当前执行会话和目标主人核对。`assistant-delegation-candidates.ts` 先生成同一份权限候选和摘要依据，再分别输出。助理收到动作说明、稳定的提供者身份、可选操作、对象原名和不可用原因。本人看到对应语言的标题、原因和通过检查的完整参数。候选只是预览。`action-catalog-wording` 用三语和同一份 Pages 文档、Todo 参数核验摘要一致、模型拿不到完整参数、权限与原文不变。`authorization-settings.e2e` 另验实际确认、收窄和撤销。
 - `coding-work-executor` 在历史摘要前插入另一个会话，要求回环模型只能对当前请求实际提供的资料编号发起读取。其他会话即使也有同名工具也不能消耗读页请求。复验原始长文、围栏内材料和目标的末句，核对读取前后记账、未通过校验不计费与重启后原文。
+- 配置动作还会从场景声明生成。`sceneConfigurationActions` 给动作使用稳定的场景 ID 和英文操作名，宿主在登记时绑定平台词条，`resolveActionLibraryWords` 从同一份插件声明和语言包读取配置动作及默认规则的名称和说明。首页、Feed 与收件箱现有的三个场景各生成三项。`action-catalog-wording` 从装载声明反查实际动作，避免遗漏整个启动失败的插件。`scene-only-mcp` 覆盖作者改场景名不改变动作说明和权限，`functions-scene-configuration` 验实际读写、停用和并发版本。能力库切换语言后可按动作 ID 搜索，原中文授权标题在英语和日语下仍可搜索。
+
+- `1a4a24dd6f` 的 [CI](https://github.com/molis-ai/molis-work/actions/runs/49144896276) 通过。[Full 第 8 片](https://github.com/molis-ai/molis-work/actions/runs/49144888441/job/151179552976) 报 5 份超时，其他 13 片通过。搜索撤权、打包隔离、写前校验、工作流交接和连接恢复按文件复验。不得把复验结果回填为该次 Full 通过。
+
+### 助理记忆回执
+
+- 助理使用当前轮获准的专用工具。`assistant-memory-tools.ts` 交给记忆服务判定写入、重复、候选、停用、抹除和拒绝。`AgentMemoryTools.note` 传固定结果键。`prologue-action-gateway.ts` 只从 `system:agent-host/tool.feedback.memory-*` 选出这次的适用范围和结果说明，等 SDK 发出续轮再计入使用。正文和本人输入原样传递，界面诊断不进模型。服务的拒绝码和用户撤权仍有效。只读列表不会增加记忆使用记录。
+- `assistant-memory` 用回环模型改动本人输入的一个数字，核对只能成为候选，给模型的回执指向本人审批。下一次原文直接保存，不再选中候选回执。`assistant-business-gateway` 核对停用与过期的区别、抹除成功但未记入变更记录的情况和拒绝，`prompt-registration` 检查宿主回调藏入未登记正文也会报错。记忆的旧匹配逻辑仍归 116-2。
+- 外部 MCP 客户端在获准后只可调用 `memory.recall`。全部或部分范围关闭时，`reason` 返回已有的 `memory.off` 和范围标识，全部可读时为空。保存的来源说明属于历史数据，随原文保留。`memory-mcp` 通过实际 MCP 请求检查客户端、项目和个人开关，以及单独撤销动作的效果。
 
 ## 2b 按插件交接
 

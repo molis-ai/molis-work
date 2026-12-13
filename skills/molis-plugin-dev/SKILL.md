@@ -26,6 +26,8 @@ For a view, start with [ui.md](ui.md). Identify what the person is doing before 
 
 **Action text.** Keep `action.description`, parameter semantics and the authored `agent_scenario.title` and `instructions` stable across UI languages. Use English for official actions. Preserve third-party wording. Localize the visible action, provider and review labels separately. Check the actual model directory and the review UI. Keep authorization tied to the registered provider and capability ids.
 
+**Configurable scenes.** Declare `action_scenes[].title_text` for the name shown in generated configuration actions. The Host supplies the operation words. Use `default_rule.name_text` and `default_rule.description_text` to label an unchanged default judgment. All three are optional, single-line `TextRef` values without arguments. Check the installed directory and verify that personal edits still appear verbatim.
+
 **Work records.** For changes that affect evaluation, learning from corrections or proactive assistance, check the existing actions and receipts first. If they already answer the question, skip extra reporting. Use [optional reporting](elements.md#work-records) for outcomes only the plugin can confirm, such as the saved revision or a later reversal.
 
 For a draft outside an action handler, call the platform action `agent.draft-text` with `services.actions.invoke(agentHostCapabilities.draftText, { purpose, prompt, material, output: { schema } })`. Supply the plugin's registered prompt id. Read `value` on success and keep `text` when `json_invalid` is true. Omit `output` for a plain text draft.

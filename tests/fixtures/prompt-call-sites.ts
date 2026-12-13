@@ -2,6 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
+import { GATEWAY_FEEDBACK } from "../../horizontal/agent-host/dist/gateway-feedback.js";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 
@@ -430,15 +431,17 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
   };
   // Errors escape from nested callbacks into tool results. Follow the enclosing
   // contract, including Record<string, ToolRunner> and optional delivery ports.
-  const toolPort = (type?: ts.TypeNode): boolean => {
+  const toolPort = (type?: ts.TypeNode, memory = false): boolean => {
     if (!type) return false;
-    if (ts.isUnionTypeNode(type) || ts.isIntersectionTypeNode(type)) return type.types.some(toolPort);
+    if (ts.isUnionTypeNode(type) || ts.isIntersectionTypeNode(type)) return type.types.some(part => toolPort(part, memory));
+    if (ts.isIndexedAccessTypeNode(type)) return toolPort(type.objectType, memory);
     if (!ts.isTypeReferenceNode(type)) return false;
     const name = ts.isIdentifier(type.typeName) ? targetName(type.typeName) : type.typeName.right.text;
-    return ["AgentDelivery", "AgentDelegation", "ToolRunner", "GatewayToolRun"].includes(name) || !!type.typeArguments?.some(toolPort);
+    const match = memory ? name === "AgentMemoryTools" : ["AgentDelivery", "AgentDelegation", "ToolRunner", "GatewayToolRun"].includes(name);
+    return match || !!type.typeArguments?.some(part => toolPort(part, memory));
   };
-  const inTool = (node: ts.Node) => ts.findAncestor(node, current =>
-    (ts.isFunctionLike(current) || ts.isVariableDeclaration(current)) && toolPort(current.type));
+  const inTool = (node: ts.Node, memory = false) => ts.findAncestor(node, current =>
+    (ts.isFunctionLike(current) || ts.isVariableDeclaration(current)) && toolPort(current.type, memory));
   // A compactor may return prose for a later parent request, including through a local formatting helper.
   const compactors = new Set<ts.Node>();
   const checkCompactor = (expression: ts.Expression): boolean => {
@@ -471,6 +474,11 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
           && targetName(error.expression.expression) === "assistantErrors") check("tool.refusal", error.arguments[0]);
     }
     if (ts.isObjectLiteralExpression(node)) {
+      // Memory errors are mapped by the gateway. Its success port carries registered outcome keys only.
+      const note = fieldValue(node, "note");
+      if (note && inTool(node, true) && !Object.hasOwn(GATEWAY_FEEDBACK, literalString(unwrapExpression(note)) ?? "")) {
+        check("receipt.note", note);
+      }
       const compact = fieldValue(node, "compactor");
       if (compact) checkCompactor(compact);
       if (literalString(objectProperty(node, "role")) === "system" || literalString(objectProperty(node, "source")) === "host") {

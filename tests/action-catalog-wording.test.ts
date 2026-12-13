@@ -10,7 +10,10 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions } from "@molis-ai/molis-work-plugin-studio";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { todoActions, TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
+import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/functions";
+import { HOME_SCENES } from "../apps/local-host/dist/home-actions.js";
+import { sceneConfigurationActions, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, MolisWorkLocalHost, molisWorkHostProjectReference, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 
 /**
@@ -43,9 +46,12 @@ function mcpRegistrations(actions: readonly ActionView[]) {
 
 test("Assistant and MCP tool definitions and access are language-independent, with distinct Assistant action titles and descriptions", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-catalog-wording-"));
+  const { resolveActionLibraryWords } = await import("../apps/local-host/dist/action-words.js");
   const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
+  const scenes = [...HOME_SCENES, ...BUILTIN_DEFINITIONS.flatMap(entry => entry.manifest.action_scenes ?? [])];
+  const declaredKeys = new Set(scenes.flatMap(scene => scene.default_rule ? [scene.default_rule.function_key] : []));
   const found = new Map<string, { title: string; description: string }>();
   const scopes = new Set<string>(), effects = new Set<string>(), implementations = new Set<string>();
   try {
@@ -61,22 +67,55 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
           [JSON.stringify([provider.provider_id, capability_id]), {
             permissions: action.permissions, effect: action.effect, available: availability.available,
           }]));
+        const generated = tools.filter(({ provider, capability_id }) => capability_id.startsWith("scenes.")
+          || ruleFunctionKey({ capability_id, provider_id: provider.provider_id }));
+        const { titles, descriptions } = resolveActionLibraryWords(generated, { locale });
+        const sceneWords = new Map(generated.map(view => {
+          const { title, description, input_schema } = view.action;
+          if (view.capability_id.startsWith("scenes.")) assert.doesNotMatch(title, displayScripts, view.capability_id);
+          assert.doesNotMatch(JSON.stringify([description, input_schema]), displayScripts, view.capability_id);
+          assert.ok(titles.get(view)?.trim(), view.capability_id);
+          assert.ok(descriptions.get(view)?.trim(), view.capability_id);
+          return [view.capability_id, [titles.get(view), descriptions.get(view)]] as const;
+        }));
+        const previous = generated.find(({ provider, capability_id }) =>
+          declaredKeys.has(ruleFunctionKey({ provider_id: provider.provider_id, capability_id }) ?? ""));
+        if (declaredKeys.size) {
+          assert.ok(previous, "the Host should register declared default judgments");
+          const personal = { ...previous, action: { ...previous.action, title: "本人写的名字", description: "My edited rule" } };
+          const display = resolveActionLibraryWords([personal], { locale });
+          assert.equal(display.titles.get(personal) ?? personal.action.title, "本人写的名字");
+          assert.equal(display.descriptions.get(personal) ?? personal.action.description, "My edited rule");
+        }
         const registrations = new Map(pack.tools!.map(({ registration }) => [registration.name, registration]));
         assert.equal(access.size, tools.length);
         assert.ok(registrations.size >= tools.length);
         for (const [name, entry] of registrations) assert.doesNotMatch(JSON.stringify(entry), displayScripts, name);
         const mcp = mcpRegistrations(await host.inspectActions({ actor_id: "local-mcp", project_id: project, locale,
           audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference));
-        return { tools, access, registrations, mcp };
+        return { tools, access, registrations, mcp, sceneWords };
       });
       const first = await inspect("zh");
+      for (const scene of scenes) {
+        if (!scene.configuration_permissions || !project && scene.scope === "project") continue;
+        for (const { capability_id } of Object.values(sceneConfigurationActions(scene))) {
+          assert.ok(first.sceneWords.has(capability_id), `missing generated action ${capability_id}`);
+        }
+      }
+      const words = [first.sceneWords];
       for (const locale of ["en", "ja"] as const) {
         const current = await inspect(locale);
+        words.push(current.sceneWords);
         assert.deepEqual(current.mcp, first.mcp, "same MCP tools, schemas, permissions and effects");
         assert.deepEqual(current.access, first.access, "same actions, permissions and effects");
         assert.equal(current.registrations.size, first.registrations.size);
         for (const [name, entry] of first.registrations) {
           assert.deepEqual(current.registrations.get(name), entry, "same provider, meaning, input and effect for " + name);
+        }
+      }
+      for (const id of first.sceneWords.keys()) {
+        for (const column of [0, 1]) {
+          assert.equal(new Set(words.map(locale => locale.get(id)?.[column])).size, words.length, id);
         }
       }
       for (const view of first.tools) {

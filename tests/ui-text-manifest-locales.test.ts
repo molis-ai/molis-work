@@ -55,6 +55,25 @@ test("a fragment choice retains its own purpose and only its owner can supply th
   }
 });
 
+test("Scene display words are checked against the declaring package without rewriting its judgment", () => {
+  const rule = { function_key: "notes_review", name: "My rule", instructions: "Use the author's original text.",
+    options: [{ key: "keep", description: "Keep" }, { key: "skip", description: "Skip" }], subject_kinds: ["note"],
+    name_text: { key: PREFIX + ".rule" }, description_text: { key: PREFIX + ".explain" } };
+  const scene = { scene_id: "notes.check", version: 1, title: "My scene", description: "Review", trigger: "On demand",
+    scope: "project", subject_kinds: ["note"], input_schema: { type: "object" }, result_schema: { type: "object" },
+    permissions: [], title_text: { key: PREFIX + ".scene" }, default_rule: rule };
+  const manifest = (extra = {}) => withLocales(LOCALES, {}, { action_scenes: [{ ...scene, ...extra }] });
+  const parsed = parsePluginManifest(manifest());
+  assert.deepEqual(parsed.action_scenes, [scene]);
+  const pack = { format_version: 1 as const, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages: { [scene.title_text.key]: "审阅" } };
+  assert.deepEqual(directoryPackProblems(parsed, pack, "zh.json").map(issue => issue.key), [rule.name_text.key, rule.description_text.key]);
+  assert.deepEqual(directoryPackProblems(parsed, { ...pack, messages: { ...pack.messages,
+    [rule.name_text.key]: "审阅规则", [rule.description_text.key]: "保留或跳过" } }, "zh.json"), []);
+  names(manifestProblems(manifest({ title_text: { key: "other.scene" } })), "title_text");
+  names(manifestProblems(manifest({ default_rule: { ...rule, name_text: { key: "other.name" } } })), "name_text");
+  names(manifestProblems(manifest({ default_rule: { ...rule, description_text: { key: "other.explain" } } })), "description_text");
+});
+
 test("FSS-52 a Manifest declares its languages and the parsed Manifest keeps them as written", () => {
   for (const locales of [
     LOCALES,

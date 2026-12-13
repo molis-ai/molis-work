@@ -38,6 +38,7 @@ import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/as
 import { workReference } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { projectPrompts } from "../apps/local-host/dist/project-guidance-actions.js";
 import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -3099,6 +3100,58 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   assert.deepEqual(card.map(field => field.value), ["会后发纪要", "abc", "null", '""', "{}", "[]", '""']);
   assert.equal(card[0]!.label, "内容");
   assert.equal(card.some(field => field.value === "k-1" || field.value === "是"), false);
+});
+
+test("the memory gateway selects only the receipt for this outcome and never forwards owner diagnostics", async () => {
+  const selected: string[] = [];
+  const feedback = feedbackFor(part => { selected.push(part.prompt_id); return undefined; });
+  const memory: NonNullable<AgentActionClient["memory"]> = { list: async () => [] };
+  const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("no directory call"), memory };
+  const run = async (name: string, args: Record<string, string>) => {
+    selected.length = 0;
+    const pack = prologueActionGateway({ client, operate: true, feedback });
+    assert.ok(pack.names.includes(name));
+    return JSON.parse(String(await pack.executors[name]!({ args } as never)));
+  };
+  const original = "実際の記録 · 本人的原话";
+  for (const [scope, note, applies, outcome] of [
+    ["personal", "memoryDuplicate", /across the person/i, /already saved and active/i],
+    ["project", "memoryDisabled", /project/i, /already saved but disabled/i],
+    ["character", "memoryExpired", /character/i, /expired.*renew/i],
+  ] as const) {
+    memory.remember = async request => {
+      assert.equal(request.text, original);
+      return { memory_id: "prior", scope, note };
+    };
+    const result = await run("remember", { scope, text: original, said: original });
+    assert.equal(result.memory_id, "prior");
+    assert.match(result.applies, applies);
+    assert.match(result.note, outcome);
+    assert.deepEqual(selected.sort(), [GATEWAY_FEEDBACK[note].prompt_id, `tool.feedback.memory-${scope}`].sort());
+  }
+  memory.propose = async () => ({ candidate_id: "pending", note: "memorySuggested" });
+  const proposal = await run("suggest-memory", { scope: "project", text: original, why: "方針", applies: "企画" });
+  assert.equal(proposal.candidate_id, "pending");
+  assert.match(proposal.note, /only after the person accepts/i);
+  assert.deepEqual(selected, ["tool.feedback.memory-suggested"]);
+  memory.forget = async () => ({ forgotten: true, note: "memoryForgotten" });
+  assert.match((await run("forget-memory", { memory_id: "prior" })).note, /disabled.*enable it again/i);
+  assert.deepEqual(selected, ["tool.feedback.memory-forgotten"]);
+  for (const note of ["memoryErased", "memoryErasedUnrecorded"] as const) {
+    memory.erase = async () => ({ erased: true, memory_id: "remaining", ...(note === "memoryErased" ? { text: "保留 ••••" } : {}), note });
+    const result = await run("erase-from-memory", { memory_id: "prior", passage: original });
+    assert.equal(result.text, note === "memoryErased" ? "保留 ••••" : undefined);
+    assert.match(result.note, /without repeating/i);
+    assert.equal(/interrupted/i.test(result.note), note === "memoryErasedUnrecorded");
+    assert.deepEqual(selected, [GATEWAY_FEEDBACK[note].prompt_id]);
+  }
+  memory.remember = async () => { throw new ActionError("memory.forbidden", original, { kind: "forbidden" }); };
+  await assert.rejects(run("remember", { scope: "personal", text: original, said: original }), (error: Error) => {
+    assert.match(error.message, /memory\.forbidden.*refused/i);
+    assert.ok(!error.message.includes(original));
+    return true;
+  });
+  assert.deepEqual(selected, ["tool.feedback.memory-denied"]);
 });
 
 test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume at any requested page size", async () => {

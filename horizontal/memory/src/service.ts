@@ -345,11 +345,11 @@ export class MemoryService {
     const query = [request.query, request.situation?.task].filter(Boolean).join(" ").trim();
     const method = query ? "full-text" : "unfiltered";
     const now = this.now();
-    const offScopes: string[] = [];
+    const offScopes: MemoryScope[] = [];
     const candidates: Located[] = [];
     for (const where of scopes) {
       const access = consumerAccess(this.scopeCommands.prefsAt(caller.actor_id, where), caller.consumer, caller.plugin_id, options.readMode, where.scope);
-      if (!access.allowed) { offScopes.push(where.scope === "personal" ? "个人记忆" : where.scope === "character" ? "角色记忆" : "项目记忆"); continue; }
+      if (!access.allowed) { offScopes.push(where.scope); continue; }
       for (const located of await refusedAsNothing(this.scopeCommands.located(caller, where.scope, where.owner))) {
         const meta = located.meta;
         if (meta.state !== "active" || isExpired(meta, now) || !visibleTo(caller, meta)) continue;
@@ -359,8 +359,11 @@ export class MemoryService {
         candidates.push(located);
       }
     }
+    // MCP returns this field to the external model. A reason code and scope ids suffice.
+    const reason = !offScopes.length ? null : caller.consumer === "mcp" ? `memory.off: ${offScopes.join(", ")}`
+      : `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.map(scope => scope === "personal" ? "个人记忆" : scope === "character" ? "角色记忆" : "项目记忆").join("和")}`;
     if (!candidates.length && offScopes.length && offScopes.length === scopes.length)
-      return { state: "off", reason: `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.join("和")}`, items: [], omitted: [], method, receipt_id };
+      return { state: "off", reason, items: [], omitted: [], method, receipt_id };
     // All reads may have waited. Recheck time at the delivery boundary before ranking, budgeting and accounting.
     await options.beforeEffect?.();
     caller.signal?.throwIfAborted();
@@ -407,8 +410,7 @@ export class MemoryService {
       ...items.map((item): MemoryUseRecord => ({ memory_id: item.memory_id, memory_version: item.version, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "returned" })),
       ...omitted.map((item): MemoryUseRecord => ({ memory_id: item.memory_id, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "omitted" })),
     ]);
-    const partlyOff = offScopes.length ? `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.join("和")}` : null;
-    return { state: "ok", reason: partlyOff, items, omitted, method, receipt_id };
+    return { state: "ok", reason, items, omitted, method, receipt_id };
   }
 
   /** What one recall or one work used and left out, for 用到的记忆. Deleted memories are not listed. */
@@ -826,10 +828,10 @@ export class MemoryService {
       return sameText(item.text, text);
     };
     if (!replay && earlier.some(alreadySuggested))
-      throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提");
-    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了");
+      throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提", { reason: "already-suggested" });
+    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了", { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
-      throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`);
+      throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`, { reason: "pending-full" });
     const target = input.supersedes ? formal.find(item => item.entry.memory_id === input.supersedes) : undefined;
     const formalExpiry = options.formal_expires_at === undefined ? target?.meta.expires_at ?? null : options.formal_expires_at;
     if (formalExpiry !== null && !Number.isFinite(Date.parse(formalExpiry))) throw memoryErrors.invalid("候选的正式期限不合格");

@@ -155,6 +155,15 @@ test("N34-VS-02 scene configuration adapters retain the declared scene version",
   const actions = sceneConfigurationActions(scene);
   assert.deepEqual([actions.targets.capability_id, actions.enable.capability_id, actions.disable.capability_id],
     ["scenes.targets:fixture.versioned-scene:7", "scenes.enable:fixture.versioned-scene:7", "scenes.disable:fixture.versioned-scene:7"]);
+  const renamed = sceneConfigurationActions({ ...scene, title: "My own scene name" });
+  for (const operation of ["targets", "enable", "disable"] as const) {
+    const original = actions[operation].action, other = renamed[operation].action;
+    assert.equal(original.title, other.title);
+    assert.equal(original.description, other.description);
+    assert.deepEqual(original.permissions, other.permissions);
+    assert.ok(JSON.stringify(original.title_text).includes(scene.title));
+    assert.ok(JSON.stringify(other.title_text).includes("My own scene name"));
+  }
   const earlier = sceneConfigurationActions({ ...scene, version: 3 });
   assert.equal(new Set([...Object.values(actions), ...Object.values(earlier)].map(action => action.capability_id)).size, 6);
 });

@@ -554,6 +554,17 @@ const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
 };
 
+test("a memory receipt cannot hide fixed prose in its owner callback before the gateway serializes it", () => {
+  const scan = (note: string) => inlineInstructions("apps/example/src/owner.ts", `
+    const prose = "This task has already been suggested.";
+    function owner(): AgentMemoryTools | undefined {
+      return { remember: async () => ({ memory_id: "", candidate_id, note: ${note} }) };
+    }`);
+  assert.equal(scan("prose").length, 1);
+  assert.equal(scan('"memoryMadeUp"').length, 1);
+  assert.deepEqual(scan('"memoryCandidate" as const'), []);
+});
+
 test("the tool port cannot return a fixed refusal from a nested executor", () => {
   const path = "horizontal/example/src/tools.ts";
   for (const example of [

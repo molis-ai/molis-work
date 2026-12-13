@@ -1,5 +1,6 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
 import { roundEvent } from "./fixtures/round-parts.js";
+import { GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { LocalHost, MolisWorkLocalHost, AssistantService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_STORE_NAME, homeAgentDefinitions, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, homeAgentDefinitions, homePrompts, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
@@ -84,9 +85,10 @@ async function gateKept(memory: MemoryService, adapter: Awaited<ReturnType<typeo
  */
 async function heldAsNotTheirs(memory: MemoryService, person: Parameters<MemoryService["candidates"]>[0], call: Promise<unknown>, text: string, message?: string) {
   const result = await suggestedCard(call, message);
-  assert.match(result.note ?? "", /“允许记住”是开着的/, message);
-  assert.match(result.note ?? "", /原因写在卡片的详情里/, message);
-  assert.doesNotMatch(result.note ?? "", /原话|照抄/, message);
+  const notice = GATEWAY_FEEDBACK[result.note!].body;
+  assert.match(notice, /saving memories is on/i, message);
+  assert.match(notice, /card details explain why/i, message);
+  assert.doesNotMatch(notice, /原话|照抄|verbatim|exact words/i, message);
   const candidate = (await memory.candidates(person, { scope: "all", anywhere: true })).find(item => item.text === text);
   assert.ok(candidate, message ?? text);
   assert.equal(result.candidate_id, candidate.candidate_id, "BL-323 returns this write's card, even when another suggestion already exists");
@@ -105,13 +107,18 @@ async function suggestedCard(call: Promise<unknown>, message?: string) {
   const result = await call as Awaited<ReturnType<NonNullable<AgentMemoryTools["remember"]>>>;
   assert.equal(result.memory_id, "", message);
   assert.ok(result.candidate_id, message);
-  assert.match(result.note ?? "", /没有直接记住，已作为建议放在工作面板，等用户认可/, message);
+  assert.equal(result.note, "memoryCandidate", message);
+  assert.match(GATEWAY_FEEDBACK[result.note].body, /not saved directly.*work panel.*approval/i, message);
   return result;
 }
 
-function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void): void }) {
+function newMemoryHome(home: string) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
+  return storageOwner;
+}
+
+function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void): void }, storageOwner = newMemoryHome(home)) {
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   const store = new AssistantStore(db);
   const localHost = new MolisWorkLocalHost({ completeText: null });
@@ -333,7 +340,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
     await sendAsPerson(service, { work_id: first.work.work_id, text: "风险放最前面，和上次一样", request_id: "req-candidate-2" }, {});
     const view = await until(async () => { const v = await service.read(first.work.work_id); return v.rounds.length === 2 && v.work.state === "completed" ? v : undefined; }, "second");
     assert.ok(tools(requests[before]).includes("suggest-memory"));
-    assert.match(JSON.stringify(requests.at(-1)), /用户没有允许从工作里提出个人偏好/, "the personal suggestion was refused");
+    assert.match(JSON.stringify(requests.at(-1)?.messages), /memory\.forbidden.*not allowed personal suggestions/i, "the personal suggestion was refused");
     assert.deepEqual(view.memory_candidates?.map(item => [item.text, item.scope, item.project_id, item.state]), [[lesson.text, "project", "project-a", "pending"]]);
     assert.deepEqual(await service.memory.memories("project-a"), [], "nothing is kept yet");
 
@@ -355,7 +362,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
     script.push(() => reply({ name: "suggest-memory", input: { ...lesson, text: "项目甲的周报用表格" } }), () => reply(undefined, "好的。"));
     await sendAsPerson(service, { work_id: first.work.work_id, text: "再用表格", request_id: "req-candidate-4" }, {});
     await until(async () => { const v = await service.read(first.work.work_id); return v.rounds.length === 4 && v.work.state === "completed"; }, "fourth");
-    assert.match(JSON.stringify(requests.at(-1)), /已经建议过了/);
+    assert.match(JSON.stringify(requests.at(-1)?.messages), /memory\.invalid.*already been suggested.*do not suggest it again/i);
     assert.equal((await service.memory.memoryCandidates()).length, 0);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -750,7 +757,8 @@ test("remember cannot turn a memory the gate kept itself into the person's words
     // Saying it again with the same text: it is already kept, and nothing becomes the person's.
     const again = await tools.remember!({ text: "周报都抄送老王", scope: "personal", said: "好的" }, memoryToolControl());
     assert.equal(again.memory_id, auto.memory!.memory_id);
-    assert.match(again.note ?? "", /已经记着/);
+    assert.equal(again.note, "memoryDuplicate");
+    assert.match(GATEWAY_FEEDBACK[again.note].body, /already saved/i);
     assert.deepEqual((await memory.list(person)).items.map(item => [item.text, item.source]), [["周报都抄送老王", "auto"]]);
     assert.equal((await memory.changes(person, { scope: "personal" })).find(item => item.change_id === auto.change_id)!.undoable, true, "and the gate's own write can still be taken back");
     assert.deepEqual((await memory.candidates(person, { scope: "personal" })).map(item => [item.text, item.basis]), [["周报抄送老王", "inferred"]], "the correction waits as the Assistant's suggestion");
@@ -1019,8 +1027,9 @@ test("a full round: the model asks to remember a text with a superscript where t
     requests.push(body);
     return (script.shift() ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const { storageOwner, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
+  const storageOwner = newMemoryHome(home);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
+  const { memoryPolicy, store, memoryForCall } = platformMemory(host, home, t, storageOwner);
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -1031,15 +1040,21 @@ test("a full round: the model asks to remember a text with a superscript where t
   try {
     script.push(
       () => reply({ name: "remember", input: { text: "单笔超过10⁵元的报销都要问我", scope: "project", said: "单笔超过105元的报销都要问我" } }),
-      body => { assert.match(JSON.stringify(body.messages), /没有直接记住/, "the model is told it was not kept");
-        assert.match(JSON.stringify(body.messages), /“允许记住”是开着的，没直接记住的原因写在卡片的详情里/, "RC-19 (D32-b): the model is told 允许记住 is on and where the reason is, so it does not guess one");
-        assert.doesNotMatch(JSON.stringify(body.messages), /原话/, "RC-19 (D32): only the outcome, not the gate's rule for the model to repeat"); return reply(undefined, "这条没有记住，已作为建议放在工作面板，等你认可。"); });
+      body => { assert.ok(JSON.stringify(body.messages).includes(GATEWAY_FEEDBACK.memoryCandidate.body), "the model receives the held suggestion receipt");
+        assert.match(JSON.stringify(body.messages), /saving memories is on.*card details explain why/i, "RC-19 (D32-b): the model is told 允许记住 is on and where the reason is, so it does not guess one");
+        assert.doesNotMatch(JSON.stringify(body.messages), /原话|verbatim|exact words/i, "RC-19 (D32): only the outcome, not the gate's rule for the model to repeat"); return reply(undefined, "这条没有记住，已作为建议放在工作面板，等你认可。"); });
     const sent = await sendAsPerson(service, { text: "单笔超过105元的报销都要问我", request_id: "req-superscript-1" }, { project_ref: project });
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "round");
     assert.deepEqual(await service.memory.memories("project-a"), [], "nothing was kept as the person's words");
     assert.deepEqual(done.memory_candidates?.map(item => [item.text, item.state]), [["单笔超过10⁵元的报销都要问我", "pending"]], "the model's text waits for the person");
     assert.deepEqual(done.memory_candidates?.map(item => /原话/.test(item.held ?? "")), [true], "RC-19: the card knows the person asked, and why the gate held it");
     assert.equal(requests.length, 2);
+    const uses = (id: string) => homePrompts(home).uses(`system:agent-host/tool.feedback.${id}`).map(item => item.call_id);
+    const original = uses("memory-candidate");
+    assert.equal(original.length, 1);
+    assert.deepEqual(uses("memory-project"), original);
+    assert.deepEqual(uses("memory-duplicate"), []);
+    assert.deepEqual(uses("memory-personal"), []);
 
     // The message copied whole is theirs, and what is kept is what they typed.
     script.push(
@@ -1048,6 +1063,8 @@ test("a full round: the model asks to remember a text with a superscript where t
     const again = await sendAsPerson(service, { work_id: sent.work.work_id, text: "单笔超过105元的报销都要问我", request_id: "req-superscript-2" }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "second round");
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.text), ["单笔超过105元的报销都要问我"]);
+    assert.deepEqual(uses("memory-candidate"), original, "the later direct write did not select the held receipt again");
+    assert.equal(uses("memory-project").length, 2);
     assert.equal(again.work.work_id, sent.work.work_id);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -1089,7 +1106,7 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
     // The redo reaches the model as the person's message, and a full round has the model ask to remember it whole during that very round.
     script.push(
       () => reply({ name: "remember", input: { text: redo, scope: "personal", said: redo } }),
-      body => { assert.match(JSON.stringify(body.messages), /没有直接记住/, "the model is told it was not kept"); return reply(undefined, "这条没有记住，已作为建议放在工作面板，等你认可。"); });
+      body => { assert.ok(JSON.stringify(body.messages).includes(GATEWAY_FEEDBACK.memoryCandidate.body), "the model receives the held suggestion receipt"); return reply(undefined, "这条没有记住，已作为建议放在工作面板，等你认可。"); });
     await sendAsPerson(service, { work_id: workId, text: redo, request_id: "req-page-002", written_by: "page" }, {});
     await roundsDone(workId, 2);
     assert.deepEqual(await service.memory.memories(null), [], "the redo text was not kept");

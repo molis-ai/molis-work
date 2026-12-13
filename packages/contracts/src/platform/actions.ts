@@ -592,6 +592,9 @@ export interface ActionSceneDefaultRule {
   /** The rule's stable key; the first declaration of a key wins, a later one never replaces it. */
   readonly function_key: string;
   readonly name: string;
+  /** Directory words for the untouched default. Never substitute these into the judgment. */
+  readonly name_text?: TextRef;
+  readonly description_text?: TextRef;
   readonly instructions: string;
   /** The finite set the rule chooses from, each with the description the model reads; keys are symbolic (a recommendation or an offer id). */
   readonly options: readonly { readonly key: string; readonly description: string }[];
@@ -604,6 +607,8 @@ export interface ActionSceneDefaultRule {
 /** A real consumer of a judgment, not just a label for a dropdown. */
 export interface ActionSceneDefinition {
   readonly scene_id: string;
+  /** Display name used by the Host when rendering the generated configuration actions. */
+  readonly title_text?: TextRef;
   readonly version: number;
   readonly title: string;
   readonly description: string;

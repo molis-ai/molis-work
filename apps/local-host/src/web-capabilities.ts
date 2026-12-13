@@ -1,5 +1,6 @@
 import { activeLocale, currentLocale, WEB_LOCALES } from "./web-locale.js";
-import { resolveActionLibraryWords } from "./action-words.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { CapabilitiesView, CapabilitySection } from "@molis-ai/molis-work-app-workbench";
@@ -17,14 +18,17 @@ import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js"
 export async function projectActionLocaleReaders(
   host: Partial<Pick<MolisWorkLocalHost, "withProject">>,
   reference?: LocalHostProjectReference,
-): Promise<ReadonlyMap<string, PluginTextReader | null>> {
-  const readers = new Map<string, PluginTextReader | null>();
+): Promise<ReadonlyMap<string, PluginTextReader | null> & ActionLocaleReaders> {
+  const scenes: PluginManifest[] = [];
+  const readers = Object.assign(new Map<string, PluginTextReader | null>(), { scenes });
   if (!reference || !host.withProject) return readers;
   await host.withProject(reference, runtime => {
     const installedHost = currentInstalledPluginHost(runtime.store, runtime.project_id);
     if (!installedHost) return;
     for (const record of installedHost.records()) {
-      readers.set(record.plugin_id, installedHost.releaseFor(record.plugin_id)?.packaged.localePacks ?? null);
+      const packaged = installedHost.releaseFor(record.plugin_id)?.packaged;
+      readers.set(record.plugin_id, packaged?.localePacks ?? null);
+      if (packaged?.manifest.action_scenes?.length) scenes.push(packaged.manifest);
     }
   }).catch(() => undefined);
   return readers;

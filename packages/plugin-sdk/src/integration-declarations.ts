@@ -1,4 +1,4 @@
-import { CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { ACCOUNT_READ_AUDIENCES, type ActionAccount, SERVICE_SEND_FAILURES, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern } from "./oauth-pattern.js";
@@ -71,9 +71,7 @@ function validPost(post: NonNullable<ActionAccount["post"]>) {
   if (!fixedPath(post.path) || /[{}]/u.test(post.path) || !Array.isArray(post.parameters) ||
     !post.parameters.every(name => typeof name === "string" && /^[_a-zA-Z][_a-zA-Z0-9]*$/u.test(name))) return false;
   if (post.graphql !== undefined) {
-    // C-08: require an explicit query and veto additional state-changing operations anywhere in the document.
-    return post.fixed === undefined && typeof post.graphql === "string" && /^\s*query\b/u.test(post.graphql) &&
-      !/\b(?:mutation|subscription)\b/u.test(post.graphql);
+    return post.fixed === undefined && isGraphqlRead(post.graphql);
   }
   // C-08: a JSON search cannot carry an executable GraphQL envelope or override the method.
   return isRecord(post.fixed) && post.parameters.every(key => !Object.hasOwn(post.fixed, key)) &&

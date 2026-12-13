@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, type ActionAccount, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebSearchDriverResult } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS,
+import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS,
   PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { connectorRequestServiceFrom, type IntegrationSourceBinding, type IntegrationSourceReadMethod, type PluginConnectionServiceDeclaration, type PluginConnectionCredentialDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -195,7 +195,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const origin = reachable(service, dispatch.url, "检查账号");
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
       refuseCredentialHeaders(service, dispatch);
-      if (connection && !delivery && !action?.declaration.post) checkAccountRead(home, id, connection.connection_id, dispatch);
+      if (connection && !delivery && !action?.declaration.post) checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection.connection_id, dispatch);
       if (cli) {
         const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
         const body = await response.text();
@@ -551,7 +551,7 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       if (!service) throw pluginRequestErrors.service_unknown(`平台没有登记服务 ${target.service_id} 的请求来源`);
       const what = `连接槽 ${target.slot_id}`, origin = reachable(service, dispatch.url, what);
       const connection = boundConnection(home, target, service, origin);
-      return sendThrough(home, target.service_id, service, connection, dispatch, what, options);
+      return sendThrough(home, { service_id: target.service_id }, service, connection, dispatch, what, options);
     },
     describe(target) {
       if (target.service_kind === "source") return homeIntegrationRegistry(home).then(registry =>
@@ -618,7 +618,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       const lifetime = createExecutionLifetime({ signal: checked.signal,
         watch: { check: granted, subscribe: changed => onHomePermissionRevoked(home, changed) } });
       try {
-        const response = await lifetime.wait(sendThrough(home, call.service_id, service, connection, { ...checked, signal: lifetime.signal }, what, options));
+        const response = await lifetime.wait(sendThrough(home, call, service, connection, { ...checked, signal: lifetime.signal }, what, options));
         lifetime.assertActive();
         checked.current();
         return response;
@@ -653,16 +653,27 @@ export function matchesDeliveryPath(template: string, url: URL): boolean {
   return parts.length === expected.length && expected.every((segment, i) => segment.startsWith("{") || segment === parts[i]);
 }
 
+type AccountReader = Pick<SourceAccountCall, "service_id" | "readMethods">;
+
+/** Identity and feed readers can share a GraphQL endpoint with actions. A slot has no reader grant. */
+function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) {
+  if (dispatch.method !== "POST" || !reader.readMethods?.includes("POST") || !dispatch.body) return false;
+  let query: unknown;
+  try { query = JSON.parse(dispatch.body)?.query; } catch { return false; }
+  return isGraphqlRead(query) && dispatch.body === JSON.stringify({ query });
+}
+
 /** Only a reviewed delivery can use an upgraded grant to write, including through a GET endpoint. */
-function checkAccountRead(home: string, id: string, connectionId: string, dispatch: PluginConnectionDispatch) {
-  const service = integrationRegistryFor(home).connectionService(id);
+function checkAccountRead(home: string, reader: AccountReader, connectionId: string, dispatch: PluginConnectionDispatch) {
+  const service = integrationRegistryFor(home).connectionService(reader.service_id);
   const additional = service?.declaration.additional_scopes;
   if (!service) return;
   const upgraded = additional?.length && withConnectorProtocols(home, store =>
     store.get(connectionId)?.grantedScopes?.some(scope => additional.includes(scope)), true);
+  const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
+  if (!upgraded && (!write || readerQuery(reader, dispatch))) return;
   const check = (url: URL) => {
-    const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
-    if (upgraded && write || (upgraded || write) && service.sendPaths.some(path => matchesDeliveryPath(path, url))) {
+    if (upgraded && write || service.sendPaths.some(path => matchesDeliveryPath(path, url))) {
       throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
     }
   };
@@ -699,16 +710,17 @@ function refuseCredentialHeaders(service: ConnectorRequestService, dispatch: Plu
 }
 
 /** Sends with the connection's credential (refreshed once on a 401 the Host can refresh), or as the plugin wrote it when there is none. */
-async function sendThrough(home: string, service_id: string, service: ConnectorRequestService, connection: UsableConnection | null,
+async function sendThrough(home: string, reader: AccountReader, service: ConnectorRequestService, connection: UsableConnection | null,
   dispatch: PluginConnectionDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
   refuseCredentialHeaders(service, dispatch);
+  const { service_id } = reader;
   const origin = dispatch.url.origin, tenant = service.tenant;
   if (connection === null) {
     if (tenant) throw pluginRequestErrors.origin_refused(`${what}要先由人选好账号，才知道请求哪个站点`);
     return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options);
   }
   const { connection_id, auth_method, revision, pinned } = connection, scheme = service.credential[auth_method]!;
-  const checkRead = checkAccountRead(home, service_id, connection_id, dispatch);
+  const checkRead = checkAccountRead(home, reader, connection_id, dispatch);
   const exchange = auth_method === "token" && integrationRegistryFor(home).connectionService(service_id)?.declaration.card?.credential?.exchange;
   return withConnectorRequest(home, connection_id, dispatch.signal, async signal => {
     // The token, refreshed or not, stays here: a refusal names no credential, and the refreshed token is not in the answer.

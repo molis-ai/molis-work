@@ -70,6 +70,11 @@ export const HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
 
 export const METHOD_OVERRIDE_HEADERS = new Set(["x-http-method-override", "x-http-method", "x-method-override"]);
 
+/** C-08. An operation must be a query (including the anonymous selection form). Veto a second operation that can change state. */
+export function isGraphqlRead(document: unknown): document is string {
+  return typeof document === "string" && /^\s*(?:query\b|\{)/u.test(document) && !/\b(?:mutation|subscription)\b/u.test(document);
+}
+
 export interface PluginConnectionRequest {
   /** An https address on the slot's service origin. */
   readonly url: string;

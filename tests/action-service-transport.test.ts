@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort, pluginSlotScope } from "@molis-ai/molis-work-app-local-host";
 import type { ActionAccount, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectSchema, parsePluginManifest, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectApiConnection, sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
 import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
 import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
 import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
@@ -98,6 +99,27 @@ test("the Host checks the complete POST body and extracts continuation values wi
   assert.deepEqual(sent, ["https://api.linear.app/search", "https://api.linear.app/status"]);
   await assert.rejects(empty.request("/unexpected"), { code: "service.upstream" });
   await assert.rejects(port({ response: "text" }).request("/large"), { code: "service.upstream" });
+});
+
+test("the saved identity reader can still query a shared GraphQL endpoint without granting writes to the source or slot", async t => {
+  const { home, token } = await setup(t);
+  const connection_id = token("linear");
+  const url = "https://api.linear.app/graphql";
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.method, "POST");
+    return Response.json({ data: { viewer: { id: "worker", name: "Team member", email: "member@example.org" } } });
+  });
+  assert.equal((await inspectApiConnection(home, connection_id)).account, "Team member");
+  const registry = await homeIntegrationRegistry(home);
+  const target = { plugin_id: "consumer", install_id: "test", service_id: "linear", slot_id: "work" };
+  withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id,
+    slotId: target.slot_id, serviceId: target.service_id, connectionId: connection_id }));
+  const source = sourceAccountRequests(home, { ...target, connection_id, requestService: registry.requestService("linear"),
+    readMethods: ["GET", "POST"], granted: () => true });
+  const post = (query: string) => ({ ...connectorControl(), method: "POST" as const, url: new URL(url), headers: json, body: JSON.stringify({ query }) });
+  await assert.rejects(source.request(post("mutation { change }")), { code: "plugin.connections_read_only" });
+  await assert.rejects(createPluginConnectionsPort(home).request(target, post("{ viewer { id } }")), { code: "plugin.connections_read_only" });
+  assert.deepEqual(sent, [url]);
 });
 
 test("workers read a fixed Linear query, preserve README text and close exactly the GitHub issue reviewed", async t => {

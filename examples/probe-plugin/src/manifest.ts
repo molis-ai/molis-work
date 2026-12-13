@@ -1,7 +1,7 @@
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { PROBE_PLUGIN_ID, PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_SUBJECT_KIND, PROBE_WRITE, probeActions, settings } from "./actions.js";
-import { service } from "./service.js";
+import { readNotes, service } from "./service.js";
 import { probeMethods, probePrompt } from "./methods.js";
 
 export { PROBE_PLUGIN_ID };
@@ -19,6 +19,7 @@ export const probeManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   market: { category: "write" },
   permissions: [
+    { permission: "connections:use", reason: "读取你连接的笔记账号", reason_text: { key: "probe.read" } },
     { permission: "sources:pull_public_feed", reason: "读取你选择的公开笔记", reason_text: { key: "probe.read" } },
     { permission: "storage:private", reason: "保存笔记和设置" },
     { permission: PROBE_READ, reason: "读取笔记" },
@@ -30,7 +31,7 @@ export const probeManifest: PluginManifest = {
   ],
   ...service,
   capabilities: { provides: [] },
-  actions: localizeManifestActions(PROBE_ACTIONS, Object.fromEntries(PROBE_ACTIONS.map(({ capability_id: id }) => [id, [id, id]]))),
+  actions: [readNotes.definition, ...localizeManifestActions(PROBE_ACTIONS, Object.fromEntries(PROBE_ACTIONS.map(({ capability_id: id }) => [id, [id, id]])))],
   artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
   ports: { outputs: [{ port: "shared", ...NOTE_TYPE }], inputs: [{ port: "received", ...NOTE_TYPE }] },
   events: { publishes: [CREATED], subscribes: [{ ...CREATED, from_plugin_ids: [PROBE_PLUGIN_ID] }] },

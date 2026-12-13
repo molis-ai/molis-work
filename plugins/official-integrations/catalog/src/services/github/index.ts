@@ -1,3 +1,4 @@
+import { services } from "../../service-actions.js";
 import { githubAccountReader } from "../../extension-entry.js";
 import { cliMethods } from "../../cli-methods.js";
 import { researchSource } from "./research-source.js";
@@ -33,9 +34,12 @@ export const githubIntegrationManifest = {
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
+  actions: services.get("github")?.actions.map(action => action.definition),
   connection_services: [{
     guides: connectionGuide,
     service_id: "github",
+    additional_scopes: services.get("github")?.additional_scopes,
+    scope_upgrade: services.get("github")?.scope_upgrade,
     mark: { svg_path: "assets/marks/github.svg" },
     title: "GitHub",
     group_id: "code",
@@ -94,6 +98,7 @@ export function createGithubIntegrationPlugin(input: {
     manifest,
     async start(context) {
       return {
+        actions: services.get("github")?.actions.map(action => action.handler),
         accounts: { github: githubAccountReader },
         sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest, now: input.now,

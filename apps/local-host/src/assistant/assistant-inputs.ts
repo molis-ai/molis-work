@@ -7,7 +7,7 @@ import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, A
 import type { WebLocale } from "../web-locale.js";
 import { textFieldId } from "../agent-question-card.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { carriesExternalSessionInput } from "./assistant-external-sessions.js";
+import { carriesExternalSessionInput, modelMaterialTitle } from "./assistant-external-sessions.js";
 import type { StoredWork } from "./assistant-store.js";
 
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
@@ -169,7 +169,7 @@ export class AssistantInputs {
   compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null): string {
     const parts = [text];
     if (context?.selection) parts.push(`【发送时的选区，数据】${context.selection.text}`);
-    for (const material of materials) parts.push(material.method?.kind === "role" ? `【插件资料，数据】${material.text ?? ""}` : `【附带材料「${material.title}」，数据】${material.text ?? ""}`);
+    for (const material of materials) parts.push(material.method?.kind === "role" ? `【插件资料，数据】${material.text ?? ""}` : `【附带材料「${modelMaterialTitle(material)}」，数据】${material.text ?? ""}`);
     return parts.join("\n\n");
   }
 }

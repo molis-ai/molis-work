@@ -1,3 +1,4 @@
+import { services } from "../../service-actions.js";
 import { gmailAccountReader } from "../../extension-entry.js";
 import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
@@ -40,9 +41,12 @@ export const gmailIntegrationManifest = {
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
+  actions: services.get("gmail")?.actions.map(action => action.definition),
   connection_services: [{
     guides: connectionGuide,
     service_id: "gmail",
+    additional_scopes: services.get("gmail")?.additional_scopes,
+    scope_upgrade: services.get("gmail")?.scope_upgrade,
     account_reader: {},
     mark: { svg_path: "assets/marks/gmail.svg" },
     title: "Gmail",
@@ -84,6 +88,7 @@ export function createGmailIntegrationPlugin(input: {
     manifest,
     async start(context) {
       return {
+        actions: services.get("gmail")?.actions.map(action => action.handler),
         accounts: { gmail: gmailAccountReader },
         presentSource: gmailSourcePresentation,
         sources: { gmail: pollingSource({

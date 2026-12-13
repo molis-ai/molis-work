@@ -266,7 +266,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       caller?.signal?.throwIfAborted();
       return restarted(instance).then(() => {
         assertWorkerLive(instance);
-        // Repeat admission with the loaded handler's availability and owner restriction, for each waiting caller.
+        // Repeat admission with the loaded handler's availability, for each waiting caller.
         assertCapturedPluginActionCurrent(caller, instance.context);
         return current();
       });
@@ -290,7 +290,6 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         const action = (c?: PluginContribution) => c?.actions?.find(h => h.capability_id === capability_id);
         return {
           capability_id,
-          get owner_only() { return live(instance) ? action(instance.contribution)?.owner_only : undefined; },
           availability: handler(instance, c => action(c)?.availability ?? available),
           handle: handler(instance, c => action(c)?.handle),
         };

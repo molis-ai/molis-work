@@ -300,6 +300,9 @@ export const DEFAULT_CONNECTION_SERVICE_CATEGORY = "personal" satisfies Connecti
 
 /** A service the plugin registers in the Home, including its connection methods and the words shown in settings. This grants no account access. */
 export interface PluginConnectionServiceDeclaration {
+  /** Extra OAuth scopes the person can grant on an existing account. */
+  readonly additional_scopes?: readonly string[];
+  readonly scope_upgrade?: "incremental" | "reconnect";
   readonly mark?: Exclude<UiIconDeclaration, string>;
   readonly service_id: string;
   readonly title: PluginConnectionWord;

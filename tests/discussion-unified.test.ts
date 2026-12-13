@@ -84,7 +84,7 @@ test("a topic started from a message takes the name the person writes and links 
       { room: { id: "room-1" } }, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
       async () => undefined, async () => undefined, () => undefined, String, { randomUUID: () => "c-1" },
       { t, molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
-    await onTopic({ id: "m-1", body });
+    await runWithLocale("zh", () => onTopic({ id: "m-1", body }));
     return asked;
   };
   const long = "第一句话。" + "很长的一段原话".repeat(5000);

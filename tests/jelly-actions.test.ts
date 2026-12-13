@@ -108,6 +108,10 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const stale = await f.bound.invoke(a.restore, { rows: restore });
   assert.deepEqual([stale.skipped, stale.rows.items], [[item.id], []]);
   assert.equal((await f.month()).items[0]?.title, "改过");
+  // A row put back keeps its title as it was stored; the next change, whatever it changes, trims the blanks around it.
+  const { restore: last } = await f.bound.invoke(a.deleteItem, { id: item.id });
+  await f.bound.invoke(a.restore, { rows: { items: last.items!.map(row => ({ ...row, title: "  改过  " })) } });
+  assert.equal((await f.bound.invoke(a.updateItem, { id: item.id, patch: { completed: true } })).item.title, "改过");
 });
 
 test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and replayed tokens with zero rows deleted", async t => {

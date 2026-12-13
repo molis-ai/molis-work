@@ -3,6 +3,8 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "en",
   "messages": {
+    "github.issue.search": "Search issues",
+    "github.issue.description": "Search issues visible to the selected GitHub account.",
     "github.repository.read": "Read files in repositories you enter, including private repositories accessible to your local Git",
     "github.repository.library": "Research library",
     "github.repository.name": "GitHub repository",

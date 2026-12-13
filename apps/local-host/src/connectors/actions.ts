@@ -12,6 +12,7 @@ import { modelConnectionUsages, modelConnectionUsagesHandler } from "../model-co
 import { modelProviderSwitch, modelProviderSwitchHandler } from "../model-provider-switch.js";
 import { webSearchActions, webSearchHandlers } from "../web-search-actions.js";
 import { accountProviderGuard, checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, pluginSlotScope, readPluginIdentity, resolveApiConnection, targetScope, verifyEnabledConnection } from "./access.js";
+import { listActionAccounts } from "./action-account.js";
 import { authorizationInput } from "./action-schema.js";
 import { connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
 import { CONNECTOR_RECORDS_READ_CAPABILITY_ID, type ConnectorActionInspector, describeConnectorStatus, listConnectorSettingsCards, supportsConnectorRecords } from "./directory.js";
@@ -677,9 +678,19 @@ export { CONNECTOR_PROVIDER_ID };
 interface ConnectorAccount { connection_id: string; service_id: string; login: string; scopes?: string[]; account_id?: string }
 const text = { type: "string" };
 const accountInput = { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,80}$" } }, required: ["connection_id"] } as const;
+const lookupInput = { type: "object", properties: { service_id: { type: "string", minLength: 1 },
+  methods: { type: "array", items: { enum: ["oauth", "token"] }, minItems: 1 } }, required: ["service_id", "methods"] } as const;
 export const connectorAccountActions: {
+  list: ActionDefinition<InferActionInput<typeof lookupInput>, ReturnType<typeof listActionAccounts>>;
   read: ActionDefinition<InferActionInput<typeof accountInput>, ConnectorAccount>;
 } = {
+  list: { capability_id: "connectors.accounts.list", operation: "query", action: {
+    title: "Choose an account", description: "List accounts available for a service and its supported action methods.",
+    title_text: { key: "workbench.service-accounts.title" }, description_text: { key: "workbench.service-accounts.description" },
+    kind: "query", effect: "read", scope: "home", audiences: ["user", "agent", "workflow", "mcp"], permissions: [CONNECTOR_RECORDS_READ, PLUGIN_CONNECTIONS_PERMISSION],
+    subject_kinds: ["connector"], input_schema: lookupInput, output_schema: { type: "array", items: { type: "object",
+      properties: { account: text, label: text, method: text }, required: ["account", "label", "method"] } },
+  } },
   read: { capability_id: "connectors.account.read", operation: "query", action: {
     title: "查看连接账号", description: "读取一条服务连接当前授权的账号身份及授权范围；不返回凭据", kind: "query", effect: "read", scope: "home",
     scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: ["connectors:account:read"], subject_kinds: ["connector"],
@@ -747,6 +758,7 @@ export function connectorAccountActionProvider(home: string, remember: Connector
     provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "服务连接", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
     definitions: [connectorUsagesAction, projectMcpUsages, modelConnectionUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, modelProviderSwitch, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), ...Object.values(webSearchActions), connectorSetupAction, connectorSetupExecuteAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
     handlers: [connectorUsagesHandler(home, clientFor), projectMcpUsagesHandler(home, projectMcp, pluginSlots?.projectNames.bind(pluginSlots)), modelConnectionUsagesHandler(home), connectorPluginSlotUsagesHandler(home, pluginSlots), connectorUsagesSwitchHandler(home, clientFor), modelProviderSwitchHandler(home), connectorPluginSlotSwitchHandler(home, pluginSlots),
+      bindActionHandler(connectorAccountActions.list, (input, caller) => listActionAccounts(home, caller, input)),
       bindActionHandler(connectorAccountActions.read, async (input, caller) => {
         const id = input.connection_id;
         try {

@@ -11,7 +11,7 @@ import { codingRunControlInput, controlInput } from "./run-inputs.js";
  * Coding takes the person's code folder from onboarding (batch12-design §7.4, decision 43②): the platform finds it by
  * its intake (`accepts: [{ kind: "code_root" }]`) and calls this as the person, once the folder is the project's output. Only the person can call it.
  */
-export const codingOnboardingTake = createActionDefinition<InferActionInput<typeof ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA>, OnboardingTakeResult>("coding.onboarding.take", "local_write", {
+export const codingOnboardingTake = createActionDefinition<InferActionInput<typeof ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA>, OnboardingTakeResult>("coding.onboarding.take", "local_write", { owner_only: true,
   title: "从上手接手代码文件夹", title_text: { key: "coding.action.onboarding-take.title" },
   description: "上手时把本人选的代码文件夹交给 Coding：新建一个会话，这一轮带来的材料放进它的下一轮", description_text: { key: "coding.action.onboarding-take.description" },
   audiences: ["user"], permissions: ["storage:private"], subject_kinds: ["coding_session"],
@@ -75,7 +75,7 @@ const ACTION_TEXT = {
 
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   permissions: readonly string[], audiences: readonly ActionAudience[], execution?: ActionDefinition["action"]["execution"], scheduling?: "concurrent") =>
-  createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { title, title_text: { key: ACTION_TEXT[name][0] }, description, description_text: { key: ACTION_TEXT[name][1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
+  createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { owner_only: true, title, title_text: { key: ACTION_TEXT[name][0] }, description, description_text: { key: ACTION_TEXT[name][1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
     audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result });
 function withActionText<I, O>(definition: ActionDefinition<I, O>, titleKey: string, descriptionKey: string): ActionDefinition<Readonly<I>, O> {
   return {

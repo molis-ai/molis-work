@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
@@ -475,6 +475,14 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
 test("CPK-07: the activity table names only Agent tools — by the tool set's name or the runtime's own name for one", () => {
   const runtimeNames = [...AGENT_TOOLS.flatMap(tool => tool.runtime_name ? [tool.runtime_name] : []), ...RUNTIME_TOOLS_NOT_OFFERED.map(row => row.runtime_name)];
   assert.deepEqual(Object.keys(TOOL_ACTIVITY_VERBS).filter(name => !isAgentTool(name) && !runtimeNames.includes(name)), []);
+});
+
+test("approval values use the page language for lists, including nested fields", () => {
+  const tags = ["A, B", "C"];
+  for (const locale of ["en", "zh", "ja"] as const) inAssistantPage(locale, () => {
+    const fields = readableInput({}, { tags, details: { tags } });
+    assert.deepEqual(fields.map(field => field.value), [format.list.text(tags), format.list.text(tags)]);
+  });
 });
 
 test("activity and review read in the person's terms", () => {

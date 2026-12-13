@@ -58,7 +58,7 @@ export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "pre
     assertMcpActionAuthority(caller, [view], permissions(), action, fence);
   };
   const held = host.prepareActionReview({ ...resolveMcpActionContext(caller, [view], permissions()), assert_authority_current: check }, view, input, project);
-  return { assertCurrent: held.assertCurrent, beforeEffect: async () => { await beforeEffect(); await held.beforeEffect(); } };
+  return { ...held, beforeEffect: async () => { await beforeEffect(); await held.beforeEffect(); } };
 }
 
 /** Shared by direct MCP and its authenticated local transport. Neither grants itself authority: the permission service answers each check. */

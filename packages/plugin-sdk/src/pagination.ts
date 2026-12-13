@@ -91,7 +91,7 @@ function isKeySorted(subjects: readonly { readonly kind: string; readonly id: st
 /** For owners with a composed preview in memory. Smoothly continues even when a cursor anchor row was deleted between pages. */
 export function bindPresentationOverviewHandler(definition: ActionDefinition<PageRequest, PresentationOverviewPage>, defaultSize: number,
   read: (input: PageRequest, caller: ActionExecutionContext) => PresentationOverview | Promise<PresentationOverview>,
-  availability?: ActionHandlerBinding["availability"] | Pick<ActionHandlerBinding, "availability" | "owner_only">): ActionHandlerBinding {
+  availability?: ActionHandlerBinding["availability"] | Pick<ActionHandlerBinding, "availability">): ActionHandlerBinding {
   return bindActionHandler(definition, async (request, caller) => {
     const size = pageSize(request.page_size, defaultSize);
     const cursor = pageCursor(["text", "text", "integer"], pageCaller(caller), ["presentation.overview", definition.capability_id]);

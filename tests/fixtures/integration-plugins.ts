@@ -4,6 +4,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 import { createOfficialIntegration } from "../../plugins/official-integrations/catalog/dist/extension-entry.js";
 import { installHostUiText, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./isolated-host.js";
 
@@ -14,7 +15,7 @@ export async function startFixture(registry: IntegrationRegistry, definition: Pl
   const { manifest } = definition, id = manifest.plugin_uuid;
   const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
   registerHostCode(definition);
-  const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]) });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]), actions: { registry: new ActionService(), project_id: partition } });
   runtime.install({ definition, deployment: "local", grants: manifest.permissions.map(item => item.permission) });
   const reader = entry ? registeredBuiltinText(entry.manifest) : null;
   const instance = { definition, installId: id, partitionId: partition,

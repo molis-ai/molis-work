@@ -81,6 +81,8 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 插件可以组合公开 API 和 UI，不依赖 Module 的内部实现。所有内置插件都由应用清单登记；Shelf 是平台部件，Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
 
+向自带服务发起动作时，Manifest 的 `actions[].action.account` 指定服务、可用登录方式和所需权限。Host 按调用人选择账号，把限本次使用的请求口交给插件。别的插件调用读取动作须同时有动作权限和本人选好的槽。Agent 每次发送前展示账号、目标和内容，请本人确认。详见[给服务写动作](PLUGIN-DEVELOPMENT.md#给服务写动作)。
+
 同一份 Manifest 可以用 `connection_services` 声明服务、用 `integrations` 关联来源、用 `actions` 登记动作，同时提供视图和设置。宿主逐项检查同一个 `PluginContribution`，来源按 `sources[integration_id]` 绑定。声明 `runtime: { scope: "home" }` 的插件在所有分区生效，各分区可以独立停用。外部包须先由本人确认安装到个人空间。来源绑定只收到 `has_account`，不接收连接标识或凭据引用。使用账号要通过本次调用的 `control.account`。没有代码入口的插件只交付声明和内容。见[开发示例](PLUGIN-DEVELOPMENT.md#在同一插件中提供服务来源和动作)。
 
 ### 状态机声明

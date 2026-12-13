@@ -8,9 +8,9 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionStore } from "./store.js";
 
 const rawValues = definePresentationValuesAction("coding.presentation.values", ["coding_session"], "编码会话显示字段", ["artifact:read"]);
-const values = { ...rawValues, action: { ...rawValues.action, title_text: { key: "coding.action.presentation-values.title" }, description_text: { key: "coding.action.presentation-values.description" } } };
+const values = { ...rawValues, action: { ...rawValues.action, owner_only: true as const, title_text: { key: "coding.action.presentation-values.title" }, description_text: { key: "coding.action.presentation-values.description" } } };
 const rawOverview = definePresentationOverviewAction("coding.presentation.overview", "编码会话首页概况", ["artifact:read"]);
-const overview = { ...rawOverview, action: { ...rawOverview.action, title_text: { key: "coding.action.presentation-overview.title" }, description_text: { key: "coding.action.presentation-overview.description" } } };
+const overview = { ...rawOverview, action: { ...rawOverview.action, owner_only: true as const, title_text: { key: "coding.action.presentation-overview.title" }, description_text: { key: "coding.action.presentation-overview.description" } } };
 const { capability_id } = codingCreateSessionAction;
 const start = { capability_id };
 export const codingPresentationActions = [values, overview];
@@ -54,12 +54,12 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
         }
         return { subject, revision: "0", state: "deleted" };
       }) };
-    }, { owner_only: true }),
+    }),
     bindPresentationOverviewHandler(overview, 50, (_input, caller) => {
       assertOwner(caller);
       const recent = sessions.list(projectId).slice(0, 5);
       return { summary: { key: recent.length ? "coding.presentation.summary" : "coding.presentation.empty" },
         subjects: recent.map(session => ({ kind: "coding_session", id: session.session_id })), start: [start] };
-    }, { owner_only: true }),
+    }),
   ];
 }

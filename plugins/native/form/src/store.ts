@@ -504,7 +504,7 @@ function assertTakesAnswers(form: FormRecord, source: Exclude<FormSubmissionSour
 }
 
 function normalizeTitle(value: string): string {
-  return value.trim() || "未命名问卷";
+  return value.trim();
 }
 
 function usesOptions(type: FormQuestionType): boolean {

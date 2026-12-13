@@ -107,6 +107,80 @@ test("Todo status history and notifications use the actor, title and status in t
   }
 });
 
+test("Wave 2C Todo page.flush commits confirmed save and does not re-dirty when post-save readItem fails", async () => {
+  const script = buildSync({
+    stdin: { contents: 'export { installDetail } from "./detail.ts";', resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
+    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
+  }).outputFiles[0]!.text;
+  const word = pageText("zh", "todo");
+  const node = (value = "") => {
+    const el = {
+      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false,
+      dataset: {} as Record<string, string>, style: {} as Record<string, string>, selectionStart: 0, selectionEnd: 0,
+      ownerDocument: { createElement: () => node() },
+      setSelectionRange() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
+    };
+    return el;
+  };
+  const titleEl = node("新标题"), notesEl = node("详细说明"), headingEl = node("旧标题");
+  const fields: Record<string, ReturnType<typeof node>> = { title: titleEl, notes: notesEl };
+  const savedItem = {
+    id: "t1", title: "新标题", notes: "详细说明", status: "todo", revision: 2,
+    important: false, planned_date: null, due_date: null, remind_at: null,
+    waiting_for: null, reminder_acknowledged_at: null, sources: [], links: [], notes_marks: [],
+  };
+  let posts = 0;
+  let hints: Array<[string, boolean | undefined]> = [];
+  const page = {
+    el: { workspace: node(), rowsEl: node(), heading: headingEl, bench: node(), saveStatus: { ...node(), dataset: {} as Record<string, string> } },
+    field: (name: string) => fields[name] ?? node(),
+    $: () => node(),
+    state: {
+      selected: { ...savedItem, title: "旧标题", revision: 1 },
+      read: { revision: 1, title: "旧标题", notes: "" },
+      dirtyKeys: new Set(["title", "notes"]),
+      saveTimer: 0,
+      saving: null as Promise<void> | null,
+      history: { items: [], next_cursor: null },
+      backlinks: [],
+      works: [],
+      detailTicket: 1,
+    },
+    post: async () => { posts += 1; return { item: savedItem }; },
+    request: async () => { throw new Error("Transient GET detail failure"); },
+    load: async () => {},
+    paintDraft() {},
+    paintSave() {},
+    detailHint(text: string, isError?: boolean) { hints.push([text, isError]); },
+    closePop() {},
+    publishContext() {},
+    statusName: (v: string) => v,
+    timeLabel: (v: string) => v,
+    flush: async () => assert.fail("flush not installed"),
+  };
+  const detail = runInNewContext(script + "\ndetail", {
+    t: { text: word },
+    window: { addEventListener() {}, setTimeout() {} },
+    document: { createElement: () => node() },
+    clearTimeout,
+  });
+  detail.installDetail(page);
+
+  await page.flush();
+  assert.equal(posts, 1);
+  assert.equal(page.state.dirtyKeys.size, 0, "confirmed save must not re-add sent keys to dirtyKeys when post-save readItem fails");
+  assert.equal(page.state.selected.revision, 2);
+  assert.equal(page.state.read.revision, 2);
+  assert.equal(page.state.read.title, "新标题");
+  assert.equal(headingEl.textContent, "新标题");
+  assert.deepEqual(hints.at(-1), ["", undefined], "detailHint clears error instead of reporting save failure");
+  // A subsequent flush must be a no-op (no duplicate resend).
+  await page.flush();
+  assert.equal(posts, 1);
+});
+
 test("RAC-134 Todo renders its own words even when the global dictionary overrides them", () => {
   const todo = pagePack("todo", "en"), platform = pagePack("workbench", "en");
   const key = "todo.summary.overdue";

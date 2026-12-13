@@ -551,10 +551,11 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   assert.deepEqual(prepareSearchFragmentOffers({ ...word, fragment: { ...word.fragment, granularity: "range" } }), [], "only a word is looked up");
   const [spark] = prepareLingguangFragmentOffers({ request_id: "r2", fragment: { object: { kind: "pages_document", id: "d1", title: "留存分析" }, granularity: "blocks",
     targets: [{ kind: "text_range", text: "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。" }, { kind: "text_range", text: "竞品普遍提供十四天试用。" }] } });
-  const input = spark!.input as { title: string; body: string; request_id: string };
+  const input = spark!.input as { title: string; body: string; request_id: string; source?: { kind: string; id: string; title?: string } };
   assert.equal(input.request_id, "r2");
   assert.ok(input.title.length <= 40 && input.title.startsWith("新手引导"));
-  assert.match(input.body, /十四天试用。\n\n出自：留存分析$/);
+  assert.equal(input.body, "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\n\n竞品普遍提供十四天试用。", "body stays verbatim without appending 出自：...");
+  assert.deepEqual(input.source, { kind: "pages_document", id: "d1", title: "留存分析" });
   assert.deepEqual(spark!.editable, ["title", "body"]);
   assert.match(spark!.summary!, /记下一条/);
 });

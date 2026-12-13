@@ -5,16 +5,17 @@ import { objectSchema as object, createActionDefinition, type ActionShape } from
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createInput, id, listInput, sourceInput, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createInput, id, listInput, sourceInput, sourceSchema, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
 import { createLingguangSearchHandlers, lingguangSearchActions } from "./search.js";
 import { lingguangErrors } from "./error.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-const ids = { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: id } as const;
-const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
-const sparkSummary = object({ id, project_id: id, title: text, summary: text, source_kind: { const: "manual" }, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text });
+const ids = { type: "array", minItems: 1, uniqueItems: true, items: id } as const;
+const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, source: sourceSchema, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text }, ["id", "project_id", "title", "body", "source_kind", "status", "created_at", "updated_at"]);
+const sparkSummary = object({ id, project_id: id, title: text, summary: text, source_kind: { const: "manual" }, source: sourceSchema, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text }, ["id", "project_id", "title", "summary", "source_kind", "status", "created_at", "updated_at"]);
 const conversation = object({ id, project_id: id, spark_ids: { type: "array", items: id }, created_at: text, updated_at: text });
 const message = object({ id, conversation_id: id, role: { enum: ["user", "assistant", "stub"] }, body: text, created_at: text });
 const conversationState = object({ conversation, sparks: { type: "array", items: spark }, messages: { type: "array", items: message } });
@@ -85,12 +86,14 @@ export const lingguangActions = {
 export function prepareLingguangFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n\n");
   if (!text) return [];
-  // The whole first line is the title (decision 91); the page shortens it only in display.
+  // Decision 91: keep the person's text verbatim in `body`; record provenance in the structured `source` field instead of mutating `body`.
   const title = text.split("\n")[0]!.trim();
-  const from = input.fragment.object.title ? `\n\n出自：${input.fragment.object.title}` : "";
-  const body = text + from;
+  const sourceTitle = input.fragment.object.title?.trim();
+  const source = input.fragment.object.kind && input.fragment.object.id
+    ? { kind: input.fragment.object.kind, id: input.fragment.object.id, ...(sourceTitle ? { title: sourceTitle } : {}) }
+    : undefined;
   return [{ offer_id: "capture", title: "记下灵光", action: { capability_id: "lingguang.create" },
-    input: { title, body, request_id: cutHead(input.request_id, 160) }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
+    input: { title, body: text, ...(source ? { source } : {}), request_id: cutHead(input.request_id, 160) }, summary: `在灵光里记下一条：「${title}」`, editable: ["title", "body"] }];
 }
 
 export const LINGGUANG_ACTIONS: readonly ActionDefinition[] = [...Object.values(lingguangActions), ...sparkPublication.actions];
@@ -106,17 +109,17 @@ export interface LingguangActionPorts extends LingguangStores {
 
 export function createLingguangActionHandlers(ports: LingguangActionPorts): ActionHandlerBinding[] {
   // Only the spark is published. A conversation may discuss other, private sparks.
-  const publication = sparkPublication.bind(ports.fixedVersions!, {
+  const publication = ports.fixedVersions ? sparkPublication.bind(ports.fixedVersions, {
     snapshot: id => ports.read(store => {
       const { title, body } = store.get(id);
-      return { title, body };
+      return { title: title || t.text("lingguang.untitled"), body };
     }),
     preview: spark => ({ media_type: "text/plain", text: spark.body }),
     save: ({ title, body }, caller, copyId) => ports.write(caller, store => {
       const spark = store.create({ title, body, request_id: "publish:" + copyId });
-      return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title };
+      return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title || t.text("lingguang.untitled") };
     }),
-  });
+  }) : [];
   return [
     ...publication,
     bindActionHandler(lingguangActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),

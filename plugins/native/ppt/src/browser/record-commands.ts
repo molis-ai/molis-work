@@ -23,8 +23,20 @@ export async function reload(page: PptPage): Promise<void> {
   await page.loadList();
 }
 
+/** Save before leaving the open deck; if saving failed, ask before discarding rather than trapping the person. */
+async function leaveDeck(page: PptPage): Promise<boolean> {
+  if (!page.s.selected) return true;
+  let saveFailed = Boolean(page.s.saveError);
+  if (!saveFailed) {
+    try { await page.save(); }
+    catch { saveFailed = true; }
+  }
+  if (!saveFailed) return true;
+  return page.ask(uiText.text("ppt.dialog.leave-confirm"), uiText.text("ppt.dialog.continue"));
+}
+
 export async function createDeck(page: PptPage): Promise<void> {
-  await page.save();
+  if (!await leaveDeck(page)) return;
   const payload = await page.request<Reply>("POST", page.api, {});
   await page.loadList();
   page.s.slideKey = payload.presentation.slides[0]?.id || "";
@@ -33,7 +45,7 @@ export async function createDeck(page: PptPage): Promise<void> {
 }
 
 export async function openDeck(page: PptPage, id: string, signal = page.host.scope.signal): Promise<void> {
-  await page.save();
+  if (!await leaveDeck(page)) return;
   if (signal.aborted) return;
   const payload = await page.request<Reply>("GET", urlOf(page, id), undefined, signal).catch((error: unknown) => {
     if (!signal.aborted && (statusOf(error) === 403 || statusOf(error) === 404))
@@ -46,7 +58,7 @@ export async function openDeck(page: PptPage, id: string, signal = page.host.sco
 
 export async function backToList(page: PptPage): Promise<void> {
   const seq = page.s.editorSeq;
-  await page.save();
+  if (!await leaveDeck(page)) return;
   if (seq !== page.s.editorSeq) return;
   page.closeEditor();
   await page.loadList();
@@ -96,7 +108,8 @@ export async function deleteDeck(page: PptPage): Promise<void> {
   const same = () => seq === s.editorSeq && s.selected?.id === id;
   const deleted = await page.ask(uiText.text("ppt.dialog.delete-confirm"), uiText.text("ppt.action.delete"), async () => {
     if (!same()) return;
-    await page.save();
+    clearTimeout(s.saveTimer);
+    if (s.saveRun) await s.saveRun.catch(() => {});
     if (!same()) return;
     await page.request("POST", urlOf(page, page.open().id, "/delete"), {});
   });

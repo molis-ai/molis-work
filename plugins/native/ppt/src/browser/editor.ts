@@ -1,7 +1,7 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { Draft, Failure, Ppt, PptPage, Slide } from "./types.js";
+import type { Draft, Ppt, PptPage, Slide } from "./types.js";
 
 const uiText = globalThis.t;
 const DECK_FIELDS = ["title", "description", "color_primary", "color_background", "color_text"] as const;
@@ -45,7 +45,7 @@ export function installEditor(page: PptPage): void {
     el.bench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
     if (opening) page.arrive(el.workspace);
-    el.titleEl.textContent = record.title;
+    el.titleEl.textContent = record.title || uiText.text("ppt.deck.untitled");
     page.paintStatus(record);
     el.titleInput.value = record.title;
     el.descriptionInput.value = record.description || "";
@@ -69,6 +69,7 @@ export function installEditor(page: PptPage): void {
     page.showNote("", false);
     s.selected = s.read = null;
     s.slideKey = "";
+    el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", true);
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     page.markSelected("");
@@ -136,12 +137,12 @@ export function installEditor(page: PptPage): void {
 
   page.queueSave = () => {
     const seq = s.editorSeq;
-    const code = (s.saveError as Failure | null)?.code;
-    if (code === "ppt.invalid" || code === "actions.input_invalid") s.saveError = null;
+    // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
+    if (s.saveError) s.saveError = null;
     s.editRev += 1;
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
-    if (!s.saveError) s.saveTimer = setTimeout(() => {
+    s.saveTimer = setTimeout(() => {
       if (seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
         if (seq === s.editorSeq) page.showNote(messageOf(error) || uiText.text("ppt.save.failed"), true);

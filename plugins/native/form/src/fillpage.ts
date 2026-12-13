@@ -27,7 +27,8 @@ function resolveFillHtmlLang(locale?: string): string {
  * (specs/archive/work-placement §6: forms are shared without a hosted collector).
  */
 export function formFillPageHtml(form: FormRecord, locale?: string): string {
-  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: form.title, description: form.description, questions: form.questions.map(questionContent) };
+  const displayTitle = form.title || pageWord("form.untitled");
+  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: displayTitle, description: form.description, questions: form.questions.map(questionContent) };
   const initialLang = resolveFillHtmlLang(locale);
   // The page speaks the language of the person who exports it, in Form's own words; the page's script reads the same words.
   const words = {
@@ -38,7 +39,7 @@ export function formFillPageHtml(form: FormRecord, locale?: string): string {
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 ${NO_FAVICON_LINK}
-<title>${esc(form.title)}</title>
+<title>${esc(displayTitle)}</title>
 <style>
 :root{color-scheme:light dark;--ink:#222326;--muted:#6b6f76;--line:#d9dce1;--paper:#fff;--page:#f3f4f5;--accent:#5e6ad2}
 @media (prefers-color-scheme:dark){:root{--ink:#f2f3f5;--muted:#9a9ea6;--line:#34363c;--paper:#18191b;--page:#0f1011;--accent:#8b93f1}}

@@ -102,7 +102,12 @@ export function localActor(kind: StoredItem["kind"]): string {
 }
 
 /** Copies the selected materials into a read-only `input/`, writes the manifest, and files the `running` row, all in one write. */
-export async function stageJob(access: ShelfCatalogAccess, plan: JobPlan, jobId: string): Promise<StagedJob> {
+export async function stageJob(
+  access: ShelfCatalogAccess,
+  plan: JobPlan,
+  jobId: string,
+  control?: { readonly signal?: AbortSignal; assertCurrent?(): void },
+): Promise<StagedJob> {
   const { spec, items, shortcut, optionId } = plan;
   const jobRoot = `jobs/${jobId}`;
   const inputRoot = `${jobRoot}/input`;
@@ -126,6 +131,8 @@ export async function stageJob(access: ShelfCatalogAccess, plan: JobPlan, jobId:
   };
   const workNames: string[] = [];
   await access.files.write((writer) => {
+    control?.signal?.throwIfAborted();
+    control?.assertCurrent?.();
     writer.mkdir(inputRoot);
     writer.mkdir(outputRoot);
     for (const item of items) {

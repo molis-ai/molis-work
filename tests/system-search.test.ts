@@ -497,6 +497,49 @@ test("whatever error the reader throws, only the owner's listing decides between
   assert.deepEqual(ids(await ask(f, owner("a"), "实验")), ["kept"], "both deletions left the index; the listed one stayed");
 });
 
+test("Ruling A1 (P1-02): permission refusals during search.open return unavailable without re-listing or purging the shared index", async t => {
+  const f = await fixture(t);
+  let hideFromListing = false;
+  const privEntries = defineSearchEntriesAction("priv.search.entries", kinds, "私密笔记", ["notes:read"]);
+  const privReader = defineSubjectContextAction("priv.subject.read", "note", "私密笔记", ["notes:read"]);
+  let listCalls = 0;
+  f.actions.registerProvider({
+    provider: { provider_id: "priv-a", project_id: "a", plugin_id: "priv", title: "私密笔记插件", kind: "plugin" },
+    definitions: [privEntries, privReader],
+    handlers: [
+      bindSearchEntriesHandler(privEntries, async () => {
+        listCalls += 1;
+        if (hideFromListing) return [];
+        return [
+          { subject: { kind: "note", id: "priv-1" }, revision: "1", title: "密钥 私有副本", summary: "", updated_at: null, content: "summary", open: { surface: "priv", id: "priv-1" } },
+          { subject: { kind: "note", id: "priv-2" }, revision: "1", title: "密钥 权限拒绝", summary: "", updated_at: null, content: "summary", open: { surface: "priv", id: "priv-2" } },
+        ];
+      }),
+      {
+        ...privReader,
+        handle: (_caller, input) => {
+          const id = (input as { subject_id: string }).subject_id;
+          if (id === "priv-1") throw new ActionError("shelf.forbidden", "敏感材料仅本人可见，AI 与插件不可读取内容");
+          throw new ActionError("actions.forbidden", "无权读取");
+        },
+      },
+    ],
+  });
+  const found = await ask(f, owner("a"), "密钥");
+  assert.deepEqual(ids(found), ["priv-1", "priv-2"]);
+  // Even when the owner's listing omits the item for a restricted caller, a permission error from the reader
+  // MUST NOT trigger findEntry / index.remove or misreport the hit as "missing".
+  hideFromListing = true;
+  const listsBefore = listCalls;
+  for (const hit of found.hits) {
+    const opened = await f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: hit.hit_id });
+    assert.equal(opened.state, "unavailable", `${hit.subject.id}: forbidden reader must report unavailable, never missing`);
+  }
+  assert.equal(listCalls, listsBefore, "forbidden refusal must not fall through to owner listing");
+  hideFromListing = false;
+  assert.deepEqual(ids(await ask(f, owner("a"), "密钥")), ["priv-1", "priv-2"], "shared index entries stay intact after forbidden open");
+});
+
 test("a failing source keeps what it had, reports it, and recovers", async t => {
   const f = await fixture(t);
   const notes = source([{ id: "kept", title: "稳定内容", body: "索引里保留的正文", version: 1 }]);

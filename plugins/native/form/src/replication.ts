@@ -11,7 +11,7 @@ export const formAggregates:readonly SyncAggregateDefinition[]=[{
   children:[{table:'submissions',parent:'form_id',columns:['id','form_id','answers_json','submitted_at','form_version','questions_json','request_id','source'],orderBy:'submitted_at,id'}],versionColumn:'version',
   validate({record:r,children}){
     for(const k of ['id','title','description','questions_json'])check(typeof r[k]==='string');
-    check(String(r.title).trim().length>0&&(r.source_text===null||typeof r.source_text==='string'));
+    check(r.source_text===null||typeof r.source_text==='string');
     check(['draft','published','closed'].includes(String(r.status))&&(r.share_id===null||typeof r.share_id==='string'));
     for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
     questions(JSON.parse(String(r.questions_json)));

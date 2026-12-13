@@ -1,4 +1,5 @@
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { generated, onClick, selectForm } from "./commands.js";
 import { formDraft } from "./draft.js";
 import { collectAnswers, missingRequired } from "./fields.js";
@@ -90,6 +91,8 @@ const listen = (page: FormPage) => {
       event.preventDefault(); event.returnValue = "";
     }
   }, { signal });
+  // The form's editor fields save after a pause: a reload (e.g. switching language or account) saves them now and waits for it.
+  saveOnDraftFlush(document, () => page.sel ? save(page) : null, signal);
 };
 
 /**

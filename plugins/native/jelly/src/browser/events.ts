@@ -338,7 +338,7 @@ export function bindPageEvents(page: JellyPage): void {
   });
   view.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement;
-    if (event.key === "Enter" && target.matches("[data-jelly-quick]")) {
+    if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && target.matches("[data-jelly-quick]")) {
       event.preventDefault();
       run(() => quickAdd(target as HTMLInputElement));
     } else if (event.key === "Escape" && (state.draft || state.categoriesOpen)) {

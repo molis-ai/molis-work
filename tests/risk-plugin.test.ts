@@ -4,9 +4,12 @@ import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -691,4 +694,197 @@ test("risk honors reader permissions and compares only the portable content of l
   const opened = await me.invoke(publishingActions.open, first.here);
   assert.deepEqual(opened.related, [null]);
   assert.ok(!JSON.stringify(opened).includes(a.id) && !JSON.stringify(opened).includes(b.id));
+});
+
+test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades gracefully when Schedule returns actions.plugin_disabled", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const plugin = createRiskPlugin();
+  db.exec(plugin.manifest.databases!.partition!.schema);
+  const sqlOf = (): PluginDatabaseTransaction => ({
+    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
+    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
+    run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
+    savepoint: (body) => {
+      db.exec("SAVEPOINT sp");
+      try {
+        const result = body();
+        db.exec(result.keep ? "RELEASE sp" : "ROLLBACK TO sp");
+        return result.value;
+      } catch (error) {
+        db.exec("ROLLBACK TO sp");
+        throw error;
+      }
+    },
+  });
+  const database: PluginDatabase = {
+    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
+    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
+    transaction: async (beforeWrite, run) => {
+      await beforeWrite();
+      db.exec("BEGIN IMMEDIATE");
+      try { const result = run(sqlOf()); db.exec("COMMIT"); return result; }
+      catch (error) { db.exec("ROLLBACK"); throw error; }
+    },
+  };
+  let scheduleErrorCode: string = "actions.plugin_disabled";
+  const started = await plugin.start({
+    plugin_id: RISK_PLUGIN_ID,
+    install_id: "risk-no-fv",
+    project_id: "proj-1",
+    grants: plugin.manifest.permissions.map(item => item.permission),
+    requireGrant: () => {},
+    services: {
+      database,
+      // Explicitly omit fixedVersions to verify no non-null assertion crash.
+      actions: {
+        directory: {
+          discover: async () => [],
+          discoverOne: async () => null,
+          invoke: async () => { throw new ActionError(scheduleErrorCode, "Schedule disabled"); },
+          check: async () => {},
+        },
+      },
+    },
+  } as unknown as PluginStartContext);
+  assert.ok(started);
+  const handlers = new Map(started.actions!.map(binding => [binding.capability_id, binding.handle]));
+  const caller = { actor_id: "owner", project_id: "proj-1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: RISK_WRITE, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  const { risk } = await handlers.get(riskActions.create.capability_id)!(caller, { title: "关闭降级测试", statement: "说明", impact: "medium", likelihood: "low" }) as { risk: RiskRecord };
+
+  for (const disabledCode of ["actions.plugin_disabled", "actions.plugin_unavailable"] as const) {
+    scheduleErrorCode = disabledCode;
+    const review = await handlers.get(riskReviewActions.get.capability_id)!(caller, { risk_id: risk.risk_id }) as { state: string; review: unknown };
+    assert.deepEqual(review, { state: "unavailable", review: null }, `${disabledCode} degrades cleanly to unavailable`);
+  }
+  scheduleErrorCode = "actions.plugin_disabled";
+  const closed = await handlers.get(riskActions.setStatus.capability_id)!(caller, { risk_id: risk.risk_id, status: "closed" }) as { risk: RiskRecord; review_left?: unknown };
+  assert.equal(closed.risk.status, "closed");
+  assert.equal(closed.review_left, undefined, "disabled Schedule produces no false review_left warning on close");
+});
+
+test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts danger confirmation before calling risk.status.set", async () => {
+  const script = buildSync({
+    stdin: { contents: 'export { mountRisk } from "./client.ts";', resolveDir: join(process.cwd(), "plugins/native/risk/src/browser") },
+    bundle: true, platform: "browser", format: "iife", globalName: "riskClient", write: false,
+    define: { RISK_CSS: '""' },
+  }).outputFiles[0]!.text;
+  const word = pageText("zh", "risk");
+  const riskRecord: RiskRecord = {
+    risk_id: "r1", title: "关键风险", statement: "可能延期", impact: "high", likelihood: "medium",
+    treatment: "", owner_name: null, status: "open", closed_at: null, revision: 1, created_by: "owner",
+    created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
+  };
+  let reviewAnswer: { state: "ok" | "unavailable"; review: RiskReview | null } = {
+    state: "ok",
+    review: { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failure: null },
+  };
+  let confirmResult = false;
+  const confirmCalls: Array<{ title: string; body: string; confirmLabel: string; cancelLabel: string; tone?: string }> = [];
+  const statusCalls: Array<{ risk_id: string; status: string }> = [];
+
+  class FakeElement {
+    innerHTML = ""; textContent = ""; className = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    hasAttribute(k: string) { return this.attrs.has(k); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    toggleAttribute(k: string, force?: boolean) { const next = force ?? !this.attrs.has(k); if (next) this.attrs.set(k, ""); else this.attrs.delete(k); return next; }
+    appendChild() {} remove() {} contains() { return true; }
+    addEventListener() {} removeEventListener() {}
+    matches() { return false; }
+    closest(selector: string) { return selector === "[data-rk-act]" ? this : null; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+  }
+  const bodyListeners = new Map<string, Array<(event: unknown) => void>>();
+  const rootListeners = new Map<string, Array<(event: unknown) => void>>();
+  const bodyEl = new FakeElement();
+  const rootEl = new FakeElement();
+  rootEl.querySelector = ((sel: string) => sel === "[data-risk-body]" ? bodyEl : null) as never;
+  const controller = new AbortController();
+  const host = {
+    root: rootEl,
+    mountPluginClient: () => ({
+      alive: true, signal: controller.signal, own() {},
+      listen(target: unknown, name: string, cb: (event: unknown) => void) {
+        const map = target === bodyEl ? bodyListeners : rootListeners;
+        (map.get(name) ?? map.set(name, []).get(name)!).push(cb);
+        return () => {};
+      },
+    }),
+    drafts: { read: async () => null, write: async () => true, remove: async () => {} },
+    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
+      if (ref.capability_id === "risk.list") return { items: [], next_cursor: null, owners: [] };
+      if (ref.capability_id === "risk.get") return { risk: riskRecord, links: [], events: [] };
+      if (ref.capability_id === "risk.review.get") return reviewAnswer;
+      if (ref.capability_id === "risk.status.set") {
+        const payload = input as { risk_id: string; status: RiskRecord["status"] };
+        statusCalls.push({ risk_id: payload.risk_id, status: payload.status });
+        riskRecord.status = payload.status;
+        return { risk: riskRecord };
+      }
+      return {};
+    },
+    confirm: async (opts: { title: string; body: string; confirmLabel: string; cancelLabel: string; tone?: string }) => {
+      confirmCalls.push(opts);
+      return confirmResult;
+    },
+    readRefusal: () => null,
+    surfaceFor: () => null,
+    openItem() {}, openPlugin() {}, onRefresh: () => () => {},
+    view: { surfaceSlot: () => ({ dispose() {} }) },
+    projectTitle: () => "测试项目",
+  };
+  const ctx = {
+    t: { text: word },
+    format: { date: (v: string) => v },
+    document: { activeElement: null, createElement: () => new FakeElement(), querySelector: () => rootEl, addEventListener() {}, removeEventListener() {} },
+    HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
+    CSS: { escape: (s: string) => s },
+    AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+  };
+  const mod = runInNewContext(script + "\nriskClient", ctx) as { mountRisk(h: typeof host): void };
+  mod.mountRisk(host);
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  await settle();
+
+  // Open risk r1 (which has a scheduled review).
+  for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "r1" }, preventDefault() {} });
+  await settle();
+
+  const closeBtn = new FakeElement();
+  closeBtn.dataset = { rkAct: "set-status", rkValue: "closed" };
+  const clickClose = async () => {
+    for (const fn of bodyListeners.get("click") ?? []) fn({ target: closeBtn, preventDefault() {} });
+    await settle();
+  };
+
+  // 1. Cancelling the C-08 danger confirmation keeps the risk open and does NOT call risk.status.set.
+  confirmResult = false;
+  await clickClose();
+  assert.equal(confirmCalls.length, 1);
+  assert.equal(confirmCalls[0]!.tone, "danger");
+  assert.equal(statusCalls.length, 0, "cancelling close confirmation must not call risk.status.set");
+
+  // 2. Confirming the C-08 danger confirmation calls risk.status.set(closed).
+  confirmResult = true;
+  await clickClose();
+  assert.equal(confirmCalls.length, 2);
+  assert.equal(confirmCalls[1]!.tone, "danger");
+  assert.deepEqual(statusCalls, [{ risk_id: "r1", status: "closed" }]);
+
+  // 3. Reopen and clear review -> closing a risk with NO review does not prompt.
+  riskRecord.status = "open";
+  reviewAnswer = { state: "ok", review: null };
+  for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "r1" }, preventDefault() {} });
+  await settle();
+  confirmCalls.length = 0;
+  statusCalls.length = 0;
+  await clickClose();
+  assert.equal(confirmCalls.length, 0, "closing a risk without a review needs no review-deletion prompt");
+  assert.deepEqual(statusCalls, [{ risk_id: "r1", status: "closed" }]);
+  controller.abort();
 });

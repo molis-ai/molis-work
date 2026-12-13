@@ -38,8 +38,8 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
   update: afterWrite, delete: afterWrite,
 };
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) => {
-  // An action that waits on a model discloses the cost and runs beside the serial queue, like Forms' AI drafting.
-  return createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
+  // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
+  return createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline" || name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
 };
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 
@@ -66,9 +66,9 @@ export const pptActions = {
   outline: define<{ presentation: PptRecord; slide_count: number }>()("outline", "按文字生成大纲",
     "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后，或替换现有页；带上读到的版本 read_version，演示稿在那之后被改过时「替换」改为追加，两边都保留；本地处理，不调用模型", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
-  outlineAi: define<{ presentation: PptRecord; slide_count: number }>()("outline_ai", "AI 整理成大纲",
-    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片。回复不符合大纲结构时显示原文。带上读到的版本 read_version，演示稿在那之后被改过时，生成的页会追加到现有页之后。", "local_write",
-    outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
+  outlineAi: define<{ presentation: PptRecord; slide_count: number; kept?: "structure_invalid"; raw_text?: string }>()("outline_ai", "AI 整理成大纲",
+    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片。回复不符合大纲结构时保留完整原文返回（kept: structure_invalid, raw_text）。带上读到的版本 read_version，演示稿在那之后被改过时，生成的页会追加到现有页之后。", "local_write",
+    outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 0 }, kept: { const: "structure_invalid" }, raw_text: text }, ["presentation", "slide_count"]), [...write, "model:invoke"], { cost: "metered" }),
   outlinePages: define<Page<OutlineDocument> & { unavailable_reason: string | null }>()("outline_pages", "可做成大纲的文档",
     "按游标列出当前项目里已装的文档内容站中可拿来生成大纲的文档（以调用者自己的权限按角色发现读取）；无可用内容站或无权读取时返回空列表与原因", "query", object(pageFields, []),
     object({ ...pageResult, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] } })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]), read),
@@ -210,7 +210,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => {
         result.validateResult();
-        if (result.json_invalid) throw pptErrors.invalid(t.text("ppt.actions.invalid-outline") + "\n" + result.text);
+        // P1-20: never drop paid model output behind an uncoded error that non-zh edges replace; return structured raw_text instead.
+        if (result.json_invalid) {
+          return { presentation: store.get(input.id), slide_count: 0, kept: "structure_invalid" as const, raw_text: result.text };
+        }
         return applyOutline(store, input, asked, result.value as PptOutline);
       });
     }, () => modelAvailability()),

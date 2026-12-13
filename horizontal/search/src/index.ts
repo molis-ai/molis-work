@@ -562,6 +562,9 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
     } catch (error) {
       access.caller.signal?.throwIfAborted();
       refusal = errorText(error);
+      // A permission/forbidden refusal never means the object was deleted (Ruling A1 / P1-02):
+      // never fall through to findEntry and prune the shared index or falsely report "missing".
+      if (isPermissionRefusal(error)) return { state: "unavailable", hit_id, reason: refusal };
     }
   }
   // Gone is decided by the owner's own complete listing (the caller's authority), the same rule indexing follows.
@@ -579,6 +582,15 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   }
   if (refusal !== null) return { state: "unavailable", hit_id, reason: refusal };
   return { state: "ok", hit_id, subject: entry.subject, open: entry.open ?? defaultOpen(source, hit.kind, hit.id), title: entry.title, revision: entry.revision };
+}
+
+function isPermissionRefusal(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { kind?: unknown; code?: unknown };
+  if (candidate.kind === "forbidden") return true;
+  if (typeof candidate.code !== "string") return false;
+  if (platformErrorKind(candidate.code) === "forbidden") return true;
+  return candidate.code.endsWith(".forbidden") || candidate.code.endsWith(".denied") || candidate.code.endsWith(".unauthorized");
 }
 
 type ProviderSequences = Map<string | null, Map<string, number>>;

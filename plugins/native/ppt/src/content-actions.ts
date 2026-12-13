@@ -20,7 +20,7 @@ export function pptMarkdown(record: PptOutline & { description: string }): strin
   const lines = [`# ${record.title}`];
   if (record.description) lines.push("", record.description);
   for (const slide of record.slides) {
-    lines.push("", `## ${slide.title || "（未命名一页）"}`);
+    lines.push("", `## ${slide.title || t.text("ppt.slide.untitled")}`);
     for (const bullet of slide.bullets) lines.push(`- ${bullet}`);
     if (slide.notes) lines.push("", ...slide.notes.split(/\r?\n/u).map(line => `> ${line}`));
   }

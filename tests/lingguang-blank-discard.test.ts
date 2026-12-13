@@ -81,7 +81,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks") {
       if (method === "GET") return json({ items: [...store.values()].filter(item => item.status === "inbox"), next_cursor: null });
       created += 1;
-      const made = spark(`S${created}`, String(body.title ?? "未命名灵光"), String(body.body ?? ""));
+      const made = spark(`S${created}`, String(body.title ?? ""), String(body.body ?? ""));
       store.set(made.id, made);
       return json({ spark: made });
     }
@@ -226,9 +226,11 @@ test("opening another spark or making another new one also leaves the blank one"
 });
 
 test("a spark that was already there, even a blank one, is never discarded on leaving", async () => {
-  const page = await mounted([spark("OLD", "未命名灵光")]);
+  const page = await mounted([spark("OLD", "")]);
   try {
     await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光", "display renders localized placeholder for empty title");
+    assert.equal(page.part("[data-lingguang-title]").value, "", "title input stays empty rather than injecting localized placeholder");
     await page.fire(click("[data-lingguang-back]"));
     assert.equal(page.discards().length, 0);
   } finally { page.restore(); }
@@ -576,7 +578,9 @@ test("when the page goes away, the discard is asked at the updated_at the page's
   const page = await mounted([]);
   try {
     await page.fire(click("[data-lingguang-capture]"));
-    await page.write({ title: "" });
+    await page.write({ body: "先写一点" });
+    await page.fire(click("[data-lingguang-save-retry]"));
+    await page.write({ body: "" });
     await page.fire(click("[data-lingguang-save-retry]"));
     const saved = page.store.get("S1")!.updated_at;
     assert.notEqual(saved, "2026-10-09T00:00:00.000Z", "the save moved the spark's updated_at");

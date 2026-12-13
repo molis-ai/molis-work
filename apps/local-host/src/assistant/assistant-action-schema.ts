@@ -23,6 +23,16 @@ export const addRuleInput = { type: "object", required: ["kind", "label"], prope
   label: { type: "string", title: "规则说法", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
 } } as const;
 
+/**
+ * A rule as the person's settings page saves it: the action's own fields, and whether it is on. Its words are optional there, and it may
+ * name every page installed, however many.
+ */
+export const saveRuleInput = { type: "object", required: ["rule"], properties: {
+  rule: { type: "object", required: ["kind"], properties: { ...addRuleInput.properties,
+    surfaces: { type: "array", items: addRuleInput.properties.surfaces.items }, enabled: { type: "boolean" } } },
+  rule_id: { type: "string", minLength: 1, maxLength: 200 },
+} } as const;
+
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
   text: { type: "string", title: "到时要做的事" },
   at: { type: "string", format: "date-time", title: "第一次的时间", description: `${OFFSET_TIMESTAMP_FORMAT} using the offset at the target time in this turn’s time zone.` },

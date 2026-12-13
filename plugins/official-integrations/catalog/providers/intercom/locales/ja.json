@@ -3,7 +3,11 @@
   "owner": "63b23dc4-5a96-4ac4-9100-862786194a07",
   "locale": "ja",
   "messages": {
-    "intercom.connection.auth-help": "Intercom アクセストークンを入力してください。me と会話一覧のみを読み取り専用で取得します。",
+    "intercom.conversation.read": "会話を取得",
+    "intercom.conversation.read.description": "Intercom の会話を ID で指定し、最新のメッセージを取得します。",
+    "intercom.contact.list": "連絡先を一覧表示",
+    "intercom.contact.list.description": "Intercom の連絡先の名前とメールアドレスを一覧表示します。",
+    "intercom.connection.auth-help": "Intercom アクセストークンを使用し、Developer Hub で会話または連絡先の読み取り権限を有効にしてください。",
     "intercom.connection.inbound": "Feed で顧客との会話を取得",
     "intercom.connection.summary": "顧客との会話。",
     "intercom.connection.token-label": "Intercom Access Token",

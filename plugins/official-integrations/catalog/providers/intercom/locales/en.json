@@ -3,7 +3,11 @@
   "owner": "63b23dc4-5a96-4ac4-9100-862786194a07",
   "locale": "en",
   "messages": {
-    "intercom.connection.auth-help": "Use an Intercom access token. The integration only reads me and conversations.",
+    "intercom.conversation.read": "Read a conversation",
+    "intercom.conversation.read.description": "Read an Intercom conversation and its most recent messages.",
+    "intercom.contact.list": "List contacts",
+    "intercom.contact.list.description": "List Intercom contacts with their names and email addresses.",
+    "intercom.connection.auth-help": "Use an Intercom access token. Enable read access to conversations or people in Developer Hub.",
     "intercom.connection.inbound": "Feed retrieves customer conversations",
     "intercom.connection.summary": "Customer conversations.",
     "intercom.connection.token-label": "Intercom Access Token",

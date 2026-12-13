@@ -3,6 +3,12 @@
   "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
   "locale": "zh",
   "messages": {
+    "x.post.search": "搜索最近的帖子",
+    "x.post.search.description": "搜索 X 上过去七天的帖子。",
+    "x.post.read": "读取帖子",
+    "x.post.read.description": "按 ID 读取 X 帖子的全文。",
+    "x.post.publish": "发帖或回复",
+    "x.post.publish.description": "在 X 上发布文字或回复指定帖子。",
     "x.cli.note": "首次登录填写 X 开发应用的 Client ID 与 Client Secret，并登记回调 http://localhost:8080/callback；已配置客户端可留空。xurl 在本机保存并刷新授权。",
     "x.cli.app-client-id": "应用 Client ID",
     "x.cli.app-client-secret": "应用 Client Secret",

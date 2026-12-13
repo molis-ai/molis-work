@@ -555,6 +555,7 @@ const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
   "plugins/native/coding/src/history-digest.ts · sections · joinMaterialText[0]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · round · joinMaterialText[0]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · round · joinMaterialText[1]": "115-2A",
+  "plugins/native/coding/src/history-digest.ts · round · joinMaterialText[2]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · withDigest · joinMaterialText[0]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · withDigest · joinMaterialText[2]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · latest · joinMaterialText[0]": "115-2A",

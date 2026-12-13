@@ -12,6 +12,7 @@ import { AgentHost, createPrologueNodeAdapter, RUN_PROMPTS } from "@molis-ai/mol
 import { codingAgentManifest, codingManifest, CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import vm from "node:vm";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentQueuedInput, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { openCharacters } from "./fixtures/characters-store.js";
@@ -226,7 +227,7 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
   assert.equal(f.requests.length, count);
 });
 
-test("Long question drafts are paged on reask and skill redo. A newly answered question resumes just its own answer", { timeout: 60_000 }, async t => {
+test("Long question drafts are paged on reask and skill redo. A parked answer resumes with the queued supplement", { timeout: 60_000 }, async t => {
   const ask = (id: string) => cogniaScriptedResponse({ name: "ask-user", input: { why: "Review", questions: [{ id, type: "text", prompt: id }] } });
   let page = 2, tailOffset = 0, materialId = "", askAgain = false;
   const f = await codingProductHost(t, (request, turn) => {
@@ -298,7 +299,17 @@ test("Long question drafts are paged on reask and skill redo. A newly answered q
   const again = await readDraft(firstTail);
   await save("乙".repeat(23_000) + secondTail);
   const { round, next } = await readDraft(secondTail, again.round.run_id);
+  const supplement = "下一轮请一并核对周五的时间。", inputId = randomUUID();
+  const queued = await f.call<{ receipt: AgentSteerReceipt }>(project, path + "/control", {
+    kind: "steer", run_id: round.run_id, mode: "after-run", key: `send.${inputId}`, text: supplement,
+    original_input: { input_id: inputId, text: supplement, use: "supplement" },
+  });
+  assert.equal(queued.status, 200, JSON.stringify(queued.body));
+  assert.equal(queued.body.receipt.delivered, "queued");
   await f.restart();
+  const parked = await f.call<{ session: { queued_inputs?: AgentQueuedInput[] } }>(project, path);
+  assert.equal(parked.status, 200);
+  assert.ok(parked.body.session.queued_inputs?.some(input => input.input_id === queued.body.receipt.input_id && input.text === supplement));
   const prior = builders(), answer = "本人对新问题的答复";
   const submit = () => f.call<{ accepted: boolean; next_round: { started: boolean; run_id: string } }>(project, path + "/control", {
     kind: "answer", run_id: round.run_id, pending_id: next!.pending_id, pending_revision: next!.pending_revision, answers: [{ question: 0, value: answer }],
@@ -314,11 +325,15 @@ test("Long question drafts are paged on reask and skill redo. A newly answered q
   assert.deepEqual(requestData(opening, "resume_event"), { event: "parked_question_answered" });
   assert.ok(!resumed.frozen.text_materials.some(row => row.material_id === materialId));
   const messages = JSON.stringify(f.requests.at(-1)!.messages);
-  assert.ok(messages.includes(answer) && messages.includes("answered-after-interruption"));
+  assert.ok(messages.includes("answered-after-interruption"));
   const host = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
   const current = await host.readSession({ runtime_id: "prologue", session_id: round.session_id });
   assert.deepEqual(current.latest_run?.ref, resumed.ref);
-  assert.ok(!current.queued_inputs?.some(input => input.key === "answer." + next!.pending_id));
+  assert.deepEqual({
+    answers: messages.split(answer).length - 1,
+    supplements: messages.split(supplement).length - 1,
+    queued: current.queued_inputs?.length ?? 0,
+  }, { answers: 1, supplements: 1, queued: 0 });
   const screen = await f.call<{ runs: Array<{ ref: AgentRunRef; round: { request: string; resumes: string } }> }>(project, path, undefined, "zh");
   const display = screen.body.runs.find(run => run.ref.run_id === resumed.ref.run_id)!.round;
   assert.equal(display.resumes, "parked_question_answered");

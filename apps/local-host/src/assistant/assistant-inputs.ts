@@ -1,8 +1,7 @@
-import { CONTINUATION_RESUME, hostSupplement, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { CONTINUATION_RESUME, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ASSIGNMENT, HAND_BACK_TRIGGER, PARKED_ANSWER, REPORT_ONLY } from "./assistant-round-prompts.js";
-import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { randomUUID } from "node:crypto";
+import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { personalInputText } from "../memory/memory-source-identity.js";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -181,7 +180,7 @@ export class AssistantInputs {
     const derived = intent.byHost || !original || attached || !!event;
     const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
     const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
-    const payload = this.compose(event ? "" : text, materials, context, intent.bindings, event?.event);
+    const payload = this.compose(event ? "" : text, materials, context, intent.bindings, event?.event, key.key);
     const [first, ...rest] = instructions;
     const message = first ? joinMaterialText(composePrompt(first.body, ...rest.map(item => item.body)), "\n\n", payload) : payload;
     const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
@@ -197,10 +196,10 @@ export class AssistantInputs {
    * runtime keeps a supplement as it is, it does not cut it to a material's size.
    */
   compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, bindings?: string,
-    event?: NonNullable<ReturnType<typeof inputEvent>>["event"]): MaterialText {
+    event?: NonNullable<ReturnType<typeof inputEvent>>["event"], key?: string): MaterialText {
     if (!context?.selection && !materials.length && !bindings && !event) return { text };
     const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
-    const evidence = fencedMaterialText(data, "SUPPLEMENT_" + randomUUID());
+    const evidence = supplementMaterial(data, key);
     return text ? joinMaterialText(text, "\n\n", evidence) : evidence;
   }
 }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 
@@ -33,4 +33,10 @@ export const supplementContext = (input: Marked): SupplementContext | undefined 
 /** Join the Host's snapshot to the SDK input by its original key and exact payload, never by the wording of a message. */
 export function supplementIdentity(key: string, text: string): string {
   return createHash("sha256").update(key).update("\0").update(text).digest("hex");
+}
+
+/** The SDK compares the exact text on a retry, including the fence. Bind a keyed fence to the
+ * complete material, so its author cannot insert the closing marker by knowing the input id. */
+export function supplementMaterial(data: unknown, key?: string) {
+  return fencedMaterialText(data, key ? "MATERIALS_" + supplementIdentity(key, JSON.stringify(data)) : undefined);
 }

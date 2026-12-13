@@ -172,8 +172,9 @@ export function validMaterialNotices(text: string, offsets: readonly number[] | 
 }
 
 /**
- * Materials as a call's data (S-13): the fixed notice, then one JSON line inside a fence named by a fresh
- * random `boundary` the caller chooses, so nothing a material says can end the data or start an instruction.
+ * Materials as a call's data (S-13): the fixed notice, then one JSON line inside a fence. Use a fresh random
+ * `boundary` or, for idempotent supplements, a digest bound to the original key and complete data.
+ * A material cannot choose its own boundary or turn its content into an instruction.
  */
 export function fencedMaterials(data: unknown, boundary: string): string {
   const json = JSON.stringify(data);

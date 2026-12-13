@@ -66,6 +66,62 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
 
+for (const cancel of [false, true]) test(`a foreground child cannot spend the parent's pending page, cancel=${cancel}`, { timeout: 35_000 }, async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(PROMPT_TABLES_SQL);
+  const register = new PromptRegister(db, { words: (_owner, item) => ({ title: item.prompt_id, purpose: "", used_by: [] }) });
+  const prefix = "Original parent document. ".repeat(5_000), tail = "PARENT_ONLY_LAST_PAGE";
+  const prompts = [agentPrompt("parent", prefix + tail), agentPrompt("worker", "Check the facts.")];
+  for (const builtin of builtinRegistrations()) register.register(builtin);
+  register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Test", state: "enabled" }, prompts });
+  const uses = (id: string) => register.uses(`${owner.plugin_id}/${id}`);
+  const manifest: AgentManifest = {
+    roles: [{ role_id: "parent", name: "Parent", prompts: ["parent"], host_tools: ["read-file", "dispatch-subagent", "await-subagents"] }],
+    subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "worker", name: "Worker", host_tools: ["read-file"] }] },
+  };
+  const release = Promise.withResolvers<void>();
+  let child = false, parents = 0, directory: string;
+  const f = await fixture(async body => {
+    if (userTexts(body).some(text => text.startsWith("Verify one finding."))) {
+      assert.ok(!JSON.stringify(body).includes(tail));
+      child = true;
+      await release.promise;
+      return reply(undefined, "Verified.");
+    }
+    if (++parents === 1) {
+      assert.ok(!JSON.stringify(body).includes(tail));
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]+/u)?.[0];
+      assert.ok(character);
+      return reply([
+        { name: "read-role-prompt", input: { prompt: "parent", offset: prefix.length, characters: 100 } },
+        { name: "dispatch-subagent", input: { character, instruction: "Verify one finding.", tools: [], idempotencyKey: "one" } },
+      ]);
+    }
+    assert.ok(JSON.stringify(body.messages).includes(tail), "the parent and only the parent receives the page on its next turn");
+    return reply(undefined, "Parent done.");
+  }, { holdWorkspaceDirectory: async (project, path) => project === owner.project_id && path === directory
+    ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined }, register);
+  try {
+    directory = await realpath(f.root);
+    const place = { directory: { canonical_path: directory, realpath_verified: true as const } };
+    const session = await f.adapter.createSession({ ...owner, ...place, title: "Read and dispatch" });
+    const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Read your rules and delegate." },
+      { manifest, prompts, authorizedDirectories: [directory] });
+    await f.until(async () => child || (await f.adapter.read(parent.ref)).phase === "failed" || parents > 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual([parents, child], [1, true]);
+    const pending = uses("parent").length;
+    if (cancel) await f.adapter.control(parent.ref, { kind: "cancel" });
+    release.resolve();
+    await f.until(async () => ["completed", "failed", "cancelled"].includes((await f.adapter.read(parent.ref)).phase));
+    assert.equal((await f.adapter.read(parent.ref)).phase, cancel ? "cancelled" : "completed");
+    assert.deepEqual(f.errors, []);
+    assert.equal(pending, 0, "the parent's page did not reach the child's request");
+    assert.deepEqual([parents, uses("parent").length, uses("worker").length], cancel ? [1, 0, 1] : [2, 1, 1]);
+  } finally { release.resolve(); await f.close(); }
+});
+
 for (const business of [false, true]) test(`${business ? "business" : "workspace"} child prompts count per sending run, including failure, continuation and retry`, { timeout: 45_000 }, async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

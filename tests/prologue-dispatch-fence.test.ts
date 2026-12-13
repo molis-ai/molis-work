@@ -13,7 +13,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "p", plugin_id: "fixture", install_id: "i", actor_id: "person" };
 const manifest = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: [], workspace: "none" as const }], prompts: [] };
-for (const revoke of [false, true, "before-send"] as const) test(`real Node transport executes the original Agent dispatch fence; revoked=${revoke}`, { timeout: 30_000 }, async () => {
+for (const revoke of [false, true, "before-send", "closed"] as const) test(`real Node transport executes the original Agent dispatch fence; revoked=${revoke}`, { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-c3-fence-")); let requests = 0, synchronousChecks = 0, current = true;
   const server = createServer(async (req, res) => {
     for await (const _chunk of req) { /* actual transport request */ } requests++;
@@ -22,6 +22,7 @@ for (const revoke of [false, true, "before-send"] as const) test(`real Node tran
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
+  if (revoke === "closed") await new Promise<void>(resolve => server.close(() => resolve()));
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "21918fd3-9362-4e17-8449-62ff226edb6b", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   try {
@@ -52,7 +53,7 @@ for (const revoke of [false, true, "before-send"] as const) test(`real Node tran
     assert.equal(requests, revoke ? 0 : 1);
     assert.equal(prompts.uses("system:agent-host/duty.read-only").length, requests, "only a transport dispatch counts, including after the second SDK check");
     assert.ok(synchronousChecks > 0, "the returned same-call fence reaches actual transport");
-    if (revoke) assert.match(view!.stop_reason!, /EFFECT_NOT_AUTHORIZED/);
+    if (revoke && revoke !== "closed") assert.match(view!.stop_reason!, /EFFECT_NOT_AUTHORIZED/);
   } finally { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
 });
 

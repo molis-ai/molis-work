@@ -87,7 +87,7 @@ export function createPrologueInference(runtime: Runtime,
     };
     try {
       await guard();
-      return await withDispatchGuard({ beforeEffect: guard, onModelDispatch: sent, assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly);
           wait.answered();

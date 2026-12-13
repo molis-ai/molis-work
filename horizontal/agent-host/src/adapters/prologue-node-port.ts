@@ -576,8 +576,7 @@ async function continueSubagentAttempt(
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const onModelDispatch = dispatch?.sent;
-  const continued = await deps.dispatchGuards.run({ ...control, onModelDispatch }, () => runtime.subagents.continue({
+  const continued = await deps.dispatchGuards.run({ ...control, bindModelDispatch: () => dispatch?.sent }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },

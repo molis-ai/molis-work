@@ -1,7 +1,21 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { channel } from "node:diagnostics_channel";
+import type { ClientRequest } from "node:http";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createPrologueError } from "@prologue/sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DispatchGuards, NodeHost } from "./prologue-node-kit.js";
+
+// The SDK sets dispatched during connect, and rolls it back on a refused connection. The Node write
+// event lets us account before a slow reply, without observing headers, bodies or a different call.
+// On other transports, the first response or the SDK's settled receipt provides the same proof.
+const writing = new AsyncLocalStorage<{ afterFence?: () => void }>();
+channel("http.client.request.start").subscribe(data => {
+  const written = writing.getStore()?.afterFence;
+  if (!written) return;
+  const { request } = data as { request: ClientRequest };
+  if (request.method === "POST") request.once("finish", written);
+});
 
 // L5-12: Node timers use a signed 32-bit delay. Longer preferences wait in slices.
 
@@ -20,25 +34,26 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
     async prepareModelNetwork(request) {
       const handle = await host.prepareModelNetwork(request);
       // A call with no deadline of its own carries MAX_TIMER_MS (a finite stand-in for "none", so the run can be written down) or Infinity.
-      if (request.channel === "model") models.set(handle, request.timeoutMs < MAX_TIMER_MS ? undefined : guards.getStore()?.modelIdleMs);
+      if (request.channel === "model" && !request.imageDownloadOf) models.set(handle, request.timeoutMs < MAX_TIMER_MS ? undefined : guards.getStore()?.modelIdleMs);
       return handle;
     },
     async executeModelNetwork(request) {
       // MCP, hooks and web requests share the network fence but never send a model prompt.
       const idleMs = models.get(request.handle);
-      let notify = models.has(request.handle) ? guards.getStore()?.onModelDispatch : undefined;
+      let notify = models.has(request.handle) ? guards.getStore()?.bindModelDispatch?.(request.handle.id) : undefined;
       if (!notify && idleMs === undefined) return host.executeModelNetwork(request);
       const sent = () => { const record = notify; notify = undefined; record?.(); };
-      // A synchronous authorization fence can run again in the transport and refuse even though it passed
-      // during preparation. Check the SDK's handle after that stack unwinds, without relying on a check count.
-      // A response is independent proof, including when the provider returns an error.
       let checking: Promise<void> | undefined;
       const inspect = async () => {
         const state = await host.inspectModelNetwork(request.handle).catch(() => undefined);
         if (state?.dispatched) sent();
       };
-      const observe = () => {
-        if (notify && !checking) checking = Promise.resolve().then(inspect).finally(() => { checking = undefined; });
+      const writer: { afterFence?: () => void } = {};
+      const written = () => {
+        if (!notify || checking) return;
+        checking = inspect();
+        // Rejoin failures in finally even when the stream takes a long time to finish.
+        void checking.catch(() => {});
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
       let expired = false;
@@ -57,27 +72,34 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
         clearTimeout(timer);
         if (!expired && idleMs !== undefined) arm(idleMs);
       };
+      const ready = () => {
+        activity();
+        if (notify) writer.afterFence = written;
+      };
       try {
-        const outcome = await host.executeModelNetwork({
+        const execute = () => host.executeModelNetwork({
           ...request,
           beforeDispatch: async () => {
-            if (!request.beforeDispatch) return () => { activity(); observe(); };
+            writer.afterFence = undefined;
+            if (!request.beforeDispatch) return ready;
             const fence = await request.beforeDispatch();
             if (typeof fence !== "function") return fence; // Preserve the SDK's invalid-fence refusal.
             return () => {
               const checked = fence();
-              activity(); observe();
+              ready();
               return checked;
             };
           },
           // Supplying an onResponse callback opts the SDK into raw HTTP errors. Preserve the caller's mode.
           ...(request.onResponse && { onResponse: info => { sent(); activity(); request.onResponse!(info); } }),
           onFrame: chunk => { sent(); activity(); request.onFrame(chunk); },
-          ...(request.onBytes && { onBytes: bytes => { activity(); request.onBytes!(bytes); } }),
+          ...(request.onBytes && { onBytes: bytes => { sent(); activity(); request.onBytes!(bytes); } }),
         });
+        const outcome = await writing.run(writer, execute);
         if (!expired) return outcome;
         throw Object.assign(createPrologueError("MODEL_NETWORK_FAILED", modelIdleReason()), { stop_category: "model-idle" });
       } finally {
+        writer.afterFence = undefined;
         clearTimeout(timer);
         await checking;
         // No response (cancellation or transport failure): only the SDK can attest that an attempt went out.

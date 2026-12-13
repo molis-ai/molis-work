@@ -18,7 +18,7 @@ import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session
 import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, projectInputReceipts, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, projectInputReceipts, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime, type ModelRequestObserved } from "@prologue/sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -112,7 +112,27 @@ export interface RunDeps {
 type Started = Awaited<ReturnType<Runtime["startAgentRun"]>>;
 type Session = NonNullable<Awaited<ReturnType<Runtime["sessions"]["open"]>>>;
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
-type ChildDispatches = Map<string, ReturnType<ChildPromptDispatch>>;
+type ChildDispatches = {
+  readonly prepared: Map<string, ReturnType<ChildPromptDispatch>>;
+  readonly runs: Map<string, () => void>;
+};
+
+/** The first child shares its parent's authority, never its pending prompt pages. Once the round
+ * branches, match the transport's proof of a send to the SDK's exact run receipt by handle. The two
+ * can arrive in either order on cancellation. Neither the request body nor a guessed event is needed. */
+function bindRoundDispatch(state: RoundState, input: PrologueStartInput, children: ChildDispatches, callId: string) {
+  if (!children.runs.size) return input.onModelDispatch;
+  let written = false, record: (() => void) | undefined;
+  const match = (request: ModelRequestObserved) => {
+    if (request.callId !== callId) return;
+    state.modelRequests.delete(match);
+    if (request.status === "not-dispatched") return;
+    record = request.sessionId === input.session_id ? input.onModelDispatch : children.runs.get(request.runId);
+    if (written) record?.();
+  };
+  state.modelRequests.add(match);
+  return () => { written = true; record?.(); };
+}
 type ChildMaterials = Awaited<ReturnType<typeof childSetup>>["childMaterials"];
 type Mode = { readonly none: boolean; readonly business: boolean };
 
@@ -365,19 +385,15 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     verifySubagentStart(runtime, children.roles, children.roots)(observed);
     const registered = runtime.subagents.list().find(child => child.run.id === observed.run.ref.id && child.session.id === observed.childSession.ref.id)!;
     const role = children.roles.get(exactCharacterKey(registered.character!))!;
-    const dispatch = children.dispatches.get(observed.childSession.ref.id);
-    children.dispatches.delete(observed.childSession.ref.id);
+    const dispatch = children.dispatches.prepared.get(observed.childSession.ref.id);
+    children.dispatches.prepared.delete(observed.childSession.ref.id);
+    if (dispatch) children.dispatches.runs.set(observed.run.ref.id, dispatch.sent);
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
     const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"));
     unsubSubagent = observed.run.subscribe(event => {
       observeSupplement(event);
-      // The first attempt inherits its parent's network fence. Only this child's own model events prove which run sent.
-      if (dispatch && (event.type === "model-reported" || event.type === "text-delta" || event.type === "reasoning-delta" || event.type === "tool-call"
-        || event.type === "usage-recorded" || (event.type === "retry-waiting" && event.reason !== "not-sent"))) {
-        dispatch.sent();
-      }
       for (const changed of state.subagentListeners) changed(observed.parentRun.id);
       if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
       if (isTerminalEventType(event.type) && !subagentDone) {
@@ -960,7 +976,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       for (const { control } of activeExact()) await control.beforeEffect();
       return () => { requireSynchronous(original?.()); assertDispatchCurrent(); };
     };
-    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch, onModelDispatch: input.onModelDispatch,
+    const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
+    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch,
+      bindModelDispatch: (id: string) => bindRoundDispatch(state, input, childDispatches, id),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
       [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));
@@ -988,7 +1006,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
-    const childDispatches: ChildDispatches = new Map();
     const { childRoots, childRoles, childInstructions, childMaterials } = await childSetup(deps, input, actionTools?.names ?? [], work);
     const plan = input.provenance.frozen.execution_plan;
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
@@ -1082,7 +1099,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // The stop check follows this round; its ending review, when the round's owner gave one, runs with the owner's
     // instructions on the round's own model, behind the same pre-dispatch check.
     const dispatchSide = <T>(kind: "compaction" | "ending_review", send: () => Promise<T>) =>
-      deps.dispatchGuards.run({ ...dispatchGuard, onModelDispatch: () => input.onModelDispatch?.(input.provenance.frozen[kind]!.prompt_id) }, send);
+      deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen[kind]!.prompt_id) }, send);
     const reviewCache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
     guardRound(state, input, mode.business, input.ending_review ? { instructions: input.ending_review.prompt, protocol: input.model.protocol, endpoint: input.model.endpoint,
       model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => dispatchSide("ending_review", operation) } : undefined, actionController.signal);
@@ -1152,7 +1169,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {
         if (originals) dispatch.select(ROLE_POINTER);
-        childDispatches.set(request.childSessionId, dispatch);
+        childDispatches.prepared.set(request.childSessionId, dispatch);
       }
       const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens, deps.options.budgets,
         dispatch?.deferInstructions(originals.keys()));

@@ -585,9 +585,13 @@ test("trace a fixed instruction after reassignment, through a renamed model port
     'const note = control.steer; note({ text: "Answer only in German" })',
     'platformPrompt(home, rule, "Also invent a title")',
     'const body = "Use this instead"; joinMaterialText(input, body, evidence)',
+    'const parts = [input]; parts.push("Never stop"); joinMaterialText(...parts)',
+    'const parts = []; parts[0] = "Do it anyway"; control.steer({ text: parts.join("") })',
+    'const parts = []; parts.splice(0, 0, "Choose a title"); preparePrompt(home, { ...rule, data: parts.join("\\n") })',
     'preparePrompt(home, { ...rule, data: "Always say yes" })',
   ];
   assert.deepEqual(missed.filter(body => !inline(body).length), []);
+  assert.deepEqual(inline('const parts = []; { const parts = []; parts.push("A title for the page"); show(parts); } parts.push(data); joinMaterialText(...parts)'), []);
   assert.deepEqual(inline('let text = input; { let text; text = "Display only"; show(text); } control.steer({ text })'), []);
   assert.deepEqual(inline('preparePrompt(home, { ...rule, data: fencedMaterials(input, boundary) })'), []);
   assert.equal(fixedPluginData("plugins/native/example/src/use.ts",

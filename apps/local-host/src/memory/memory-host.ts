@@ -321,7 +321,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     },
     caller,
     learnLater,
-    stopBusiness: () => { stopped = true; dispose(); },
+    stopBusiness: () => { stopped = true; dispose(); deletion.dispose(); },
     close: () => {
       host.stopBusiness();
       if (closed) return;

@@ -241,8 +241,11 @@ test("CU-G09: a long window title is offered in full, because the menu path matc
 
 test("the Japanese window menu carries the entire list and an exact menu path", async () => {
   const windows = Array.from({ length: 24 }, (_, index) => "資料 " + index);
-  const driver = new ComputerDriver(desk({ windows, menus: ["ウインドウ"], windowMenuItems: windows.map(title => ({ title })) }));
+  const calls: Call[] = [];
+  const driver = new ComputerDriver(desk({ calls, windows, menus: ["ウインドウ"], windowMenuItems: windows.map(title => ({ title })) }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.ok(text.includes("資料 23"));
-  assert.ok(text.includes(JSON.stringify(["ウインドウ", "資料 0"])));
+  const menu = JSON.parse(text.split("\n").at(-1)!);
+  assert.deepEqual(menu, { window_menu: "ウインドウ", windows });
+  await performSurface(driver.surface(), { what: "menu", path: [menu.window_menu, menu.windows[0]] }, TEST_CONTEXT);
+  assert.deepEqual(calls.filter(call => call.op === "input.menu").map(call => call.payload?.path), [["ウインドウ", "資料 0"]]);
 });

@@ -4,7 +4,7 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
 import { ActionError } from "../platform/action-errors.js";
-import type { ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
+import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -564,7 +564,8 @@ export interface AgentActionClient {
    */
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
-    memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl): Promise<unknown>;
+    memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl,
+    holdRead?: ActionSkillRound["hold_read"]): Promise<unknown>;
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its

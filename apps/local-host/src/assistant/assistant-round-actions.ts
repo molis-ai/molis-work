@@ -299,7 +299,7 @@ export function assistantRoundActions(
         if (!view) throw assistantErrors.action_revoked("这项能力已对助理关闭或不再可用");
         assertActionInput(view.action.input_schema, input);
       },
-      invoke: async (action, input, signal, memorySelection, review) => {
+      invoke: async (action, input, signal, memorySelection, review, holdRead) => {
         memorySelection?.assert_current();
         const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
           const refused = Promise.reject(actionCancelledBeforeDispatch("这一轮停止时它还没有发出，没有执行", review));
@@ -337,7 +337,9 @@ export function assistantRoundActions(
         const assertCurrent: NonNullable<ActionCallContext["assert_authority_current"]> = (ref, required) => {
           memorySelection?.assert_current(); review?.assertCurrent(); caller.assert_authority_current?.(ref, required);
         };
-        const call = accountChoice(action, input, () => service().invoke({ ...caller, ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input), supplemented);
+        const call = accountChoice(action, input, () => service().invoke({ ...caller,
+          ...(holdRead && caller.skill_round ? { skill_round: { ...caller.skill_round, hold_read: holdRead } } : {}),
+          ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input), supplemented);
         // The round may stop while the owner is still changing things: the call goes on, and how it ends is kept for the work.
         observeUnsettledCommand(view, call, signal, unsettled);
         const output = await call;

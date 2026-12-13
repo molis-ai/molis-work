@@ -204,7 +204,10 @@ test("a queued Skill receipt rechecks the tool, round and original authority und
   const store = createSessionIndexStore(host, app.appId);
   const ref = { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id: "local" };
   const view = { provider: { kind: "system", provider_id: SKILLS_PROVIDER_ID }, ...skillCatalogActions.readResource, availability: { available: true } };
-  const client = { discover: async () => [view], invoke: async () => ({ ref, name: "Private", content: "sensitive".repeat(1000) }) };
+  const client = { discover: async () => [view], invoke: async (...args: Parameters<import("@molis-ai/molis-work-contracts/services/agent-host").AgentActionClient["invoke"]>) => {
+    args[5]!(() => {});
+    return { ref, name: "Private", content: "sensitive".repeat(1000) };
+  } };
   for (const change of ["tool", "round", "revoked", "ended", "valid"]) {
     const session = await runtime.sessions.create();
     const run = "read-" + change;

@@ -17,6 +17,9 @@ export interface ActionNamedSkills {
 
 /** Who a round's Skill reads are for (`ActionCallContext.skill_round`). */
 export interface ActionSkillRound {
+  /** Host only. Bind a successful read to its exact selection and settings when the current tool must deliver it in pages.
+   * The check neither invokes another action nor grants access. It never goes to a plugin or a model. */
+  readonly hold_read?: (assertCurrent: () => void) => void;
   /**
    * Who the round's Skill reads are for: `assistant`, a plugin's declared scene (its Manifest's `memory_scene`), or `agent` for a plugin Agent
    * round with none (BL-b44-coding-scene-enum). Omitted on the person's own protected settings preview (`audience: "user"`), which

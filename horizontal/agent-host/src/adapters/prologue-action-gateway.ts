@@ -230,9 +230,9 @@ async function invokeGatewayAction(client: AgentActionClient, args: CapabilityAr
   try {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
-    const result = await execution.invoke(client, view, input, review);
+    const { value: result, assertReadCurrent } = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
-    return results ? results.encode(result, client, view, input, execution.callId, execution.signal) : JSON.stringify(result) ?? "null";
+    return results ? results.encode(result, client, view, input, { callId: execution.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
   } catch (error) {
     throw await inputRefusal(error, view.action.input_schema, fitsContract(client, view, args));
   }
@@ -347,7 +347,7 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
   return {
     ...client,
     ...(client.check ? { check: (reference, input) => client.check!(reference, resolveSkillHandleInput(reference, input, frozen)) } : {}),
-    invoke: (reference, input, signal, origin, control) => client.invoke(reference, resolveSkillHandleInput(reference, input, frozen), signal, origin, control),
+    invoke: (reference, input, ...args) => client.invoke(reference, resolveSkillHandleInput(reference, input, frozen), ...args),
   };
 }
 

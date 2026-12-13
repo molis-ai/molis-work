@@ -45,10 +45,12 @@ export function ownedConditionChecks(checkers: readonly OwnedConditionChecker[],
       signal.throwIfAborted();
       let result: CheckerResult;
       try { result = await checker.read(scope, params, signal); }
-      catch { signal.throwIfAborted(); return { status: "unknown", note: "暂时无法读取请求状态，稍后重试" }; }
+      catch { signal.throwIfAborted(); return { status: "unknown" }; }
       try { await checker.authorize(scope, params); }
       catch { signal.throwIfAborted(); return denied; }
-      signal.throwIfAborted(); return result;
+      signal.throwIfAborted();
+      // The SDK repeats its note in the model's next turn. The owner's UI note may contain an account or display name.
+      return { status: result.status, source: result.source };
     },
   };
 }

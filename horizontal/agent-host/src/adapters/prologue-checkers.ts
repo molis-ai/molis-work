@@ -96,28 +96,30 @@ const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]) => Ob
 const words = (value: unknown, min: number, max: number) => Array.isArray(value) && value.length >= min && value.length <= max
   && value.every(item => typeof item === "string" && item.length >= 1 && item.length <= 100);
 
+// The SDK supplies the rejection and schema diagnostics. Extra validation identifies only the rejected fields.
+// Names below are schema paths, never input keys, file contents or instructions from an exception.
 /** `molis.action-query@1`: one of the round's action tools by its name, its input, where its answer says the state, and which states count as what. */
 function actionQueryProblem(params: unknown): string | undefined {
-  if (!object(params) || !onlyKeys(params, ["tool", "input", "status"])) return "takes { tool, input?, status }";
-  if (typeof params.tool !== "string" || !params.tool || params.tool.length > 200) return "tool is the name of one of this round's action tools, as you call it";
+  if (!object(params) || !onlyKeys(params, ["tool", "input", "status"])) return "$";
+  if (typeof params.tool !== "string" || !params.tool || params.tool.length > 200) return "$.tool";
   const status = params.status;
-  if (!object(status) || !onlyKeys(status, ["path", "satisfied", "failed", "pending"])) return "status is { path, satisfied, failed?, pending? }";
-  if (!Array.isArray(status.path) || status.path.length > 8 || !status.path.every(part => typeof part === "string" && part.length >= 1 && part.length <= 64)) return "status.path is a JSON array of field names, like [\"state\"] (at most 8)";
-  if (!words(status.satisfied, 1, 20) || status.failed !== undefined && !words(status.failed, 0, 20) || status.pending !== undefined && !words(status.pending, 0, 20)) return "status.satisfied, failed and pending are JSON arrays of states, like [\"done\"] (satisfied has at least one; at most 20 each)";
+  if (!object(status) || !onlyKeys(status, ["path", "satisfied", "failed", "pending"])) return "$.status";
+  if (!Array.isArray(status.path) || status.path.length > 8 || !status.path.every(part => typeof part === "string" && part.length >= 1 && part.length <= 64)) return "$.status.path";
+  if (!words(status.satisfied, 1, 20) || status.failed !== undefined && !words(status.failed, 0, 20) || status.pending !== undefined && !words(status.pending, 0, 20)) return "$.status.satisfied, $.status.failed, $.status.pending";
   const all = [...status.satisfied as string[], ...(status.failed as string[] | undefined ?? []), ...(status.pending as string[] | undefined ?? [])];
-  return new Set(all).size === all.length ? undefined : "a state is in one list only";
+  return new Set(all).size === all.length ? undefined : "$.status.satisfied, $.status.failed, $.status.pending";
 }
 
 /** `molis.file-present@1`: a file under the round's directory, an optional marker that says it is complete, and one that says it failed. */
 function filePresentProblem(params: unknown): string | undefined {
-  if (!object(params) || !onlyKeys(params, ["path", "marker", "failed_marker", "non_empty"])) return "takes { path, marker?, failed_marker?, non_empty? }";
+  if (!object(params) || !onlyKeys(params, ["path", "marker", "failed_marker", "non_empty"])) return "$";
   for (const key of ["path", "marker", "failed_marker"] as const) {
     const value = params[key];
     if (value === undefined && key !== "path") continue;
     if (typeof value !== "string" || !value || value.length > 400 || value.includes("\0") || isAbsolute(value) || value.startsWith("~")
-      || value.split(/[\\/]/).includes("..")) return `${key} is a path inside the round's directory`;
+      || value.split(/[\\/]/).includes("..")) return `$.${key}`;
   }
-  return params.non_empty === undefined || typeof params.non_empty === "boolean" ? undefined : "non_empty is true or false";
+  return params.non_empty === undefined || typeof params.non_empty === "boolean" ? undefined : "$.non_empty";
 }
 
 const states = (min: number, description: string) => ({ type: "array", items: { type: "string", minLength: 1, maxLength: 100 }, minItems: min, maxItems: 20, description }) as const;
@@ -176,9 +178,12 @@ async function readableAction(round: Remembered, tool: string): Promise<{ view: 
   }
   // Looked at again and again, a query that asks a model (it declares model:invoke) would spend on every look (coordinator 2026-10-16).
   if (view.action.permissions.includes("model:invoke")) return { refused: NOT_READ, reason: TOOL_PROMPTS.waitModel };
-  if (!view.availability.available) return { unknown: { status: "unknown", note: `动作暂不可用：${view.availability.reason}` } };
+  if (!view.availability.available) return { unknown: { status: "unknown", note: "unavailable" } };
   return { view, ref };
 }
+
+/** A JSON Pointer into the submitted condition. Never put an owner's display title or arbitrary answer in an SDK wait note. */
+export const matchedState = (status: string, index: number) => `/status/${status}/${index}`;
 
 const answerAt = (value: unknown, path: readonly string[]) => path.reduce<unknown>((at, key) => object(at) ? at[key] : undefined, value);
 
@@ -192,11 +197,13 @@ const lookAtAction: Look = async (round, params, signal) => {
   try { output = await round.actions!.client.invoke(found.ref, query.input ?? {}, signal); }
   catch (error) { if (notAllowed(error)) return refused(codeOf(error, REFUSED)); throw error; }
   const said = answerAt(output, query.status.path), source = { ref: `${found.ref.capability_id}` };
-  if (typeof said !== "string" && typeof said !== "number" && typeof said !== "boolean") return { status: "unknown", source, note: "动作的回答里没有这个状态" };
+  if (typeof said !== "string" && typeof said !== "number" && typeof said !== "boolean") return { status: "unknown", source, note: "missing_state" };
   const state = String(said);
-  const status = query.status.satisfied.includes(state) ? "satisfied" : query.status.failed?.includes(state) ? "failed"
-    : query.status.pending?.includes(state) || round.anyOtherPending ? "pending" : undefined;
-  return status ? { status, source, note: `「${found.view.action.title}」回答 ${state}` } : { status: "unknown", source, note: `「${found.view.action.title}」回答 ${state}，不在给定的状态里` };
+  for (const status of ["satisfied", "failed", "pending"] as const) {
+    const index = query.status[status]?.indexOf(state) ?? -1;
+    if (index >= 0) return { status, source, note: matchedState(status, index) };
+  }
+  return round.anyOtherPending ? { status: "pending", source } : { status: "unknown", source, note: "unlisted_state" };
 };
 
 /** A file under the directory, written since the round that waits on it started; anything else, or outside, is not it. */
@@ -222,17 +229,16 @@ function filePresentLook(ports: PrologueCheckPorts, project: (sessionId: string)
     const since = round.started_at_ms;
     const failed = file.failed_marker ? await freshFile(root, file.failed_marker, since, false) : undefined;
     if (failed === "outside") return refused(REFUSED);
-    if (failed === "here") return { status: "failed", source: { ref: file.failed_marker! }, note: `出现了失败标记 ${file.failed_marker}` };
+    if (failed === "here") return { status: "failed", source: { ref: file.failed_marker! } };
     const main = await freshFile(root, file.path, since, file.non_empty === true);
     if (main === "outside") return refused(REFUSED);
-    if (main !== "here") return { status: "pending", note: main === "old" ? `${file.path} 比登记它的那一轮还旧，不算` : main === "empty" ? `${file.path} 还是空的` : `还没有 ${file.path}` };
+    if (main !== "here") return { status: "pending", note: main };
     if (file.marker) {
       const marker = await freshFile(root, file.marker, since, false);
       if (marker === "outside") return refused(REFUSED);
-      if (marker !== "here") return { status: "pending", note: `有 ${file.path}，还没有完成标记 ${file.marker}` };
+      if (marker !== "here") return { status: "pending", note: "missing_marker" };
     }
-    // Being there is all this says: not that what is in it is right, nor that whatever made it succeeded.
-    return { status: "satisfied", source: { ref: file.path }, note: `看到了 ${file.path}${file.marker ? ` 和完成标记 ${file.marker}` : ""}；只说明文件在，不证明内容对，也不证明生成成功` };
+    return { status: "satisfied", source: { ref: file.path } };
   };
 }
 
@@ -281,7 +287,7 @@ export function createPrologueConditionCheckers(deps: {
    */
   const workRound = async (wait: HeldWait): Promise<Remembered | CheckerResult> => {
     let authority: WorkCheckAuthority | undefined;
-    try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch (error) { return { status: "unknown", note: `还读不到这项工作：${error instanceof Error ? error.message : String(error)}` }; }
+    try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch { return { status: "unknown" }; }
     if (!authority) return refused(REFUSED);
     const tools = new Map<string, ExactActionReference>();
     for (const one of wait.on) {
@@ -312,7 +318,13 @@ export function createPrologueConditionCheckers(deps: {
       const stop = await roundRefusal(found, wait.session.id);
       if (stop) return stop;
       signal.throwIfAborted();
-      return looks.get(request.check.checker.id)!(found!, request.check.params, signal);
+      try {
+        return await looks.get(request.check.checker.id)!(found!, request.check.params, signal);
+      } catch {
+        // The SDK embeds thrown messages in observations. Keep its transient-failure semantics without exposing private details.
+        signal.throwIfAborted();
+        throw new Error("CHECKER_FAILED");
+      }
     },
   };
   /** A wait the round could never have looked at is not registered: the round hears why at once, not after its run is over. */

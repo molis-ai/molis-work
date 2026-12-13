@@ -39,8 +39,8 @@ export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
   actor_id: string;
   thread_round?: AssistantThreadRound;
-  /** What the next plugin round is told of the work so far, once, after the Assistant handed it over. Never shown as the work. */
-  handover_brief?: string;
+  /** The next plugin round needs the handover. Read it with that send's current access, never cache document contents here. */
+  pending_handover?: true;
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
@@ -97,7 +97,7 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 
 export interface StoredRound {
   run_id: string;
-  /** This run's initial task included the Host's handover brief; its first user turn displays `text`. */
+  /** This run received a separate handover material; its first user turn displays `text`. */
   handover?: true;
   /** Set for a round run in the work's plugin session; the others ran in the Assistant's own session. */
   executor?: "plugin";
@@ -302,7 +302,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
     if (Object.hasOwn(patch, "session_id")) {

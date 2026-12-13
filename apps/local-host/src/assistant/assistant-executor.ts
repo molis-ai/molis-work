@@ -1,3 +1,4 @@
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -139,8 +140,9 @@ export class WorkExecutor {
    * A new round with the session's own settings, or the executor's defaults: it refuses in its own words when it cannot. The Skills go
    * by their exact references; whether a `manual` one was named is what the Host bound to this call, not this input (§2.3).
    */
-  async start(sessionId: string, task: string, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
-    return (await this.call("run.start", { session_id: sessionId, task, ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
+  async start(sessionId: string, { text: task, material_notice_offsets }: MaterialText, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
+    return (await this.call("run.start", { session_id: sessionId, task, ...(material_notice_offsets ? { material_notice_offsets } : {}),
+      ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
   }
 
   async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {

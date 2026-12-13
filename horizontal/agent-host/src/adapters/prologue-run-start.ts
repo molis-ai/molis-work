@@ -167,16 +167,18 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
   const images = await takeImagesIn(runtime, imageMaterials, execution);
-  const { check, sent, select } = dispatchParts(execution?.beforeDispatch);
+  const { check, sent, select, selectMaterial } = dispatchParts(execution?.beforeDispatch);
   const held = { ...execution, beforeDispatch: check, disposeDispatch: () => { execution?.disposeDispatch?.(); images.release(); } };
   try {
     select?.(DUTIES[role.execution]);
+    if (!taskMaterialId) selectMaterial?.(null);
+    for (const item of textMaterials) if (!item.read_by_range) selectMaterial?.(item.material_id);
     if (images.materials.length && model.vision === undefined) select?.(UNMARKED_IMAGES);
     await execution?.beforeStart?.();
     requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, check);
-  const input = { selectPrompt: select, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
+  const input = { selectPrompt: select, selectMaterial, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
     { frozen, started_at: at }, held), ...(taskMaterialId ? { task_material_id: taskMaterialId } : {}), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {

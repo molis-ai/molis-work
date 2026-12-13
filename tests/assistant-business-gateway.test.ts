@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { declaredPrompts, agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -25,7 +25,7 @@ import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, is
 import { ActionService, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { managementGoals } from "./goal-management-caller.js";
@@ -82,7 +82,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     const next = script[turn++] ?? (() => reply());
     return next(body, init);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
@@ -570,6 +570,11 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
     assert.deepEqual(f.queue.receipt(original.review_id)?.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.queue.receipt(original.review_id)?.status, "rejected");
     assert.equal(f.queue.receipt(original.review_id)?.note, reason);
+    for (const id of ["review.revise", "review.declined", "untrusted-materials"]) {
+      const receipts = homePrompts(f.home).uses(`system:agent-host/${id}`);
+      assert.equal(receipts.length, 1, id);
+      assert.ok(!JSON.stringify(receipts).includes(reason));
+    }
     const change = done.rounds[0]!.activity.find(item => item.verb === "change")!;
     assert.deepEqual([change.state, change.reason], ["failed", "declined"]);
     assert.equal(done.work.state, "completed");

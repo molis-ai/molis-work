@@ -107,7 +107,7 @@ export class AssistantWorkReads {
       const own = stored.get(run.ref.run_id);
       const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
       const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
-      // The handover note travels in the executor's task; the person's own message is what they read as theirs.
+      // The note travels as data, independently of the executor's rendering of the task; the person's own message is what they read as theirs.
       const initialUser = own?.handover ? view.turns.find(turn => turn.kind === "user" && !turn.steer)?.turn_id : undefined;
       const turns = initialUser ? view.turns.map(turn => turn.turn_id === initialUser ? { ...turn, text: own!.text } : turn) : view.turns;
       return { ...view, turns, executor: "plugin" as const };

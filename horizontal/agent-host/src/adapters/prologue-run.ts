@@ -949,7 +949,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     };
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch, onModelDispatch: input.onModelDispatch,
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
-    const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, item.title + "\n\n" + item.text]));
+    const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
+      [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));
     const submitResult = input.character.result_schema
       ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect) : undefined;
     const surfaceControl = { ...dispatchGuard,
@@ -985,7 +986,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
       fence();
-      let text = originals.get(id);
+      const original = originals.get(id);
+      let text = original?.text;
       if (text === undefined && !mode.none && runId) {
         // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
         const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
@@ -993,7 +995,11 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       }
       runDone.signal.throwIfAborted();
       fence();
-      if (text !== undefined) return readTextRange(text, offset, length);
+      if (text !== undefined) {
+        const page = readTextRange(text, offset, length);
+        if (original) input.selectMaterial?.(id === input.task_material_id ? null : id, offset - original.header, offset - original.header + page.text.length);
+        return page;
+      }
       const page = await gateway.results.read(id, offset, length);
       runDone.signal.throwIfAborted();
       fence();

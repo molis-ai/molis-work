@@ -1,3 +1,4 @@
+import type { MaterialNotices } from "../platform/model-prompts.js";
 import { isUuid } from "../platform/uuid.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
@@ -102,7 +103,7 @@ export interface AgentMaterialOrigin {
   overflow_materials?: AgentMaterialChecklistItem[];
 }
 
-export type AgentTextMaterial = {
+export type AgentTextMaterial = MaterialNotices & {
   material_id: string;
   title: string;
   /** Verbatim text the model may read. Frozen before the Run starts. */
@@ -112,7 +113,8 @@ export type AgentTextMaterial = {
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
-   * (the material keeps its own `title`), and records one prompt use once the run is accepted. Prompt and text are never cut:
+   * (the material keeps its own `title`), and records a use only on dispatch with that instruction. A reference
+   * alone does not count. Prompt and text are never cut:
    * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
    * `<title> (<n>/<count>)`, split only between whole characters.
    */
@@ -615,7 +617,7 @@ export interface AgentFrozenRole {
   host_tools: string[];
 }
 
-interface AgentStartInputFields {
+interface AgentStartInputFields extends MaterialNotices {
   /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
   reask?: true;
   /** Start only from this ended Run and consume this exact original queued answer under the Session's admission lock. */

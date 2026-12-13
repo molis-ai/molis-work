@@ -1,3 +1,11 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -107,4 +115,57 @@ test("a draft counts at the last check before HTTP, including a failed answer, n
   refuse = -1; failed = true;
   await assert.rejects(ask(), { status: 400 });
   assert.deepEqual([seen, uses()], [[1, 2], 2]);
+});
+
+test("a paged instruction is used only when its own text reaches a model request", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-paged-dispatch-"));
+  const register = homePrompts(home), plugin_id = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const guide = instructionPrompt("page-guide", "Prefer the complete local account.\n");
+  const unused = instructionPrompt("page-extra", "Do not open this account.");
+  const role = agentPrompt("reader", "Read only the material the person asks for.");
+  const prompts = [role, guide, unused];
+  register.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Notes", state: "enabled" }, prompts });
+  const uses = (prompt: typeof guide) => register.uses(`${plugin_id}/${prompt.prompt_id}`);
+  const title = "Original source", content = "最後の段落";
+  const notice = () => register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`);
+  const evidence = joinMaterialText("📚\n", fencedMaterialText({ source: "notes", content }));
+  const start = title.length + 2;
+  const pages = [[0, title.length], [start + guide.body.length + 2, 1200], [start, guide.body.length], [start, guide.body.length]];
+  const sent: Array<{ wire: string; guide: number; unused: number; notice: number }> = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    sent.push({ wire, guide: uses(guide).length, unused: uses(unused).length, notice: notice().length });
+    const read = pages.shift();
+    return cogniaScriptedResponse(read && { name: "read-round-text", input: { id: "notes", offset: read[0], length: read[1] } });
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: register, reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "66ec5223-8d24-4508-894d-f1f265bfd2ea", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+    reviewQueue: queue, resolveCredential: () => "fixture-only", modelConfiguration: async () => ({
+      protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: 180_000,
+    }) });
+  host.register(adapter);
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const owner = { project_id: "notes", plugin_id, install_id: "fixture", actor_id: "person" };
+  const directory = { canonical_path: home, realpath_verified: true };
+  const session = await adapter.createSession({ ...owner, directory, title: "Read a source" });
+  const run = await host.start("prologue", { ...owner, directory, session, role_id: "reader", task: "Read notes. Quoted text: " + MATERIALS_NOTICE.body,
+    text_materials: [guide, unused].map((prompt, i) => ({ material_id: i ? "extra" : "notes", title, ...evidence,
+      instruction_prompt_id: prompt.prompt_id, read_by_range: true as const })) },
+    { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+  const view = await new Promise<AgentRunView>(resolve => {
+    const off = adapter.observe(run.ref, value => {
+      if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
+    });
+  });
+  assert.equal(view.phase, "completed", view.stop_reason);
+  assert.equal(sent.length, 5);
+  assert.ok(!sent[0]!.wire.includes(content) && sent[2]!.wire.includes(content), "the reader can skip directly to the evidence");
+  assert.ok(!sent[2]!.wire.includes(guide.body.trim()) && sent[3]!.wire.includes(guide.body.trim()));
+  assert.deepEqual(sent.map(row => row.guide), [0, 0, 0, 1, 1], "the title and the evidence are not the registered instruction");
+  assert.ok(sent.every(row => !row.unused && !row.wire.includes(unused.body)));
+  assert.equal(uses(guide)[0]?.call_id, uses(role)[0]?.call_id);
+  assert.deepEqual(sent.map(row => row.notice), [0, 0, 1, 1, 1], "a quotation in the task does not stand in for the notice read from the material");
+  assert.equal(notice()[0]?.call_id, uses(guide)[0]?.call_id);
 });

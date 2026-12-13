@@ -16,3 +16,11 @@ export const pagesErrors = defineErrorCodes("pages", {
   /** A Pages file reader cannot read this version of a 成果. */
   unsupported: "invalid",
 });
+
+/** Only reasons owned by Pages can be displayed again in the reader's current language. */
+export const generationWords = {
+  empty: "pages.generate.empty-result",
+  missing: "pages.generate.missing-model",
+  interrupted: "pages.generate.interrupted",
+} as const;
+export type GenerationFailure = keyof typeof generationWords;

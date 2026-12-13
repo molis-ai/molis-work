@@ -353,7 +353,8 @@ test("S-13 Todo organizer materials reach the model only as fenced JSON under th
   assert.ok(wireSystem(request).startsWith(TODO_BASIC.body.trim()), "Todo's registered method is the only system text, with the reply language after it");
   checkFencedWire(request, "HOSTILE-TODO");
   const lines = wireText(request).split("\n"), begin = lines.findIndex(line => line.startsWith("BEGIN_MATERIALS_"));
-  assert.equal(lines[begin - 2], `用户这次的要求：${JSON.stringify("只看要我付款的事")}`, "the person's request is the task, outside the fence");
+  assert.deepEqual(JSON.parse(lines[begin - 2]!), { request: "只看要我付款的事" }, "the person's request is the task, outside the fence");
+  assert.equal(JSON.stringify(request).split("只看要我付款的事").length - 1, 1, "the request appears only once on the wire");
 });
 
 /** The person's own version of a registered instruction: a row in the Home's agent-definitions store, which every call reads. */

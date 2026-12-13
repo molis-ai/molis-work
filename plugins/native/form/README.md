@@ -12,7 +12,7 @@
 
 界面文字用 `form.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。`tests/plugin-client-bundles.test.ts` 核对实际调用与词包。
 
-问卷的两条模型入口共用 `questionSource`。`form.draft-questions` 按宿主回复语言拟题，`form.receive-questions` 保持交接原文的语言。指令从登记表读取。请求与追问答案标记为 `form-request`，工作流标题与正文标记为 `form-handoff`。两者只作为 `fencedMaterials` 数据发送。长材料的请求只带来源和 `material_id`，全文通过同次调用的 `text_materials` 提供；分页说明由宿主统一装配。问题和选项描述保留原文。
+问卷的两条模型入口从登记表读取指令。`form.draft-questions` 按宿主回复语言拟题。`PromptCall.data` 保留原始要求、本人所选的编号和手填补充，超出窗口时由宿主按需提供全文。模型之前生成的追问和选中项的标签是 `form-clarification` 资料，与回答按顺序对应，只用于理解选择。`form.receive-questions` 保持交接原文的语言，把工作流标题和正文作为 `form-handoff` 资料。两种资料都通过 `materials` 由运行时加围栏，长资料传来源和 `material_id`，同次调用的 `text_materials` 提供围栏内的全文。
 
 “按题目加题”只做本地追加；“AI 生成题目”（`form.questions.draft`）显式使用系统文字模型和连接，另需 `model:invoke`：要求说得不够时先返回 `needs_input` 和几道选择题（宿主把它画成共享问卷卡），回答按问过的题检查后再拟题；回答后模型若再追问，照常显示，前面的回答一并带上；模型按调用带的结构（`FORM_DRAFT_REPLY_SCHEMA`）交回结果，插件不解析自由文本；拟出的题能用的照收，选择题不到两个选项的按文本题保留、缺标题的用「问题 n」待补，整批不丢；答案不合结构时原文整段作为一道文本题保留待改；问过的题只在当前插件进程里保留，最长一天。普通保存失败时，用同一张卡重试会复用已经生成的题目。若宿主因模型或连接变更拒绝提交（PG-047，`actions.configuration_changed`），保留这次答复和拒绝状态。重交这张卡不会写入题目，也不会再次调用模型。需要重新生成时，由本人显式发起。缺模型禁用 AI，保留本地操作。模型等待期间问卷被编辑、删除，或调用取消、连接撤销时不追加过期结果。
 

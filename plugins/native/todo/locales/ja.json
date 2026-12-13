@@ -228,6 +228,7 @@
       }
     },
     "todo.review.reference-count": "ほかに参考情報 {count} 件（一覧には含めていません）",
+    "todo.review.result-unavailable": "今回の整理結果を読み取れません。状況を確認してから、もう一度お試しください。",
     "todo.review.someone": "相手",
     "todo.review.suggest-day": "{day} に実施を提案（提案どおり予定に入れる）",
     "todo.review.uncertain": "未確定：{details}",

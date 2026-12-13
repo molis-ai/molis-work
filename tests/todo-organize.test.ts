@@ -25,7 +25,7 @@ const TODAY = "2026-09-28";
 const MAIL = { title: "张总：新版方案", subject: { kind: "feed_item", id: "mail-1" }, received_at: "2026-09-28T09:00:00+08:00",
   text: "小王你好，请周五前发新版方案，预算等小李确认。另外，下周的团建改到周四，大家知悉。" };
 
-type Model = (prompt: PromptCall) => string;
+type Model = (prompt: PromptCall) => string | Promise<string>;
 /** Todo in each partition it is used in (batch 108): its own library and instance; the personal space unless a caller names a project. */
 function fixture(t: { after(fn: () => void): void }, model: Model | null, invalidate?: (target?: InvalidateTarget) => void) {
   const home = mkdtempSync(join(tmpdir(), "todo-organize-"));
@@ -42,7 +42,7 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
             const wire = { prompt_id: prompt.prompt_id, data: promptCallData(prompt) };
             prompts.push(wire); deliveries.push(text_materials);
             assert.ok(output.name);
-            const raw = model(wire);
+            const raw = await model(wire);
             try {
               const { value } = checkPrologueLocalStructure(raw, output.schema);
               return { value, text: "" };
@@ -53,9 +53,10 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
     return partition;
   };
   t.after(() => { for (const { store } of partitions.values()) store.close(); rmSync(home, { recursive: true, force: true }); });
-  const as = (project_id: string, audience: ActionCallContext["audience"] = "user") =>
-    bindActionClient(open(project_id).service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: [...TODO_ACTION_PERMISSIONS] }));
-  return { home, store: open("personal").store, storeOf: (project_id: string) => open(project_id).store, me: as("personal"), agent: as("personal", "agent"),
+  const as = (project_id: string, audience: ActionCallContext["audience"] = "user",
+    control: Pick<ActionCallContext, "signal" | "on_progress" | "validate_authority"> = {}) =>
+    bindActionClient(open(project_id).service, () => ({ ...control, actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: [...TODO_ACTION_PERMISSIONS] }));
+  return { as, home, store: open("personal").store, storeOf: (project_id: string) => open(project_id).store, me: as("personal"), agent: as("personal", "agent"),
     inA: as("project-a"), agentA: as("project-a", "agent"), inB: as("project-b"), prompts, deliveries };
 }
 
@@ -282,17 +283,99 @@ test("a field the person edits after the review was made stays theirs: the revie
   }
 });
 
-test("an extract request id belongs to the caller and partition that chose it: another caller reusing it organizes afresh", async t => {
-  const f = fixture(t, () => exampleAnswer());
-  const mine = await f.inA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
+async function joinExtraction(f: ReturnType<typeof fixture>, request_id: string, control: Pick<ActionCallContext, "signal" | "validate_authority"> = {}) {
+  const waiting = Promise.withResolvers<void>();
+  const client = f.as("project-a", "user", { ...control, on_progress: event => { if (event.stage === "waiting") waiting.resolve(); } });
+  const result = client.invoke(organize.extract, { materials: [MAIL], request_id });
+  await Promise.race([waiting.promise, result.then(() => assert.fail("the original call is still at the model"))]);
+  return { result };
+}
+
+test("concurrent organizer retries check their own cancellation, permissions and the current saved batch", { timeout: 10_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const checking = Promise.withResolvers<void>(), checked = Promise.withResolvers<void>();
+  const f = fixture(t, async () => { entered.resolve(); await release.promise; return exampleAnswer(); });
+  const request_id = "concurrent";
+  const first = f.inA.invoke(organize.extract, { materials: [MAIL], request_id });
+  await entered.promise;
+  const stop = new AbortController();
+  const cancelled = await joinExtraction(f, request_id, { signal: stop.signal });
+  let revoked = false, recheck = false;
+  const denied = await joinExtraction(f, request_id, { validate_authority: () => {
+    if (revoked) throw new ActionError("actions.forbidden", "revoked while waiting");
+  } });
+  const retry = await joinExtraction(f, request_id, { validate_authority: async () => {
+    if (recheck) { checking.resolve(); await checked.promise; }
+  } });
+  stop.abort(new ActionError("actions.cancelled", "cancel this retry alone"));
+  await assert.rejects(cancelled.result, { code: "actions.cancelled" });
+  assert.equal(f.prompts.length, 1);
+  assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
+  revoked = true;
+  recheck = true;
+  const refused = assert.rejects(denied.result, { code: "actions.forbidden" });
+  release.resolve();
+  const original = await first;
+  assert.equal(original.replayed, false);
+  assert.equal(original.batch.status, "open");
+  await Promise.all([refused, checking.promise]);
+  const { batch } = await f.inA.invoke(organize.close, { id: original.batch.batch_id });
+  checked.resolve();
+  const current = await retry.result;
+  assert.equal(current.replayed, true);
+  assert.equal(current.batch.status, "done");
+  assert.deepEqual(current.batch, batch);
+  assert.equal(f.prompts.length, 1);
+  assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items.map(row => row.batch_id), [batch.batch_id]);
+  assert.deepEqual((await f.inA.invoke(todoActions.list, {})).items, []);
+});
+
+test("a failed organizer call releases retries without another model call until the person retries", { timeout: 10_000 }, async t => {
+  t.after(inChinese());
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let calls = 0;
+  const f = fixture(t, async () => {
+    if (++calls === 1) { entered.resolve(); await release.promise; throw new Error("first model unavailable"); }
+    return exampleAnswer();
+  });
+  const input = { materials: [MAIL], request_id: "try-again" };
+  const first = f.inA.invoke(organize.extract, input);
+  await entered.promise;
+  const waiting = await joinExtraction(f, input.request_id);
+  release.resolve();
+  await Promise.all([assert.rejects(first, /first model unavailable/u), assert.rejects(waiting.result, { code: "todo.not_found" })]);
+  assert.equal(calls, 1);
+  assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
+  const saved = await f.inA.invoke(organize.extract, input);
+  assert.equal(saved.replayed, false);
+  const replay = await f.inA.invoke(organize.extract, input);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.batch.batch_id, saved.batch.batch_id);
+  assert.equal(calls, 2);
+});
+
+test("an extract request id belongs to the caller and partition that chose it: another caller reusing it organizes afresh", { timeout: 10_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let calls = 0;
+  const f = fixture(t, async () => {
+    if (++calls === 1) { entered.resolve(); await release.promise; }
+    return exampleAnswer();
+  });
+  const blocked = f.inA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
+  await entered.promise;
   const other = await f.inB.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
   assert.equal(other.replayed, false);
-  assert.notEqual(other.batch.batch_id, mine.batch.batch_id);
   const assistant = await f.agentA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
+  const independent = await Promise.all([1, 2].map(() => f.inA.invoke(organize.extract, { materials: [MAIL] })));
+  assert.notEqual(independent[0]!.batch.batch_id, independent[1]!.batch.batch_id);
+  release.resolve();
+  const mine = await blocked;
+  assert.notEqual(other.batch.batch_id, mine.batch.batch_id);
   assert.deepEqual([assistant.replayed, assistant.batch.origin], [false, "assistant"]);
   assert.notEqual(assistant.batch.batch_id, mine.batch.batch_id);
   const retry = await f.inA.invoke(organize.extract, { materials: [MAIL], request_id: "r-shared" });
   assert.deepEqual([retry.replayed, retry.batch.batch_id], [true, mine.batch.batch_id], "the caller's own retry still replays");
+  assert.equal(calls, 5);
 });
 
 test("a batch saved before request ids were kept per caller holds the raw id: it no longer matches (a retry organizes afresh) and the batch itself still lists, opens and applies", async t => {

@@ -84,12 +84,13 @@ function asked(rows: readonly AskedRow[]): AgentQuestion[] {
   return questions;
 }
 
-/** The answer in the model's words: each question with the options picked and what the person wrote. */
+/** Retain the person's choices and text separately from the question and labels the model supplied. */
 function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ question: number; indexes: number[]; other?: string } | { question: number; value: unknown }>) {
   // Only choice questions are asked here, and the answer passed their rules, so each answer is a pick.
   return answers.flatMap(answer => "indexes" in answer ? [answer] : []).map(answer => {
     const question = questions.find(item => item.index === answer.question)!;
-    return { question: question.prompt, picked: answer.indexes.map(index => question.options.find(option => option.index === index)?.label ?? ""), ...(answer.other ? { other: answer.other } : {}) };
+    const selected = answer.indexes.map(index => ({ index, label: question.options.find(option => option.index === index)!.label }));
+    return { question: question.prompt, selected, ...(answer.other ? { other: answer.other } : {}) };
   });
 }
 
@@ -146,8 +147,13 @@ export function createFormDrafting(ports: FormDraftPorts) {
         if (prior) prior.row.pending = { actor: call.actor_id, answers, result };
         return result;
       };
-      const { materials, text_materials } = questionSource("form-request", { request, ...(answers.length ? { answers } : {}) });
-      const answer = await ports.complete({ prompt_id: "form.draft-questions", data: "", materials },
+      const data = JSON.stringify({ request, ...(answers.length ? { answers: answers.map(({ selected, other }) => ({
+        picked: selected.map(option => option.index), other,
+      })) } : {}) });
+      const { materials, text_materials } = answers.length ? questionSource("form-clarification", {
+        questions: answers.map(({ question, selected }) => ({ question, selected })),
+      }) : {};
+      const answer = await ports.complete({ prompt_id: "form.draft-questions", data, materials },
         { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();
       if (answer.json_invalid) {

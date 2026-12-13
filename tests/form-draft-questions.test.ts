@@ -74,8 +74,10 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
   assert.deepEqual(f.notices, [{ topics: ["self", "search"], subjects: [{ kind: "form", id: f.form.id }] }]);
   assert.deepEqual(done.form.questions.map((question: { title: string; type: string }) => [question.type, question.title]),
     [["text", "你最常用的工具是什么？"], ["singleChoice", "你对内部试用满意吗？"], ["rating", "给内部试用打分"]]);
-  assert.deepEqual(parseFencedMaterials(f.heard[1]!), { source: "form-request", request: "做一份试用反馈问卷",
-    answers: [{ question: "给谁填？", picked: [], other: "合作伙伴" }, { question: "要几题？", picked: ["5 题"] }] });
+  const [task, ...evidence] = f.heard[1]!.split("\n");
+  assert.deepEqual(JSON.parse(task!), { request: "做一份试用反馈问卷", answers: [{ picked: [], other: "合作伙伴" }, { picked: [1] }] });
+  assert.deepEqual(parseFencedMaterials(evidence.join("\n")), { source: "form-clarification",
+    questions: [{ question: "给谁填？", selected: [] }, { question: "要几题？", selected: [{ index: 1, label: "5 题" }] }] });
   await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), (error: { code?: string }) => error.code === "form.invalid",
     "an answered question set is used once");
 });
@@ -234,10 +236,11 @@ test("RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode c
   assert.equal(done.status, "done", "a 500-character request is drafted");
   assert.equal(done.form.questions.length, 3);
   assert.equal(f.heard.length, 1);
-  assert.deepEqual(parseFencedMaterials(f.heard[0]!), { source: "form-request", request: wide(500) }, "the request goes to the model whole");
+  assert.deepEqual(JSON.parse(f.heard[0]!), { request: wide(500) }, "the request goes to the model whole");
   const longer = await f.call({ prompt: wide(501) });
   assert.equal(longer.status, "done", "B-F1: a request has no length bound, so 501 characters is drafted too");
   assert.equal(f.heard.length, 2);
+  assert.deepEqual(JSON.parse(f.heard[1]!), { request: wide(501) });
   assert.equal(f.forms.get(f.form.id).questions.length, 6);
 });
 

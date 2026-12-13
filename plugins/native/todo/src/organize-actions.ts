@@ -2,6 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { choices, date, decision, id, materialInput, open, subject, text, time } from "./action-schema.js";
 import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
@@ -11,6 +12,7 @@ import { todoErrors } from "./error.js";
 import { organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult } from "./organize.js";
+import { todoRequestKey } from "./store-types.js";
 import type { TodoAccess, TodoStores } from "./store.js";
 
 export { TODO_BATCH_SUBJECT_KIND };
@@ -94,14 +96,28 @@ function materialFailure(error: unknown): TodoMaterialFailure {
   return kind === "rate_limited" ? "quota" : kind === "forbidden" ? "permission" : "other";
 }
 
+/** Cancelling one retry releases just its own wait, even while the original call is still at the model. */
+async function waitForOrganization(waiters: Set<() => void>, caller: ActionExecutionContext) {
+  const signal = caller.signal && caller.execution_signal ? AbortSignal.any([caller.signal, caller.execution_signal]) : caller.signal ?? caller.execution_signal;
+  caller.on_progress?.({ stage: "waiting", progress: 0 });
+  signal?.throwIfAborted();
+  await new Promise<void>(resolve => {
+    const resume = () => {
+      waiters.delete(resume);
+      signal?.removeEventListener("abort", resume);
+      resolve();
+    };
+    waiters.add(resume);
+    signal?.addEventListener("abort", resume, { once: true });
+  });
+  signal?.throwIfAborted();
+}
+
 export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHandlerBinding[] {
   const reading = <T>(run: (value: TodoOrganizer) => T) => ports.read(store => run(new TodoOrganizer(store)));
   const writing = <T>(caller: ActionExecutionContext, run: (value: TodoOrganizer) => T) => ports.write(caller, store => run(new TodoOrganizer(store)));
   type ExtractInput = typeof todoOrganizeActions.extract extends ActionDefinition<infer I, unknown> ? I : never;
-  const extract = async (input: ExtractInput, caller: ActionExecutionContext): Promise<{ batch: TodoBatch; replayed: boolean }> => {
-      const access = ports.access(caller);
-      const replay = input.request_id ? reading(value => value.byRequest(input.request_id!, access)) : null;
-      if (replay) return { batch: replay, replayed: true };
+  const organize = async (input: ExtractInput, caller: ActionExecutionContext, access: TodoAccess) => {
       if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
       const existing = ports.read(store => store.list(access).filter(item => item.archived_at === null));
       const byId = new Map(existing.map(item => [item.id, item]));
@@ -152,6 +168,30 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       });
       return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method,
         materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));
+  };
+  // One handler instance serves one partition. The two entry points share only completion notifications, never answers or grants.
+  const pending = new Map<string, Set<() => void>>();
+  const extract = async (input: ExtractInput, caller: ActionExecutionContext) => {
+    const access = ports.access(caller), requestId = input.request_id;
+    const key = todoRequestKey(access, requestId);
+    if (!requestId || !key) return organize(input, caller, access);
+    const active = pending.get(key);
+    if (active) {
+      await waitForOrganization(active, caller);
+      await caller.beforeEffect();
+      caller.assert_authority_current?.();
+    }
+    const replay = reading(value => value.byRequest(requestId, access));
+    if (replay) return { batch: replay, replayed: true };
+    // The first call failed or the batch has since moved. Only a fresh request may spend another model call.
+    if (active) throw todoErrors.not_found(uiText.text("todo.review.result-unavailable"), undefined, { key: "todo.review.result-unavailable" });
+    const waiters = new Set<() => void>();
+    pending.set(key, waiters);
+    try { return await organize(input, caller, access); }
+    finally {
+      pending.delete(key);
+      for (const resume of waiters) resume();
+    }
   };
   return [
     bindActionHandler(todoOrganizeActions.extract, extract, { availability: () => ports.modelAvailability() }),

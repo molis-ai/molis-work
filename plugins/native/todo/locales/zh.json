@@ -213,6 +213,7 @@
     "todo.review.raw-reply": "「{materials}」这次的回答没能整理成条目，原文在这里",
     "todo.review.read-count": "读了 {count} 份材料",
     "todo.review.reference-count": "另有 {count} 条仅供参考，未列入",
+    "todo.review.result-unavailable": "这次整理没有可读取的结果，请检查后重试。",
     "todo.review.someone": "别人",
     "todo.review.suggest-day": "建议 {day} 做，按建议安排",
     "todo.review.uncertain": "不确定：{details}",

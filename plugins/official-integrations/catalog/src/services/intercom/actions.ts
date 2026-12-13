@@ -31,7 +31,7 @@ function text(row: Record<string, unknown>, key: string) {
   return typeof value === "string" ? value : null;
 }
 
-const post = { path: "/conversations/search", fixed: {}, parameters: ["query", "pagination"] };
+const post = { path: "/conversations/search", fixed: {}, parameters: ["query", "pagination"], cursor_parameter: "pagination.starting_after" };
 const search = serviceAction("intercom.conversation.search", {
   title: "Search conversations", description: "Find Intercom conversations by subject, message word or state.",
   title_text: { key: "intercom.conversation.search" }, description_text: { key: "intercom.conversation.search.description" },

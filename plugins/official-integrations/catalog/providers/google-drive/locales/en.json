@@ -3,7 +3,7 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "en",
   "messages": {
-    "google-drive.file.upload.help": "Upload the selected file using a simple media upload.",
+    "google-drive.file.upload.help": "Upload the selected file under its original name.",
     "google-drive.file.upload": "Upload a file to Google Drive",
     "google-drive.file.search": "Search Google Drive files",
     "google-drive.file.search.description": "Search Google Drive file names and contents, excluding folders and trash.",

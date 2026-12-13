@@ -3,7 +3,7 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "ja",
   "messages": {
-    "google-drive.file.upload.help": "選択したファイルの内容を Google ドライブにアップロードします。",
+    "google-drive.file.upload.help": "選択したファイルを元のファイル名で Google ドライブにアップロードします。",
     "google-drive.file.upload": "Google ドライブにファイルをアップロード",
     "google-drive.file.search": "Google ドライブのファイルを検索",
     "google-drive.file.search.description": "Google ドライブのファイル名と内容を検索します。フォルダとゴミ箱は対象外です。",

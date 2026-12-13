@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionCallContext, type ActionDefinition,
   type ActionInputAuthority, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -45,10 +46,11 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
         : shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) !== "connected" ? "reauth_required" as const : undefined;
       const protocol = readProtocol(row.connection_id);
       const granted = protocol?.protocol === method && protocol.serviceId === use.service_id ? protocol.grantedScopes : undefined;
+      const upgraded = granted?.some(scope => service.declaration.additional_scopes?.includes(scope)) ?? false;
       const unknownScopes = method === "token" && granted === undefined;
       const missing = unknownScopes && use.send ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
-      return [{ row, uses, problem, missing, unknownScopes, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
+      return [{ row, uses, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];
     });
   }, true) ?? [];
@@ -79,6 +81,15 @@ function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: 
   }
   // Send a single unambiguous JSON value even if the sender repeated a property.
   return JSON.stringify(value);
+}
+
+// A proposal is made before the worker runs. Only the declared arguments and the bound page position can enter it.
+function postContent(post: Extract<NonNullable<ActionAccount["post"]>, { fixed: unknown }>, fields: Record<string, unknown>, position: string | null) {
+  if (position && post.cursor_path) return JSON.stringify({ cursor: position });
+  const [key, nested] = post.cursor_parameter?.split(".") ?? [];
+  const parameters = Object.fromEntries(post.parameters.map(name => [name, name !== key ? fields[name] :
+    position ? nested ? { [nested]: position } : position : undefined]));
+  return JSON.stringify({ ...post.fixed, ...parameters });
 }
 
 function actionTarget(template: string, fields: Record<string, unknown>, origin: string, id: string) {
@@ -165,25 +176,39 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const { row, service, origin } = first;
   const direct = caller.audience === "user" && isDirectHuman(caller) && !setOffByPluginPage(caller);
   const { send, post } = use;
-  const request = send ?? post;
-  const target = request && actionTarget(request.path, fields, origin, id);
-  if (target && send?.query) target.url.search = new URLSearchParams(send.query).toString();
-  if (target && send?.upload) delete target.content[send.upload.field];
-  const reviewed = send && target && JSON.stringify(target.content);
-  const message = send?.encoding && target && plainMessage(target.content, id);
+  const { cursor, ...query } = fields;
+  const current_action = { capability_id: definition.capability_id, provider_id: provider.provider_id };
+  const page = pageCursor(["text"], pageCaller({ ...caller, current_action }), [row.connection_id, canonicalJsonText(query)]);
+  const position = () => page.decode(cursor as string | null)?.[0] ?? null;
+  const jsonPost = post && post.graphql === undefined ? post : undefined;
+  const confirmedPost = first.upgraded && jsonPost;
+  const nextPath = jsonPost?.cursor_path && position() ? jsonPost.cursor_path : undefined;
+  const path = send?.path ?? nextPath ?? post?.path;
+  const target = path ? actionTarget(path, fields, origin, id) : undefined;
   const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], stores);
+  if (target && send?.query) target.url.search = new URLSearchParams(send.query).toString();
+  if (target && send?.upload && file) {
+    delete target.content[send.upload.field];
+    const part = send.upload.metadata_part;
+    if (typeof part === "object") target.content[part.filename] = file.name;
+  }
+  const reviewed = confirmedPost ? postContent(confirmedPost, fields, position()) : send && target ? JSON.stringify(target.content) : undefined;
+  const message = send?.encoding && target && plainMessage(target.content, id);
+  const parameter = send?.upload?.json_header ?? jsonPost?.json_header;
+  const reviewedHeaders = { ...use.headers, ...(parameter && reviewed && jsonHeader(parameter, reviewed)) };
   const destination = () => {
-    if (!send || !target) return;
+    if (!target || reviewed === undefined) return;
     const tenant = first.profile.tenant;
     return tenant?.gateway && row.auth_method === "oauth"
       ? gatewayUrl(tenant, id, target.url, origin, apiOAuthContext(home, row.connection_id))?.href ?? refuse("forbidden", id)
       : target.url.href;
   };
-  const selection = { ...first.choice, ...(send && target ? { delivery: { method: send.method, url: destination()!,
-    content: file ? { name: file.name, bytes: file.bytes, sha256: file.sha256, content_type: send.upload!.content_type,
-      ...(Object.keys(target.content).length ? { metadata: target.content } : {}) } : reviewed! } } : {}) };
+  const selection = { ...first.choice, ...(target && reviewed !== undefined ? { delivery: { method: send?.method ?? "POST", url: destination()!,
+    ...(Object.keys(reviewedHeaders).length ? { headers: reviewedHeaders } : {}),
+    content: file ? { name: file.name, bytes: file.bytes, sha256: file.sha256, content_type: send!.upload!.content_type,
+      ...(Object.keys(target.content).length ? { metadata: target.content } : {}) } : parameter ? "" : reviewed } } : {}) };
   let lifetime: ReturnType<typeof createExecutionLifetime> | undefined;
-  let dispatched = false, scopeDenied = false;
+  let requested = false, dispatched = false, scopeDenied = false;
   const scopeRefused = (): never => {
     scopeDenied = true;
     refuse("scope_required", id, { ...first.choice, scopes: use.scopes, repair: "replace_token" });
@@ -192,7 +217,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     lifetime?.assertActive();
     const now = resolve();
     file?.current();
-    if (now.origin !== origin || selection.delivery?.url !== destination() || now.row.connection_id !== row.connection_id ||
+    if (now.origin !== origin || now.upgraded !== first.upgraded || selection.delivery?.url !== destination() || now.row.connection_id !== row.connection_id ||
         now.row.updated_at !== row.updated_at || now.service.generation !== service.generation || !isDeepStrictEqual(now.uses, first.uses))
       refuse("account_unavailable", id);
   };
@@ -207,23 +232,20 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
       throw serviceOutcomeUnknown();
     },
     open(execution) {
-      if (send && !direct) {
+      if (selection.delivery && !direct) {
         if (caller.audience !== "agent" || !caller.reviewed_account) refuse("forbidden", id);
         caller.reviewed_account(execution.current_action!, input, selection);
       }
       const current = () => execution.assert_authority_current!();
       lifetime = createExecutionLifetime({ signal: execution.execution_signal, watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } });
-      const { cursor, ...query } = fields;
-      const page = pageCursor(["text"], pageCaller(execution), [row.connection_id, canonicalJsonText(query)]);
       const control = { signal: lifetime.signal, current, beforeEffect: execution.beforeEffect };
       return {
-        cursor: { read() { current(); return page.decode(cursor as string | null)?.[0] ?? null; }, next(value) { current(); return page.encode(value); } },
+        cursor: { read() { current(); return position(); }, next(value) { current(); return page.encode(value); } },
         async request(path, init = {}) {
           current();
           if (typeof path !== "string" || !/^\/(?!\/)/u.test(path) || /[\\#\u0000-\u001f]/u.test(path)) refuse("forbidden", id);
           const method = init.method ?? "GET";
-          const continuationPath = post && post.graphql === undefined && post.cursor_path === path;
-          const url = target && !continuationPath ? target.url : new URL(path, origin);
+          const url = target?.url ?? new URL(path, origin);
           if (url.origin !== origin) refuse("forbidden", id);
           let body = init.body, headers = init.headers;
           if (send) {
@@ -236,23 +258,29 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
             }
           } else if (post) {
             if (method !== "POST" || !isDeepStrictEqual(headers, { "content-type": "application/json" }) ||
-              !continuationPath && path !== post.path ||
+              path !== (nextPath ?? post.path) ||
               post.graphql === undefined && service.sendRequests.some(request => request.method === "POST" && matchesDeliveryPath(request.path, url))) refuse("forbidden", id);
-            if (continuationPath) {
-              const position = page.decode(cursor as string | null)?.[0];
-              if (!position || body !== JSON.stringify({ cursor: position })) refuse("forbidden", id);
-            } else {
-              body = checkPost(post, body, id, fields.query);
-              if (post.graphql === undefined && post.json_header) {
-                headers = jsonHeader(post.json_header, body);
-                body = undefined;
-              }
+            if (nextPath) {
+              if (body !== JSON.stringify({ cursor: position() })) refuse("forbidden", id);
+            } else body = checkPost(post, body, id, fields.query);
+            if (confirmedPost && body !== reviewed) refuse("forbidden", id);
+            if (parameter) {
+              headers = confirmedPost ? {} : jsonHeader(parameter, body!);
+              body = undefined;
             }
           } else if (method !== "GET" && method !== "HEAD") refuse("forbidden", id);
           let upload = file && await file.read(control.signal);
           if (upload && send?.upload) {
-            const { content_type, json_header, metadata_part, field } = send.upload;
-            if (metadata_part) {
+            const { content_type, metadata_part, field } = send.upload;
+            if (typeof metadata_part === "object") {
+              const boundary = randomUUID();
+              headers = { "content-type": "multipart/related; boundary=" + boundary };
+              upload = Buffer.concat([
+                Buffer.from("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + reviewed +
+                  "\r\n--" + boundary + "\r\nContent-Type: " + content_type + "\r\n\r\n"),
+                upload, Buffer.from("\r\n--" + boundary + "--\r\n"),
+              ]);
+            } else if (metadata_part) {
               const form = new FormData();
               form.append(metadata_part, reviewed!);
               form.append(field, new Blob([new Uint8Array(upload)], { type: content_type }), file!.name);
@@ -260,19 +288,19 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
               headers = { "content-type": encoded.headers.get("content-type")! };
               upload = Buffer.from(await encoded.arrayBuffer());
             } else {
-              headers = { "content-type": content_type, ...(json_header && jsonHeader(json_header, reviewed!)) };
+              headers = { "content-type": content_type };
             }
           }
           current();
-          if (send) {
-            if (dispatched) refuse("forbidden", id);
-            dispatched = true;
+          if (selection.delivery) {
+            if (requested) refuse("forbidden", id);
+            requested = true;
           }
           const format = use.response;
           try {
             const answer = await actionAccountRequest(home, service.declaration, row, first.profile, control,
-              { url: url.href, method, headers: { ...headers, ...use.headers }, body },
-              { declaration: use, upload,
+              { url: url.href, method, headers: { ...headers, ...reviewedHeaders }, body },
+              { declaration: use, upload, onDispatch() { dispatched = Boolean(send); },
                 ...(send && first.unknownScopes ? { scopeRefused } : {}),
                 ...(typeof format === "object" ? {
                   material: (bytes: Buffer) => keepServiceMaterial(home, materialOwner(caller), format.material, bytes, control),

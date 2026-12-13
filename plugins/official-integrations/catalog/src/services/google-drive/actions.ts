@@ -43,11 +43,11 @@ const download = serviceAction("google-drive.file.read", {
 });
 
 const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
-const send = { method: "POST", definite_failures, path: "/upload/drive/v3/files", query: { uploadType: "media" },
-  upload: { field: "file", content_type: "application/octet-stream" } } as const;
+const send = { method: "POST", definite_failures, path: "/upload/drive/v3/files", query: { uploadType: "multipart" },
+  upload: { field: "file", content_type: "application/octet-stream", metadata_part: { filename: "name" } } } as const;
 const scopes = ["https://www.googleapis.com/auth/drive.file"];
 const upload = serviceAction("google-drive.file.upload", {
-  title: "Upload a file to Google Drive", description: "Upload a selected file to Google Drive using a simple media upload.",
+  title: "Upload a file to Google Drive", description: "Upload the selected file to Google Drive under its original name.",
   title_text: { key: "google-drive.file.upload" }, description_text: { key: "google-drive.file.upload.help" },
   account: { ...account, scopes, send }, effect: "external_send",
   input: objectSchema({ file: { oneOf: [MATERIAL_REF_SCHEMA, { ...ARTIFACT_REFERENCE_SCHEMA, additionalProperties: false }] } }), output: file,

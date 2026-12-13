@@ -293,6 +293,7 @@ export interface ServiceSelection {
   readonly delivery?: {
     readonly method: string;
     readonly url: string;
+    readonly headers?: Readonly<Record<string, string>>;
     readonly content: string | { name: string; bytes: number; content_type: string; sha256: string; metadata?: Record<string, unknown> };
   };
 }
@@ -360,6 +361,8 @@ export interface ActionAccount {
     { readonly fixed: Readonly<Record<string, unknown>>; readonly graphql?: never;
       /** A separate continuation endpoint accepts only the bound cursor. */
       readonly cursor_path?: string;
+      /** Position of the decoded cursor in the JSON body, e.g. "pagination.starting_after". */
+      readonly cursor_parameter?: string;
       /** Carry the JSON arguments in a protocol header instead of the request body. */
       readonly json_header?: string }
   );
@@ -375,7 +378,8 @@ export interface ActionAccount {
       readonly content_type: string;
       /** Reviewed non-file fields travel as JSON in a header or before the file in a multipart form. */
       readonly json_header?: string;
-      readonly metadata_part?: string;
+      /** A named form part, or a multipart/related JSON part carrying the selected file name. */
+      readonly metadata_part?: string | { readonly filename: string };
     };
     /** Provider codes that guarantee no delivery, mapped to the refusal the caller can act on. */
     readonly definite_failures?: Readonly<Record<string, typeof SERVICE_SEND_FAILURES[number]>>;

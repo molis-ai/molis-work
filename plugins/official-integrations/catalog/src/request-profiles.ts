@@ -7,7 +7,7 @@ import type {
 
 export type CatalogServiceRequestProfile = Pick<
   PluginConnectionServiceDeclaration,
-  "origins" | "account_origins" | "tenant" | "request_credential" | "refresh"
+  "origins" | "account_origins" | "tenant" | "parameter_headers" | "request_credential" | "refresh"
 >;
 
 const BEARER: { readonly token: ConnectorRequestCredential; readonly oauth: ConnectorRequestCredential } = {
@@ -48,7 +48,7 @@ export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogSe
   onedrive: bearerHost(["https://graph.microsoft.com"]),
   sharepoint: bearerHost(["https://graph.microsoft.com"]),
   teams: bearerHost(["https://graph.microsoft.com"]),
-  dropbox: bearerHost(["https://api.dropboxapi.com", "https://content.dropboxapi.com"]),
+  dropbox: { ...bearerHost(["https://api.dropboxapi.com", "https://content.dropboxapi.com"]), parameter_headers: ["Dropbox-API-Arg"] },
   box: bearerHost(["https://api.box.com", "https://upload.box.com", "https://dl.boxcloud.com"]),
   notion: bearerHost(["https://api.notion.com"]),
   slack: bearerHost(["https://slack.com"]),

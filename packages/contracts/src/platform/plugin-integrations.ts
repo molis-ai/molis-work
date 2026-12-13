@@ -329,6 +329,8 @@ export interface PluginConnectionServiceDeclaration {
   readonly account_reader?: { readonly origin?: string; readonly read_methods?: readonly IntegrationSourceReadMethod[] };
   /** Per-tenant origin configuration (e.g. Salesforce, Atlassian sites & gateway); mutually exclusive with `origins`. */
   readonly tenant?: ConnectorRequestTenant;
+  /** Request headers reserved for action JSON parameters. */
+  readonly parameter_headers?: readonly string[];
   /** How the Host attaches saved credentials on outbound requests. Defaults to `{ token: "bearer", oauth: "bearer" }`. */
   readonly request_credential?: { readonly token?: ConnectorRequestCredential; readonly oauth?: ConnectorRequestCredential };
   /** Whether the Host may refresh OAuth credentials on 401 (`"host"` or `"none"`, default `"none"`). */
@@ -388,7 +390,7 @@ export interface PluginConnectionCardDeclaration {
 export interface PluginConnectionCredentialDeclaration {
   readonly separator: ":" | "|";
   /** In the order they are joined, 2 to 4. */
-  readonly exchange?: { readonly url: string; readonly username: string; readonly secret: string; readonly result: string; readonly as_query?: string };
+  readonly exchange?: { readonly url: string; readonly username: string; readonly secret: string; readonly result: string; readonly expires_in: string; readonly as_query?: string };
   readonly fields: readonly { readonly role: "site" | "username" | "secret" | { header: "x-api-key"; query: "client_id" };
     readonly label: PluginConnectionWord; readonly type: "text" | "email" | "url" | "password"; readonly placeholder?: string }[];
 }

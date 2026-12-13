@@ -8,7 +8,7 @@ const text = { type: "string" } as const;
 const hit = objectSchema({ id, object: id, url: id, title: text });
 const title = arraySchema(objectSchema({ plain_text: text }));
 const result = objectSchema({ id, object: id, url: id, title, properties: objectSchema({}) }, ["id", "object", "url"]);
-const post = { path: "/v1/search", fixed: {}, parameters: ["query", "start_cursor"] };
+const post = { path: "/v1/search", fixed: {}, parameters: ["query", "start_cursor"], cursor_parameter: "start_cursor" };
 const search = serviceAction("notion.content.search", {
   title: "Search Notion titles", description: "Search shared pages and data sources by title.",
   title_text: { key: "notion.content.search" }, description_text: { key: "notion.content.search.help" },
@@ -30,7 +30,7 @@ const search = serviceAction("notion.content.search", {
   return { items, next_cursor: data.has_more && typeof next === "string" ? cursor.next(next) : null };
 });
 
-const dataSource = { path: "/v1/data_sources/{data_source_id}/query", fixed: {}, parameters: ["filter", "sorts", "start_cursor"] };
+const dataSource = { path: "/v1/data_sources/{data_source_id}/query", fixed: {}, parameters: ["filter", "sorts", "start_cursor"], cursor_parameter: "start_cursor" };
 const row = objectSchema({ id, url: id, properties: objectSchema({}) });
 const query = serviceAction("notion.data-source.query", {
   title: "Query a Notion data source", description: "Read rows and their properties, optionally filtering and sorting them.",

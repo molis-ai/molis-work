@@ -47,7 +47,7 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   const account = { service_id: "hubspot", methods: ["oauth"] } as const;
   const scope = "crm.objects." + plural;
   const read = { ...account, scopes: [scope + ".read"] };
-  const post = { path: path + "/search", fixed: { properties: fields }, parameters: ["query", "after"] };
+  const post = { path: path + "/search", fixed: { properties: fields }, parameters: ["query", "after"], cursor_parameter: "after" };
   const create = { method: "POST", path, definite_failures } as const;
   const change = { method: "POST", path: path + "/batch/update", definite_failures } as const;
   const write = { ...account, methods: ["oauth", "token"], scopes: [scope + ".write"] } as const;

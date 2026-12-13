@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRetainedKind, PluginRetainedReason } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { t as uiText, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERMISSION_WORDS_SOURCE } from "./permission-words.js";
@@ -146,26 +147,32 @@ item.append(revoke);
 return item;
 })));
 // An installed package is switched off and on and taken off here (BL-623), in the partition it is installed in.
-const controls = (plugin, act = (name, payload) => api("/installed/" + name, payload)) => {
+const controls = (plugin) => {
+const act = (name, payload) => api("/installed/" + name, payload);
+// The personal partition's installations also appear in the Home list. Invalidate both reads without waiting on Home.
+const refresh = () => {
+if (root.dataset.project === ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}) void readList("home");
+return readList("list");
+};
 const box = el("div", "plugin-trust-actions");
 const step = (text, variant, name, payload, done, title, detail, into = box, undo) => {
 const node = button(text, variant);
 node.addEventListener("click", async () => {
 if (title && !await ask(title, detail, text)) return;
 error.hidden = true; node.disabled = true; node.setAttribute("aria-busy", "true");
-const row = node.closest(".plugin-trust-list > li"), list = act === homeApi ? "home" : "list";
+const row = node.closest(".plugin-trust-list > li");
 try {
 const answer = await act(name, { plugin_id: plugin.plugin_id, ...payload });
 broken = null;
 // What an uninstall left stays where its row was until 「知道了」 (BL-915, option A); nothing left is the usual toast.
-if (answer && answer.retained && answer.retained.length) outcome = { list, index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, kept: payload.keep_data === true, fresh: true };
+if (answer && answer.retained && answer.retained.length) outcome = { index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, kept: payload.keep_data === true, fresh: true };
 else toast(done, undo);
-await readList(list);
+await refresh();
 } catch (failure) {
 if (name !== "uninstall") { node.disabled = false; node.removeAttribute("aria-busy"); fail(failure); return; }
 // An uninstall that stopped part way is said and retried in its own row; anything else is the page's error.
 broken = { install_id: plugin.install_id, message: failure && failure.message, fresh: true };
-const refreshed = await readList(list);
+const refreshed = await refresh();
 if (refreshed === undefined) return;
 if (broken?.install_id === plugin.install_id && !refreshed?.some((item) => item.install_id === plugin.install_id && item.pending_keep_data !== undefined)) { broken = null; fail(failure); }
 }
@@ -185,11 +192,11 @@ return alert;
 const { install_id, installation_generation, manifest_digest } = plugin;
 const enablePayload = { expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } };
 if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), undefined, undefined, box, async () => {
-  try { await act("enable", { plugin_id: plugin.plugin_id, ...enablePayload }); toast(readText("workbench.settings-plugins.enabled")); await readList("list"); } catch (failure) { fail(failure); }
+  try { await act("enable", { plugin_id: plugin.plugin_id, ...enablePayload }); toast(readText("workbench.settings-plugins.enabled")); await refresh(); } catch (failure) { fail(failure); }
 });
 else if (plugin.state === "disabled") {
   step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", enablePayload, readText("workbench.settings-plugins.enabled"), undefined, undefined, box, async () => {
-    try { await act("disable", { plugin_id: plugin.plugin_id }); toast(readText("workbench.settings-plugins.switched-off")); await readList("list"); } catch (failure) { fail(failure); }
+    try { await act("disable", { plugin_id: plugin.plugin_id }); toast(readText("workbench.settings-plugins.switched-off")); await refresh(); } catch (failure) { fail(failure); }
   });
 }
 step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"));
@@ -220,7 +227,7 @@ else if (plugin.recovery_error) body.append(el("span", "settings-form-error", re
 if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
 // A sandboxed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
-if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin, act)); box.append(summary, body);
+if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin)); box.append(summary, body);
 const item = el("li"); item.append(box); return item;
 };
 const notice = (tone, title, role) => { const box = el("div", "mw-alert mw-alert--" + tone + " mw-alert--rise"); box.dataset.slot = "alert"; box.setAttribute("role", role); box.append(el("strong", "", title)); return box; };
@@ -235,14 +242,14 @@ if (mark) row.append(mark.content.cloneNode(true));
 row.append(el("strong", "", KEPT[kept.kind] + (kept.label ? " · " + kept.label : "")), el("span", "", WHY[kept.reason])); list.append(row);
 }
 // Put away, the focus goes to the row now in its place (or the one before it, or the list), not to the page: a keyboard user carries on from there.
-done.addEventListener("click", () => { const was = outcome; outcome = null; readList(was.list).then(refreshed => {
+done.addEventListener("click", () => { const was = outcome; outcome = null; readList("list").then(refreshed => {
 if (refreshed === undefined) return;
-const target = $(was.list), rows = [...target.children], next = (rows[was.index] ?? rows[was.index - 1])?.querySelector("summary");
+const target = $("list"), rows = [...target.children], next = (rows[was.index] ?? rows[was.index - 1])?.querySelector("summary");
 if (next) next.focus(); else { target.tabIndex = -1; target.focus(); }
 }).catch(fail); });
 // Taken off in a project with its data kept (user decision 2026-11-28), the rest stays there for the same plugin; otherwise the rest is gone.
 actions.append(done); alert.append(list, el("p", "settings-muted", readText(outcome.kept ? "workbench.settings-plugins.everything-else-kept" : "workbench.settings-plugins.everything-else-deleted")), actions); item.tabIndex = -1; item.append(alert);
-const target = $(outcome.list), empty = target.children.length === 1 && target.firstElementChild.classList.contains("settings-muted");
+const target = $("list"), empty = target.children.length === 1 && target.firstElementChild.classList.contains("settings-muted");
 if (empty) target.replaceChildren(item); else target.insertBefore(item, target.children[outcome.index] || null);
 if (outcome.fresh) { outcome.fresh = false; item.focus(); }
 };
@@ -287,7 +294,7 @@ item.append(message, retry); target.replaceChildren(item);
 }
 target.removeAttribute("aria-busy");
 syncPersonal();
-if (outcome?.list === name) result();
+if (!home && outcome) result();
 if (document.activeElement === target) target.querySelector("summary, [data-plugin-trust-retry]")?.focus({ preventScroll: true });
 return plugins;
 };

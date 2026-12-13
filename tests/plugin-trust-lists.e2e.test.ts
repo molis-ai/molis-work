@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
@@ -25,7 +26,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
       { port: "files", source_plugin_id: "system.materials", source_port: "items" }
     ] };
     const projects = [], homes = [], preview = Promise.withResolvers();
-    let confirms = 0, grants = 0;
+    let confirms = 0, grants = 0, uninstalls = 0;
     const defer = queue => { const call = Promise.withResolvers(); queue.push(call); return call.promise; };
     const previous = globalThis.molisWorkRequest;
     globalThis.molisWorkRequest = Object.assign((path, options) => {
@@ -34,6 +35,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
       if (path === "/api/settings/plugin-permissions/list") return defer(homes);
       if (path.endsWith("/install/preview")) return preview.promise;
       if (path.endsWith("/install/confirm")) { confirms++; return Promise.resolve({}); }
+      if (path.endsWith("/installed/uninstall")) { uninstalls++; return Promise.resolve({}); }
       if (path.endsWith("/grant-default-source")) { grants++; return Promise.resolve({}); }
       return previous(path, options);
     }, previous);
@@ -78,6 +80,26 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     projects[3].reject(new Error("Too late")); homes[3].resolve({ plugins: [personal] }); await Promise.resolve();
     state.latest = [confirms, later.querySelector("strong")?.textContent, Boolean(other.querySelector("details")),
       both(later), next.querySelector("[data-plugin-trust-error]").hidden];
+    // In the personal partition one installation can appear in both lists. Its old Home answer arrives after removal.
+    const own = next.cloneNode(true);
+    delete own.dataset.pluginTrustBound;
+    own.dataset.project = ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)};
+    next.replaceWith(own);
+    const upper = own.querySelector("[data-plugin-trust-list]"), lower = own.querySelector("[data-plugin-trust-home]");
+    upper.replaceChildren(); lower.replaceChildren();
+    globalThis.molisWorkBindPluginTrustSettings(own);
+    const stale = homes.at(-1);
+    projects.at(-1).resolve({ plugins: [row] }); await Promise.resolve();
+    upper.querySelector("summary").click();
+    const keep = globalThis.t.text("workbench.settings-plugins.uninstall-keep-data");
+    [...upper.querySelectorAll(".plugin-trust-actions button")].find(b => b.textContent === keep).click();
+    await Promise.resolve();
+    projects.at(-1).resolve({ plugins: [] });
+    if (homes.at(-1) !== stale) homes.at(-1).resolve({ plugins: [] });
+    await Promise.resolve();
+    stale.resolve({ plugins: [row] }); await Promise.resolve();
+    state.removed = [uninstalls, Boolean(upper.querySelector("details")), Boolean(lower.querySelector("details")),
+      lower.hasAttribute("aria-busy")];
     globalThis.molisWorkRequest = previous;
     return state;
   })()`);
@@ -86,5 +108,6 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     homeRetry: [1, 2], homeRecovered: [true, true, true, true],
     projectFailure: [1, "Project unavailable", false, "Home", true], projectRetry: [3, 3],
     projectRecovered: [true, true, true], latest: [0, "Latest", false, false, true],
+    removed: [1, false, false, false],
   });
 });

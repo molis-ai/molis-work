@@ -1,4 +1,5 @@
 import type { FormOption, FormQuestion, FormQuestionInput } from "../contract.js";
+import { sameItemOrder } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { icon, make } from "./dom.js";
 import type { FormPage } from "./page.js";
 
@@ -45,26 +46,26 @@ export const editedQuestions = (read: readonly FormQuestion[], drafts: readonly 
 export const applySavedQuestions = (page: FormPage, sent: readonly Draft[], readVersion: number, saved: { readonly version: number; readonly questions: readonly FormQuestion[] }) => {
   const rows = new Map([...page.questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")].map(row => [row.dataset.questionId ?? "", row]));
   const asSent = new Map(sent.map(draft => [draft.id ?? "", content(draft)]));
-  const onPage = new Map(questionsFromDom(page).map(draft => [draft.id ?? "", content(draft)]));
+  const current = questionsFromDom(page), useSavedOrder = sameItemOrder(sent, current);
+  const onPage = new Map(current.map(draft => [draft.id ?? "", content(draft)]));
   const untouched = (id: string) => asSent.has(id) && onPage.get(id) === asSent.get(id);
   const kept = new Set(saved.questions.map(question => question.id));
   for (const [id, row] of rows) if (!kept.has(id) && untouched(id)) row.remove();
   let previous: HTMLElement | null = null;
   for (const question of saved.questions) {
-    const row = rows.get(question.id);
+    let row = rows.get(question.id);
     const theirs = (question.changed_at_version ?? 0) > readVersion && (question.changed_at_version ?? 0) < saved.version;
-    if (row) {
-      if (theirs && untouched(question.id)) {
-        const fresh = renderQuestion(page, question);
-        row.replaceWith(fresh);
-        previous = fresh;
-      }
-      else previous = row;
-    } else if (!asSent.has(question.id)) {
+    if (!row && asSent.has(question.id)) continue;
+    if (row && theirs && untouched(question.id)) {
       const fresh = renderQuestion(page, question);
-      if (previous) previous.after(fresh); else page.questionsEl.prepend(fresh);
-      previous = fresh;
+      row.replaceWith(fresh);
+      row = fresh;
     }
+    if (!row || (useSavedOrder && row.previousElementSibling !== previous)) {
+      row ??= renderQuestion(page, question);
+      if (previous) previous.after(row); else page.questionsEl.prepend(row);
+    }
+    previous = row;
   }
 };
 

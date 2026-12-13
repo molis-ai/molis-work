@@ -70,6 +70,15 @@ test("没配好的衔接不算接上：Function 要有规则，AI 要有要求�
   assert.equal(linkReadiness(ai("整理"), none).reason, "还没有可用的文字模型");
   assert.deepEqual(linkReadiness(ai("整理"), unreadable), { ready: false, reason: "文字模型的设置读不了，请检查模型设置" }, "unreadable settings are not called no model");
   assert.equal(linkReadiness(ai("整理"), model).ready, true);
+  const savedLink = (preset: string, instructions: string) => parseChain({
+    stations: [{ plugin: "inbox" }, { plugin: "pages" }],
+    links: [{ ...ai(instructions), preset }],
+  }).links[0]!;
+  const example = savedLink("one-page-brief", "");
+  assert.equal(linkReadiness(example, model).ready, true);
+  assert.equal(linkReadiness(example, none).reason, none.reason);
+  assert.equal(linkReadiness(savedLink("unknown", ""), model).ready, false);
+  assert.deepEqual(savedLink("one-page-brief", "  合同原文  "), ai("  合同原文  "));
 });
 
 test("Function 按规则填占位", () => {
@@ -424,4 +433,13 @@ test("publishing an editable workflow definition creates no run and never overwr
   assert.equal((await project.invoke(workflowsActions.instances, { id })).total, 0);
   await project.invoke(workflowsActions.update, { id, title: "Edited in project" });
   assert.equal((await personal.invoke(workflowsActions.get, { id: workflow.workflow_id })).workflow.title, workflow.title);
+
+  const sample = store.create({ title: "Example", chain: {
+    stations: [newStation("feed"), newStation("inbox"), newStation("pages")],
+    links: [directHandoffLink(), { ...ai(""), preset: "one-page-brief" }],
+  } });
+  const saved = await (await publish("workflow", sample.workflow_id)).save();
+  const restored = (await project.invoke(workflowsActions.get, { id: saved })).workflow;
+  assert.deepEqual(restored.links, sample.links);
+  assert.equal((await project.invoke(workflowsActions.instances, { id: saved })).total, 0);
 });

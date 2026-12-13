@@ -21,7 +21,9 @@
 
 `workflows.ai-handoff` 在 Manifest 声明为可改写的 `follow` 提示词。默认正文只在 [prompts/workflows.ai-handoff.md](prompts/workflows.ai-handoff.md) 维护。中、英、日界面共用一份改写，宿主在调用时附上回复语言。
 
-`src/model.ts` 在 `data` 中用一行 JSON 传入两站的内容标识和这段交接的要求。上一站的标题、正文及可用的来源与链接放在 `materials` 中。运行时在用户消息中为材料单独加围栏，并用同一个调用编号记录材料声明和交接指令。模型只按交接要求整理材料。插件用 `workflow_handoff` 声明返回结构。已有固定交接时直接恢复交付，取消和撤权仍在派发及保存前拦截。
+示例流程先把 Feed 内容直接交给 Inbox，再用 AI 整理成一页发给 Pages。未编辑的示例衔接只存 `preset: "one-page-brief"` 和空的 `instructions`。英文指令定义示例格式，编辑器和交接记录按当前界面语言显示示例要求。修改要求后，这一段保存本人填写的原文，切换语言不再替换。清空要求会暂停该段交接。固定版本和另存的流程保留这项选择。
+
+`src/model.ts` 在 `data` 中用一行 JSON 传入两站的内容标识，以及本次交接的 `preset` 或本人填写的 `instructions`。上一站的标题、正文及可用的来源与链接放在 `materials` 中。运行时在用户消息中为材料单独加围栏，并用同一个调用编号记录材料声明和交接指令。模型只按交接要求整理材料。插件用 `workflow_handoff` 声明返回结构。已有固定交接时直接恢复交付，取消和撤权仍在派发及保存前拦截。
 
 使用独立测试浏览器和临时 Home，运行 `node --import tsx --test --test-concurrency=1 tests/workflows-ai.e2e.test.ts tests/workflows-plugin.test.ts tests/workflows-whole-character.test.ts tests/workflows-handoff-idempotency.test.ts`，验证真实按钮到本地模型请求、原文与来源、交接结果和恢复。
 

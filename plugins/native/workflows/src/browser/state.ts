@@ -1,5 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPages } from "./request.js";
+import { usesBriefPreset } from "../template-fields.js";
 import type { WorkflowLink } from "../model.js";
 import { ruleKey } from "./chain.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -41,7 +42,7 @@ export function readyState(page: WorkflowsPage, link: WorkflowLink): Ready {
     return (link.pass || []).length ? { ready: true, reason: "" } : { ready: false, reason: uiText.text("workflows.ready.no-pass") };
   }
   if (link.kind === "function") return link.body_template.trim() ? { ready: true, reason: "" } : { ready: false, reason: uiText.text("workflows.ready.no-template") };
-  if (!link.instructions.trim()) return { ready: false, reason: uiText.text("workflows.ready.no-instructions") };
+  if (!usesBriefPreset(link) && !link.instructions.trim()) return { ready: false, reason: uiText.text("workflows.ready.no-instructions") };
   if (!ui.ai) return { ready: false, reason: uiText.text("workflows.ready.no-model"), needsModel: true };
   return { ready: true, reason: "" };
 }

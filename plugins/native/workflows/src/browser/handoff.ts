@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { usesBriefPreset } from "../template-fields.js";
 import type { WorkflowVerdict } from "../model.js";
 import { MOD, ico, kindName, when } from "./dom.js";
 import { adoptList, adoptRuns, openRun, readList, readRuns, remember } from "./nav.js";
@@ -52,9 +53,9 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   const step = run.steps[index]!, chain = run.chain;
   if (step.handoff) {
     const handoff = step.handoff, next = label(page, chain.stations[index + 1]!);
-    const rule = typeof handoff.rule === "object" ? uiText.text("workflows.handoff.template", {
-      title: handoff.rule.title_template || "{title}", body: handoff.rule.body_template,
-    }) : handoff.rule;
+    const rule = typeof handoff.rule !== "object" ? handoff.rule
+      : "body_template" in handoff.rule ? uiText.text("workflows.handoff.template", { title: handoff.rule.title_template || "{title}", body: handoff.rule.body_template })
+      : usesBriefPreset(handoff.rule) ? uiText.text("workflows.example.instructions") : "";
     const who = handoff.actor === "ai" ? uiText.text("workflows.handoff.ai-done", { next }) : handoff.actor === "function" ? uiText.text("workflows.handoff.rule-done", { next })
       : handoff.actor === "judgment" ? uiText.text("workflows.handoff.judged", { choice: handoff.verdict?.choice || "", next }) : uiText.text("workflows.handoff.manual-done", { next });
     return `<details class="wf-record mw-disclosure"${handoff.actor === "ai" ? " open" : ""}><summary><span class="wf-handoff__kind" data-kind="${handoff.kind}">${esc(kindName(handoff.kind))}</span><span>${esc(who)}</span><span class="wf-muted">${esc(when(handoff.at))}</span></summary>`

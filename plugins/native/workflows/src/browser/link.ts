@@ -1,5 +1,5 @@
 import type { WorkflowLink, WorkflowLinkKind } from "../model.js";
-import { DEFAULT_BODY_TOKEN, tokenLabel, WORKFLOW_PAYLOAD_FIELDS } from "../template-fields.js";
+import { DEFAULT_BODY_TOKEN, tokenLabel, usesBriefPreset, WORKFLOW_PAYLOAD_FIELDS } from "../template-fields.js";
 import { ruleKey } from "./chain.js";
 import { escapeHtml as esc, renderCollapsible } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico, kindHelp, kindName, required, settle } from "./dom.js";
@@ -35,7 +35,8 @@ export function linkView(page: WorkflowsPage, link: WorkflowLink) {
       });
   }
   if (link.kind === "ai") {
-    return field("instructions", uiText.text("workflows.ai.target"), link.instructions, 4, uiText.text("workflows.ai.placeholder"))
+    const value = usesBriefPreset(link) ? uiText.text("workflows.example.instructions") : link.instructions;
+    return field("instructions", uiText.text("workflows.ai.target"), value, 4, uiText.text("workflows.ai.placeholder"))
       + `<p class="wf-hint">${esc(uiText.text("workflows.ai.model-cost-note"))}</p>`;
   }
   if (link.kind === "judgment") {

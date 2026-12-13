@@ -24,7 +24,7 @@ export function drawList(page: WorkflowsPage) {
   const html = !ui.workflows.length
     ? `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${ico("workflow")}</span><strong>${esc(uiText.text("workflows.list.empty-title"))}</strong>`
       + `<p>${esc(uiText.text("workflows.list.empty-hint"))}</p>`
-      + `<p class="wf-example"><b>Feed</b><i>${esc(uiText.text("workflows.kind.manual"))}</i><b>Inbox</b><i>AI</i><b>Pages</b></p>`
+      + `<p class="wf-example"><b>Feed</b><i>${esc(kindName("function"))}</i><b>Inbox</b><i>${esc(kindName("ai"))}</i><b>Pages</b></p>`
       + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="example">${ico("sparkles")}<span>${esc(uiText.text("workflows.list.example"))}</span></button></div>`
     : `<nav class="mw-dir__list wf-rows" aria-label="${esc(uiText.text("workflows.page.title"))}">` + ui.workflows.map((flow) => {
       const selected = ui.workflow?.workflow_id === flow.workflow_id;

@@ -1,4 +1,4 @@
-import { DEFAULT_BODY_TOKEN, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
+import { BRIEF_PRESET, DEFAULT_BODY_TOKEN, usesBriefPreset, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -23,8 +23,9 @@ export interface WorkflowLink {
   /** Function: the fixed rule. Placeholders are listed in WORKFLOW_PAYLOAD_FIELDS. */
   readonly title_template: string;
   readonly body_template: string;
-  /** AI: what the next step needs from this one. */
+  /** AI: the person's own text. Only the untouched example selects a registered preset instead. */
   readonly instructions: string;
+  readonly preset?: typeof BRIEF_PRESET;
   /** Judgment: the exact published Choice rule that checks this step, and the results that let the content through. */
   readonly judgment?: { readonly capability_id: string; readonly provider_id: string; readonly title?: string };
   readonly pass?: readonly string[];
@@ -93,7 +94,7 @@ export interface WorkflowHandoff {
   /** What arrived at the next step. For AI this is what it organised; people can read it here. */
   readonly output: WorkflowPayload;
   /** AI: the instruction it followed. Function: the rule. Manual: nothing. */
-  readonly rule?: string | Pick<WorkflowLink, "title_template" | "body_template">;
+  readonly rule?: string | { readonly preset: typeof BRIEF_PRESET } | Pick<WorkflowLink, "title_template" | "body_template">;
   /** Judgment: the rule's answer; the content only went on because the answer was one of `pass`. */
   readonly verdict?: WorkflowVerdict;
 }
@@ -279,7 +280,7 @@ export function linkReadiness(link: WorkflowLink, textModel: ActionAvailability)
       ? { ready: true, reason: "" }
       : { ready: false, reason: "还没写交接规则" };
   }
-  if (!link.instructions.trim()) return { ready: false, reason: "还没写 AI 要整理成什么" };
+  if (!usesBriefPreset(link) && !link.instructions.trim()) return { ready: false, reason: "还没写 AI 要整理成什么" };
   if (!textModel.available) return { ready: false, reason: textModel.reason };
   return { ready: true, reason: "" };
 }
@@ -357,6 +358,7 @@ function parseLink(value: unknown): WorkflowLink {
     title_template: text(raw.title_template),
     body_template: text(raw.body_template),
     instructions: text(raw.instructions),
+    ...(usesBriefPreset(raw) ? { preset: BRIEF_PRESET } : {}),
     ...(judgment ? { judgment } : {}),
     ...(pass ? { pass } : {}),
   };
@@ -432,7 +434,7 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): PromptCall {
   return {
     prompt_id: "workflows.ai-handoff",
-    data: JSON.stringify({ from, to, instructions: link.instructions.trim() }),
+    data: JSON.stringify({ from, to, ...(usesBriefPreset(link) ? { preset: BRIEF_PRESET } : { instructions: link.instructions }) }),
     materials: {
       title: input.title,
       ...(input.source ? { source: input.source } : {}),

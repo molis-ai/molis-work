@@ -59,7 +59,7 @@ test("workflow definitions and instance history transfer without handing executi
   assert.throws(() => b!.saveInstance(instance, { ...instance, status: "done" }), /仅可查看/);
   assert.equal(f.replicas[1]!.next(), null);
   const previous = b!.get(flow.workflow_id);
-  a!.update(flow.workflow_id, { title: "新版流程", revision: flow.revision });
+  a!.update(flow.workflow_id, { title: "新版流程" });
   f.deliver(f.take());
   assert.ok(b!.get(flow.workflow_id).revision > previous.revision);
   assert.throws(() => b!.update(flow.workflow_id, { title: "过期编辑", revision: previous.revision }), /改过/);

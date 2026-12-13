@@ -1865,7 +1865,7 @@ test("FI-C-05 a research library paused, edited or deleted while a pull waits to
   const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
   const probe = caller(SYNC);
   await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: sourceId });
-  await sweepSourceChanges(f.store, f.feedDb, probe.checks(), k => ({ sourceId, call: who => f.client.invoke(who, feedSourceActions.sync, { source_id: sourceId }) }));
+  await sweepSourceChanges(f.store, f.feedDb, probe.checks(), () => ({ sourceId, call: who => f.client.invoke(who, feedSourceActions.sync, { source_id: sourceId }) }));
 });
 
 test("FI-C-05 an account source paused, edited or deleted while its Listener pull waits to commit gets nothing of that pull written", async t => {

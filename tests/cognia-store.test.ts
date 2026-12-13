@@ -107,7 +107,6 @@ test("RAC-40: Cognia Runtime 路由更新和删除资料后，固定版本仍可
   const f = await serveHomeRuntime(t), space = await f.personal([builtinPluginUuid("cognia")]), root = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
   const post = (path: string, body: object = {}) => f.request(root + path, { method: "POST", body });
   const { material } = await (await post("/materials", { title: "旧标题", body: "旧正文" })).json();
-  const previous=await (await f.request(root+`/materials/${material.id}`)).json();
   const updated = await post(`/materials/${material.id}/update`, { title: "新标题", body: "新正文" });
   assert.equal((await updated.json()).material.revision, 2);
   assert.equal((await post(`/materials/${material.id}/delete`)).status, 200);

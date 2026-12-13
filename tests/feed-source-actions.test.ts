@@ -27,7 +27,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const again = await actions.invoke(s.register, { kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" });
     assert.equal(again.registered, false);
     assert.equal(again.source.source_id, first.source.source_id);
-    await assert.rejects(actions.invoke(s.register, { kind: "research_library", repository: "molis-ai/research-library" }), { code: "actions.input_invalid" });
+    await assert.rejects(actions.invoke(s.register, { kind: "research_library", repository: "molis-ai/research-library" } as never), { code: "actions.input_invalid" });
     const id = first.source.source_id;
 
     assert.equal((await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" })).source.name, "改名后的研究库");

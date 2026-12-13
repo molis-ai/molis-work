@@ -345,8 +345,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
       const infer = (input: TextInput, defer = false) => {
         const delivery = deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer);
-        const pageSelection = delivery.instruction_pages || input.task_material_id
-          ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id) : undefined;
+        const pageSelection = delivery.instruction_pages || input.text_materials?.length
+          ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id, input.text_materials) : undefined;
         return inference.completeTextResult({
           beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
           ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),

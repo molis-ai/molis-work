@@ -119,11 +119,12 @@ export async function prepareContextDocument(
   file: ImportFile,
   signal?: AbortSignal,
   secretDecisions?: Readonly<Record<string, SecretSendDecision>>,
+  beforePublish?: () => void,
 ): Promise<PreparedContextDocumentResult> {
   signal?.throwIfAborted();
   try {
     if (file.reason || (file.staged === undefined && file.bytes === undefined)) throw new Error(file.reason || "没有读取到文件");
-    const original = file.bytes ? await stageContextUpload(home, journeyId, file.bytes) : null;
+    const original = file.bytes ? await stageContextUpload(home, journeyId, file.bytes, beforePublish) : null;
     const sha256 = original?.sha256 ?? file.staged!;
     const bytes = file.bytes ?? await readStagedFile(home, journeyId, sha256), filename = file.path.split("/").at(-1)!;
     const result = await readWholeMaterial({ file_name: filename, bytes }, signal);
@@ -163,7 +164,7 @@ export async function prepareContextDocument(
       finalBody,
       recognizedByContent: isRecognizedByContent(filename),
       ...(secretMode ? { secretMode } : {}),
-    });
+    }, beforePublish);
   } catch (error) {
     signal?.throwIfAborted();
     return formatDocumentReadIssue(file.path, error);

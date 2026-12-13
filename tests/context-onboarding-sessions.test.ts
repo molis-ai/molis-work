@@ -7,7 +7,8 @@ import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // person can correct; a failed organizing keeps what was read; importing the same sessions again records them once.
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -21,6 +22,8 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { reopenContextJourney, stageContextFile } from "../apps/local-host/dist/context-onboarding-service.js";
+import { CONTEXT_ONBOARDING_HOME_STORE } from "../apps/local-host/dist/context-onboarding-store.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
@@ -149,6 +152,34 @@ test("resuming a partial session read follows today's order and refreshes change
   assert.deepEqual(refs.map(ref => ref.session_key), ["sess-c", "sess-b", "sess-a"]);
   assert.notEqual(refs[1]!.original.sha256, kept[1]!.original.sha256);
   assert.equal(refs[2]!.original.sha256, kept[0]!.original.sha256);
+});
+
+for (const kind of ["files", "texts"]) test("reopening during a session write leaves no new " + kind + " in staging", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const kept = await stageContextFile(dir, id, "existing.md", Buffer.from("Previous material"));
+  const folder = join(dir, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys", id, kind);
+  const write = fs.writeFile;
+  let reopened = false;
+  // Change the selection after real I/O, while the writer still holds only its temporary file.
+  const writing = t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
+    await write(...args);
+    if (!reopened && typeof args[0] === "string" && args[0].startsWith(folder + "/")) {
+      reopenContextJourney(dir, id);
+      reopened = true;
+    }
+  });
+  syncBuiltinESMExports();
+  try {
+    startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION]) });
+    const round = await waitContextJourney(dir, id);
+    assert.ok(reopened);
+    assert.equal(round.phase, "selecting");
+    assert.equal(round.sources.find(source => source.kind === "sessions")?.references, undefined);
+    assert.deepEqual(await fs.readdir(folder), kind === "files" ? [kept.staged] : []);
+  } finally {
+    writing.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test("onboarding cancellation between session list pages stops before reading any history", async () => {

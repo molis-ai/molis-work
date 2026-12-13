@@ -18,10 +18,11 @@ export async function readContextMaterials(home: string, journey: ContextJourney
     return boundSessions ??= ports.sessions(home, journey.project_id, signal);
   };
   let readScope: string | undefined;
+  const beforePublish = () => { signal.throwIfAborted(); assertCurrent(); };
   const readSessionsSource = async () => {
     const client = await sessionClient();
     readScope = (await client.invoke(sessionsActions.historyAuthorize, { session_keys: [] })).scope_revision;
-    const read = await readOnboardingSessions(client, signal, async bytes => (await stageContextUpload(home, journey.id, bytes)).sha256);
+    const read = await readOnboardingSessions(client, signal, async bytes => (await stageContextUpload(home, journey.id, bytes, beforePublish)).sha256);
     if ("refused" in read) throw new Error(read.refused);
     return read;
   };
@@ -70,7 +71,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
         if (canReuse && prevRef) {
           reading.references.push(prevRef);
         } else {
-          const read = await prepareContextDocument(home, journey.id, source.kind, file, signal, journey.secret_decisions);
+          const read = await prepareContextDocument(home, journey.id, source.kind, file, signal, journey.secret_decisions, beforePublish);
           const session = source.kind === "sessions" ? sessionKeyOf(file.path) : null;
           if ("reference" in read && session) Object.assign(read.reference, { session_key: session, title: titles[file.path] ?? read.reference.title });
           if ("reference" in read) reading.references.push(read.reference);

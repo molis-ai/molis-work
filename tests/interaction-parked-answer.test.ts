@@ -37,13 +37,14 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 }
 
 /** A work whose round asked, then a restart: the Host and its runtime are opened again on the same storage. */
-async function parkedWork(t: TestContext, name: string) {
+async function parkedWork(t: TestContext, name: string, onContinued?: () => Promise<void>) {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), `interaction-parked-${name}-`));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const bodies: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
+    if (bodies.length > 1) await onContinued?.();
     return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的，按 45 分钟约。");
   });
   const open = async () => {
@@ -85,10 +86,14 @@ test("AC-07 a question asked before a restart is answered on its card after it, 
   const recovery = (await fixture.service.recovery(fixture.workId)).rounds.find(round => round.run_id === fixture.runId);
   assert.equal(recovery?.can_close, true, "and it could be closed instead");
   const calls = fixture.bodies.length;
+  const privateDraft = "下書きはまだ送信していません 🟢";
+  fixture.service.saveDraft(fixture.workId, privateDraft);
   const view = await fixture.answer();
+  assert.equal(view.work.draft, privateDraft, "answering a card never submits or clears a separate draft");
   assert.equal(view.problem, undefined);
   await until(() => fixture.bodies.length > calls, "the next round's model call");
   carriesTheAnswer(fixture.bodies[calls]!);
+  assert.ok(!fixture.bodies[calls]!.includes(privateDraft));
   const registry = homePrompts(fixture.home);
   const instruction = registry.inForce("system:agent-host", "question.resume");
   const wire = JSON.parse(fixture.bodies[calls]!);
@@ -105,6 +110,68 @@ test("AC-07 a question asked before a restart is answered on its card after it, 
     return round.text;
   })));
   assert.equal(new Set(titles).size, 3);
+});
+
+for (const timing of ["before dispatch", "before acceptance"] as const)
+test(`an answer claimed by another window cannot launch a stale next round (${timing})`, { timeout: 60_000 }, async t => {
+  const f = await parkedWork(t, timing === "before dispatch" ? "before" : "after");
+  const { host } = f.current();
+  const pending = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const wait = async () => { pending.resolve(); await resume.promise; };
+  if (timing === "before dispatch") {
+    const dispatcher = f.service.dispatcher, dispatch = dispatcher.dispatch.bind(dispatcher);
+    t.mock.method(dispatcher, "dispatch", async (...args: Parameters<typeof dispatch>) => {
+      if (args[9]?.event?.source === "parked-answer") await wait();
+      return dispatch(...args);
+    });
+  } else {
+    const start = host.start.bind(host);
+    let first = true;
+    t.mock.method(host, "start", async (...args: Parameters<typeof start>) => {
+      if (first) { first = false; await wait(); }
+      return start(...args);
+    });
+  }
+  const answer = f.answer();
+  try {
+    await Promise.race([pending.promise, answer.then(() => assert.fail("the answered card never attempted to continue"))]);
+    const other = await f.service.send({ work_id: f.workId, request_id: randomUUID(), text: "CONTINUE_018" }, { project_ref: project });
+    assert.equal(other.outcome, "started");
+    await until(async () => (await f.service.read(f.workId)).work.state === "completed", "the other window consumes the answer");
+  } finally { resume.resolve(); }
+  const view = await answer;
+  assert.equal(view.rounds.length, 2, "only the other window continued the parked run");
+  assert.equal(view.problem, undefined, "a delivered answer needs no retry");
+  assert.equal(view.queued_inputs?.length ?? 0, 0);
+  assert.equal(f.bodies.length, 2);
+  assert.match(f.bodies[1]!, /answered-after-interruption/);
+  assert.equal(homePrompts(f.home).uses("system:agent-host/question.resume").length, 0);
+});
+
+test("a parked answer never becomes steering in the other window's active run", { timeout: 60_000 }, async t => {
+  const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const f = await parkedWork(t, "overlap", async () => { started.resolve(); await finish.promise; });
+  const pending = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const dispatcher = f.service.dispatcher, dispatch = dispatcher.dispatch.bind(dispatcher);
+  t.mock.method(dispatcher, "dispatch", async (...args: Parameters<typeof dispatch>) => {
+    if (args[9]?.event?.source === "parked-answer") { pending.resolve(); await resume.promise; }
+    return dispatch(...args);
+  });
+  const answer = f.answer();
+  try {
+    await Promise.race([pending.promise, answer.then(() => assert.fail("the continuation was not attempted"))]);
+    await f.service.send({ work_id: f.workId, request_id: randomUUID(), text: "Read the answer here" }, { project_ref: project });
+    await started.promise;
+    resume.resolve();
+    const view = await answer;
+    assert.equal(view.rounds.length, 2);
+    assert.equal(view.problem, undefined);
+    assert.ok(!view.rounds[1]!.turns.some(turn => turn.kind === "user" && turn.steer && turn.text.includes("parked-answer")));
+  } finally { resume.resolve(); finish.resolve(); }
+  await until(async () => (await f.service.read(f.workId)).work.state === "completed", "the other window's active run finishes");
+  assert.equal(f.bodies.length, 2);
+  assert.match(f.bodies[1]!, /answered-after-interruption/);
+  assert.equal(homePrompts(f.home).uses("system:agent-host/question.resume").length, 0);
 });
 
 test("AC-07 a next round that cannot start leaves the answer queued and says why; 「继续」 starts it with the answer", { timeout: 60_000 }, async t => {

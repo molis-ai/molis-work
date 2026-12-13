@@ -42,6 +42,14 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 /** The directory lists at most this many; the gateway itself searches all of them. */
 const MAX_ACTION_TOOLS = 1000;
 
+/** An accepted answer belongs to the ended run that asked for it. Never steer another run with that event. */
+function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
+  if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
+  if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !isTerminalAgentPhase(latest.phase)))
+    throw assistantErrors.stale("原问题的答案已由另一轮接手");
+  assertRoundToAddress(Boolean(latest), intent);
+}
+
 function opening(intent: SendIntent | undefined): StoredRound["opening"] {
   if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
@@ -231,8 +239,7 @@ export class AssistantDispatch {
     assertSendCurrent(stillCurrent);
     if (read.recovery) throw assistantErrors.needs_check(read.recovery.message, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
     const latest = read.runs.at(-1);
-    if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-    assertRoundToAddress(Boolean(latest), intent);
+    assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       // A Skill is the start of a round's own: a round already running takes none, and none is dropped on the way.
       if (skills.length) throw assistantErrors.invalid("选定的技能要在新一轮开始时交给执行方：等这一轮结束后再发");
@@ -340,8 +347,7 @@ export class AssistantDispatch {
     if (session.recovery) throw assistantErrors.needs_check(session.recovery.reason, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;
-    if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-    assertRoundToAddress(Boolean(latest), intent);
+    assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("上一轮有结果未确认的操作，需要先核对", { action: "打开这项工作核对" });
       // Never turn an unconfirmed draft or the translated button label into a supplement for another round.
@@ -436,7 +442,7 @@ export class AssistantDispatch {
     // A round that started is seen as running from here: however soon it ends, its end is news (a new work included). A report's is not.
     if (outcome === "started" && !quiet) this.link.notice(work, "running");
     // Only this Send's unchanged draft is consumed; a later saved draft stays while the work moves to the top.
-    const updated = !current || current() ? this.store.update(this.actorId, work.work_id, null, !draftCurrent || draftCurrent() ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
+    const updated = !current || current() ? this.store.update(this.actorId, work.work_id, null, draftCurrent?.() ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
     return { work: this.link.publicWork(updated, await this.link.stateSafely(updated)), outcome, run_id: runId };
   }
 

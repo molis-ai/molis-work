@@ -5,10 +5,22 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { homeSqlitePath, PROJECT_DATABASE_FILENAME, readDatabaseSpace, readSqliteStore, readStorageSpace, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
+import { withImCache } from "./cloud-im-cache.js";
 import { recoverPageDrafts } from "./team-page-drafts.js";
 
 export interface TeamDraft { owner: string; projectId: string | null; key: string; revision: number; text: string }
 type Reader = PartitionLibrary["reader"];
+
+export function* pendingImDrafts(home: string, tenant: string, catalog: boolean): Generator<TeamDraft & {confirm: () => void}> {
+  const rows = withImCache(home, cache => cache.recoveryDrafts(tenant));
+  for (const row of rows) {
+    if (catalog && row.project !== row.remote) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+    yield {
+      owner: "cloud-im", projectId: row.project, key: JSON.stringify([row.remote,row.room,row.client]), revision: 1,
+      text: row.text, confirm: () => withImCache(home, cache => cache.confirmRecovery(tenant,row.room,row.client)),
+    };
+  }
+}
 
 function catalogDrafts(db: Reader): TeamDraft[] {
   return pendingTeamProjectTitleRevisions(db).flatMap(row => {

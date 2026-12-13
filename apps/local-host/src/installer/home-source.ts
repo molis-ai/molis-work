@@ -5,7 +5,7 @@ import path from "node:path";
 import { computeBuildSourceDigest, digestPaths, type MolisWorkBuildManifest } from "./fingerprint.js";
 import { REQUIRED_RELEASE_SKILL_FILES } from "./home-contract.js";
 import type { InspectedSource, RuntimeDependencyPackage } from "./home-contract.js";
-import { readText, readJsonIfPresent } from "./home-files.js";
+import { readText as readSourceFile, readJsonIfPresent } from "./home-files.js";
 import { collectRuntimeDependencies, removedByOverrides } from "./home-dependencies.js";
 import { runtimeDependencyReleaseEntries } from "./package-release-files.js";
 import { releaseAssetPaths } from "./release-assets.js";
@@ -19,7 +19,7 @@ export async function inspectSource(
     throw installerErrors["installer.source.invalid"](`Molis Work 安装源不存在或不是目录: ${sourceDirectory}`);
   }
   const packageJson = path.join(sourceDirectory, "package.json");
-  const packageText = await readText(packageJson, "installer.source.asset_missing");
+  const packageText = await readSourceFile(packageJson, "installer.source.asset_missing");
   let packageMetadata: {
     version?: unknown;
     license?: unknown;

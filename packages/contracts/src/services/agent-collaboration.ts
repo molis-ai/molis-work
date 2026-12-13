@@ -1,3 +1,4 @@
+import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
 import type { AgentRunRef } from "./agent-host-runtime.js";
 import type { AgentStepAmendment, AgentStepBoard } from "./agent-host-session.js";
@@ -246,16 +247,16 @@ export const agentCollaborationActions = {
     capability_id: "agent.collaboration.read", operation: "query",
     action: { title: "读取会话的等待与接续", description: "读取调用插件自己在这个项目里的会话在等什么、等到哪了，以及等完之后怎样接着做；只读，别的插件的会话不在回答里。", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id"], properties: { runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 } } },
+      input_schema: inputSchemaFor<AgentCollaborationReadInput>()({ type: "object", required: ["runtime_id"], properties: { runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 } } }),
       output_schema: SESSION_VIEWS_OUTPUT },
   } as ActionDefinition<AgentCollaborationReadInput, { sessions: AgentCollaborationSessionView[] }>,
   control: {
     capability_id: "agent.collaboration.control", operation: "command",
     action: { title: "取消等待或提前接着做", description: "用户放弃调用插件自己一个会话的等待，或不等了直接接着做；只改等待与接续，不碰它在等的那件事。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id", "kind", "wait_id"], properties: {
+      input_schema: inputSchemaFor<AgentCollaborationControlInput>()({ type: "object", required: ["runtime_id", "kind", "wait_id"], properties: {
         runtime_id: { type: "string", minLength: 1 }, kind: { enum: ["cancel-wait", "continue-now"] }, wait_id: { type: "string", minLength: 1 },
-        note: { type: "string" } } },
+        note: { type: "string" } } }),
       output_schema: { type: "object", required: ["session"], properties: { session: { type: "object", required: ["session_id"] } } } },
   } as ActionDefinition<AgentCollaborationControlInput, { session: AgentCollaborationSessionView }>,
   /** The person changes a round's plan: the change is a report on the board itself; the confirmed plan is never rewritten. */
@@ -263,9 +264,9 @@ export const agentCollaborationActions = {
     capability_id: "agent.collaboration.revise", operation: "command",
     action: { title: "调整一轮的计划", description: "用户在任务图上调整这一轮的计划：跳过、插入、调顺序、改派、给受阻的步骤做决定、报自己负责的步骤的结果；单机编辑直接作用于最新计划图，可选 expected_version 仅作观察信息。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "amendment"], properties: {
+      input_schema: inputSchemaFor<AgentCollaborationReviseInput>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "amendment"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 },
-        amendment: AMENDMENT, expected_version: { type: "integer", minimum: 1 } } },
+        amendment: AMENDMENT, expected_version: { type: "integer", minimum: 1 } } }),
       output_schema: { type: "object", required: ["board"], properties: { board: { type: "object", required: ["version", "nodes"] } } } },
   } as ActionDefinition<AgentCollaborationReviseInput, { board: AgentStepBoard }>,
 } as const;

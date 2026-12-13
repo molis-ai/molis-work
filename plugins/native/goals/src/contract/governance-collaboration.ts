@@ -93,7 +93,6 @@ export type GoalTreeProposalOperation = "create" | "deactivate";
 export type GoalTreeProposalItemState =
   | "pending" | "conflict" | "superseded" | "approved" | "applied"
   | "rejected" | "dismissed";
-export type GoalTreeProposalDecisionAction = GoalTreeProposalItemDecisionInput["decision"];
 export type GoalTreeProposalDecisionState = "confirmed" | "rejected" | "revised" | "conflict";
 export type ProposalAffectedObjectType = "goal" | "relation";
 
@@ -196,6 +195,7 @@ export interface GoalTreeProposalRecord {
 
 export type GoalTreeGoalCreatePayload = Extract<InferActionInput<typeof treeItemInputSchema>, { kind: "goal" }>["payload"];
 
+/** A relation as a proposal keeps it: what the person or the AI sent, with its reason filled in. */
 export interface GoalTreeRelationCreatePayload {
   from_goal_id: string;
   to_goal_id: string;
@@ -216,35 +216,10 @@ export type GoalTreeRelationDeactivatePayload =
       relation_id?: string;
     };
 
-export type GoalTreeRelationChangePayload =
-  | GoalTreeRelationCreatePayload
-  | GoalTreeRelationDeactivatePayload;
-
 export type GoalTreeProposalItemProvenanceInput = Omit<InferActionInput<typeof treeItemInputSchema>, "kind" | "operation" | "payload">;
 
-export interface GoalTreeGoalCreateItemInput extends GoalTreeProposalItemProvenanceInput {
-  kind: "goal";
-  operation: "create";
-  payload: GoalTreeGoalCreatePayload;
-}
-
-export interface GoalTreeRelationCreateItemInput extends GoalTreeProposalItemProvenanceInput {
-  kind: "relation";
-  operation: "create";
-  payload: GoalTreeRelationCreatePayload;
-}
-
-export interface GoalTreeRelationDeactivateItemInput extends GoalTreeProposalItemProvenanceInput {
-  kind: "relation";
-  operation: "deactivate";
-  payload: GoalTreeRelationDeactivatePayload;
-}
-
 /** New write/revise wire only. Stored historical items remain GoalTreeProposalItemRecord. */
-export type GoalTreeProposalItemInput =
-  | GoalTreeGoalCreateItemInput
-  | GoalTreeRelationCreateItemInput
-  | GoalTreeRelationDeactivateItemInput;
+export type GoalTreeProposalItemInput = InferActionInput<typeof treeItemInputSchema>;
 
 export type GoalTreeProposalSubmitInput = InferActionInput<typeof treeSubmitInputSchema> & {
   project_id: string;

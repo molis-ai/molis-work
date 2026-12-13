@@ -287,22 +287,25 @@ test("content pack rejects missing translations and argument mismatches, then pa
   writeFileSync(path.join(directory, "skills/guide/SKILL.md"), "---\nname: guide\ndescription: A guide.\napplies_to: both\n---\n\nRead this guide.\n");
   writeFileSync(path.join(directory, "pack-content.json"), JSON.stringify({ plugin_uuid: PLUGIN_ID, name: "Notes", publisher_id: "example", locales: LOCALES }));
   mkdirSync(path.join(directory, "locales"));
-  writeFileSync(path.join(directory, "locales/en.json"), packText("en", { "notes.main.title": "<b>Notes</b>", "notes.main.saved": "Saved {count}" }));
+  const skill = { "notes.skill.guide.description": "A", "notes.skill.guide.when-not-to-use": "B" };
+  writeFileSync(path.join(directory, "locales/en.json"), packText("en", { ...skill, "notes.main.title": "<b>Notes</b>", "notes.main.saved": "Saved {count}" }));
   const zh = path.join(directory, "locales/zh.json");
   for (const [code, messages] of [
     ["ui.locale_missing_key", { "notes.main.saved": "已保存 {count}" }],
     ["ui.locale_args", { "notes.main.title": "笔记", "notes.main.saved": "已保存 {total}" }],
   ] as const) {
-    writeFileSync(zh, packText("zh", messages));
+    writeFileSync(zh, packText("zh", { ...skill, ...messages }));
     const output = outputOf();
     assert.equal(await runPluginCli(["pack", directory, file], output), 1, output.lines.join());
     assert.deepEqual(JSON.parse(output.lines[0]!).details.locale_problems.map((issue: LocaleIssue) => [issue.code, issue.locale]), [[code, "zh"]]);
     assert.throws(() => lstatSync(file), { code: "ENOENT" });
   }
-  writeFileSync(zh, packText("zh", { "notes.main.title": "笔记", "notes.main.saved": "已保存 {count}" }));
+  writeFileSync(zh, packText("zh", { ...skill, "notes.main.title": "笔记", "notes.main.saved": "已保存 {count}" }));
   const clean = outputOf();
   assert.equal(await runPluginCli(["pack", directory, file], clean), 0, clean.lines.join());
-  assert.ok(JSON.parse(clean.lines[0]!).locale_notes.some((issue: LocaleIssue) => issue.code === "ui.locale_unreferenced_key"));
+  const notes: LocaleIssue[] = JSON.parse(clean.lines[0]!).locale_notes;
+  assert.deepEqual(notes.filter(issue => issue.code === "ui.locale_unreferenced_key").map(issue => issue.key).sort(),
+    ["notes.main.saved", "notes.main.title", "notes.skill.guide.when-not-to-use"]);
   const bundle = parsePluginPackage(JSON.parse(readFileSync(file, "utf8")));
   assert.deepEqual(bundle.payload.manifest.entrypoints, []);
   assert.ok(bundle.payload.files.some(item => item.path === "locales/zh.json"));

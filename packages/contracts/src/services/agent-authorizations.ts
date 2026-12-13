@@ -1,4 +1,6 @@
 import type { ActionDefinition, ActionSchema, ExactActionReference } from "../platform/actions.js";
+import { inputSchemaFor } from "../platform/action-input.js";
+import { objectSchema as object } from "../platform/object-schema.js";
 import type { ReviewDecisionSource } from "../platform/reviews.js";
 import type { AgentDelegationMode } from "./agent-delegations.js";
 import { DELEGATION_KEEP_SCHEMA, type AgentDelegationCandidate, type AgentDelegationNarrowInput } from "./agent-delegation-actions.js";
@@ -45,11 +47,8 @@ export type AuthorizationChange = AuthorizationKey & { readonly expected: string
 const id = { type: "string", minLength: 1, maxLength: 2400 } as const;
 const revision = { type: "string", maxLength: 300 } as const;
 const owner = { enum: AUTHORIZATION_OWNERS } as const;
-const object = (properties: Record<string, ActionSchema>, required = Object.keys(properties)): ActionSchema =>
-  ({ type: "object", properties, required });
-const key = { owner, id };
-const mutation = (owner: ActionSchema, kind: ActionSchema, fields: Record<string, ActionSchema> = {}) =>
-  object({ ...key, owner, kind, expected: revision, ...fields });
+const key = { owner, id } as const;
+const mutation = <const O extends ActionSchema, const K extends ActionSchema>(owner: O, kind: K) => object({ ...key, owner, kind, expected: revision });
 export const AGENT_AUTHORIZATIONS_PROVIDER_ID = "system.agent-authorizations";
 function action<I, O>(name: string, title: string, operation: "command" | "query", input_schema: ActionSchema): ActionDefinition<I, O> {
   return { capability_id: name, provider_id: AGENT_AUTHORIZATIONS_PROVIDER_ID, operation, action: { title, description: title, scope: "home",
@@ -58,13 +57,13 @@ function action<I, O>(name: string, title: string, operation: "command" | "query
 }
 export const agentAuthorizationActions = {
   list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", "查看授权", "query",
-    object({ project_id: { anyOf: [id, { type: "null" }] }, owners: { type: "array", uniqueItems: true, items: owner }, client_id: id }, [])),
-  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", "查看授权详情", "query", object(key)),
+    inputSchemaFor<AuthorizationFilter>()(object({ project_id: { anyOf: [id, { type: "null" }] }, owners: { type: "array", uniqueItems: true, items: owner }, client_id: id }, []))),
+  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", "查看授权详情", "query", inputSchemaFor<AuthorizationKey>()(object(key))),
   change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", "收紧授权", "command",
-    { oneOf: [
-      mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: DELEGATION_KEEP_SCHEMA }),
+    inputSchemaFor<AuthorizationChange>()({ oneOf: [
+      object({ ...key, owner: { const: "work-delegation" }, kind: { const: "narrow" }, expected: revision, keep: DELEGATION_KEEP_SCHEMA }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
       mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),
-    ] }),
+    ] })),
 };

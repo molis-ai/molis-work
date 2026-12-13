@@ -57,7 +57,7 @@ async function revalidate(key, member, load, decode) {
 
 // A forbidden tenant detail can also mean reauthentication or a policy mismatch. Only
 // absence from the caller's complete authoritative list warrants deleting a local replica.
-async function confirmedAbsence(origin, bearer, tenant) {
+export async function confirmedAbsence(origin, bearer, tenant) {
   const url = new URL('/api/v1/tenants', origin);
   url.searchParams.set('limit', '100');
   const cursors = new Set();

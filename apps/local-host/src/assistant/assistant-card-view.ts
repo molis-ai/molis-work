@@ -87,7 +87,7 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.
     ...(shown.length ? { preview: { title: say("workbench.assistant-card-view.what-will-be-used"), rows: shown.map((field): [string, string] => [asked(field.key) ?? field.label, field.value]), ...(actions.length ? { actions } : {}) } }
       : actions.length ? { actions } : {}),
-    ...((state && !open) || outcome ? { status: { text: state && outcome ? say("workbench.assistant-card-view.outcome", { state: say(state), outcome }) : state ? say(state) : outcome, busy: card.status === "running",
+    ...((state && !open) || outcome ? { status: { text: state && outcome ? say("workbench.assistant-card-view.outcome", { state: say(STATUS[card.status]!), outcome }) : state ? say(STATUS[card.status]!) : outcome, busy: card.status === "running",
       ...(card.status === "failed" ? { tone: "failed" as const } : ["unknown", "stale", "needs-input"].includes(card.status) ? { tone: "waiting" as const } : {}) } } : {}),
     ...(result ? { result: { title: result.title ?? result.summary, body: result.text ?? "",
       ...(result.link ? { actions: [{ id: "result", label: adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,

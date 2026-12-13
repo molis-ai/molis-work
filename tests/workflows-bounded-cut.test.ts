@@ -1,3 +1,4 @@
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -61,7 +62,7 @@ async function setup(options: { properties?: Record<string, unknown>; rule?: boo
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: options.properties ?? { title: { type: "string" }, note: { type: "string" } }, required: options.properties ? [] : ["title"] } } };
   const ports: WorkflowsActionPorts = {
-    ...ownWorkflowsStores(run => run(store)), content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
+    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({
       discover: async () => options.rule === false ? [ticket] : [judgment, ticket],
       check: async () => {},

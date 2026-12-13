@@ -21,8 +21,15 @@ export const PLUGIN_STUDIO_ROLE_ID = "plugin-builder";
 export const PLUGIN_STUDIO_REVIEWER_ROLE_ID = "plugin-reviewer";
 export const PLUGIN_STUDIO_STANDARDS_PROMPT_ID = "plugin-studio-standards";
 
-const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({
-  prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { key: `plugin-builder.agent-prompt.${prompt_id}.title` },
+const PROMPT_TITLES = {
+  "plugin-studio-standards": "plugin-builder.agent-prompt.plugin-studio-standards.title",
+  "plugin-builder": "plugin-builder.agent-prompt.plugin-builder.title",
+  "plugin-reviewer": "plugin-builder.agent-prompt.plugin-reviewer.title",
+  "plugin-studio-compaction": "plugin-builder.agent-prompt.plugin-studio-compaction.title",
+} as const;
+
+const prompt = (prompt_id: keyof typeof PROMPT_TITLES, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({
+  prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { key: PROMPT_TITLES[prompt_id] },
   body: extra.body ?? readFileSync(new URL(`../prompts/${prompt_id}.md`, import.meta.url), "utf8").trimEnd(), ...extra });
 
 /** The prompts as the Studio ships them; the standards prompt carries the built-in standards until a round renders the person's. */

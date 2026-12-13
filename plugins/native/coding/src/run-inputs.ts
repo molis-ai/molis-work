@@ -1,5 +1,4 @@
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contracts/services/materials";
-import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
@@ -11,12 +10,12 @@ import { CODING_MATERIALS_MAX, materialSelection, type CodingMaterial } from "./
 const identity = {
   session_id: { type: "string", minLength: 1, maxLength: 200 },
   run_id: { type: "string", minLength: 1, maxLength: 200 },
-};
+} as const;
 /** A string the handler's text() accepts: present, within the cap, and not only spaces. */
-const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" });
+const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" } as const);
 const REFERENCE_FIELD_CHARS = 200;
 const REFERENCE_SELECTION_SIZE = 20;
-const reference = { type: "string", maxLength: REFERENCE_FIELD_CHARS };
+const reference = { type: "string", maxLength: REFERENCE_FIELD_CHARS } as const;
 /** A choice question's picks, or the value of any other question: words, a date or a moment as text, a number, picked objects, or nothing. */
 const answerItem = { oneOf: [{
   type: "object", required: ["question", "indexes"],
@@ -28,13 +27,13 @@ const answerItem = { oneOf: [{
 }, { type: "object", required: ["question", "value"],
   properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
     type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
-};
-function controlBranch(kind: string, extra: Record<string, unknown>, required: readonly string[]): ActionSchema {
+} as const;
+function controlBranch<const K extends string, const F extends Record<string, unknown>, const R extends readonly (keyof F & string)[]>(kind: K, extra: F, required: R) {
   return {
     type: "object",
     properties: { ...identity, kind: { const: kind }, ...extra },
     required: ["session_id", "run_id", "kind", ...required],
-  };
+  } as const;
 }
 
 /**
@@ -52,7 +51,7 @@ export function controlInput(input: Record<string, unknown>): Record<string, unk
  * The published input of coding.runs.control. Each kind names the fields its handler reads, so a call the schema
  * accepts is not later rejected for a field this schema never asked for.
  */
-export const codingRunControlInput: ActionSchema = {
+export const codingRunControlInput = {
   oneOf: [
     controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: { type: "string", pattern: "\\S" } }, ["pending_id", "pending_revision", "text"]),
     controlBranch("answer", {
@@ -71,7 +70,7 @@ export const codingRunControlInput: ActionSchema = {
       model_id: { type: "string", minLength: 1, maxLength: 200 },
     }, ["provider_id", "model_id"]),
   ],
-};
+} as const;
 
 /** What the page sends to start, steer or answer a round, checked before it reaches the Host. */
 

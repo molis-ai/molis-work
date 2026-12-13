@@ -1,3 +1,4 @@
+import type { CancelOperationInput, ScheduledOperationInput } from "./action-schema.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput, type ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -13,9 +14,6 @@ export const SCHEDULE_OPERATION_WAKEUP = "schedule.operation.wakeup";
 export const OPERATIONS_PER_INSTALLATION = 20;
 const DAY = 86_400_000;
 export interface ScheduledOperationIdentity { projectId: string; pluginId: string; installationId: string }
-export interface ScheduledOperationInput {
-  operation: string; at: string; repeat?: "none" | "daily" | "weekly"; input?: JsonValue; inbox?: boolean;
-}
 export interface ScheduledOperationInstallation {
   installationId: string; title: string;
   operations: readonly { id: string; description?: string }[];
@@ -56,7 +54,7 @@ export function scheduledOperationForJob(db: ScheduleTaskDatabase, jobId: string
 export function listScheduledOperations(db: ScheduleTaskDatabase): ScheduledOperation[] {
   return db.prepare("SELECT record_json FROM schedule_operations").all().map(row => decode<ScheduledOperation>(row)!);
 }
-export function saveScheduledOperation(db: ScheduleTaskDatabase, operation: ScheduledOperation): void {
+export function saveScheduledOperation(db: ScheduleTaskDatabase, operation: Omit<ScheduledOperation, "input"> & { input: JsonValue | NonNullable<ScheduledOperationInput["input"]> }): void {
   db.prepare("INSERT INTO schedule_operations (id, job_id, record_json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET record_json = excluded.record_json")
     .run(operation.id, operation.jobId, JSON.stringify(operation));
 }
@@ -119,7 +117,6 @@ export function createScheduledOperations(options: {
       if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(input.at.trim())) throw missingTimeZone("job_invalid");
       if (at < now - 60_000) throw scheduleErrors.job_invalid("时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
       if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("时间最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
-      if (!["none", "daily", "weekly"].includes(repeat)) throw scheduleErrors.job_invalid("未知的定时重复方式", undefined, { key: "schedule.error.repeat-unknown" });
       return db.transaction(() => {
         const current = describe(identity), operation = current.operations.find(item => item.id === input.operation);
         if (!operation) throw scheduleErrors.job_invalid("只能定时运行这个插件自己的功能：没有 " + input.operation, undefined, { key: "schedule.error.operation-not-own", args: { operation: input.operation } });
@@ -135,7 +132,7 @@ export function createScheduledOperations(options: {
         return { scheduleId: id };
       }).immediate();
     },
-    cancel(identity: ScheduledOperationIdentity, input: { scheduleId: string }): { cancelled: boolean } {
+    cancel(identity: ScheduledOperationIdentity, input: CancelOperationInput): { cancelled: boolean } {
       return db.transaction(() => {
         describe(identity);
         const run = getScheduledOperation(db, input.scheduleId);

@@ -87,6 +87,24 @@ test("a sequence gap resumes at the last applied op; downgrade and revocation fe
   assert.throws(() => room.submit("late"), /REALTIME_CLOSED/);
 });
 
+for (const code of ["TEAM_ACCESS_CHANGED", "TEAM_PROJECT_DENIED"]) {
+  test(code + " closes the old room without resending the queue on a new connection", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const host = channel();
+    const room = connectRealtimeRoom(host, "shared", () => {});
+    t.after(() => room.close());
+    room.submit("queued");
+    await setImmediate();
+    host.links[0]!.receive({ type: "error", code });
+    host.links[0]!.receive({ type: "disconnected" });
+    await setImmediate();
+    t.mock.timers.tick(10_000);
+    assert.equal(host.links[0]!.closed, true);
+    assert.equal(host.links.length, 1);
+    assert.throws(() => room.submit("late"), /REALTIME_CLOSED/);
+  });
+}
+
 test("an AI-only denial settles the rejected chunk while an interrupted human commit retries with its original id", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const host = channel();
@@ -137,4 +155,29 @@ test("TCO-RT-01: an expired access token reconnects at the applied cursor and re
   assert.throws(() => room.submit("new"), /REALTIME_CLOSED/);
   t.mock.timers.tick(10_000);
   assert.equal(host.links.length, 2);
+});
+
+test("an op cannot leave before disk confirmation, and a failed draft is never reported saved", async t => {
+  const channelHost = channel();
+  const held = Promise.withResolvers<never[]>();
+  const host = {...channelHost, drafts: {
+    teamRecovery: true as const, async read() { return null; }, async write() {}, async compareAndSwap(){return false;},
+    async room(_key: string, change?: unknown) { return change ? held.promise : []; },
+  }};
+  const seen: RealtimeEvent[] = [];
+  const room = connectRealtimeRoom(host, "shared", e => seen.push(e));
+  t.after(()=>room.close());
+  await setImmediate();
+  const link = host.links[0]!;
+  link.receive({type:"ready", readOnly:false, participant:actor});
+  await setImmediate();
+  room.submit("pending");
+  link.receive({type:"ready",readOnly:false,participant:actor});
+  await setImmediate();
+  assert.deepEqual(link.send,[]);
+  held.reject(new Error("disk full"));
+  await setImmediate();
+  assert.equal(link.closed,true);
+  assert.deepEqual(seen.at(-1),{type:"error",code:"REALTIME_DRAFT_FAILED"});
+  assert.deepEqual(link.send,[]);
 });

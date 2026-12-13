@@ -20,14 +20,23 @@ const markView = (page: TodoPage) => (button: HTMLElement) => {
 export function installList(page: TodoPage): void {
   const { el, state } = page;
   const mark = markView(page);
-  const EMPTY_KEYS: Record<string, [string, string]> = {
-    today: ["todo.empty.today-title", "todo.empty.today-text"],
-    waiting: ["todo.empty.waiting-title", "todo.empty.waiting-text"],
-    unscheduled: ["todo.empty.unscheduled-title", "todo.empty.unscheduled-text"],
-    upcoming: ["todo.empty.upcoming-title", "todo.empty.upcoming-text"],
-    all: ["todo.empty.all-title", "todo.empty.all-text"],
-    closed: ["todo.empty.closed-title", "todo.empty.closed-text"],
-    search: ["todo.empty.search-title", "todo.empty.search-text"],
+  const EMPTY_TITLE: Record<string, string> = {
+    today: "todo.empty.today-title",
+    waiting: "todo.empty.waiting-title",
+    unscheduled: "todo.empty.unscheduled-title",
+    upcoming: "todo.empty.upcoming-title",
+    all: "todo.empty.all-title",
+    closed: "todo.empty.closed-title",
+    search: "todo.empty.search-title",
+  };
+  const EMPTY_TEXT: Record<string, string> = {
+    today: "todo.empty.today-text",
+    waiting: "todo.empty.waiting-text",
+    unscheduled: "todo.empty.unscheduled-text",
+    upcoming: "todo.empty.upcoming-text",
+    all: "todo.empty.all-text",
+    closed: "todo.empty.closed-text",
+    search: "todo.empty.search-text",
   };
   const VIEW_KEYS: Record<string, string> = {
     today: "todo.date.today",
@@ -46,9 +55,8 @@ export function installList(page: TodoPage): void {
     el.rowsEl.replaceChildren();
     const emptyKey = state.query ? "search" : state.view;
     el.empty.hidden = state.items.length > 0;
-    const emptyPair = EMPTY_KEYS[emptyKey];
-    page.$("[data-todo-empty-title]").textContent = emptyPair ? uiText.text(emptyPair[0]) : "";
-    page.$("[data-todo-empty-text]").textContent = emptyPair ? uiText.text(emptyPair[1]) : "";
+    page.$("[data-todo-empty-title]").textContent = EMPTY_TITLE[emptyKey] ? uiText.text(EMPTY_TITLE[emptyKey]) : "";
+    page.$("[data-todo-empty-text]").textContent = EMPTY_TEXT[emptyKey] ? uiText.text(EMPTY_TEXT[emptyKey]) : "";
     for (const group of groupsFor(page)) {
       if (!group.title) { for (const item of group.items) el.rowsEl.append(renderRow(page, item)); continue; }
       const fold = make("details", "mw-collection-fold todo-group");

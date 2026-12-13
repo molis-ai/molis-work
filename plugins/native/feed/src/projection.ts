@@ -1,4 +1,5 @@
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import type { FeedOutRuleMatch } from "./action-schema.js";
 import type { FeedUiPreset } from "./ui.js";
 import type { FeedItemRecord as CanonicalFeedItem, FeedMaterialRecord as CanonicalFeedMaterial } from "./contract/feed.js";
 import type { SourceRecord, SourceSchedule } from "./contract/sources.js";
@@ -33,12 +34,6 @@ export interface FeedItemRecord extends Omit<CanonicalFeedItem, "signal_id" | "s
   item_type: FeedItemType;
   materials: FeedMaterialRecord[];
   suggested_behavior_ids?: readonly string[];
-}
-
-export interface FeedOutRuleMatch {
-  contains?: string;
-  source_id?: string;
-  source_kind?: string;
 }
 
 export interface FeedOutRuleRecord {

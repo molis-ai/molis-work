@@ -54,11 +54,17 @@ pub(crate) async fn handle(
     let project = room["projectId"]
         .as_str()
         .ok_or(Failure(503, "INVALID_STORAGE"))?;
-    let guards = || access::write_guards(&db, id, project, &member);
+    let guards = || access::room_guards(&db, id, project, &member, write);
     trace.enter("room.operation");
     let value = match (method, action) {
         (Method::Get, "bootstrap") => rooms::bootstrap(&db, id, &user).await?,
-        (Method::Get, "changes") => return messages::changes(&db, &room, &req).await,
+        (Method::Get, "changes") => {
+            let response = messages::changes(&db, &room, &req).await?;
+            db.batch(guards()?)
+                .await
+                .map_err(access::transaction_error)?;
+            return Ok(response);
+        }
         (Method::Get, "messages") => messages::list(&db, id, &url).await?,
         (Method::Get, "search") => rooms::search(&db, id, &url).await?,
         (Method::Post, "messages" | "threads") => {
@@ -77,5 +83,10 @@ pub(crate) async fn handle(
         (Method::Post, "retract") => messages::retract(&db, guards()?, id, &input).await?,
         _ => return Err(Failure(404, "NOT_FOUND")),
     };
+    if !write {
+        db.batch(guards()?)
+            .await
+            .map_err(access::transaction_error)?;
+    }
     Ok(Response::from_json(&value)?)
 }

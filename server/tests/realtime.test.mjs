@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
+import {roomCatalog,target} from '../../apps/sync-worker/fixtures/room-catalog.mjs';
 import test from 'node:test';
 import {openWorker} from '../../scripts/bench-personal-sync/worker.mjs';
 import {realtimeUpstream} from '../../apps/sync-worker/fixtures/realtime-auth.mjs';
@@ -8,7 +8,7 @@ import {RealtimeRoom} from '../src/realtime/room.mjs';
 // Exercise the DO event handlers with the compiled Rust authority and SQLite even
 // in executors without loopback. The Worker integration suite supplies workerd.
 test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, writes, delivery and idle readers', async t => {
-  const {state,teamAuth} = realtimeUpstream();
+  const {state,teamAuth} = realtimeUpstream({bob:'ADMIN'});
   const origin = 'https://auth.example.test';
   const worker = await openWorker(async (input,init) => {
     const request = new Request(input,init);
@@ -16,8 +16,8 @@ test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, 
     return Response.json({data:{user:{userId:request.headers.get('authorization').slice(7),issuer:origin},session:{applicationId:'work'}}});
   }, origin, 'work', {teamAuth});
   t.after(worker.close);
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
+  const db = worker.sql;
+  const update = await roomCatalog(worker.request);
   const OriginalResponse = globalThis.Response;
   class UpgradeResponse extends OriginalResponse {
     constructor(body, init) {
@@ -66,19 +66,15 @@ test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, 
       get:async key => values.get(key),
       put:async (key, value) => values.set(key, value),
       delete:async key => values.delete(key),
-      sql:{exec(sql,...params) {
-        const rows = db.prepare(sql).all(...params.map(value => value instanceof ArrayBuffer ? new Uint8Array(value) : value));
-        return {toArray:() => rows};
-      }},
     },
     getWebSockets:() => [...sockets],
     acceptWebSocket:socket => sockets.add(socket),
     waitUntil(work) {tasks.add(work); work.finally(() => tasks.delete(work));},
   };
-  const env = {AUTH_INTERNAL_SECRET:'fixture-secret'};
+  const env = {DB:worker.db,AUTH_INTERNAL_SECRET:'fixture-secret'};
   let room = new RealtimeRoom(ctx, env);
   async function settle() {while (tasks.size) await Promise.all(tasks);}
-  const connect = (user,after = 0) => room.fetch(new Request('https://sync.example.test/v1/realtime?channel=room&room=doc&after=' + after, {
+  const connect = (user,after = 0) => room.fetch(new Request('https://sync.example.test/v1/realtime?' + new URLSearchParams({...target,after}), {
     headers:{Authorization:'Bearer ' + user, 'X-Molis-Team-Id':'t', Upgrade:'websocket'},
   }));
   const ops = socket => socket.frames.filter(event => event.type === 'op');
@@ -100,7 +96,7 @@ test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, 
   assert.deepEqual(ops(alice), ops(bob));
   assert.deepEqual(ops(alice).map(frame => frame.seq), [1,2]);
   assert.equal(ops(alice)[1].participant.initiator, 'bob');
-  assert.equal(db.prepare('SELECT typeof(frame) AS type FROM ops WHERE seq=1').get().type, 'blob');
+  assert.equal(db.prepare('SELECT typeof(bytes) AS type FROM team_content_parts JOIN team_room_ops USING(payload) WHERE seq=1').get().type, 'blob');
   holdReplay = Promise.withResolvers();
   const fetch = ctx.exports.RealtimeAuthority.fetch;
   ctx.exports.RealtimeAuthority.fetch = async req => {
@@ -121,7 +117,7 @@ test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, 
   assert.equal(ops(alice).at(-1).value, left.value);
   assert.equal(ops(bob).length, 2);
   room = new RealtimeRoom(ctx, env); // A fresh isolate restores only the sealed attachments.
-  const [leftRow] = db.prepare('SELECT seq,frame FROM ops WHERE seq=1').all();
+  const [leftRow] = db.prepare('SELECT seq,bytes AS frame FROM team_content_parts JOIN team_room_ops USING(payload) WHERE seq=1').all();
   assert.ok(leftRow.frame.byteLength < left.value.length / 2);
   state.active = false;
   alice.send(JSON.stringify({type:'op',id:'c',value:'blocked'}));
@@ -147,11 +143,31 @@ test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, 
   assert.deepEqual(alice.frames.find(frame => frame.id === 'forbidden-ai'),
     {type:'error',code:'TEAM_AI_DENIED',id:'forbidden-ai'});
   assert.deepEqual([ops(alice).at(-1).id,ops(alice).at(-1).seq], ['human',4]);
+  // Pause after Rust admission. A different request removes and re-adds the plugin before the D1 write.
+  const admitted = Promise.withResolvers(), resume = Promise.withResolvers();
+  const original = worker.db.batch.bind(worker.db);
+  worker.db.batch = async statements => {
+    if (statements.some(s => s.query.includes('INSERT INTO team_room_ops'))) {
+      admitted.resolve();
+      await resume.promise;
+    }
+    return original(statements);
+  };
+  replay.send(JSON.stringify({type:'op',id:'withdrawn',value:'never committed'}));
+  await admitted.promise;
+  state.seats.add('bob');
+  try { await update('shared',[]); await update('shared'); } finally { resume.resolve(); }
+  await settle();
+  assert.equal(replay.code,4403);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM team_room_ops').get().n,4);
+  assert.ok(!ops(alice).some(op => op.id==='withdrawn'));
+  const renewed = (await connect('alice',4)).webSocket;
+  await settle();
   state.sync = false;
   await room.alarm();
   await settle();
-  assert.equal(alice.frames.at(-1).code, 'TEAM_POLICY_DENIED');
-  assert.equal(alice.code, 4403);
+  assert.equal(renewed.frames.at(-1).code, 'TEAM_POLICY_DENIED');
+  assert.equal(renewed.code, 4403);
 
   state.sync = true;
   state.seats.add('bob');

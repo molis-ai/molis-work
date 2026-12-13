@@ -1,4 +1,4 @@
-import { bindActionHandler, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations } from "./action-declarations.js";
 
 /**
@@ -53,4 +53,10 @@ export function defineAction<Input, Output>(
  */
 export function hostBoundSession(caller: { readonly audience?: string; readonly delegated_audience?: string; readonly runtime_session_id?: string }): string | undefined {
   return (caller.delegated_audience ?? caller.audience) === "agent" ? caller.runtime_session_id : undefined;
+}
+
+/** The project a project-scoped action was called in. The Kernel refuses such a call without one; this hands the handler the id as a string. */
+export function callerProject(caller: Pick<ActionCallContext, "project_id">): string {
+  if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
+  return caller.project_id;
 }

@@ -3,6 +3,28 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, icon, renderButton, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 
+const LIST_WORD = { now: "workbench.work-line.list-now", next: "workbench.work-line.list-next", done: "workbench.work-line.list-done" } as const;
+const DECISION_WORD = {
+  approve: "workbench.work-line.decision-approve",
+  reject: "workbench.work-line.decision-reject",
+  revise: "workbench.work-line.decision-revise",
+  send: "workbench.work-line.decision-send",
+  cancel: "workbench.work-line.decision-cancel",
+} as const;
+const CONTROL_WORD = { decide: "workbench.work-line.go-handle", stop: "workbench.work-line.stop", retry: "workbench.work-line.retry" } as const;
+const PLACED_WORD = {
+  "for-event": "workbench.work-line.placed-for-event",
+  "new-event": "workbench.work-line.placed-new-event",
+  "other-item": "workbench.work-line.placed-other-item",
+  supplement: "workbench.work-line.placed-supplement",
+} as const;
+const CONTEXT_WORD = {
+  who: "workbench.work-line.context-who",
+  way: "workbench.work-line.context-way",
+  carry: "workbench.work-line.context-carry",
+  place: "workbench.work-line.context-place",
+} as const;
+
 /**
  * The markup of the work line's parts (specs/work-line §4, scheme E of docs/design/work-line-32; rules in styles/work-line.ts).
  * Each function draws one part from plain values, so the component board and the product draw the same thing: the board gives
@@ -20,6 +42,8 @@ export interface LineOwnerView { readonly name: string; readonly glyph: PluginIc
  * person, `failed`, `stopped` (by the person), `verify` (it ended while disconnected, so the result is to be checked), `gone` (its
  * source no longer has it), `denied` (the person may not view it; it has no name here).
  */
+export const workListName = (id: WorkListId) => uiText.text(LIST_WORD[id]);
+
 export type LineEventState = "" | "queued" | "running" | "wait" | "failed" | "stopped" | "verify" | "done" | "gone" | "denied";
 
 const ATTENTION: ReadonlySet<LineEventState> = new Set(["wait", "failed", "stopped", "verify", "gone", "denied"]);
@@ -132,7 +156,7 @@ export const EARLIER_AFTER = 8;
  */
 export function renderWorkLine(line: { readonly slot: string; readonly account?: string }): string {
   const keys = WORK_LISTS.map(({ id, glyph }) => {
-    const name = uiText.text(`workbench.work-line.list-${id}`);
+    const name = workListName(id);
     return `<button type="button" class="work-count" data-work-list="${id}" data-zero aria-expanded="false" aria-controls="work-lists" aria-label="${escapeHtml(uiText.text("workbench.work-line.list-count", { name, n: 0 }))}" title="${escapeHtml(name)}">${renderStateGlyph(glyph)}<span data-n>0</span></button>`;
   }).join("");
   const open = uiText.text("workbench.work-line.open-conversation");
@@ -148,7 +172,7 @@ export function renderWorkLine(line: { readonly slot: string; readonly account?:
  */
 export function renderInfoTabs(): string {
   const tab = (id: "info" | WorkListId, glyph?: StateGlyph) => `<button type="button" role="tab" class="info-tab" id="info-tab-${id}" data-info-tab="${id}" aria-selected="${id === "info"}" tabindex="${id === "info" ? 0 : -1}" aria-controls="${id === "info" ? "info-pane" : "work-lists"}">`
-    + `${glyph ? renderStateGlyph(glyph) : ""}<span>${uiText(id === "info" ? "workbench.work-line.info" : `workbench.work-line.list-${id}`)}</span>${id === "info" ? "" : "<em data-n>0</em>"}</button>`;
+    + `${glyph ? renderStateGlyph(glyph) : ""}<span>${uiText(id === "info" ? "workbench.work-line.info" : LIST_WORD[id])}</span>${id === "info" ? "" : "<em data-n>0</em>"}</button>`;
   return `<div class="info-tabs" data-info-tabs role="tablist" aria-label="${uiText("workbench.work-line.info-column")}">${tab("info")}${WORK_LISTS.map(({ id, glyph }) => tab(id, glyph)).join("")}</div>`;
 }
 
@@ -167,7 +191,7 @@ export function renderInfoLists(): string {
 
 /** A list parked in the side panel: its name, the way back into the conversation and its close; the page keeps its rows as the list's own. */
 export function renderParkedList(list: { readonly id: WorkListId; readonly rows: string }): string {
-  const name = uiText.text(`workbench.work-line.list-${list.id}`);
+  const name = workListName(list.id);
   return `<article class="work-card work-card--list" data-parked-list="${list.id}" aria-label="${escapeHtml(name)}"><div class="work-card-head"><span class="work-card-name"><strong>${escapeHtml(name)}</strong></span>`
     + `${iconButton("message", uiText.text("workbench.work-line.back-to-dialog"), { "data-list-unpark": list.id })}${iconButton("x", uiText.text("workbench.work-line.close"), { "data-list-close": list.id })}</div><div class="work-list" data-parked-rows>${list.rows}</div></article>`;
 }
@@ -200,7 +224,7 @@ export function renderStackCard(card: StackCardView): string {
   const more = card.more > 0
     ? `<button type="button" class="work-stack-more" data-work-stack-next>${uiText("workbench.work-line.your-turn-more", { n: card.more })}${icon("chevron-right")}</button>`
     : `<span class="work-stack-more">${uiText("workbench.work-line.your-turn")}</span>`;
-  const answers = card.decision?.answers.map(role => renderButton({ variant: "secondary", size: "sm", label: uiText.text(`workbench.work-line.decision-${role}`), attrs: { "data-decision-answer": role, ...(card.decision?.busy ? { disabled: "" } : {}) } })).join("") ?? "";
+  const answers = card.decision?.answers.map(role => renderButton({ variant: "secondary", size: "sm", label: uiText.text(DECISION_WORD[role]), attrs: { "data-decision-answer": role, ...(card.decision?.busy ? { disabled: "" } : {}) } })).join("") ?? "";
   const said = plainLine(card.ask), ask = `<p class="work-stack-ask" title="${escapeHtml(said)}">${escapeHtml(said)}</p>`;
   return `<article class="work-stack-card" data-work-stack-card="${escapeHtml(card.id)}"${card.more > 0 ? ` data-behind="${Math.min(card.more, 2)}"` : ""} aria-label="${escapeHtml(card.title)}">`
     + `<div class="work-stack-head">${renderOwnerMark(card.owner)}<strong title="${escapeHtml(card.title)}">${escapeHtml(card.title)}</strong>${more}</div>`
@@ -268,7 +292,7 @@ export interface TaskRowView {
  */
 export function renderTaskRow(row: TaskRowView): string {
   const step = row.checking ? uiText.text("workbench.work-line.checking") : row.step && plainLine(row.step);
-  const control = row.control && !row.checking ? `<button type="button" class="work-task-row-key"${row.control === "decide" ? " data-lead" : ""} data-task-control="${row.control}" data-task="${escapeHtml(row.id)}"${row.busy ? " disabled" : ""}>${uiText(`workbench.work-line.${row.control === "decide" ? "go-handle" : row.control}`)}</button>` : "";
+  const control = row.control && !row.checking ? `<button type="button" class="work-task-row-key"${row.control === "decide" ? " data-lead" : ""} data-task-control="${row.control}" data-task="${escapeHtml(row.id)}"${row.busy ? " disabled" : ""}>${uiText(CONTROL_WORD[row.control])}</button>` : "";
   const itemTag = row.item ? `<span class="work-task-row-item" title="${escapeHtml(row.item)}">${escapeHtml(row.item)}</span>` : "";
   const label = [row.title, row.item, step].filter(Boolean).join(" · ");
   return `<div class="work-task-row" data-level="${row.level ?? 1}" data-state="${row.done ? "done" : "live"}"><button type="button" class="work-task-row-main" ${row.sub ? `data-subtask-open="${escapeHtml(row.sub)}"` : `data-task-open="${escapeHtml(row.id)}"`}${row.checking ? " disabled" : ""} title="${escapeHtml(label)}">${renderStateGlyph(row.checking ? "wait" : row.done ? "done" : glyphOfRing(row.ring))}`
@@ -299,23 +323,22 @@ export interface TaskDecisionView {
  * place a line — and the answers. Agreeing is the card's one primary button; a waiting state is said by the ring and the words.
  */
 export function renderTaskDecision(view: TaskDecisionView): string {
-  const say = (key: string, values?: Record<string, string | number>) => uiText.text(`workbench.work-line.${key}`, values);
-  const button = (role: string, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: say(`decision-${role}`), attrs: { ...attrs, ...(view.busy ? { disabled: "" } : {}) } });
-  const why = [view.from ? say("decision-from", { task: view.from }) : "", view.why ? say("decision-why", { why: view.why }) : ""].filter(Boolean).join(" · ");
+  const button = (role: keyof typeof DECISION_WORD, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: uiText.text(DECISION_WORD[role]), attrs: { ...attrs, ...(view.busy ? { disabled: "" } : {}) } });
+  const why = [view.from ? uiText.text("workbench.work-line.decision-from", { task: view.from }) : "", view.why ? uiText.text("workbench.work-line.decision-why", { why: view.why }) : ""].filter(Boolean).join(" · ");
   const pages = view.changes.filter(line => line.format === "diff");
   const changes = view.changes.filter(line => line.format !== "diff").map(line => {
     const words = [line.label, line.value].filter(Boolean).join(" ");
     return `<li title="${escapeHtml(words)}">${icon("edit")}<span><b>${escapeHtml(line.label)}</b> ${escapeHtml(line.value)}</span></li>`;
   }).join("");
   const answers = view.revising
-    ? `<textarea class="work-decision-note" data-decision-note rows="2" aria-label="${escapeHtml(say("decision-how"))}" placeholder="${escapeHtml(say("decision-how"))}"${view.busy ? " disabled" : ""}></textarea>`
+    ? `<textarea class="work-decision-note" data-decision-note rows="2" aria-label="${escapeHtml(uiText.text("workbench.work-line.decision-how"))}" placeholder="${escapeHtml(uiText.text("workbench.work-line.decision-how"))}"${view.busy ? " disabled" : ""}></textarea>`
       + `<div class="work-card-actions">${button("send", "primary", { "data-decision-send": "" })}${button("cancel", "secondary", { "data-decision-cancel": "" })}</div>`
     : `<div class="work-card-actions">${view.answers.length
       ? view.answers.map(role => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role })).join("")
-      : renderButton({ variant: view.lead ? "primary" : "secondary", size: "sm", label: say("go-handle"), attrs: { "data-decision-go": "" } })}</div>`;
+      : renderButton({ variant: view.lead ? "primary" : "secondary", size: "sm", label: uiText.text("workbench.work-line.go-handle"), attrs: { "data-decision-go": "" } })}</div>`;
   return `<section class="work-decision" data-task-decision="${escapeHtml(view.id)}" data-task="${escapeHtml(view.task)}"${view.reference ? ` data-review-reference="${escapeHtml(view.reference.id)}" data-review-version="${escapeHtml(view.reference.version)}"` : ""}${view.reviewHtml ? " data-task-held-review" : ""} aria-label="${escapeHtml(view.ask)}"${view.busy ? ' aria-busy="true"' : ""}>`
     + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(plainLine(view.ask))}">${escapeHtml(plainLine(view.ask))}</p>`)
-    + (changes ? `<ul class="work-decision-changes" aria-label="${escapeHtml(say("decision-changes"))}">${changes}</ul>` : "")
+    + (changes ? `<ul class="work-decision-changes" aria-label="${escapeHtml(uiText.text("workbench.work-line.decision-changes"))}">${changes}</ul>` : "")
     + (pages.length ? renderFullChange(pages, "full-change", escapeHtml) : "")
     + (view.reviewHtml ? `<div class="work-decision-changes">${view.reviewHtml}</div>` : "")
     + (why ? `<small class="work-decision-why" title="${escapeHtml(why)}">${escapeHtml(why)}</small>` : "") + answers + `</section>`;
@@ -351,12 +374,12 @@ export interface TaskCardView {
 /** One task's card, in the float that takes the information column's place, with the way back to what the column showed. The head holds only its name; its state stands with the other facts. */
 export function renderTaskCard(card: TaskCardView): string {
   const steps = renderTaskSteps(card.steps), under = [plainLine(card.state), card.serves].filter(Boolean).join(" · ");
-  const fact = (key: string, value: string, more = "") => `<dt>${uiText(`workbench.work-line.${key}`)}</dt><dd>${more}<span title="${escapeHtml(value)}">${escapeHtml(value)}</span>`;
+  const fact = (key: string, value: string, more = "") => `<dt>${uiText(key)}</dt><dd>${more}<span title="${escapeHtml(value)}">${escapeHtml(value)}</span>`;
   return `<section class="work-task-panel" id="work-task-panel" data-task-panel data-task-card="${escapeHtml(card.id)}" role="dialog" aria-label="${escapeHtml(card.title)}">`
     + `<header class="work-task-panel-head">${iconButton("back", uiText.text("workbench.work-line.back"), { "data-task-panel-close": "" })}${renderStateGlyph(glyphOfRing(card.ring))}<span class="work-task-panel-n"><b class="work-task-panel-title" title="${escapeHtml(card.title)}">${escapeHtml(card.title)}</b>${under ? `<small title="${escapeHtml(under)}">${escapeHtml(under)}</small>` : ""}</span></header>`
-    + `<div class="work-task-panel-body" data-card>${card.decisions ?? ""}<dl class="work-task-facts">${fact("state", plainLine(card.state), ring(card.ring))}</dd>${fact("who", card.who)}</dd>`
-    + `${fact("for-event", card.serves)}${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.work-line.change"), attrs: { "data-place-change": card.id, "aria-haspopup": "menu" } })}</dd>`
-    + `${fact("returns-to", card.returnsTo)}</dd></dl><div data-task-acceptance hidden></div>`
+    + `<div class="work-task-panel-body" data-card>${card.decisions ?? ""}<dl class="work-task-facts">${fact("workbench.work-line.state", plainLine(card.state), ring(card.ring))}</dd>${fact("workbench.work-line.who", card.who)}</dd>`
+    + `${fact("workbench.work-line.for-event", card.serves)}${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.work-line.change"), attrs: { "data-place-change": card.id, "aria-haspopup": "menu" } })}</dd>`
+    + `${fact("workbench.work-line.returns-to", card.returnsTo)}</dd></dl><div data-task-acceptance hidden></div>`
     + `${steps ? `<div class="work-card-section"><h4>${uiText("workbench.work-line.steps")}</h4>${steps}</div>` : ""}${card.actions ? `<div class="work-card-actions">${card.actions}</div>` : ""}</div></section>`;
 }
 
@@ -382,7 +405,7 @@ const PLACED_GLYPH = { "supplement": "pin", "for-event": "pin", "new-event": "pl
 
 /** Under a reply: where the work was placed, with "change". */
 export function renderReplyPlaced(placed: { readonly task: string; readonly where: ReplyPlacement }): string {
-  const where = placed.where.kind === "none" ? uiText.text("workbench.work-line.placed-none") : uiText.text(`workbench.work-line.placed-${placed.where.kind}`, { name: placed.where.name });
+  const where = placed.where.kind === "none" ? uiText.text("workbench.work-line.placed-none") : uiText.text(PLACED_WORD[placed.where.kind], { name: placed.where.name });
   return `<div class="work-reply-placed" data-placed="${placed.where.kind}">${icon(PLACED_GLYPH[placed.where.kind])}<span class="work-reply-placed-where" title="${escapeHtml(where)}">${escapeHtml(where)}</span>`
     + `${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.work-line.change"), attrs: { "data-place-change": placed.task, "aria-haspopup": "menu" } })}</div>`;
 }
@@ -433,7 +456,7 @@ export function renderEventCard(card: { readonly id: string; readonly facts: str
  */
 export function renderPlaceCard(card: { readonly waiting: number; readonly counts: Readonly<Record<WorkListId, number>>; readonly tasks: string }): string {
   const lists = { now: WORK_LISTS[1], next: WORK_LISTS[2], done: WORK_LISTS[0] } as const;
-  const key = (id: WorkListId) => `<button type="button" class="work-place-n" data-place-list="${id}"${card.counts[id] ? "" : " data-zero"}>${renderStateGlyph(lists[id].glyph)}<span>${uiText(`workbench.work-line.list-${id}`)}</span><em>${card.counts[id]}</em></button>`;
+  const key = (id: WorkListId) => `<button type="button" class="work-place-n" data-place-list="${id}"${card.counts[id] ? "" : " data-zero"}>${renderStateGlyph(lists[id].glyph)}<span>${uiText(LIST_WORD[id])}</span><em>${card.counts[id]}</em></button>`;
   return `<section class="work-card-part work-card-now work-place"><div class="work-card-part-head"><h4>${uiText("workbench.work-line.place-stands")}</h4></div>`
     + `<div class="work-place-counts"><span class="work-place-n"${card.waiting ? " data-waits" : " data-zero"}>${renderStateGlyph("you")}<span>${uiText("workbench.work-line.your-turn")}</span><em>${card.waiting}</em></span>${key("now")}${key("next")}${key("done")}</div>`
     + `${card.tasks ? `<div class="work-card-tasks"><small>${uiText("workbench.work-line.handed-from-here")}</small>${card.tasks}</div>` : ""}</section>`;
@@ -445,7 +468,7 @@ export function renderPlaceCard(card: { readonly waiting: number; readonly count
  * input (给谁, ＋); a row with nothing to say is left out.
  */
 export function renderContextCard(): string {
-  const row = (id: string) => `<div class="info-context-row" data-context-row="${id}" hidden><dt>${uiText(`workbench.work-line.context-${id}`)}</dt><dd data-context-value></dd></div>`;
+  const row = (id: keyof typeof CONTEXT_WORD) => `<div class="info-context-row" data-context-row="${id}" hidden><dt>${uiText(CONTEXT_WORD[id])}</dt><dd data-context-value></dd></div>`;
   return `<section class="info-context" data-info-context aria-labelledby="info-context-title"><h4 id="info-context-title">${uiText("workbench.assistant-dock.context-title")}</h4><dl>${row("who")}${row("way")}${row("carry")}${row("place")}</dl></section>`;
 }
 
@@ -456,15 +479,15 @@ export function renderContextCard(): string {
  * owner's part first. The hooks are the event card's own, so one reader paints the column, a parked card and this page.
  */
 export function renderEventPage(page: { readonly id: string; readonly place: string }): string {
-  const id = escapeHtml(page.id), say = (key: string) => uiText(`workbench.work-line.${key}`);
+  const id = escapeHtml(page.id);
   return `<article class="work-event-page" data-event-card="${id}" data-event-page><div class="work-event-page-sheet">`
     + `<header class="work-event-page-head"><h2 data-card-name></h2></header>`
     + `<div class="work-event-page-cols"><div class="work-event-page-main">`
-    + `<section class="work-card-part work-card-ask" data-card-ask hidden><h4 data-card-ask-title>${say("asked-of-you")}</h4><div class="work-card-decisions" data-card-decisions hidden></div><div data-card-ask-body></div></section>`
+    + `<section class="work-card-part work-card-ask" data-card-ask hidden><h4 data-card-ask-title>${uiText("workbench.work-line.asked-of-you")}</h4><div class="work-card-decisions" data-card-decisions hidden></div><div data-card-ask-body></div></section>`
     + `<section class="work-event-page-owner" data-card-body-home><div class="work-card-body" data-card-body></div><div class="work-card-own" data-card-own hidden></div><div class="work-card-result" data-card-result hidden></div>`
-    + `<p class="work-event-page-none" data-card-nothing hidden>${say("event-page-nothing-more")}</p></section></div>`
-    + `<aside class="work-event-page-side"><p class="work-card-facts" hidden></p><dl class="work-event-page-facts"><dt>${say("fact-registered")}</dt><dd data-fact-owner></dd><dt>${say("fact-now")}</dt><dd data-fact-state></dd>`
-    + (page.place ? `<dt>${say("kept-in")}</dt><dd title="${escapeHtml(page.place)}">${escapeHtml(page.place)}</dd>` : "")
+    + `<p class="work-event-page-none" data-card-nothing hidden>${uiText("workbench.work-line.event-page-nothing-more")}</p></section></div>`
+    + `<aside class="work-event-page-side"><p class="work-card-facts" hidden></p><dl class="work-event-page-facts"><dt>${uiText("workbench.work-line.fact-registered")}</dt><dd data-fact-owner></dd><dt>${uiText("workbench.work-line.fact-now")}</dt><dd data-fact-state></dd>`
+    + (page.place ? `<dt>${uiText("workbench.work-line.kept-in")}</dt><dd title="${escapeHtml(page.place)}">${escapeHtml(page.place)}</dd>` : "")
     + `</dl><div data-card-tasks hidden></div><div data-card-acceptance hidden></div></aside></div></div></article>`;
 }
 
@@ -484,20 +507,20 @@ export function renderCardOwn(own: { readonly words: string; readonly facts: rea
  */
 export function renderCardResult(result: { readonly id: string; readonly preview: string; readonly open: boolean; readonly shelf: "" | "busy" | "done";
   readonly targets?: readonly { readonly station: string; readonly title: string; readonly title_text?: OwnedTextRef; readonly icon: string }[]; readonly placed?: string; readonly choosing?: boolean }): string {
-  const say = (key: string) => uiText.text(`workbench.work-line.${key}`), id = escapeHtml(result.id);
-  const [first, ...rest] = result.targets?.length ? result.targets.map(target => target.title_text ? { ...target, title: sayOwned.text(target.title_text) } : target) : [{ station: PLATFORM_RECEIVE_STATION, title: say("shelf"), icon: "bookmark" }];
+  const id = escapeHtml(result.id);
+  const [first, ...rest] = result.targets?.length ? result.targets.map(target => target.title_text ? { ...target, title: sayOwned.text(target.title_text) } : target) : [{ station: PLATFORM_RECEIVE_STATION, title: uiText.text("workbench.work-line.shelf"), icon: "bookmark" }];
   const busy = result.shelf ? { disabled: "" } : {};
   const placedIn = result.shelf === "done" ? [first!, ...rest].find(target => target.station === result.placed) : undefined;
   const elsewhere = placedIn && placedIn !== first ? placedIn : undefined;
   return `${result.preview ? `<div class="work-card-quote work-card-preview">${escapeHtml(result.preview)}</div>` : ""}<div class="work-card-actions">`
-    + (result.open ? renderButton({ variant: "secondary", size: "sm", icon: "external", label: say("open-as-tab"), attrs: { "data-event-open": id } }) : "")
+    + (result.open ? renderButton({ variant: "secondary", size: "sm", icon: "external", label: uiText.text("workbench.work-line.open-as-tab"), attrs: { "data-event-open": id } }) : "")
     + renderButton({ variant: "secondary", size: "sm", icon: placedIn === first ? "check" : first!.icon as never,
       label: uiText.text(placedIn === first ? "workbench.work-line.placed-in-target" : "workbench.work-line.put-in-target", { target: first!.title }), attrs: { "data-event-receive": first!.station, ...busy } })
     + (rest.length ? renderButton({ variant: "secondary", size: "sm", icon: elsewhere ? "check" : "chevron-down",
-      label: elsewhere ? uiText.text("workbench.work-line.placed-in-target", { target: elsewhere.title }) : say("put-elsewhere"),
+      label: elsewhere ? uiText.text("workbench.work-line.placed-in-target", { target: elsewhere.title }) : uiText.text("workbench.work-line.put-elsewhere"),
       attrs: { "data-event-receive-more": id, "aria-haspopup": "menu", "aria-expanded": String(Boolean(result.choosing) && !result.shelf), ...busy } }) : "")
     + "</div>"
-    + (rest.length && result.choosing && !result.shelf ? renderMenu({ className: "work-place-menu work-receive-menu", attrs: { "data-event-receive-menu": id, "aria-label": say("put-elsewhere") },
+    + (rest.length && result.choosing && !result.shelf ? renderMenu({ className: "work-place-menu work-receive-menu", attrs: { "data-event-receive-menu": id, "aria-label": uiText.text("workbench.work-line.put-elsewhere") },
       items: rest.map(target => renderMenuItem({ label: target.title, iconName: target.icon as never, attrs: { "data-event-receive": target.station } })).join("") }) : "");
 }
 

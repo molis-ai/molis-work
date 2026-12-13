@@ -110,7 +110,7 @@ test('B2R-07 a sleeping member partition can read and retry its declared collect
       return owner.definition.syncProjection!(id, context);
     },
   } }]);
-  const registration = await target.bind(todoManifest.plugin_uuid);
+  const registration = await target.bind(todoManifest.plugin_uuid, "todo_items");
   registration.withReplica(replica => {
     replica.retryWaiting?.();
     assert.deepEqual(replica.recoveries?.(), []);

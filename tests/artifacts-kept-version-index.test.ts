@@ -31,7 +31,7 @@ function harness(versionMissed?: ArtifactsModuleOptions["versionMissed"]) {
 
 const kept = (objectId: string, ordinal: number, at = `2026-12-11T0${ordinal}:00:00.000Z`): PluginFixedVersion => ({
   version_uuid: randomUUID(), object_kind: "doc", object_id: objectId, ordinal, source_revision: String(ordinal), artifact_type_id: TYPE, schema_version: 1,
-  title: `Doc ${ordinal}`, media_type: "application/json", sha256: "a".repeat(64), size: 10, fixed_at: at, fixed_by: "person", withdrawn_at: null,
+  title: `Doc ${ordinal}`, media_type: "application/json", sha256: "a".repeat(64), size: 10, fixed_at: at, fixed_by: "person", withdrawn_at: null, local_refs_json: null,
 });
 const owner = { plugin_id: OWNER, binding_signature: OWNER };
 

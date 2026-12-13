@@ -22,7 +22,8 @@ const OWNED_LAUNCHER_HEADERS = [
   BUNDLED_NODE_LAUNCHER_HEADER,
 ] as const;
 
-export const CURRENT_LAUNCHER_NAMES = ["molis-work", "molis-work-mcp", "molis-work-web"] as const;
+export const LAUNCHER_NAMES = { cli: "molis-work", mcp: "molis-work-mcp", web: "molis-work-web" } as const;
+export const CURRENT_LAUNCHER_NAMES: readonly string[] = Object.values(LAUNCHER_NAMES);
 
 export function isOwnedLauncherText(text: string): boolean {
   return OWNED_LAUNCHER_HEADERS.some((header) => text.startsWith(header));
@@ -33,7 +34,9 @@ export type MolisWorkHomeInstallStatus = "installed" | "upgraded" | "refreshed" 
 export type MolisWorkHomeInstallStep =
   | "before_stage_release"
   | "before_activate_release"
-  | "before_write_install_manifest";
+  | "after_backup_release"
+  | "before_write_install_manifest"
+  | "after_write_install_manifest";
 
 export interface MolisWorkHomeInstallOptions {
   /** Defaults to ~/.molis-work. Tests and host integrations may supply another absolute path. */
@@ -42,6 +45,8 @@ export interface MolisWorkHomeInstallOptions {
   sourceDirectory: string;
   /** Defaults to the source package version. Intended for controlled release builds. */
   version?: string;
+  /** Compare the receipt after acquiring the writer. "absent" or version@content_digest. */
+  ifInstalled?: string;
   /** Test-only failure injection used to verify rollback behavior. */
   beforeStep?: (step: MolisWorkHomeInstallStep) => void | Promise<void>;
 }

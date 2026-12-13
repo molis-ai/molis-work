@@ -2,11 +2,10 @@ import { keptVersionsChanged } from "./plugin-refresh.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ledgerDatabase } from "./context-ledger-database.js";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
-  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions, type PlacedObject, type PlacementTargetPage, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
+  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions, type PlacedObject, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { CarrySettling, type PublishingService, PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -147,18 +146,19 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     return new PlacementService(surfacePlacementCallPorts(servicePorts, caller, () => !closed));
   };
   const handlers: ActionHandlerBinding[] = [
-    { ...placementActions.describe, handle: (caller, input) => forCall(caller).describe((input as { object: PlacedObject }).object) },
-    { ...placementActions.spaces, handle: async (caller) => ({ spaces: await forCall(caller).spaces() }) },
-    { ...placementActions.related, handle: async (caller, input) => ({ items: await forCall(caller).related((input as { project_id: string }).project_id) }) },
-    { ...placementActions.locate, handle: (caller, input) => forCall(caller).locate((input as { object: PlacedObject }).object) },
-    { ...placementActions.link, handle: (caller, input) => { const value = input as { object: PlacedObject; project_id: string }; return forCall(caller).link(value.object, value.project_id); } },
-    { ...placementActions.unlink, handle: (caller, input) => forCall(caller).unlink((input as { key: string }).key) },
-    { ...placementActions.move, handle: (caller, input) => { const value = input as { object: PlacedObject; to_project_id: string }; return forCall(caller).move(value.object, value.to_project_id); } },
-    { ...placementActions.copy, handle: (caller, input) => { const value = input as { object: PlacedObject; to_project_id: string; request_id: string }; return forCall(caller).copy(value.object, value.to_project_id, value.request_id); } },
-    { ...placementActions.convert, handle: (caller, input) => forCall(caller).convert(input as PlacementConvertRequest) },
-    { ...placementAttachActions.targets, handle: async (caller, input) => { const value = input as { project_id: string; object: PlacedObject } & PlacementTargetPage; return { kinds: await forCall(caller).attachTargets(value.project_id, value.object, value) }; } },
-    { ...placementAttachActions.attach, handle: (caller, input) => { const value = input as { object: PlacedObject; project_id: string; target: { kind: string; id: string }; read_revision?: string; mode?: "live" | "fixed"; material_ref?: MaterialRef }; return forCall(caller).attach(value.object, value.project_id, value.target, value.read_revision, { ...(value.mode ? { mode: value.mode } : {}), ...(value.material_ref ? { material_ref: value.material_ref } : {}) }); } },
-    { ...placementAttachActions.create, handle: (caller, input) => forCall(caller).create(input as PlacementCreateRequest) },
+    bindActionHandler(placementActions.describe, (input, caller) => forCall(caller).describe(input.object)),
+    bindActionHandler(placementActions.spaces, async (_input, caller) => ({ spaces: await forCall(caller).spaces() })),
+    bindActionHandler(placementActions.related, async (input, caller) => ({ items: await forCall(caller).related(input.project_id) })),
+    bindActionHandler(placementActions.locate, (input, caller) => forCall(caller).locate(input.object)),
+    bindActionHandler(placementActions.link, (input, caller) => forCall(caller).link(input.object, input.project_id)),
+    bindActionHandler(placementActions.unlink, (input, caller) => forCall(caller).unlink(input.key)),
+    bindActionHandler(placementActions.move, (input, caller) => forCall(caller).move(input.object, input.to_project_id)),
+    bindActionHandler(placementActions.copy, (input, caller) => forCall(caller).copy(input.object, input.to_project_id, input.request_id)),
+    bindActionHandler(placementActions.convert, (input, caller) => forCall(caller).convert(input)),
+    bindActionHandler(placementAttachActions.targets, async (input, caller) => ({ kinds: await forCall(caller).attachTargets(input.project_id, input.object, input) })),
+    bindActionHandler(placementAttachActions.attach, (input, caller) => forCall(caller).attach(input.object, input.project_id, input.target, input.read_revision,
+      { ...(input.mode ? { mode: input.mode } : {}), ...(input.material_ref ? { material_ref: input.material_ref } : {}) })),
+    bindActionHandler(placementAttachActions.create, (input, caller) => forCall(caller).create(input)),
     ...publishingHandlers(caller => { assertOpen(); return publishingIn(placementCallPorts(servicePorts, caller, () => !closed).scope); }, settlePublishing),
   ];
   const dispose = ports.registry.registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "放置", title_text: { owner: "workbench", key: "workbench.provider.placement" }, kind: "system" },

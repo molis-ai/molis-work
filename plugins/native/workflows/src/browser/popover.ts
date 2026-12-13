@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
 import { tint } from "./chain.js";
@@ -71,8 +71,8 @@ export function openGapPicker(page: WorkflowsPage, gap: number) {
   pop.innerHTML = `<header class="wf-pop__head"><strong>${esc(heading)}</strong></header><div class="wf-pop__list" role="listbox" aria-label="${esc(heading)}">`
     + ui.stations.filter(fits).map((info) => `<button type="button" class="wf-pop__item" role="option" data-wf-action="insert" data-plugin="${esc(info.plugin)}" data-gap="${gap}" style="--station-tint:${tint(info.plugin)}">`
       + `<span class="wf-station__icon">${ico(info.icon)}</span><span>${esc(info.label)}</span></button>`).join("")
-    + "</div>" + (firstOnly.length ? `<p class="wf-hint">${esc(uiText.text("workflows.gap.first-only", { plugins: firstOnly.map((info) => info.label).join(uiText.text("common.list.separator")) }))}</p>` : "")
-    + (others.length ? `<p class="wf-hint" title="${esc(others.map((info) => info.label).join(uiText.text("common.list.separator")))}">${esc(uiText.text("workflows.palette.others", { count: others.length }))}</p>` : "");
+    + "</div>" + (firstOnly.length ? `<p class="wf-hint">${esc(uiText.text("workflows.gap.first-only", { plugins: listArg(firstOnly.map((info) => info.label)) }))}</p>` : "")
+    + (others.length ? `<p class="wf-hint" title="${globalThis.format.list(others.map((info) => info.label))}">${esc(uiText.text("workflows.palette.others", { count: others.length }))}</p>` : "");
   markOpen(page);
   placePop(page, gapButtonOf(page, gap));
   pop.querySelector<HTMLElement>(".wf-pop__item")?.focus();

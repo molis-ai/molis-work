@@ -1,5 +1,5 @@
 import type { UiLocalePack, UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { format, installUiText, say, sentTextOwner, t, textOwnerIndex, WORKBENCH_TEXT_OWNER, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, installUiText, say, sentTextOwner, t, textOwnerIndex, WORKBENCH_TEXT_OWNER, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * Whose keys `t` finds in a pack of this realm: the workbench's own words by the platform's owner, any other owner's by the `prefix` the Host
@@ -32,6 +32,6 @@ export function installLanguageText(locale: string, initialPacks: readonly UiLoc
     },
     defaultLocale: owner => packs.find(pack => pack.owner === owner)?.locale ?? null,
   });
-  Object.assign(globalThis, { t, say, format });
+  Object.assign(globalThis, { t, say, format, listArg });
   return { select };
 }

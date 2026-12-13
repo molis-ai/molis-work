@@ -202,11 +202,17 @@ for (const [race, name] of [
     if (calls.at(-1)!.includes("PERSON_RUNNING")) await releaseModel.promise;
     return reply(undefined, "整理周报已经办完。");
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  host.register(adapter);
-  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const openRuntime = async () => {
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    host.register(adapter);
+    return { adapter, host };
+  };
+  const openStore = () => openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
+  let { adapter, host } = await openRuntime();
+  let db = openStore();
+  const store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
@@ -226,6 +232,18 @@ for (const [race, name] of [
       else for (let i = 0; i < 300 && (await adapter.read(started.ref)).phase === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
       assert.equal(store.rounds(first.work_id).length, missingRound ? 0 : 1);
       assert.equal(store.openNotices("user").length, 0);
+      const acceptedCalls = calls.length;
+      if (race !== "live") {
+        // Only a live handoff shares the running adapter. The remaining recoveries have to work from disk alone.
+        service.continuations.close();
+        await adapter.close();
+        db.close();
+        db = openStore();
+        ({ adapter, host } = await openRuntime());
+        const recovered = (await adapter.readSession(ref)).latest_run!;
+        assert.deepEqual([recovered.ref.run_id, recovered.frozen.role_id], [started.ref.run_id, ASSISTANT_REPORT_ROLE_ID]);
+        assert.equal(calls.length, acceptedCalls);
+      }
       const again = new AssistantStore(db);
       const restarted: AssistantService = new AssistantService(again, { personalSpace, pages: async () => ["home"], host: async () => host,
         authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, restarted.delegation(work)) }, "user");
@@ -247,6 +265,7 @@ for (const [race, name] of [
           assert.deepEqual(notices(), [first.work_id], "the interrupted report's own receipt was missing");
         }
         const before = calls.length;
+        assert.equal(before, acceptedCalls + Number(speaks), "recovering the accepted task never sends another report request");
         // A new result can be in the same read. Never replace the original title or tell the first story twice.
         const next: TaskReport = { project_id: "p", tasks: [{ row: ended("FOLLOWING_661"), end: "done" }, ...report.tasks] };
         assert.equal(await restarted.reports.report(next, P), "reported");

@@ -69,11 +69,17 @@ test("V2-03: source and installed Work use distinct loopback clients and validat
 });
 
 test("26-9 C-1: report identifies the unfilled production fields and a mismatched carrier", () => {
-  assert.deepEqual(missingProfileValues("release"), [
-    "signingIdentity", "notarization", "entitlements",
-    "connectors.brokerOrigin", "connectors.applicationRefs",
-    "updateChannel", "symbolUploadTarget",
-  ]);
+  const complete = {
+    accountEnvironment: "prod", signingIdentity: "configured", notarization: "configured", entitlements: "configured",
+    connectors: { brokerOrigin: "https://broker.example", applicationRefs: { mail: "mail" }, applications: ["mail"] },
+    updateChannel: "stable", symbolUploadTarget: "symbols",
+  };
+  const empty = { ...complete, signingIdentity: null, notarization: null, entitlements: null,
+    connectors: { ...complete.connectors, brokerOrigin: null, applicationRefs: {} }, updateChannel: null, symbolUploadTarget: null };
+  const missing = ["signingIdentity", "notarization", "entitlements", "connectors.brokerOrigin", "connectors.applicationRefs", "updateChannel"];
+  assert.deepEqual(missingProfileValues("release", empty), [...missing, "symbolUploadTarget"]);
+  assert.deepEqual(missingProfileValues("release", { ...empty, symbolUploadTarget: "symbols" }), missing);
+  assert.deepEqual(missingProfileValues("release", complete), []);
   assert.deepEqual(carrierIssues("dev", path => {
     if (path.endsWith(".yml")) return "          node-version: 24.0.0\n";
     return JSON.stringify(path.endsWith("tauri.conf.json") ? {

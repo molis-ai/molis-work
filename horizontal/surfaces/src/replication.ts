@@ -26,7 +26,7 @@ function correction(input: unknown) {
     || (slot[0] === 'plugin-slot' ? !identifier(slot[1]) || !identifier(slot[2]) : slot[1] !== null || slot[2] !== null)
     || JSON.stringify(slot) !== row.slot_key || !Number.isSafeInteger(row.revision) || Number(row.revision) < 1
     || typeof row.recorded_at !== 'string' || !Number.isFinite(Date.parse(row.recorded_at))) throw invalid();
-  const hasSubject = identifier(row.subject_kind) && identifier(row.subject_id);
+  const hasSubject = typeof row.subject_kind === "string" && row.subject_kind.length > 0 && typeof row.subject_id === "string" && row.subject_id.length > 0;
   if (!hasSubject && (row.subject_kind !== '' || row.subject_id !== '')) throw invalid();
   if (row.correction === 'form' && (PRESENTATION_FORM_KINDS as readonly unknown[]).includes(row.form) && row.position === null) return row;
   if (row.correction === 'pin' && hasSubject && row.form === null && Number.isInteger(row.position)

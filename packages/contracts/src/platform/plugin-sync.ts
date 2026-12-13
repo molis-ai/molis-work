@@ -219,3 +219,10 @@ export interface PluginSyncCollectionCopy {
   fork(asset: import('../services/placement.js').ProjectCopyAsset, identity: import('../services/placement.js').ProjectCopyIdentity): import('../services/placement.js').ProjectCopyAsset;
   equivalent(left: unknown, right: unknown): boolean;
 }
+
+/** All replicas use the same retry policy. The owner keeps its own code prefix and presentation. */
+export const SYNC_ERROR_KINDS = {
+  sync_invalid: "invalid", sync_unsupported: "invalid", sync_scope: "forbidden", sync_conflict: "conflict",
+  sync_dependencies: "conflict", sync_busy: "conflict", sync_limit: "too_large", sync_unavailable: "unavailable",
+} as const satisfies Record<`sync_${SyncFailureReason}`, string>;
+export const syncWaitsForDependencies = (reason: SyncFailureReason): boolean => reason === "dependencies";

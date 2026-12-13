@@ -3,7 +3,7 @@ import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platfo
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { renderStudioStandardsPrompt, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
+import { renderStudioStandardsPrompt, type EffectiveStudioSettings } from "./settings.js";
 
 // Pillar one (spec §5.5): the Studio is a Coding Agent. It runs on the Home's one Agent Host (horizontal/agent-host), with the same Prologue
 // loop and the same file tools as Coding, in the draft's own folder; this file only declares what it is. The Host wires it like the
@@ -32,9 +32,10 @@ const prompt = (prompt_id: keyof typeof PROMPT_TITLES, extra: Partial<PromptDefi
   prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { key: PROMPT_TITLES[prompt_id] },
   body: extra.body ?? readFileSync(new URL(`../prompts/${prompt_id}.md`, import.meta.url), "utf8").trimEnd(), ...extra });
 
-/** The prompts as the Studio ships them; the standards prompt carries the built-in standards until a round renders the person's. */
+/** The Home always registers this default. A round freezes the standards chosen in Advanced Settings separately. */
+export const PLUGIN_STUDIO_STANDARDS = prompt(PLUGIN_STUDIO_STANDARDS_PROMPT_ID, { class: "internal", layer: "base", body: renderStudioStandardsPrompt() });
 export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
-  prompt(PLUGIN_STUDIO_STANDARDS_PROMPT_ID, { class: "internal", layer: "base", body: renderStudioStandardsPrompt() }),
+  PLUGIN_STUDIO_STANDARDS,
   prompt(PLUGIN_STUDIO_ROLE_ID),
   prompt(PLUGIN_STUDIO_REVIEWER_ROLE_ID),
   prompt("plugin-studio-compaction", { purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
@@ -62,12 +63,6 @@ export const PLUGIN_STUDIO_AGENT: AgentManifest = {
   characters: { selection: "optional-role", scope: "owner", role_ids: [PLUGIN_STUDIO_ROLE_ID] },
 };
 
-/** The prompts one round runs with: the shipped ones, the standards rendered from the person's settings for that role. */
-export function studioRoundPrompts(settings: PluginStudioAdvancedSettings, roleId = PLUGIN_STUDIO_ROLE_ID): PromptDefinition[] {
-  return PLUGIN_STUDIO_PROMPTS.map(prompt => prompt.prompt_id === PLUGIN_STUDIO_STANDARDS_PROMPT_ID
-    ? { ...prompt, body: renderStudioStandardsPrompt(settings, roleId) } : structuredClone(prompt));
-}
-
 /** What the Studio asks of the Host's Agent service for one draft. The Host implements it on its Agent Host; nothing here runs a model. */
 export interface StudioAgentPort {
   /**
@@ -93,8 +88,8 @@ export interface StudioRound {
   readonly actor_id: string;
   readonly locale: string | null;
   readonly call_id?: string;
-  readonly prompts: readonly PromptDefinition[];
-  readonly agent: EffectiveStudioSettings["agent"];
+  /** Both the standards and the model preferences come from the preview's role-specific snapshot. */
+  readonly settings: EffectiveStudioSettings;
   readonly action_tools: readonly ExactActionReference[];
   /** The caller's own check, run again by the Agent Host right before the round is handed to the runtime; and its cancellation. */
   readonly beforeEffect?: () => Promise<void>;

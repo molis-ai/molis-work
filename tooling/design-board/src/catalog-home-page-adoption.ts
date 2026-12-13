@@ -67,7 +67,7 @@ function compareAdoptBarSection(say: Say): string {
     primary: renderButton({ label: say("workbench.catalog-home-adoption.adopt-ellipsis"), variant: "primary", size: "sm", key: "↵", disabled: true, attrs: { title: say("workbench.catalog-home-adoption.adopt-disabled-conflict") } }),
   }));
 
-  return section("compare-adopt-bar", say("workbench.catalog-home-adoption.section-compare-adopt-bar"), `<div class="mw-catalog__specimens">
+  return section("compare-adopt-bar", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-home-adoption.specimen-compare-ready"), ready)}
     ${specimen(say("workbench.catalog-home-adoption.specimen-compare-failed"), failed)}
     ${specimen(say("workbench.catalog-home-adoption.specimen-compare-conflict"), conflict)}
@@ -91,7 +91,7 @@ function checkSummarySection(say: Say): string {
     items: sampleChecks(say, "passed"),
   })}</div>`;
 
-  return section("check-summary", say("workbench.catalog-home-adoption.section-check-summary"), `<div class="mw-catalog__specimens">
+  return section("check-summary", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-home-adoption.specimen-check-states"), statesRow)}
     ${specimen(say("workbench.catalog-home-adoption.specimen-check-open"), openSample)}
   </div>`);
@@ -121,7 +121,7 @@ function editConflictSection(say: Say): string {
     resolved: { text: say("workbench.catalog-home-adoption.conflict-resolved-text"), changeLabel: say("workbench.catalog-home-adoption.conflict-change-choice") },
   });
 
-  return section("edit-conflict", say("workbench.catalog-home-adoption.section-edit-conflict"), `<div class="mw-catalog__specimens">
+  return section("edit-conflict", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-home-adoption.specimen-conflict-pending"), pending)}
     ${specimen(say("workbench.catalog-home-adoption.specimen-conflict-narrow"), narrow)}
     ${specimen(say("workbench.catalog-home-adoption.specimen-conflict-resolved"), resolved)}

@@ -62,8 +62,8 @@ test("AC-28-3: a drafted pick is drawn again as a chip; the label is the person'
 test("AC-28-3: the card's picks read back as objects; an empty optional pick is nothing picked", () => {
   const read = questionAnswer({ r0: [{ value: "goal g1", label: "内部试用" }, { value: "page a b", label: "x".repeat(300) }], r1: [] });
   assert.ok(read && "answers" in read);
-  assert.deepEqual(read.answers[0], { question: 0, value: [{ kind: "goal", id: "g1", label: "内部试用" }, { kind: "page", id: "a b", label: "x".repeat(200) }] },
-    "split at the first space (a kind has none), the page's label kept short: the Host replaces it with the owner's");
+  assert.deepEqual(read.answers[0], { question: 0, value: [{ kind: "goal", id: "g1", label: "内部试用" }, { kind: "page", id: "a b", label: "x".repeat(300) }] },
+    "split at the first space (a kind has none), the page's label preserved: the Host replaces it with the owner's");
   assert.deepEqual(read.answers[1], { question: 1, value: [] });
 });
 

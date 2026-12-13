@@ -20,6 +20,7 @@
 // It needs no build: the TypeScript compiler reads the sources. Run it again on the then-current main before every rewrite PR.
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createGraph, splitCounts } from "./test-imports/graph.mjs";
 import { checkLines, ledger, remainingLines, reportLines } from "./test-imports/report.mjs";
 import { planRewrite, rewriteFiles } from "./test-imports/run.mjs";
@@ -43,7 +44,7 @@ for (let index = 0; index < args.length; index++) {
 if (flags.has("--check") + flags.has("--report") + flags.has("--write") + flags.has("--ledger") > 1) fail(`--check, --report, --write and --ledger are separate commands\n${USAGE}`);
 if (flags.has("--write") && options.ref) fail("--write rewrites the working tree; --ref measures a commit");
 if (options.limit !== undefined && !(Number(options.limit) > 0)) fail(`--limit needs a positive number\n${USAGE}`);
-const root = path.resolve(options.root ?? path.join(path.dirname(new URL(import.meta.url).pathname), ".."));
+const root = path.resolve(options.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
 const snapshot = options.ref ? commitSnapshot(root, options.ref) : workingTreeSnapshot(root);
 
 if (flags.has("--check")) {

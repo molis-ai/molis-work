@@ -88,6 +88,7 @@ test("W2-18-JOB-STEP-01: a followed job is a step under the root no session hold
   assert.deepEqual(await w.follow(), { node_id: "job.k1" });
   const following = await w.step("job.k1");
   assert.deepEqual([following?.parent, following?.session_id, following?.state, following?.job?.job_id, following?.job?.ended], ["work", undefined, "running", "job-1", undefined]);
+  assert.deepEqual(following?.job?.action, { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", capability_id: "fixture.jobs.status" });
   const before = await w.read();
   assert.deepEqual(await w.follow(), { node_id: "job.k1" }, "the same key is the same step");
   assert.deepEqual(await w.read(), before, "following it again changes nothing");

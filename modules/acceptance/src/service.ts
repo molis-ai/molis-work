@@ -108,12 +108,14 @@ export class AcceptanceService {
       if (request.initialize_only && rows.requirements.length) return;
       if (rows.deliveries.length && !caller.person) throw acceptanceErrors.requirements_fixed("已经交付过，之后只有用户本人能改要求");
       const latest = new Map(rows.requirements.map(row => [row.requirement_id, row]));
-      listed.forEach((item, position) => {
+      let nextPosition = rows.requirements.reduce((n, row) => Math.max(n, row.position + 1), 0);
+      listed.forEach((item, offset) => {
         const last = latest.get(item.requirement_id);
+        const position = request.merge ? last?.position ?? nextPosition++ : offset;
         const same = last && !last.withdrawn && last.statement === item.statement && last.expected === item.expected && last.part === item.part && last.requires_person === item.requires_person;
         if (!same) this.store.addRequirement(subjectNo, { ...item, version: (last?.version ?? 0) + 1, withdrawn: false, position, by_person: caller.person, created_at: at }, caller.actor_id);
       });
-      for (const last of currentRequirements(rows.requirements)) {
+      if (!request.merge) for (const last of currentRequirements(rows.requirements)) {
         if (!listed.some(item => item.requirement_id === last.requirement_id)) this.store.addRequirement(subjectNo, { ...last, version: last.version + 1, withdrawn: true, by_person: caller.person, created_at: at }, caller.actor_id);
       }
     });
@@ -144,7 +146,7 @@ export class AcceptanceService {
       const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo), last = rows.deliveries.at(-1);
       if (rows.deliveries.some(item => item.version === version)) throw acceptanceErrors.invalid("这个版本已经记过交付；返工后的版本要有自己的版本号");
       const ids = new Set(currentRequirements(rows.requirements).map(row => row.requirement_id));
-      let touches: string[] | null = null;
+      let touches: string[] = [...ids];
       if (last) {
         if (!request.touches) throw acceptanceErrors.invalid("再次交付要写明这一版动了哪几项要求");
         touches = [...new Set(request.touches.map(id => id.trim()))];

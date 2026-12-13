@@ -1,3 +1,4 @@
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -331,7 +332,11 @@ test("SSC-10 (words): every word on a composed surface is bound to its owner, or
 
 test("presentationText: one line per text line from the owner's values, its words bound to the owner without throwing; stale values say so", () => {
   const messages = { "declaration-rules.note.title": "标题", "declaration-rules.note.edited": "改了正文", "declaration-rules.note.kept": "留着" };
-  const revoke = installTextForTest({ locale: "zh-CN", packs: [{ format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "zh-CN", messages }], owners: [DECLARATION_TEXT_OWNER] });
+  const revoke = installTextForTest({ locale: "zh", packs: [
+    shippedPagePack("workbench", "zh"), shippedPagePack("workbench", "en"), shippedPagePack("workbench", "ja"),
+    { format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages },
+    { format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "en", messages: { "declaration-rules.note.title": "Title", "declaration-rules.note.edited": "Edited", "declaration-rules.note.kept": "Keep" } },
+  ], owners: [DECLARATION_TEXT_OWNER] });
   try {
     const object: OwnedPresentationObject = { ...noteObject, owner: DECLARATION_PLUGIN_ID, owner_prefix: DECLARATION_TEXT_PREFIX,
       fields: [...noteObject.fields, { key: "activity", role: "activity" }, { key: "call", role: "judgment" }] as OwnedPresentationObject["fields"],
@@ -339,6 +344,7 @@ test("presentationText: one line per text line from the owner's values, its word
     const values = { title: "周报", state: "draft", activity: { key: "declaration-rules.note.edited" }, call: { label: { key: "declaration-rules.note.kept" }, reason: { literal: "下周还要用" } } };
     const item: PresentationValueItem = { subject: note, revision: "r1", state: "ok", values };
     assert.equal(presentationText(object, item, "zh-CN"), "标题：周报\ndraft\n改了正文\n留着（下周还要用）");
+    assert.equal(presentationText(object, { ...item, values: { ...values, title: "Paper", call: { ...values.call, reason: { literal: "OK" } } } }, "en"), "Title: Paper\ndraft\nEdited\nKeep(OK)");
     const unavailable = say.text({ owner: "workbench", key: "common.text.unavailable" }, { locale: "zh-CN" });
     const forged = presentationText(object, { ...item, values: { ...values, activity: { key: "goals.note.edited" } } }, "zh-CN");
     assert.equal(forged.split("\n")[2], unavailable, "a word under another owner's prefix shows as unavailable, never as that owner's");

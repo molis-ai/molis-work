@@ -64,8 +64,8 @@ export function sentMaterial(material: ReadMaterial) {
   if (capability) return { source: "person", kind: "capability", provider_id: capability.provider_id, capability_id: capability.capability_id };
   return { source: isExternalSessionMaterial(material) ? "external-session" : explicit ? "person" : "page",
     kind: material.method?.kind ?? kind, draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
-    ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}), reading, title, text,
-    pages: material.pages, chunks: material.chunks, total_chars: material.total_chars, truncated: material.truncated };
+    ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}), reading, title,
+    pages: material.pages, chunks: material.chunks, total_chars: material.total_chars, truncated: material.truncated, text };
 }
 
 export function formatSentMaterialBlock(material: AssistantMaterial): { title: string; text: string } {

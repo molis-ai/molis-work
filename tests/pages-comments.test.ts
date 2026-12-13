@@ -18,6 +18,14 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
   const home = await mkdtemp(join(tmpdir(), "pages-comments-"));
   let store = openPagesStore(home, "a");
   try {
+    const tracked = store.createTracked({ title: "讨论", body: body(false) });
+    const id = tracked.document.id;
+    store.comments.append({ page_id: id, thread_id: "discussion", request_id: "send", body: "别删这条评论", anchor: { kind: "document" } });
+    assert.equal(store.get(id).version, tracked.document.version);
+    assert.throws(() => store.discard(id, tracked.creation_token), { code: "pages.conflict" });
+    assert.equal(store.comments.get(id, "discussion").messages[0]!.body, "别删这条评论");
+    store.delete(id);
+    assert.throws(() => store.get(id), { code: "pages.not_found" });
     const page = store.create({ title: "评论来源", body: body(true) });
     const input = { page_id: page.id, thread_id: "thread-1", request_id: "send-1", body: "请比较这段", anchor: { kind: "text" as const, mark_id: "mark-1" } };
     const first = store.comments.append(input);

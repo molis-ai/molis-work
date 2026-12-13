@@ -128,7 +128,7 @@ export function slashPlugin(translate: Translate | undefined) {
         if (meta) return meta;
         if (!tr.docChanged && !tr.selectionSet) return value;
         const session = slashSession(next);
-        if (!session) return { open: false, pos: 0, query: "", index: 0 };
+        if (!session || !slashItems(translate).some(item => matchSlash(item, session.query))) return { open: false, pos: 0, query: "", index: 0 };
         return {
           open: true,
           pos: session.rowPos,

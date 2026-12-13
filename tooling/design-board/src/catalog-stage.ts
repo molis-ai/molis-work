@@ -58,7 +58,7 @@ function stage(say: CatalogSay, mode: "focus" | "split", view: "list" | "detail"
 /** The container a list and its open item share, in its two modes, at the three widths it answers to. */
 export function listStageSection(say: CatalogSay): string {
   const rules = `<ul class="mw-stage-rules">${[say("workbench.catalog-board.st.rule-one-page"), say("workbench.catalog-board.st.rule-split"), say("workbench.catalog-board.st.rule-narrow"), say("workbench.catalog-board.st.rule-back")].map(rule => `<li>${escapeHtml(rule)}</li>`).join("")}</ul>`;
-  return section("list-stage", escapeHtml(say("workbench.catalog-board.st.stage-title")), `<div class="mw-catalog__specimens">
+  return section("list-stage", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.st.stage-focus-caption")), stage(say, "focus", "list"))}
       ${specimen(escapeHtml(say("workbench.catalog-board.st.stage-split-caption")), stage(say, "split", "detail"))}
       ${specimen(escapeHtml(say("workbench.catalog-board.st.stage-rules-caption")), rules)}
@@ -78,7 +78,7 @@ export function selectionBarSection(say: CatalogSay): string {
       ${renderSelectionBar({ count: say("workbench.catalog-board.st.select-count", { n: 2 }), actions: tools(wide), clearLabel: say("workbench.catalog-board.st.select-clear"), label: say("workbench.catalog-board.st.select-bar-label") })}
     </div>`;
   const keys = `<dl class="mw-stage-keys">${([["⇧", say("workbench.catalog-board.st.select-key-range")], ["⌘ A", say("workbench.catalog-board.st.select-key-all")], ["Esc", say("workbench.catalog-board.st.select-key-clear")]] as const).map(([key, text]) => `<div><dt>${renderKbd(key)}</dt><dd>${escapeHtml(text)}</dd></div>`).join("")}</dl>`;
-  return section("selection-bar", escapeHtml(say("workbench.catalog-board.st.select-title")), `<div class="mw-catalog__specimens">
+  return section("selection-bar", say, `<div class="mw-catalog__specimens">
       <div class="mw-stage-pair">
         ${specimen(escapeHtml(say("workbench.catalog-board.st.select-rail-caption")), list(false))}
         ${specimen(escapeHtml(say("workbench.catalog-board.st.select-page-caption")), list(true))}
@@ -92,7 +92,7 @@ export function detailBarSection(say: CatalogSay): string {
   const more = renderButton({ label: say("workbench.catalog-board.st.detail-more"), icon: "more", iconOnly: true, variant: "ghost", size: "sm" });
   const full = renderButton({ label: say("workbench.catalog-board.st.detail-assign"), variant: "secondary", size: "sm" }) + renderButton({ label: say("workbench.catalog-board.st.detail-done"), variant: "primary", size: "sm", icon: "check" }) + more;
   const bar = (title: string, actions: string) => `<div class="mw-stage-demo__bar">${renderStageDetailBar({ title, backLabel: say("workbench.catalog-board.st.back"), actions })}</div>`;
-  return section("detail-bar", escapeHtml(say("workbench.catalog-board.st.bar-title")), `<div class="mw-catalog__specimens">
+  return section("detail-bar", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.st.bar-plain-caption")), bar(say("workbench.catalog-board.st.row-guide"), more))}
       ${specimen(escapeHtml(say("workbench.catalog-board.st.bar-full-caption")), bar(say("workbench.catalog-board.st.row-review"), full))}
       ${specimen(escapeHtml(say("workbench.catalog-board.st.bar-long-caption")), `<div class="mw-stage-demo__bar mw-stage-demo__bar--narrow">${renderStageDetailBar({ title: say("workbench.catalog-board.st.bar-long-title"), backLabel: say("workbench.catalog-board.st.back"), actions: full })}</div>`)}
@@ -105,7 +105,7 @@ export function dimmedRowsSection(say: CatalogSay): string {
     state === "live" ? renderButton({ label: say("workbench.catalog-board.st.dim-archive"), variant: "ghost", size: "sm", icon: "archive" }) : renderButton({ label: say("workbench.catalog-board.st.dim-restore"), variant: "secondary", size: "sm", icon: "undo" })}</span></li>`;
   const list = `<ul class="mw-items mw-stage-demo__items">${row("review", "file", "live")}${row("vendors", "database", "live")}${row("guide", "book", "dimmed")}${row("release", "clipboard", "dimmed")}</ul>`;
   const wrong = `<ul class="mw-items mw-stage-demo__items">${row("guide", "book", "faded")}${row("release", "clipboard", "faded")}</ul>`;
-  return section("dimmed-rows", escapeHtml(say("workbench.catalog-board.st.dim-title")), `<div class="mw-catalog__specimens">
+  return section("dimmed-rows", say, `<div class="mw-catalog__specimens">
       <div class="mw-stage-pair">
         ${specimen(escapeHtml(say("workbench.catalog-board.st.dim-right-caption")), list)}
         ${specimen(escapeHtml(say("workbench.catalog-board.st.dim-wrong-caption")), wrong)}
@@ -126,7 +126,7 @@ export function widthsSection(say: CatalogSay): string {
     `<div class="mw-measures__row"><div class="mw-measures__bar" style="inline-size: calc(var(--measure-${id}) / 1152px * 100%)"><code>--measure-${id}</code><span class="mw-num">${px}px</span></div><span>${escapeHtml(label)}</span></div>`).join("")}</div>`;
   const rails = `<dl class="mw-stage-keys">${([["--master-w", "240px", say("workbench.catalog-board.st.rail-standard")], ["--master-w-wide", "280px", say("workbench.catalog-board.st.rail-wide")], ["--text-start", "44px", say("workbench.catalog-board.st.rail-text-start")]] as const).map(([token, px, label]) =>
     `<div><dt><code>${token}</code> <span class="mw-num">${px}</span></dt><dd>${escapeHtml(label)}</dd></div>`).join("")}</dl>`;
-  return section("widths", escapeHtml(say("workbench.catalog-board.st.widths-title")), `<div class="mw-catalog__specimens">
+  return section("widths", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.st.tiers-caption")), tiers)}
       ${specimen(escapeHtml(say("workbench.catalog-board.st.measures-caption")), measures)}
       ${specimen(escapeHtml(say("workbench.catalog-board.st.rails-caption")), rails)}
@@ -144,7 +144,7 @@ export function windowBlurSection(say: CatalogSay): string {
         <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.st.detail-done"), variant: "primary", size: "sm", icon: "check" })}${renderButton({ label: say("workbench.catalog-board.st.detail-assign"), variant: "secondary", size: "sm" })}</div>
       </div>
     </div></div>`;
-  return section("window-blur", escapeHtml(say("workbench.catalog-board.st.blur-title")), `<div class="mw-catalog__specimens">
+  return section("window-blur", say, `<div class="mw-catalog__specimens">
       <div class="mw-stage-pair">
         ${specimen(escapeHtml(say("workbench.catalog-board.st.blur-front-caption")), pane(true))}
         ${specimen(escapeHtml(say("workbench.catalog-board.st.blur-behind-caption")), pane(false))}
@@ -161,7 +161,7 @@ export function reflowSection(say: CatalogSay): string {
       <ul class="mw-items" data-reflow-list>${ROWS.map(item => row(item.id, item.mark)).join("")}</ul>
       <template data-reflow-new>${row("new", "note")}</template>
     </div>`;
-  return section("reflow", escapeHtml(say("workbench.catalog-board.st.reflow-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.st.reflow-caption")), list)}</div>`);
+  return section("reflow", say, `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.st.reflow-caption")), list)}</div>`);
 }
 
 export const STAGE_BOARD_STYLES = `

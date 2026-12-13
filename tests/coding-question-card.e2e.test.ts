@@ -136,9 +136,15 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
 
   await click(`${card} [data-ix-action="answer"]`);
   for (let i = 0; i < 600 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
-  const next = JSON.stringify(bodies[1]?.messages ?? "");
-  assert.match(next, /导出/, "the model hears the option the person picked");
-  assert.match(next, /补测试/);
+  type Part = { type: string; tool_use_id?: string; content?: string };
+  const messages = bodies[1]?.messages as { content: Part[] | string }[];
+  const answers = messages.flatMap(row => Array.isArray(row.content) ? row.content : [])
+    .filter(part => part.type === "tool_result" && part.tool_use_id === "call-1");
+  assert.equal(answers.length, 1);
+  const answer = JSON.parse(answers[0]!.content!);
+  const values = JSON.stringify(answer);
+  assert.ok(values.includes("导出") && values.includes("补测试"), "both selected labels reach the answer");
+  assert.ok(!values.includes("登录") && !values.includes("写说明"), "unselected choices are not answers");
   // The answered card leaves (its receipt shows only until the page reads the run again) and the round goes on with the answer.
   await waitFor(`!document.querySelector('${coding} [data-coding-question]') && document.querySelector('${coding}').innerText.includes('好的，先修导出。')`, 30_000);
   await waitFor(`document.querySelector('${coding} [data-coding-steps]').hidden`, 10_000);

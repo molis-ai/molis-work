@@ -221,6 +221,7 @@ class RoleDrawerView extends RoleDrawerState {
 
 /** The drawer opened over the roles page: reads a role, edits it and saves, restores or follows as the person asks. */
 export class RoleDrawer extends RoleDrawerView {
+  private pendingOriginal: { id: string; content: string } | null = null;
   constructor(host: DrawerHost) {
     super(host);
     this.bind();
@@ -230,6 +231,7 @@ export class RoleDrawer extends RoleDrawerView {
   async open(target: DrawerTarget, opener: HTMLElement | null): Promise<void> {
     const seq = ++this.readSeq;
     this.loadingSeq = 0;
+    this.pendingOriginal = null;
     this.target = target; this.opener = opener; this.focusRow = null;
     this.phase = "clean"; this.ask = null; this.where = "project";
     this.original = null;
@@ -331,6 +333,7 @@ export class RoleDrawer extends RoleDrawerView {
   private close(): void {
     this.readSeq++;
     this.loadingSeq = 0;
+    this.pendingOriginal = null;
     this.target = null; this.ask = null;
     this.host.imported(null, false);
     this.dialog.close();
@@ -389,11 +392,22 @@ export class RoleDrawer extends RoleDrawerView {
   }
 
   private async create(values: CharacterRoleContent): Promise<void> {
-    const result = await this.host.request<{ character: { character_id: string } }>("POST", "/originals", { title: values.title.trim(), instructions: values.instructions, host_tools: values.host_tools,
-      ...(values.action_tools === undefined ? {} : { action_tools: values.action_tools }) });
-    const id = result.character.character_id;
+    const creating = this.target;
+    const data = { title: values.title.trim(), instructions: values.instructions, host_tools: values.host_tools,
+      ...(values.action_tools === undefined ? {} : { action_tools: values.action_tools }) };
+    const content = JSON.stringify(data);
+    const id = this.pendingOriginal?.id ??
+      (await this.host.request<{ character: { character_id: string } }>("POST", "/originals", data)).character.character_id;
+    if (this.target !== creating) return;
+    if (this.pendingOriginal && this.pendingOriginal.content !== content) {
+      await this.host.request("PUT", "/originals/" + encodeURIComponent(id), data);
+      if (this.target !== creating) return;
+    }
     if (this.host.scope === "project") {
+      this.pendingOriginal = { id, content };
       const added = await this.host.request<{ role: MemberRole }>("POST", "/members", { character_id: id });
+      if (this.target !== creating) return;
+      this.pendingOriginal = null;
       this.target = { kind: "member", id: added.role.current.member_id };
       this.focusRow = "roles-row-member-" + added.role.current.member_id;
       this.host.landed("member:" + added.role.current.member_id);

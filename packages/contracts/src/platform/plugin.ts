@@ -221,7 +221,7 @@ export interface PluginExecutor {
 
 export interface PluginRuntimeRepository {
   get(installId: string): PluginInstanceRecord | null;
-  list(): PluginInstanceRecord[];
+  list(pluginId?: string): PluginInstanceRecord[];
   save(record: PluginInstanceRecord, manifest?: PluginManifest): void;
 }
 
@@ -274,6 +274,8 @@ export interface IntegrationProviderItem {
   body?: string;
   url?: string;
   occurredAt?: string;
+  sourceCreatedAt?: string;
+  sourceUpdatedAt?: string;
   kind?: "message" | "notification" | "issue" | "pr" | "mention" | "update";
   priority?: "low" | "medium" | "high" | "urgent";
   tags?: string[];

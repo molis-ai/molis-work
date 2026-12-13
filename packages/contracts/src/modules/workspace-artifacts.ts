@@ -424,7 +424,7 @@ export type { DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair } from "./works
 export function parseCodingChangeSet(value: unknown): CodingChangeSet {
   if (!isRecord(value) || value.scope !== "run-frozen"
     || typeof value.run_id !== "string" || !value.run_id || typeof value.applied !== "boolean"
-    || !Array.isArray(value.files) || value.files.length > 1000) throw new Error("固定变更格式无效");
+    || !Array.isArray(value.files)) throw new Error("固定变更格式无效");
   const files = value.files.map((file): CodingFileChange => {
     if (!isRecord(file) || typeof file.path !== "string" || !["added", "modified", "deleted"].includes(String(file.kind))
       || !Number.isSafeInteger(file.added_lines) || Number(file.added_lines) < 0

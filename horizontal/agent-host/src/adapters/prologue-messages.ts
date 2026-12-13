@@ -1,3 +1,6 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
 import type { Envelope, ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -25,6 +28,7 @@ interface MessageSessions {
   load(sessionId: string): Promise<void>;
   /** Synchronously recheck that the originating run's caller/plugin is still authorized before `session-send` (`C-09`). */
   assertAuthority?(runId: string): void;
+  selectPrompt(runId: string): SelectPrompt | undefined;
 }
 
 function sameMessageOwner(a: MessageSessionOwner, b: MessageSessionOwner): boolean {
@@ -67,23 +71,24 @@ export function sessionsReach(index: Pick<SessionIndexStore, "peek">) {
 function prepareSessionSend(runtime: Runtime, sessions: MessageSessions, hook: string) {
   runtime.hooks.register({ id: hook, event: "tool-before", blocking: true, handler: async context => {
     if (context.toolName !== "session-send" || !context.origin?.session) return { kind: "allow" };
+    const select = context.origin.run ? sessions.selectPrompt(context.origin.run) : undefined;
     const deny = (why: string) => ({ kind: "deny" as const, why });
     if (context.origin.run && sessions.assertAuthority) {
-      try { sessions.assertAuthority(context.origin.run); } catch (error) {
-        return deny(error instanceof Error ? error.message : "原轮次授权已失效");
+      try { sessions.assertAuthority(context.origin.run); } catch {
+        return deny(toolReply(TOOL_PROMPTS.authorityLost, select));
       }
     }
     const input = context.input as { to?: unknown; recipients?: unknown; kind?: unknown } | undefined;
     await sessions.load(context.origin.session);
     if (input?.to === "overlapping" || Array.isArray(input?.recipients)) {
       const named = input.to === "overlapping" ? await sessions.overlapping(context.origin.session) : (input.recipients as unknown[]).map(String);
-      if (!named.length) return deny("现在没有和你范围重叠、还在进行或等待中的会话");
-      if (named.length > MAX_BROADCAST) return deny(`一次最多发给 ${MAX_BROADCAST} 个会话`);
+      if (!named.length) return deny(toolReply(TOOL_PROMPTS.noOverlap, select));
+      if (named.length > MAX_BROADCAST) return deny(fillPrompt(toolReply(TOOL_PROMPTS.recipients, select), { limit: MAX_BROADCAST }));
       for (const one of named) await sessions.load(one);
       const { to: _to, ...rest } = input;
       return input.to === "overlapping" ? { kind: "rewrite", input: { ...rest, recipients: named }, why: "范围重叠的会话" } : { kind: "allow" };
     }
-    if (input?.to === context.origin.session) return deny("收信的必须是另一个会话");
+    if (input?.to === context.origin.session) return deny(toolReply(TOOL_PROMPTS.self, select));
     if (typeof input?.to === "string") await sessions.load(input.to);
     return { kind: "allow" };
   } });

@@ -3,6 +3,16 @@ import { internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts
 
 /** Only the tools offered to a particular model request contribute these clauses. */
 export const TOOL_PROMPTS = {
+  self: internalPrompt("system:agent-host", "tool.session.self",
+    "Choose another session. This tool cannot send a message to its own session."),
+  noOverlap: internalPrompt("system:agent-host", "tool.session.no-overlap",
+    "No running or waiting session overlaps with this work. No message was sent."),
+  recipients: internalPrompt("system:agent-host", "tool.session.recipients",
+    "Send a notice to at most {{limit}} sessions at a time. No message was sent."),
+  authorityLost: internalPrompt("system:agent-host", "tool.run.unavailable",
+    "The original run is no longer authorized. No tool call was made."),
+  childMessages: internalPrompt("system:agent-host", "tool.child.no-messages",
+    "The child request has no messages. The subtask did not start."),
   readMaterial: internalPrompt("system:agent-host", "tool.read-material",
     "Read a page of data by the reference supplied for this request. The reference retains its original purpose. Choose a page size in characters. Pass next_cursor to continue."),
   readRole: internalPrompt("system:agent-host", "tool.read-role",

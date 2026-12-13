@@ -615,7 +615,7 @@ async function continueSubagentAttempt(
   const childRun = { session_id: child.session.id, run_id: newRunId };
   state.sessionRuns.add(newRunId);
   state.activeRuns.set(newRunId, {
-    live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
+    selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
     stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
     ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,

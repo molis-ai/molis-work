@@ -396,7 +396,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
       if (input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("原轮次授权已撤回");
       requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
     };
-    state.activeRuns.set(observed.run.ref.id, { live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
+    state.activeRuns.set(observed.run.ref.id, { selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
       ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
       assertAuthority, steer: steerNotice(deps.index, input.session_id, observed.control, assertAuthority) });
     let endedDone = false;
@@ -632,7 +632,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     if (at.stopping()) throw agentErrors.review_not_permitted("原轮次正在停止");
     requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
   };
-  state.activeRuns.set(started.run.ref.id, { live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
+  state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
     stop: () => stopSdkRun(started.run), usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
       useExact: (id: string, control: ReviewDecisionControl) => {
@@ -1153,7 +1153,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
       const role = request.character && childRoles.get(exactCharacterKey(request.character));
       if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
-      attachChildTail(runtime, request.childSessionId, role, runDone.signal);
+      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt);
       const originals = childMaterials.get(request.character.id)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {

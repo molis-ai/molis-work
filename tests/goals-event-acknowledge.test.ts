@@ -223,7 +223,8 @@ test("RCPT-377/378: only a note, a requirement or the person's decision is answe
 
     // The cursor is the session's word for how far it read: whole, not negative, no later than the project, not before the note it answers.
     const noted = (await r.events(goal_id)).find(event => event.event_id === note.event_id)!;
-    for (const read_cursor of [1.5, -1, cursor + 1000]) await refusal("goals.event_acknowledgement.cursor_invalid", () => say(goal_id, note.event_id, read_cursor, `cursor-${read_cursor}`), `cursor ${read_cursor}`);
+    for (const read_cursor of [1.5, -1]) await refusal("actions.input_invalid", () => say(goal_id, note.event_id, read_cursor, `cursor-${read_cursor}`), `cursor ${read_cursor}`);
+    await refusal("goals.event_acknowledgement.cursor_invalid", () => say(goal_id, note.event_id, cursor + 1000, "cursor-ahead"), "a cursor the project has not reached");
     await refusal("goals.event_acknowledgement.cursor_before_reference", () => say(goal_id, note.event_id, noted.journal_seq - 1, "cursor-before"), "a cursor before the note");
     await refusal("actions.input_invalid", () => say(goal_id, note.event_id, "9" as never, "cursor-text"), "a cursor that is not a number");
     await refusal("goals.event_note.body_required", () => say(goal_id, note.event_id, cursor, "empty", { note: "   " }), "a note of spaces only");

@@ -198,11 +198,11 @@ test("create escapes --name markup, packs bundled index.mjs + prompts + skills, 
   });
   const pluginId = created.plugin_id;
   // 决定 91: the manifest keeps the name exactly as typed; only the locale copy below is fitted to the HTML-safe locale format (C-05).
-  const typedManifest = JSON.parse(await readFile(join(projectDir, "manifest.json"), "utf8")) as { name: string };
+  const typedManifest = JSON.parse(await readFile(join(projectDir, "manifest.json"), "utf8")) as { name: string; name_text: { key: string } };
   assert.equal(typedManifest.name, 'Field <Tracker>  & "App"');
 
   const enLocale = JSON.parse(await readFile(join(projectDir, "locales/en.json"), "utf8")) as { messages: Record<string, string> };
-  const titleText = enLocale.messages[`${pluginId}.main.title`] ?? "";
+  const titleText = enLocale.messages[typedManifest.name_text.key] ?? "";
   assert.equal(titleText.includes("<"), false, `unescaped '<' in locale: ${titleText}`);
   assert.equal(titleText.includes(">"), false, `unescaped '>' in locale: ${titleText}`);
   assert.equal(titleText, 'Field (Tracker)  & "App"');

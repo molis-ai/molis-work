@@ -1,3 +1,4 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentPrompt, declaredPrompts, instructionPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -134,6 +135,35 @@ function startInput(roleId: string): AgentStartInput {
 }
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
+
+test("task and material receipts follow structured positions only, with no authority over the original input", async () => {
+  const recorded: string[] = [];
+  const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
+  const adapter = adapterFor({ runtimeId: "receipts" });
+  let starts = 0;
+  host.register({ ...adapter, async start(request, execution) {
+    starts++;
+    assert.equal(request.original_input, undefined);
+    const fence = await execution!.beforeDispatch!();
+    fence?.();
+    return adapter.start(request, execution);
+  } });
+  const part = fencedMaterialText({ source: "notes", data: "read me" });
+  const combined = joinMaterialText("👋\n\n", part, "\n", part);
+  const offsets = [4, 5 + part.text.length];
+  assert.deepEqual(combined.material_notice_offsets, offsets);
+  const run = (positions?: readonly number[], attach = false) => host.start("receipts", { ...startRequest("reader", "receipts"),
+    task: combined.text, material_notice_offsets: positions,
+    ...(attach ? { text_materials: [{ material_id: "notes", title: "Notes", ...part }] } : {}) }, authority);
+  await run();
+  assert.deepEqual(recorded, [], "text matching a notice is not a declaration");
+  for (const invalid of [[-1], [0], [3], [4.5], [4, 4], [...offsets].reverse(), [combined.text.length]]) {
+    await assert.rejects(run(invalid), { code: "agent.capability_unavailable" });
+  }
+  assert.equal(starts, 1, "a stale or forged position fails before starting a round");
+  await run(offsets, true);
+  assert.deepEqual(recorded, [`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`]);
+});
 
 test("a round counts only its dispatched role and material instructions, once even on a retry or a failed call", async () => {
   const recorded: string[] = [], sent = [`${PLUGIN}/guide`, `${PLUGIN}/reader`];

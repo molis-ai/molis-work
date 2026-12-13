@@ -143,7 +143,6 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, reading),
     // A file a merge or pull left conflicted, markers included, so the person can pick and edit before resolving.
     bindOwnerPluginAction(context, gitActions.conflict, async (input) => {
-      if (!input.path) throw gitRefusal("git.error.select-conflict-file");
       const current = await workspace(input.workspace_id);
       return (await read({ workspace_id: current.workspace_id, kind: "conflict", path: input.path })).result;
     }, reading),

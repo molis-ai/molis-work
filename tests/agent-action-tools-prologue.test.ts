@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import type { ActionDefinition, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -55,15 +55,18 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     const tool = body.tools.find(tool => tool.description.includes("Write a reviewed note")); assert.ok(tool);
     return response(tool.name, { text: "fixed proposal" });
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const prompts = homePrompts(home);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.review.action-generation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { await adapter.close(); queue.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const directory = { canonical_path: home, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Reviewed actions" });
+  const instructions = [agentPrompt("base", "Use the selected action.", { layer: "base" })];
+  prompts.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Notes", state: "enabled" }, prompts: instructions });
   const authority: AgentStartAuthority = { authorizedDirectories: [home],
     manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }] },
-    prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" })],
+    prompts: instructions,
     actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(mcpHost, caller, project); return auth.service.discover(auth.context); },
       prepareReview: (view, input) => prepareMcpActionReview(mcpHost, caller, view, input, project, () => {}, () => {}),
       invoke: async (ref: ExactActionReference, input: unknown, signal?: AbortSignal, _memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl) => {
@@ -96,6 +99,7 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     await until(async () => { const current = await adapter.read(run.ref); return ["completed", "failed", "cancelled"].includes(current.phase) ? current : undefined; });
     assert.equal(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n, writes);
   }
+  assert.deepEqual(prompts.uses("system:agent-host/review.revise").map(use => use.caller), [`agent:${owner.plugin_id}`]);
 });
 
 test("real SDK actions use original Host grants, write original SQLite, reject revocation after review and withdraw next run", { timeout: 40_000 }, async t => {
@@ -494,7 +498,8 @@ test("SKL-11: a real SDK run and its reopened session keep both skill identities
   let invocations = 0;
   const handle = await host.start("prologue", { ...owner, directory, session, task: "Compare these methods", role_id: "reader", action_tools: [tool] }, {
     authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }] },
-    actions: async () => ({ discover: async () => [view], invoke: async (ref, args) => {
+    actions: async () => ({ discover: async () => [view], invoke: async (ref, args, _signal, _selection, _review, holdRead) => {
+      holdRead!(() => assert.equal(invocations, 1));
       assert.equal(ref.capability_id, tool.capability_id);
       assert.deepEqual(args, { refs });
       invocations++;

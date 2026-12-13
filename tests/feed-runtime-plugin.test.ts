@@ -409,22 +409,20 @@ test("QEA-68 a Runtime Feed registers and pulls a YouTube channel through Source
     kind: "youtube_channel", channel_id: "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv",
   }) as unknown as { source: { source_id: string; config: { channel_id: string } } };
   assert.equal(registered.source.config.channel_id, "UCabcdefghijklmnopqrstuv");
-  const input = { source_id: registered.source.source_id, idempotency_key: "youtube-original-pull" };
+  const input = { source_id: registered.source.source_id };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; replayed: boolean; run: { phase: string; outcome: string } };
   assert.deepEqual([result.created, result.replayed, result.run.phase, result.run.outcome], [1, false, "terminal", "completed"]);
-  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id),
-    f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", input.source_id), f.holds().length, fetched.length];
-  assert.deepEqual(counts(), [1, 1, 1, 1]);
+  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id), f.holds().length];
+  assert.deepEqual([...counts(), fetched.length], [1, 1, 1]);
   assert.ok(f.bodies().has(f.holds()[0]!.content_ref), "the actual retained body exists");
-  const replay = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { replayed: boolean; created: number };
-  assert.deepEqual([replay.replayed, replay.created], [true, 0]);
-  assert.deepEqual(counts(), [1, 1, 1, 1]);
+  assert.equal((await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number }).created, 0);
+  assert.deepEqual(counts(), [1, 1], "pulling again brings nothing in twice");
 });
 
 test("RAC-518 a Runtime Feed pulls a public source through the platform: one write for the items, the run and the event, and every body held before it was written", async t => {
   const f = await syncing(t);
   const items = () => f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId);
-  const synced = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "first-sync-key" }) as { created: number; deduped: number; replayed: boolean; run: { phase: string; outcome: string } };
+  const synced = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }) as { created: number; deduped: number; replayed: boolean; run: { phase: string; outcome: string } };
   assert.deepEqual([synced.created, synced.deduped, synced.replayed, synced.run.phase, synced.run.outcome], [2, 0, false, "terminal", "completed"]);
   assert.equal(items(), 2);
   assert.deepEqual([f.sourceEvents("sync_started"), f.sourceEvents("sync_completed")], [1, 1], "the journal names the caller, not the Host");
@@ -433,26 +431,22 @@ test("RAC-518 a Runtime Feed pulls a public source through the platform: one wri
   assert.deepEqual([...f.named()].sort(), f.holds().map(hold => hold.content_ref).sort(), "the run names exactly the bodies the ledger holds");
   const bodies = f.bodies();
   for (const hold of f.holds()) assert.ok(bodies.has(hold.content_ref), "the held body exists");
-  // The same key is the same pull: nothing is fetched again, nothing is written again.
-  const fetchedBefore = f.fetched.length, eventsBefore = f.sourceEvents("sync_started");
-  const again = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "first-sync-key" }) as { replayed: boolean; created: number };
-  assert.deepEqual([again.replayed, again.created, f.fetched.length, f.sourceEvents("sync_started")], [true, 0, fetchedBefore, eventsBefore]);
-  // A pull of the same feed under a new key finds the same items and holds nothing new.
-  const second = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "second-sync-key" }) as { created: number; deduped: number };
+  // Pulling the same feed again finds the same items and holds nothing new.
+  const second = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }) as { created: number; deduped: number };
   assert.deepEqual([second.created, second.deduped, items(), f.holds().length], [0, 2, 2, 2]);
 });
 
 test("RAC-518 a source that cannot be read ends the run failed, and a pull the ledger refuses ends it interrupted with nothing half written", async t => {
   const down = await syncing(t);
   down.feeds.delete(down.entry.feed_url);
-  const failed = await down.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: down.sourceId, idempotency_key: "down-sync-key" }) as { run: { phase: string; outcome: string; error_code: string } };
+  const failed = await down.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: down.sourceId }) as { run: { phase: string; outcome: string; error_code: string } };
   assert.deepEqual([failed.run.phase, failed.run.outcome, failed.run.error_code], ["terminal", "failed", "provider_unavailable"]);
   assert.equal(down.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", down.sourceId), 0);
   assert.deepEqual(down.holds(), [], "no body was written, so none is held");
   // Without the Home's ledger a body cannot be held, so none is written: the pull stops, and the run says it did not finish.
   const refused = await syncing(t, { ledger: false });
   refused.feeds.set(refused.entry.feed_url, feedXml([{ id: "never", title: "A body no ledger would hold" }]));
-  await assert.rejects(refused.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: refused.sourceId, idempotency_key: "no-ledger-key" }), { code: "feed.source_sync_interrupted" });
+  await assert.rejects(refused.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: refused.sourceId }), { code: "feed.source_sync_interrupted" });
   assert.equal(refused.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ? AND phase = 'interrupted'", refused.sourceId), 1);
   assert.equal(refused.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", refused.sourceId), 0);
   assert.equal(refused.sourceEvents("sync_interrupted"), 1);
@@ -464,13 +458,13 @@ test("RAC-518 a source that cannot be read ends the run failed, and a pull the l
 test("RAC-518 a caller revoked at any point leaves every held body named by a run, and a pull that completes is complete", async t => {
   const f = await syncing(t);
   const probe = caller(SYNC);
-  await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "probe-sync-key" });
+  await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: f.sourceId });
   const asked = probe.checks();
   assert.ok(asked >= 6, "a sync asks its caller many times: " + asked);
   let refused = 0, completed = 0;
   for (let from = 1; from <= asked + 2; from += 3) {
     f.feeds.set(f.entry.feed_url, feedXml([{ id: `sweep-${from}-a`, title: `Sweep ${from} a` }, { id: `sweep-${from}-b`, title: `Sweep ${from} b` }]));
-    const outcome = await f.client.invoke(caller(SYNC, from).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: `sweep-sync-key-${from}` }).then(() => "done" as const, () => "refused" as const);
+    const outcome = await f.client.invoke(caller(SYNC, from).context, feedSourceActions.sync, { source_id: f.sourceId }).then(() => "done" as const, () => "refused" as const);
     if (outcome === "done") completed += 1; else refused += 1;
     const named = new Set(f.named());
     for (const hold of f.holds()) assert.ok(named.has(hold.content_ref), `a body held after revocation at check ${from} is named by a run`);
@@ -486,7 +480,7 @@ const pullRecords = (f: Awaited<ReturnType<typeof syncing>>) => f.count("SELECT 
 // cannot tell) now prove it for the Runtime Feed.
 test("D0117 RAC-518 deleting a source with its local history gives its bodies and search records back, and the commit records it", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "to-delete-key" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const refs = f.holds().map(hold => hold.content_ref), bodies = f.bodies();
   assert.equal(refs.length, 2);
   assert.ok(pullRecords(f) > 0, "the pull left its search record");
@@ -512,7 +506,7 @@ test("D0117 RAC-518 deleting a source with its local history gives its bodies an
 
 test("RAC-518 deleting a source that keeps its local history keeps its items, its bodies with their holds, and its search records", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "to-retain-key" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const holds = f.holds(), records = pullRecords(f), items = () => f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId);
   const kept = items();
   assert.ok(holds.length === 2 && records > 0 && kept === 2);
@@ -531,7 +525,7 @@ test("RAC-518 deleting a source that keeps its local history keeps its items, it
 // extra holds (superset invariant) and records `complete: false`.
 test("FI-C-06 F-pm3-05 deleting local history guards against revoked commits and in-flight syncs, commits before releasing Home holds, and records incomplete post-commit releases", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "fi-c-06-key" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const holds = f.holds(), refs = holds.map(hold => hold.content_ref), bodies = f.bodies();
   assert.equal(refs.length, 2);
   const live = () => f.count("SELECT count(*) AS n FROM feed_sources WHERE source_id = ? AND json_extract(config_json, '$._molis_work_lifecycle.deleted_at') IS NULL", f.sourceId);
@@ -553,7 +547,7 @@ test("FI-C-06 F-pm3-05 deleting local history guards against revoked commits and
   t.after(() => syncRelease.resolve());
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "one", title: "First" }, { id: "two", title: "Second" }, { id: "three", title: "Third" }]));
   f.pauseLedger(() => { syncEntered.resolve(); return syncRelease.promise; });
-  const inFlight = f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "fi-c-06-concurrent" });
+  const inFlight = f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   await syncEntered.promise;
   await assert.rejects(remove(), { code: "feed.source_sync_interrupted" });
   assert.equal(live(), 1, "a concurrent pull keeps the source intact until its lease finishes");
@@ -697,18 +691,17 @@ test("RAC-518 a research library is read through the platform: one item per publ
   const f = await platform(t, { git: libraryGit(files, calls) });
   const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
   const sourceId = registered.source.source_id;
-  const sync = (key: string) => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId, idempotency_key: key }) as Promise<{ created: number; deduped: number; replayed: boolean; run: { outcome: string } }>;
-  const first = await sync("research-sync-1");
+  const sync = () => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId }) as Promise<{ created: number; deduped: number; replayed: boolean; run: { outcome: string } }>;
+  const first = await sync();
   assert.deepEqual([first.created, first.deduped, first.replayed, first.run.outcome], [1, 0, false, "completed"]);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", sourceId), 1);
   assert.ok(calls.length > 0, "the platform's reader ran Git, not the plugin");
-  assert.equal((await sync("research-sync-1")).replayed, true, "the same key is the same pull");
-  const again = await sync("research-sync-2");
+  const again = await sync();
   assert.deepEqual([again.created, again.deduped], [0, 1], "an unchanged package is not a new item");
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", sourceId), 1);
   // A library that cannot be read ends the run interrupted and leaves the source in error, with nothing half written.
   files.clear();
-  await assert.rejects(sync("research-sync-3"), { code: "feed.source_sync_interrupted" });
+  await assert.rejects(sync(), { code: "feed.source_sync_interrupted" });
   assert.equal(f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ? AND phase = 'interrupted'", sourceId), 1);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", sourceId), 1);
 });
@@ -721,7 +714,7 @@ test("FI-C-04 an item synced from a research library is read by every read actio
   publishLibrary(files);
   const f = await platform(t, { git: libraryGit(files) });
   const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId, idempotency_key: "fi-c-04-sync" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: sourceId });
   const { item_id: itemId } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ?").get(sourceId) as { item_id: string };
   const text = "One verifiable finding", read = (permissions: readonly string[] = BODIES) => caller(permissions).context;
   type Material = { content_ref?: string | null; content_available?: boolean; preview?: string | null };
@@ -990,7 +983,7 @@ async function connecting(t: TestContext, options: { sync?: (binding: Integratio
     return { sourceId,
       bind: (connectionId: string, expectedConnectionId?: string) => withConnectorConnections(f.home, store => store.bind({ expectedConnectionId, scopeId: scope, pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId })),
       bound: () => withConnectorConnections(f.home, store => store.binding(scope, feedManifest.plugin_uuid, "github")),
-      sync: (key: string, who = caller(SYNC)) => f.client.invoke(who.context, feedSourceActions.sync, { source_id: sourceId, idempotency_key: key }) as Promise<{ created: number; replayed: boolean; run: { phase: string; outcome: string } }>,
+      sync: (who = caller(SYNC)) => f.client.invoke(who.context, feedSourceActions.sync, { source_id: sourceId }) as Promise<{ created: number; replayed: boolean; run: { phase: string; outcome: string } }>,
       items: () => f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", sourceId),
       runs: () => f.feedDb.prepare("SELECT phase, outcome FROM feed_source_runs WHERE source_id = ?").all(sourceId) as Array<{ phase: string; outcome: string | null }>,
       row: () => f.feedDb.prepare("SELECT * FROM feed_sources WHERE source_id = ?").get(sourceId) as Record<string, unknown> };
@@ -1001,7 +994,7 @@ async function connecting(t: TestContext, options: { sync?: (binding: Integratio
 test("RAC-1024 a Runtime Feed pulls an account source with the account the person bound to it, and keeps no connection, credential or token", async t => {
   const f = await connecting(t), account = f.connect();
   f.bind(account.connection_id);
-  const synced = await f.sync("account-sync-key");
+  const synced = await f.sync();
   assert.deepEqual([synced.created, synced.replayed, synced.run.phase, synced.run.outcome], [1, false, "terminal", "completed"]);
   assert.equal(f.items(), 1);
   // The provider was handed the bound account by the platform; the source shows the person's name for it and holds nothing of it.
@@ -1011,14 +1004,14 @@ test("RAC-1024 a Runtime Feed pulls an account source with the account the perso
   const everything = JSON.stringify(["feed_sources", "feed_source_runs", "feed_items", "events"].map(table => f.feedDb.prepare(`SELECT * FROM ${table}`).all()));
   for (const secret of [SECRET, account.connection_id, account.credential_ref!]) assert.equal(everything.includes(secret), false, "nothing of the account is stored with the source");
   assert.equal(f.count("SELECT count(*) AS n FROM events WHERE object_id = ? AND type = ? AND actor_id = ?", f.sourceId, `${FEED_PLUGIN_ID}:feed_connector.sync_completed`, OWNER), 1, "the journal names the caller");
-  // The same key is the same pull.
-  const again = await f.sync("account-sync-key");
-  assert.deepEqual([again.replayed, again.created, f.calls.length], [true, 0, 1]);
+  // Pulling again asks the provider again and brings nothing in twice.
+  await f.sync();
+  assert.deepEqual([f.items(), f.calls.length], [1, 2]);
 });
 
 test("RAC-1024 an account source nobody bound an account to needs the person: the provider is never asked, nothing is read, and the Inbox is told", async t => {
   const f = await connecting(t);
-  await assert.rejects(f.sync("unbound-sync-key"), { code: "feed.connector_failed" });
+  await assert.rejects(f.sync(), { code: "feed.connector_failed" });
   assert.equal(f.calls.length, 0, "the provider was not called");
   assert.equal(f.items(), 0);
   assert.equal(f.row().status, "error");
@@ -1039,7 +1032,7 @@ test("RAC-1025 the Home's account status says only whether there is an account, 
   const account = f.connect();
   f.bind(account.connection_id);
   assert.deepEqual(await status(), { github: { bound: true }, gmail: { bound: false } });
-  await f.sync("material-sync-key");
+  await f.sync();
   const itemId = (f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ?").get(f.sourceId) as { item_id: string }).item_id;
   const material = () => f.client.invoke(caller([...BODIES, "connections:use"]).context, feedInboxActions.material, { item_id: itemId }) as Promise<{ title: string }>;
   assert.equal((await material()).title, ISSUE.title);
@@ -1060,7 +1053,7 @@ test("RAC-1025 disconnecting an account source takes the person's binding off it
   const disconnected = await f.client.invoke(caller([...WRITE, "connections:use"]).context, feedSourceActions.disconnect, { source_id: f.sourceId }) as { source: { status: string } };
   assert.equal(disconnected.source.status, "disconnected");
   assert.ok(!f.bound(), "the source no longer reads with that account");
-  await assert.rejects(f.sync("after-disconnect-key"), { code: "feed.connector_needs_auth" });
+  await assert.rejects(f.sync(), { code: "feed.connector_needs_auth" });
   assert.equal(f.calls.length, 0);
 });
 
@@ -1085,15 +1078,15 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   const named = await add({ service: "github", name: "Work GitHub", connection_id: "c-1", install_id: "i-1" });
   assert.deepEqual([named.registered, named.source.source_id, named.source.config], [false, added.source.source_id, {}]);
   assert.doesNotMatch(JSON.stringify(named), /c-1|i-1/u);
-  const sync = (key: string) => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: added.source.source_id, idempotency_key: key }) as Promise<{ created: number; run: { outcome: string } }>;
+  const sync = () => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: added.source.source_id }) as Promise<{ created: number; run: { outcome: string } }>;
   // The person has a working GitHub account, but has not chosen it for this source: the platform pulls with no account of its own choosing.
   const account = f.connect();
-  await assert.rejects(sync("added-unbound"), { code: "feed.connector_failed" });
+  await assert.rejects(sync(), { code: "feed.connector_failed" });
   assert.equal(f.calls.length, 0, "an account not bound to the source is not used");
   withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: added.source.source_id }),
     pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId: account.connection_id }));
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: added.source.source_id, enabled: true });
-  const pulled = await sync("added-bound");
+  const pulled = await sync();
   assert.deepEqual([pulled.run.outcome, pulled.created, f.calls[0]?.source_id, f.calls[0]?.connection_id], ["completed", 1, added.source.source_id, account.connection_id]);
   const row = f.feedDb.prepare("SELECT config_json, credential_ref FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { config_json: string; credential_ref: string | null };
   assert.deepEqual([JSON.parse(row.config_json), row.credential_ref], [{}, null], "the source holds nothing of the account");
@@ -1127,7 +1120,7 @@ test("RAC-2664 feed.sources.update@1 changes a source's own fields only: an acco
 test("RAC-2668 changing a source's account is disconnecting and binding again: the source keeps its id, and the next pull starts from no cursor", async t => {
   const f = await connecting(t), first = f.connect("First");
   f.bind(first.connection_id);
-  await f.sync("first-account");
+  await f.sync();
   const cursor = () => (f.feedDb.prepare("SELECT cursor_json FROM listener_instances WHERE source_id = ?").get(f.sourceId) as { cursor_json: string } | undefined)?.cursor_json;
   assert.notEqual(cursor(), "{}", "the first account's pull left a cursor");
   await f.client.invoke(caller([...WRITE, "connections:use"]).context, feedSourceActions.disconnect, { source_id: f.sourceId });
@@ -1135,7 +1128,7 @@ test("RAC-2668 changing a source's account is disconnecting and binding again: t
   const second = f.connect("Second");
   f.bind(second.connection_id);
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
-  const pulled = await f.sync("second-account");
+  const pulled = await f.sync();
   assert.deepEqual([pulled.run.outcome, f.calls.at(-1)?.connection_id, f.calls.at(-1)?.source_id], ["completed", second.connection_id, f.sourceId]);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_sources"), 1, "no second source was made for the other account");
 });
@@ -1147,31 +1140,31 @@ test("RAC-1026 an account the person changes while a pull is running ends the pu
   const snapshot = () => JSON.stringify(["feed_items", "feed_source_runs", "events", "listener_deliveries", ATTENTION_ENTRIES_TABLE].map(table => f.feedDb.prepare(`SELECT * FROM ${table}`).all()));
   let before = "";
   swap = () => { before = snapshot(); f.bind(other.connection_id, account.connection_id); };
-  await assert.rejects(f.sync("swap-sync-key"), { code: "feed.source_connection_changed" });
+  await assert.rejects(f.sync(), { code: "feed.source_connection_changed" });
   assert.equal(f.calls.length, 1);
   assert.equal(f.items(), 0);
   assert.equal(snapshot(), before, "the pull wrote nothing after the person changed the account");
 });
 
-test("RAC-1026 a caller revoked at any point of an account pull leaves at most its items, and the same pull asked again completes once, with no item twice", async t => {
+test("RAC-1026 a caller revoked at any point of an account pull leaves at most its items, and the next pull completes with no item twice", async t => {
   const f = await connecting(t), account = f.connect();
   const probe = f.of("feed-source-probe");
   probe.bind(account.connection_id);
-  const asked = await (async () => { const who = caller(SYNC); await probe.sync("probe-sync-key", who); return who.checks(); })();
+  const asked = await (async () => { const who = caller(SYNC); await probe.sync(who); return who.checks(); })();
   assert.ok(asked >= 6, "a sync asks its caller many times: " + asked);
   let refused = 0, completed = 0;
   for (let from = 1; from <= asked + 2; from += 1) {
     // Each attempt has a source of its own: a pull cut off in the middle keeps its lease until it expires, as a crash does.
     const one = f.of(`feed-source-sweep-${from}`);
     one.bind(account.connection_id);
-    const outcome = await one.sync(`sweep-sync-key-${from}`, caller(SYNC, from)).then(() => "done" as const, () => "refused" as const);
+    const outcome = await one.sync(caller(SYNC, from)).then(() => "done" as const, () => "refused" as const);
     if (outcome === "done") completed += 1; else refused += 1;
-    // What a cut-off pull leaves is a run that did not finish, and the items it had already accepted; the same key finishes it.
+    // What a cut-off pull leaves is a run that did not finish, and the items it had already accepted.
     assert.ok(one.items() <= 1 && one.runs().every(run => run.phase === "running" || run.outcome === "completed"), `revoked at check ${from}: ${one.items()} items, ${JSON.stringify(one.runs())}`);
-    const again = await one.sync(`sweep-sync-key-${from}`);
+    f.feedDb.prepare("UPDATE listener_instances SET lease_expires_at = ? WHERE source_id = ?").run(new Date(0).toISOString(), one.sourceId);
+    const again = await one.sync();
     assert.equal(again.run.outcome, "completed");
     assert.equal(one.items(), 1, `the pull cut off at check ${from} gave its item exactly once`);
-    assert.deepEqual(one.runs(), [{ phase: "terminal", outcome: "completed" }]);
   }
   assert.ok(refused >= 1 && completed >= 1, `the sweep reached both sides (refused ${refused}, completed ${completed})`);
 });
@@ -1324,7 +1317,7 @@ test("RAC-1029 feed.content.receive is one write: a delivery that fails after th
 // RAC-1030 (4e-2f; provisional number)
 test("RAC-1030 a Runtime Feed gives an item's retained text through the platform to a caller who holds evidence:read, and to no one else", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "bodies-sync-key" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const itemId = (f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ? LIMIT 1").get(f.sourceId) as { item_id: string }).item_id;
   type Item = { item: { materials: Array<{ content_ref?: string | null; content?: string | null; content_available?: boolean }> } };
   const read = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedQueryActions.item, { item_id: itemId }) as Promise<Item>;
@@ -1396,20 +1389,20 @@ test("RAC-1031 a hand-in item is judged by the capture rule as the caller: the j
 test("RAC-1032 a sync judges what it brought in by the retained bodies, which only the action can read; a rule changed meanwhile records nothing", async t => {
   const f = await judging(t);
   const rule = await f.rule({ source_id: f.sourceId });
-  await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "judged-sync-key" });
+  await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   assert.equal(f.seen.judged.length, 2);
   for (const title of ["First", "Second"]) assert.ok(f.seen.judged.some(content => content.includes(`Body of ${title} for the runtime sync test.`)), `the judgment of ${title} read its retained body`);
   assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 2);
   // Decision 70 (f6620da4a2): renaming a rule while the model answers keeps the paid AI judgment; disabling the rule stops recording (C-09).
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "three", title: "Third" }]));
   f.seen.onJudge = async () => { await f.client.invoke(caller(JUDGING).context, feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "renamed meanwhile" } }); };
-  const synced = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "judged-sync-key-2" }) as { created: number; run: { outcome: string } };
+  const synced = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }) as { created: number; run: { outcome: string } };
   assert.deepEqual([synced.created, synced.run.outcome], [1, "completed"]);
   assert.equal(f.seen.judged.length, 3);
   assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 3, "a paid judgment of a renamed rule is kept");
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "four", title: "Fourth" }]));
   f.seen.onJudge = async () => { await f.client.invoke(caller(JUDGING).context, feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: false } }); };
-  const syncedDisabled = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "judged-sync-key-3" }) as { created: number; run: { outcome: string } };
+  const syncedDisabled = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }) as { created: number; run: { outcome: string } };
   assert.deepEqual([syncedDisabled.created, syncedDisabled.run.outcome], [1, "completed"]);
   assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 3, "C-09: disabling a rule while the model answers records nothing");
 });
@@ -1423,7 +1416,7 @@ test("RAC-1215 a judgment of the Inbox that fails after a committed sync reports
   await f.rule({ source_id: f.sourceId });
   f.seen.onInbox = async () => { throw new ActionError("plugin.source_pull_call_required", "服务只在本插件自己的并行动作里给"); };
   await assert.rejects(
-    f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "refused-judgment-key" }),
+    f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }),
     (error: unknown) => error instanceof ActionError && error.code === "plugin.source_pull_call_required",
   );
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 2, "the pull committed its items");
@@ -1509,7 +1502,7 @@ const PROMOTE = [...WRITE, "goals:read", "goals:write", "attention:write", "cont
 test("FI-C-03 a synced item's retained text reaches its capture recommendation, its promotion and its Goal's linked material; without evidence:read each is refused at the entry", async t => {
   const f = await judging(t, { goals: [] });
   await f.rule({ source_id: f.sourceId });
-  await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "fi-c-03-sync" });
+  await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const { item_id: itemId } = f.feedDb.prepare("SELECT item_id FROM feed_items WHERE source_id = ? AND title = ?").get(f.sourceId, "First") as { item_id: string };
   type Item = { item: { revision: number; linked_goal_id: string | null; materials: Array<{ content_ref?: string | null; content?: string | null; content_available?: boolean }> } };
   const read = async () => (await f.client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: itemId }) as Item).item;
@@ -1666,14 +1659,14 @@ test("RAC-510 a sync cancelled after its pull and before its commit leaves no it
   // The same rule on an uncancelled pull makes all four but the failure.
   const start = state();
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "captured-a", title: "Captured A" }]));
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "uncancelled-sync-key" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const before = state();
   assert.deepEqual([before.items - start.items, before.entries - start.entries, before.captures - start.captures, before.failures], [1, 1, 1, 0]);
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "captured-b", title: "Captured B" }]));
   const call = caller(SYNC), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   // The pull is done once the evidence ledger holds its bodies; the commit to the project is what is left.
   f.pauseLedger(() => { entered.resolve(); return release.promise; });
-  const pending = f.client.invoke(call.context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "cancelled-sync-key" })
+  const pending = f.client.invoke(call.context, feedSourceActions.sync, { source_id: f.sourceId })
     .then(() => "written" as const, (error: unknown) => error as { code?: string });
   await entered.promise;
   call.cancel();
@@ -1734,7 +1727,7 @@ test("RAC-1037 a connection change wakes the job: an account that stops working 
 
 test("RAC-518 a Runtime Feed names every body its library keeps in the Home's ledger when it starts, so a library that came without its ledger entries is held again", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "held-sync-key" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const held = f.holds().map(hold => hold.content_ref).sort();
   assert.equal(held.length, 2);
   // The library is copied to another Home: the items and their runs are there, the Home's ledger knows nothing of them.
@@ -1756,7 +1749,7 @@ test("RAC-518 a Runtime Feed names every body its library keeps in the Home's le
 // later); the job tries again rather than leave the library's bodies unnamed.
 test("FI-C-07 a start the Home's ledger first refuses still names the library's bodies", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "fi-c-07-key" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const held = f.holds().map(hold => hold.content_ref).sort(), bodies = f.bodies();
   assert.equal(held.length, 2);
   f.forgetHolds();
@@ -1858,10 +1851,10 @@ async function sweepSourceChanges(store: LocalProjectDatabase, feedDb: SqliteDat
 test("FI-C-05 a public source paused, edited or deleted while a pull waits to commit gets nothing of that pull written", async t => {
   const f = await syncing(t);
   const probe = caller(SYNC);
-  await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "fi-c-05-public-probe" });
+  await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: f.sourceId });
   await sweepSourceChanges(f.store, f.feedDb, probe.checks(), k => {
     f.feeds.set(f.entry.feed_url, feedXml([{ id: `fi-c-05-${k}`, title: `Change ${k}` }]));
-    return { sourceId: f.sourceId, call: who => f.client.invoke(who, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: `fi-c-05-public-${k}` }) };
+    return { sourceId: f.sourceId, call: who => f.client.invoke(who, feedSourceActions.sync, { source_id: f.sourceId }) };
   });
 });
 
@@ -1871,20 +1864,20 @@ test("FI-C-05 a research library paused, edited or deleted while a pull waits to
   const f = await platform(t, { git: libraryGit(files) });
   const { source: { source_id: sourceId } } = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "research_library", repository: "fixture/research", research_source: "observations" }) as { source: { source_id: string } };
   const probe = caller(SYNC);
-  await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: sourceId, idempotency_key: "fi-c-05-research-probe" });
-  await sweepSourceChanges(f.store, f.feedDb, probe.checks(), k => ({ sourceId, call: who => f.client.invoke(who, feedSourceActions.sync, { source_id: sourceId, idempotency_key: `fi-c-05-research-${k}` }) }));
+  await f.client.invoke(probe.context, feedSourceActions.sync, { source_id: sourceId });
+  await sweepSourceChanges(f.store, f.feedDb, probe.checks(), () => ({ sourceId, call: who => f.client.invoke(who, feedSourceActions.sync, { source_id: sourceId }) }));
 });
 
 test("FI-C-05 an account source paused, edited or deleted while its Listener pull waits to commit gets nothing of that pull written", async t => {
   const f = await connecting(t), account = f.connect();
   const probe = f.of("feed-source-fi-c-05-probe"), who = caller(SYNC);
   probe.bind(account.connection_id);
-  await probe.sync("fi-c-05-account-probe", who);
+  await probe.sync(who);
   // Each attempt has a source of its own: a pull cut off in the middle keeps its lease until it expires (RAC-1026).
   await sweepSourceChanges(f.store, f.feedDb, who.checks(), k => {
     const one = f.of(`feed-source-fi-c-05-${k}`);
     one.bind(account.connection_id);
-    return { sourceId: one.sourceId, call: context => f.client.invoke(context, feedSourceActions.sync, { source_id: one.sourceId, idempotency_key: `fi-c-05-account-${k}` }) };
+    return { sourceId: one.sourceId, call: context => f.client.invoke(context, feedSourceActions.sync, { source_id: one.sourceId }) };
   });
 });
 
@@ -1962,8 +1955,8 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
     if (held && answer.final) { entered.resolve(); await release.promise; }
     return answer.response;
   });
-  const sync = async (source_id: string, idempotency_key: string, signal?: AbortSignal) => client.invoke(await f.host.localPersonContext(project.reference, signal), feedSourceActions.sync, { source_id, idempotency_key });
-  const control = await sync(positive, "t396-positive-control") as { created: number };
+  const sync = async (source_id: string, signal?: AbortSignal) => client.invoke(await f.host.localPersonContext(project.reference, signal), feedSourceActions.sync, { source_id });
+  const control = await sync(positive) as { created: number };
   assert.equal(control.created, 1, "the same production path and fixed response can commit an item");
   const committed = await read();
   assert.equal((committed.feed as { items: unknown[] }).items.length, (before.feed as { items: unknown[] }).items.length + 1);
@@ -1971,7 +1964,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
   assert.equal((committed.artifacts as { versions: unknown[] }).versions.length, (before.artifacts as { versions: unknown[] }).versions.length + 1);
   const positiveRequests = dispatched.length, abort = new AbortController();
   held = true;
-  const pending = sync(negative, "t396-held-response", abort.signal).then(() => null, (error: unknown) => error as { code?: string });
+  const pending = sync(negative, abort.signal).then(() => null, (error: unknown) => error as { code?: string });
   try {
     await Promise.race([entered.promise, pending.then(error => { throw new Error(`Connector ended before its response gate: ${error?.code}`); })]);
     let expected = await read();
@@ -2007,7 +2000,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
 
 test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and deduplicated receipt references", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "bounded-reads-sync" });
+  await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   const feed = createLocalFeedApplication(f.feedDb, undefined, DEMO_PROJECT_ID), source = feed.sources.get(DEMO_PROJECT_ID, f.sourceId);
   f.feedDb.transaction(() => {
     for (let n = 0; n < 405; n++) feed.ingestItem({ source, externalId: `bounded-${n}`, title: `Bounded ${String(n).padStart(3, "0")}`, summary: "summary",
@@ -2092,7 +2085,7 @@ test("QEA-74 pausing a source through its action while Home hold waits prevents 
   const f=await syncing(t);
   f.feeds.set(f.entry.feed_url, feedXml([{id:"late-hold",title:"Body that must not be written after pause"}]));
   f.pauseLedger(()=>{entered.resolve();return release.promise;});
-  const pending=f.client.invoke(caller(SYNC).context,feedSourceActions.sync,{source_id:f.sourceId,idempotency_key:"qea-74-hold-pause"}).then(()=>null,(error:unknown)=>error);
+  const pending=f.client.invoke(caller(SYNC).context,feedSourceActions.sync,{source_id:f.sourceId}).then(()=>null,(error:unknown)=>error);
   await entered.promise;
   let held:string[]=[];
   try {
@@ -2109,9 +2102,8 @@ test("QEA-74 pausing a source through its action while Home hold waits prevents 
   assert.equal(f.sourceEvents("sync_completed"),0);
   assert.deepEqual(held.map(ref=>f.bodies().has(ref)),[false],"a pause accepted while Home held the reply must stop the ensuing body write");
   await f.client.invoke(caller(CONFIGURE).context,feedSourceActions.enabled,{source_id:f.sourceId,enabled:true});
-  const recovered=await f.client.invoke(caller(SYNC).context,feedSourceActions.sync,{source_id:f.sourceId,idempotency_key:"qea-74-hold-pause"}) as {created:number;run:{recovery_count:number};replayed:boolean};
-  assert.deepEqual([recovered.created,recovered.run.recovery_count,recovered.replayed],[1,1,false]);
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?",f.sourceId),1);
+  const recovered=await f.client.invoke(caller(SYNC).context,feedSourceActions.sync,{source_id:f.sourceId}) as {created:number};
+  assert.equal(recovered.created,1);
   assert.deepEqual(f.holds().map(row=>row.content_ref),held,"the retry retains the same ledger reference without duplication");
   assert.ok(held.every(ref=>f.bodies().has(ref)),"the successful retry writes the body");
   await f.client.invoke(caller(DELETE).context,feedSourceActions.delete,{source_id:f.sourceId,history_decision:"delete_local_history"});
@@ -2130,7 +2122,7 @@ for (const change of ["pause", "configure", "delete", "cancel", "revoke", "pause
       fetch: async () => { fetched++; return new Response(feedXml([{ id:"planned-body", title:"Body after a current plan" }]), { headers: { "content-type":"application/rss+xml" } }); } });
     const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register,
       { kind:"custom_rss", feed_url:"https://example.com/plan.xml" }) as { source:{source_id:string} };
-    const source_id = registered.source.source_id, input = { source_id, idempotency_key:"qea74-plan" };
+    const source_id = registered.source.source_id, input = { source_id };
     if (change === "pause-after-terminal") await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input);
     waiting = true;
     const context = { ...original.context, assert_authority_current() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during plan"); } };
@@ -2162,7 +2154,7 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
     f.feeds.set(f.entry.feed_url,feedXml([{id:"held-ref",title:"A held body"}]));
     f.pauseLedger(()=>{entered.resolve();return release.promise;});
     const context={...original.context,assert_authority_current(){if(!allowed)throw new ActionError("actions.forbidden","revoked while holding");}};
-    const input={source_id:f.sourceId,idempotency_key:"qea74-held-owner"};
+    const input={source_id:f.sourceId};
     const pending=f.client.invoke(context,feedSourceActions.sync,input).then(()=>null,(error:unknown)=>error);
     await Promise.race([entered.promise, pending.then(error => { throw error ?? new Error("sync completed before the expected Home hold"); })]);
     const held=f.holds().map(row=>row.content_ref);
@@ -2179,8 +2171,8 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
     assert.deepEqual(f.named(),held,"the interrupted run still names everything the Home holds");
     if(change==="delete")return;
     if(change==="configure")await f.client.invoke(caller(DESCRIBE).context,feedSourceActions.update,{source_id:f.sourceId,feed_url:f.entry.feed_url});
-    const recovered=await f.client.invoke(caller(SYNC).context,feedSourceActions.sync,input) as {created:number;run:{recovery_count:number}};
-    assert.deepEqual([recovered.created,recovered.run.recovery_count],[1,1]);assert.equal(f.holds().length,1);assert.ok(held.every(ref=>f.bodies().has(ref)));
+    const recovered=await f.client.invoke(caller(SYNC).context,feedSourceActions.sync,input) as {created:number};
+    assert.equal(recovered.created,1);assert.equal(f.holds().length,1);assert.ok(held.every(ref=>f.bodies().has(ref)));
     await f.client.invoke(caller(DELETE).context,feedSourceActions.delete,{source_id:f.sourceId,history_decision:"delete_local_history"});
     assert.equal(f.holds().length,0);assert.ok(held.every(ref=>!f.bodies().has(ref)));
   });
@@ -2189,7 +2181,7 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
 
 // QEA-73: the real Feed Runtime consumer uses the same public plan, the default web search source (the built-in AnySearch transport here)
 // and the public link reader for the result page (113-5 ⑥), not a fabricated pull receipt.
-test("QEA-73 a Runtime Feed pulls a web query through SourcePull and replays without repeated network or writes", { timeout: 30_000 }, async t => {
+test("QEA-73 a Runtime Feed pulls a web query through SourcePull, and pulling again writes nothing twice", { timeout: 30_000 }, async t => {
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
   const f = await platform(t, { ledger: true });
   const query = "interview evidence  ".repeat(120) + "full search term";
@@ -2197,7 +2189,7 @@ test("QEA-73 a Runtime Feed pulls a web query through SourcePull and replays wit
   const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {
     kind: "web_query", query, name,
   }) as { source: { source_id: string } };
-  const input = { source_id: registered.source.source_id, idempotency_key: "qea73-web-query" };
+  const input = { source_id: registered.source.source_id };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; run: { phase: string; outcome: string } };
   assert.deepEqual([result.created, result.run.phase, result.run.outcome], [1, "terminal", "completed"]);
   assert.deepEqual(seen.calls, ["search", "page"]);
@@ -2209,11 +2201,9 @@ test("QEA-73 a Runtime Feed pulls a web query through SourcePull and replays wit
   assert.deepEqual((await snapshot("gmail")).items, [], "source display words do not classify a provider");
   assert.equal(f.holds().length, 1);
   assert.ok(f.bodies().has(f.holds()[0]!.content_ref), "the real platform wrote the retained source body");
-  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id),
-    f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", input.source_id), f.holds().length, seen.connections];
+  const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id), f.holds().length];
   const before = counts();
-  const replay = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { replayed: boolean; created: number };
-  assert.deepEqual([replay.replayed, replay.created], [true, 0]);
+  assert.equal((await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number }).created, 0);
   assert.deepEqual(counts(), before);
 });
 

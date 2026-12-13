@@ -241,6 +241,14 @@ export class AgentDefinitions {
 }
 
 
+// Only a display fallback for roles without their own localized purpose. The runtime resolves its own registered duty.
+const EXECUTION_LABELS: Record<AgentRoleRegistration["execution"], string> = {
+  "read-only": "workbench.characters.execution-read-only",
+  "text-edit": "workbench.characters.execution-text-edit",
+  "workspace-write": "workbench.characters.execution-workspace-write",
+  operate: "workbench.characters.execution-operate",
+};
+
 /**
  * One Agent's declaration as registrations: its roles with what they may do (for the person to read; enforced elsewhere), its child roles,
  * and the prompts it declares, which say themselves what they are called.
@@ -251,7 +259,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
   const roles: AgentRoleRegistration[] = manifest.roles.map(role => {
     const prompt_ids = role.prompts ?? composable.map(prompt => prompt.prompt_id);
     const execution = role.execution ?? "read-only";
-    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(`workbench.characters.execution-${execution}`, "en"), execution,
+    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution,
       workspace: role.workspace ?? "required", prompt_ids };
   });
   for (const child of manifest.subagents?.roles ?? []) {
@@ -262,7 +270,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
       businessRole.subagent = true;
       continue;
     }
-    roles.push({ role_id: child.role_id, name: child.name, purpose: readWorkbenchText(`workbench.characters.execution-${execution}`, "en"), execution,
+    roles.push({ role_id: child.role_id, name: child.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution,
       workspace: "required", prompt_ids: prompts.some(prompt => prompt.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
   }
   return { owner_id: ownerId, source, prompts, roles, ...(manifest.work_policies ? { work_policies: true } : {}) };

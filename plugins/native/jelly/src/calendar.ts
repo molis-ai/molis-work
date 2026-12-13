@@ -36,7 +36,7 @@ const stamp = (value: unknown): boolean => typeof value === "string" && Number.i
 /** The category ids an entry may name; sync, where a category may arrive after its entries, passes one that has every id. */
 export type JellyCategoryIds = Pick<ReadonlySet<string>, "has">;
 export function validateJellyEntry(entry: Omit<JellyItem, "completed_at"> & { completed_at?: string | null }, categories: JellyCategoryIds): void {
-  jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && entry.id.length <= 200 && !entry.id.includes("@"), "jelly.error.entry-id-invalid");
+  jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && [...entry.id].length <= 200 && !entry.id.includes("@"), "jelly.error.entry-id-invalid");
   jellyAssert(typeof entry.title === "string" && entry.title.trim().length > 0, "jelly.error.entry-title-empty");
   jellyAssert(entry.kind === "task" || entry.kind === "event", "jelly.error.entry-kind-invalid");
   jellyAssert(categories.has(entry.category_id), "jelly.error.category-missing");

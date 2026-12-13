@@ -1,4 +1,4 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes,
   type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection,
@@ -375,8 +375,8 @@ const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { k
   required: ["kind", "owner", "create", "next"] } } as const;
 const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"] } as const;
 const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA }, required: ["mainline", "item"] } as const;
-const arranged = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...properties },
-  required: ["item_id", ...required] }) as const;
+const arranged = <const P extends Record<string, unknown>, const R extends readonly (keyof P & string)[]>(properties: P, required: R) =>
+  ({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...properties }, required: ["item_id", ...required] } as const);
 
 const reads = { ...metadata, kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "agent" as const, "workflow" as const, "mcp" as const], permissions: [MAINLINE_READ_PERMISSION] };
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
@@ -403,24 +403,24 @@ export const mainlineItemActions = {
     output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
   convert: { capability_id: "mainline.items.convert", operation: "command", action: { ...writes,
     title: "把事项变成对象", description: "Create an object of kind in the source plugin and bind it to this lightweight item. Keep its contents and use the source name. Reuse request_id for retries. Already bound or missing items and unavailable sources are refused.",
-    input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, request_id: id }, ["kind"]) as never), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
+    input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, request_id: id }, ["kind"])), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
   rename: { capability_id: "mainline.items.rename", operation: "command", action: { ...writes,
     title: "给事项改名", description: "Rename a lightweight item on the mainline only. Reject missing items and items named by a linked source plugin.",
-    input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
   move: { capability_id: "mainline.items.move", operation: "command", action: { ...writes,
     title: "移动事项", description: "Move an unfinished item to index in group_id and optionally set pinned. Do not modify its source object. Missing items or groups are refused.",
-    input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"]) as never),
+    input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"])),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemMoveRequest, MainlineResult>,
   complete: { capability_id: "mainline.items.complete", operation: "command", action: { ...writes,
     title: "收进已完成", description: "Mark an item complete and move it to Completed, or undo completion and restore its original group. This only changes the mainline. Source and contained objects keep their states. Missing items are refused.",
-    input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
   remove: { capability_id: "mainline.items.remove", operation: "command", action: { ...writes, effect: "destructive",
     title: "从主线移出事项", description: "Remove the item and its containment links from the person's mainline. Keep its source and every contained object intact. Missing items are refused.",
-    input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, []) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
   groups: { capability_id: "mainline.groups.edit", operation: "command", action: { ...writes,
     title: "编辑分组", description: "Use op to add, rename, remove or move a mainline group. Removing it merges its items into an adjacent group without losing objects. Reject missing groups, exceeding the group limit or removing the last group.",
-    input_schema: inputSchemaFor<MainlineGroupEditRequest>()({ type: "object", properties: { op: { enum: ["add", "rename", "delete", "move"] },
-      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["op"] } as never),
+    input_schema: inputSchemaFor<FlatUnion<MainlineGroupEditRequest>>()({ type: "object", properties: { op: { enum: ["add", "rename", "delete", "move"] },
+      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["op"] } as const),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineGroupEditRequest, MainlineResult>,
   switch: { capability_id: "mainline.switch", operation: "command", action: { ...writes,
     title: "切换当前事项", description: "Set the person's current item for this project using item_id, or pass null to clear it. Record the switch in recent history without changing object content. Missing or completed items are refused.",

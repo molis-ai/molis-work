@@ -98,7 +98,8 @@ export interface PrologueStartInput {
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   selectPrompt?: import("../model-dispatch.js").SelectPrompt;
-  onModelDispatch?(sidePrompt?: string): void;
+  materialDispatch?: import("../model-dispatch.js").MaterialDispatch;
+  onModelDispatch?: import("../model-dispatch.js").Sent;
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
   revocationSignal?: AgentStartExecution["revocationSignal"];
   delegation?: AgentStartExecution["delegation"];
@@ -110,7 +111,10 @@ export interface PrologueStartInput {
   subagents?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenSubagentRole[];
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
-  provenance: { frozen: AgentRunView["frozen"]; started_at: string };
+  provenance: { frozen: AgentRunView["frozen"]; started_at: string;
+    /** Exact SDK caller slot for a task delivered by range. Its original stays in the same encrypted attempt. */
+    paged_task?: { id: string; opening: string; use?: import("@molis-ai/molis-work-contracts/platform/model-prompts").PromptUse };
+    task_spans?: readonly import("../model-dispatch.js").MaterialSpan[] };
   session_id: string;
   /** Authorized root this Run may touch, already resolved by the Host. `business`: no root, the App's actions only. */
   workspace?: "required" | "none" | "business";
@@ -123,6 +127,7 @@ export interface PrologueStartInput {
   character: {
     id: string;
     name: string;
+    role: string;
     /** Composed prompt bodies. The composition stages them as a resource. */
     instructions: readonly import("./prologue-role-materials.js").InstructionPart[];
     tools: string[];
@@ -135,7 +140,6 @@ export interface PrologueStartInput {
   round_tail?: readonly string[];
   compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };
   task: string;
-  task_material_id?: string;
   /** Memories the Host chose for this run; the runtime re-reads each and injects it as data. */
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory;
   text_materials?: readonly AgentTextMaterial[];
@@ -217,6 +221,7 @@ export interface PrologueRuntimePort {
   sessions: {
     lifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
     create(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<{ ref: { id: string } }>;
+    stageSupplement?(sessionId: string, identity: string, facts: import("../supplement-context.js").SupplementContext, check?: () => void): Promise<void>;
     originalInput?(sessionId: string, input: Pick<AgentStartRequest, "original_input" | "continued_from">): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput | undefined>;
     readOriginalInput?: AgentRuntimeAdapter["readOriginalInput"];
     inputIdByKey?(sessionId: string, key: string): Promise<string | undefined>;
@@ -254,6 +259,7 @@ export interface PrologueRestoredSession {
     frozen: AgentRunView["frozen"];
     started_at: string;
     task: string;
+    task_opening?: string;
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<AgentRecalledMemory, "class_restrictions" | "current_scene">>;
     stop_intent?: "stopped" | "cancelled";

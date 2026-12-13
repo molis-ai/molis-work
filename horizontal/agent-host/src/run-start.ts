@@ -179,7 +179,8 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
       return { ...(held.resolveDelegation ? { resolveDelegation: held.resolveDelegation.bind(held) } : {}), beforeEffect: () => held.beforeEffect(),
         assertCurrent: () => { validateCharacter?.(); held.assertCurrent(); } };
     } } : {}),
-    invoke: async (ref, input, signal, memorySelection, review) => { validateCharacter?.(); return source.invoke(ref, input, signal, memorySelection, review); },
+    invoke: async (...args) => { validateCharacter?.(); return source.invoke(...args); },
+    ...(source.includeSkills ? { includeSkills(named, categories) { validateCharacter?.(); source.includeSkills!(named, categories); } } : {}),
     ...(source.budgetSkills ? { budgetSkills: source.budgetSkills.bind(source) } : {}),
   };
 }

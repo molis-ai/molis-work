@@ -154,6 +154,7 @@ test("APR-11: an accepted desktop input returns no picture or tree from a replac
   const receipt = await result;
   assert.ok(receipt);
   assert.equal(receipt.model_image, undefined);
+  assert.deepEqual(receipt, { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   assert.doesNotMatch(receipt.tree, /Same title/u);
   assert.equal(f.frames.slice(before).some(frame => frame.op.startsWith("observe.")), false);
   assert.equal(f.records.get(f.desk.state().record_id!)?.steps.at(-1)?.kind, "act");
@@ -167,7 +168,7 @@ for (const barrier of ["forbidden", "capture"] as const) test(`APR-11: accepted 
   if (barrier === "forbidden") { f.settings.forbid({ bundle_id: f.original.bundle_id, name: f.original.name }); held.release({ done: true }); }
   else held.reject("capture.password", "sensitive screenshot");
   const receipt = await operation;
-  assert.deepEqual(receipt, { tree: "操作已完成，请重新观察窗口。" });
+  assert.deepEqual(receipt, { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   const steps = f.records.get(f.desk.state().record_id!)?.steps;
   assert.equal(steps?.at(-1)?.kind, "act");
   assert.equal(steps?.some(step => step.kind === "refused"), false);
@@ -199,7 +200,7 @@ for (const point of ["input.key", "app.state"] as const) test(`APR-11: the exact
   } else {
     f.settings.setEnabled(false); input.release({ done: true });
   }
-  assert.deepEqual(await operation, { tree: "操作已完成，请重新观察窗口。" });
+  assert.deepEqual(await operation, { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   assert.equal(f.frames.slice(baseline).filter(frame => frame.op === "input.key").length, 1);
   assert.equal(f.frames.slice(baseline).some(frame => frame.op.startsWith("observe.")), false);
   assert.deepEqual(f.records.get(saved!.id), saved);

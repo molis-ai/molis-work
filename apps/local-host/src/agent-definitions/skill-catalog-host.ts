@@ -7,10 +7,9 @@ import { hasStoredPackage } from "../installed-release.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
-import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
-import { materialPrompt } from "./instructions.js";
-import { SkillWorkshop } from "./skill-workshop.js";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
+import type { HostCompleteText } from "../host-complete-text.js";
+import { skillModel, SkillWorkshop } from "./skill-workshop.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
 import { skillCatalogProvider } from "./skill-catalog-actions.js";
@@ -39,8 +38,7 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
 export function skillCatalogProviderFor(home: string, source: ProjectPluginHost, systemSkillsDirectory?: string, completion?: HostCompleteText | null) {
   const definitions = homeAgentDefinitions(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
-  const model = () => hostTextForCommit(home, completion);
-  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model, resolve: (prompt, data) => materialPrompt(home, prompt, data, SKILLS_PROVIDER_ID) }, home);
+  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model: () => skillModel(home, completion) }, home);
   return skillCatalogProvider(ports, workshop);
 }
 

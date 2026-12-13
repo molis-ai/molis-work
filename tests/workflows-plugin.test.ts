@@ -252,13 +252,12 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     assert.match(String(blocked.body.error), /这一段还没接上：还没写交接规则/);
 
     // Configuring the link lets the waiting run go on; handoffs it already crossed keep their record.
-    const saved = (await call("GET", `/workflows/${workflow.workflow_id}`)).body.workflow as { revision: number; stations: unknown[]; links: WorkflowLink[] };
+    const saved = (await call("GET", `/workflows/${workflow.workflow_id}`)).body.workflow as { stations: unknown[]; links: WorkflowLink[] };
     const updated = await call("POST", `/workflows/${workflow.workflow_id}`, {
-      revision: saved.revision,
       chain: { stations: saved.stations, links: [fn("{body}"), saved.links[1], fn("{body}", "{title} · 灵光")] },
     });
     assert.equal(updated.status, 200);
-    assert.equal((await call("POST", `/workflows/${workflow.workflow_id}`, { revision: saved.revision, title: "stale" })).status, 409);
+    assert.equal((await call("POST", `/workflows/${workflow.workflow_id}`, { title: "saved again" })).status, 200, "the last save stands (D6)");
     const done = (await continueFrom(afterAi, {})).body.instance as WorkflowInstance;
     assert.equal(done.status, "done");
     assert.equal(done.chain.links[0]!.kind, "manual", "a crossed handoff is history");

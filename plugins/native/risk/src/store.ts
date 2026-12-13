@@ -103,7 +103,8 @@ export class RiskStore {
   }
 
   events(riskId: string): RiskEvent[] {
-    return this.db.all("SELECT event_id, kind, detail_json, actor_id, at FROM risk_events WHERE risk_id = ? ORDER BY at DESC, event_id DESC", [riskId])
+    // All notes restored from one copy have the same time. Their insertion order is the original timeline.
+    return this.db.all("SELECT event_id, kind, detail_json, actor_id, at FROM risk_events WHERE risk_id = ? ORDER BY at DESC, rowid DESC", [riskId])
       .map(row => ({ event_id: text(row, "event_id"), kind: text(row, "kind") as RiskEventKind, detail: JSON.parse(text(row, "detail_json")) as RiskEvent["detail"],
         actor_id: text(row, "actor_id"), at: text(row, "at") }));
   }

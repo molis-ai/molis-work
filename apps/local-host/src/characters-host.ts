@@ -60,8 +60,8 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
     : options.workspaceFor ? [await options.workspaceFor(projectId)].filter((value): value is ProjectWorkspaceRef => !!value) : [];
   return { actorId,
     imports: {
-      previewFile: (candidateId, input) => {
-        const file = discovery.get(candidateId)?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
+      previewFile: input => {
+        const file = discovery.get(input.candidate_id)?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
         if (!file) throw characterErrors.invalid("文件不在已预览的导入快照中，请重新扫描");
         return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
       },

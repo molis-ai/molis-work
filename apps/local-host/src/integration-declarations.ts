@@ -100,7 +100,7 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
     card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.save-key-remote-tool-service-choose-in-plugin" } },
     summary: { key: "workbench.connection-service.mcp-bearer.summary" },
     auth: { methods: [{ kind: "token", label: "Bearer Token" }] },
-    capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), { label: "Coding Agent", fulfillment: "live" }],
+    capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), liveCapability("workbench.connection-service.mcp-bearer.choose")],
   },
 ];
 

@@ -1,3 +1,4 @@
+import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
 import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -40,6 +41,8 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   system?: string;
   /** Frozen registered instructions. Untrusted data uses the separate material reader. */
   instruction_pages?: ReadonlyMap<string, string>;
+  /** Select only the generated pages for the next send. A reference or a failed read contributes no text. */
+  pageSelection?: PromptPageSelection;
   /** Selected model window shared by this session's instruction and data readers. */
   window_tokens?: number;
   structured?: PrologueStructuredRequest;

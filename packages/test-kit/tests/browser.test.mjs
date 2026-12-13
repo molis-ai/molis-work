@@ -193,7 +193,7 @@ test("closing waits for the main process to exit and only briefly for its stderr
 test("an executable that cannot be started is an error, not a skip: only the locator decides that there is no Chrome", async () => {
   const directory = await mkdtemp(join(tmpdir(), "test-kit-no-chrome-"));
   try {
-    await assert.rejects(ChromeHarness.start(directory, { executable: join(directory, "missing") }));
+    await assert.rejects(ChromeHarness.start(directory, { executable: join(directory, "missing") }), { code: "ENOENT" });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { repositoryProblems, scanFile, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
+import { checkPluginTranslations, repositoryProblems, scanFile, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 
 const DIR = "plugins/native/alpha", ID = "example.publisher.alpha";
 const ZH = DIR + "/locales/zh.json", EN = DIR + "/locales/en.json", UI = DIR + "/src/ui.ts";
@@ -348,6 +348,47 @@ test("D5-07 FSS-53 the one integrations package: own words, each service's Manif
   assert.ok(noLocales.includes(MAIL_INDEX + ": cannot read ui.locales of the service's Manifest"), noLocales.join("\n"));
   const retired = read({ ...files, [MAIL_INDEX]: files[MAIL_INDEX].replace("ui: { contributions: []", 'ui: { messages: {}, contributions: []') }).problems;
   assert.ok(retired.includes(MAIL_INDEX + ": retired ui text fields"), retired.join("\n"));
+});
+
+test("P1-28 literal text_key and TextRef.key are validated in both repository mode and CLI plugin mode (including files without t imports)", () => {
+  const files = core();
+  const repoResult = read({ ...files,
+    [DIR + "/src/errors.ts"]: [
+      'export const badErr = () => ({ text_key: "alpha.error.missing" });',
+      'export const badRef = () => ({ key: "alpha.page.missing" });',
+      'export const goodErr = () => ({ text_key: "alpha.page.open" });',
+    ].join("\n"),
+  });
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.error.missing")), repoResult.problems.join("\n"));
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.page.missing")), repoResult.problems.join("\n"));
+  assert.ok(!repoResult.problems.some(p => p.includes("alpha.page.open")), repoResult.problems.join("\n"));
+
+  const pluginManifest = {
+    plugin_uuid: ID,
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "alpha" } },
+  };
+  const pluginFiles: Record<string, string> = {
+    "locales/zh.json": messages("zh", { "alpha.error.known": "已知", "alpha.page.open": "打开" }),
+    "locales/en.json": messages("en", { "alpha.error.known": "Known", "alpha.page.open": "Open" }),
+    // No t() import at all — only error text_key and defineErrorCodes 3rd-arg { key }
+    "src/errors.js": [
+      'export const a = () => ({ text_key: "alpha.error.missing" });',
+      'export const b = () => errs.bad("msg", undefined, { key: "alpha.error.typo" });',
+      'export const c = (k) => ({ text_key: "alpha.error." + k });',
+      'export const d = () => ({ text_key: "alpha.error.known" });',
+    ].join("\n"),
+    // CJS require tryUiText
+    "src/cjs.js": [
+      'const ui = require("@molis-ai/molis-work-plugin-sdk/ui");',
+      'export const label = () => ui.tryUiText("alpha.page.absent") ?? ui.t("alpha.page.open");',
+    ].join("\n"),
+  };
+  const issues = checkPluginTranslations({ files: Object.keys(pluginFiles), read: f => pluginFiles[f] ?? null }, pluginManifest);
+  assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.missing" && i.blocking), JSON.stringify(issues));
+  assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.typo" && i.blocking), JSON.stringify(issues));
+  assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.page.absent" && i.blocking), JSON.stringify(issues));
+  assert.ok(issues.some(i => i.code === "ui.locale_dynamic_key" && i.prefix === "alpha.error."), JSON.stringify(issues));
+  assert.ok(!issues.some(i => i.key === "alpha.error.known"), JSON.stringify(issues));
 });
 
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {

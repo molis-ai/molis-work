@@ -262,7 +262,7 @@ test("S-63 the journal is the plugin's by grant: without the permission every ca
   assert.throws(() => database.journal!.eventCursor(), { code: "plugin.grant_denied" });
   assert.throws(() => database.journal!.readEventsDescending(), { code: "plugin.grant_denied" });
   for (const table of ["events", "idempotency_records"]) {
-    assert.throws(() => bare.services().database!.all(`SELECT * FROM ${table}`), () => true, `a statement still cannot reach ${table}`);
+    assert.throws(() => bare.services().database!.all(`SELECT * FROM ${table}`), { code: "ERR_SQLITE_ERROR", errcode: 23 }, `a statement still cannot reach ${table}`);
   }
   assert.equal(typeof main.services().database!.journal!.eventCursor(), "number", "a plugin holding the permission reads the journal");
 });

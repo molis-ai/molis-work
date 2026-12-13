@@ -9,14 +9,23 @@ export const KNOWLEDGE_READ_PERMISSION = "knowledge:read";
 /** Editing cards, keeping a piece from agents, and asking for organizing: the person's own. */
 export const KNOWLEDGE_MANAGE_PERMISSION = "knowledge:manage";
 export const KNOWLEDGE_PERMISSIONS = [KNOWLEDGE_READ_PERMISSION, KNOWLEDGE_MANAGE_PERMISSION] as const;
+/**
+ * [A7 / R8 model-context budget] Default character slice returned by one `knowledge.read` call when the caller does not ask for
+ * a wider range; registered in `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §4 so reads stay bounded per tool call while the
+ * caller can continue paging cleanly.
+ */
 export const KNOWLEDGE_READ_DEFAULT_CHARS = 6_000;
 /**
- * Most original text one round of an agent gets from `knowledge.read` and `knowledge.grep` together (spec §7, PMAT-11). A round
- * is the Host's number for the operation (`call_id`); a call without one is counted on its own. What the person reads, or a
- * plugin's own code reads for them (the pieces they picked for a round), counts against no round (PMAT-42).
+ * [A7 / R8 model-context budget] Most original text one round of an agent gets from `knowledge.read` and `knowledge.grep` together
+ * (spec §7, PMAT-11; registered in `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §4). A round is the Host's number for the
+ * operation (`call_id`); a call without one is counted on its own. What the person reads, or a plugin's own code reads for them
+ * (the pieces they picked for a round), counts against no round (PMAT-42).
  */
 export const KNOWLEDGE_ROUND_READ_CHARS = 60_000;
-/** A round's catalog (§6.4): the whole of it up to this many pieces and characters, otherwise this many related to the round. */
+/**
+ * [A7 / R8 model-context budget] A round's catalog (§6.4; registered in `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §4):
+ * the whole catalog up to this many pieces and characters, otherwise `KNOWLEDGE_CATALOG_RELATED` pieces related to the round.
+ */
 export const KNOWLEDGE_CATALOG_WHOLE_PIECES = 40;
 export const KNOWLEDGE_CATALOG_WHOLE_CHARS = 8_000;
 export const KNOWLEDGE_CATALOG_RELATED = 20;

@@ -10,7 +10,7 @@
 
 允许路径为本 spec、[Feed 夹具](../../../../tests/fixtures/feed-library.ts)、[集成 Home 夹具](../../../../tests/fixtures/integration-home.ts)，以及下列测试。
 
-- [Feed 同步授权](../../../../tests/feed-sync-authority.test.ts)、[Feed 连接器](../../../../tests/feed-connectors.test.ts)、[Feed 并发](../../../../tests/feed-sync-concurrency.test.ts)、[目录连接器信任](../../../../tests/catalog-trust-boundaries.test.ts)、[连接器设置](../../../../tests/connectors-settings-behaviors.test.ts)、[账号 live](../../../../tests/live-feed-accounts.e2e.test.ts)。
+- [Feed 同步授权](../../../../tests/feed-sync-authority.test.ts)、[Feed 连接器](../../../../tests/feed-connectors.test.ts)、[Feed 并发](../../../../tests/feed-sync-concurrency.test.ts)、[目录连接器信任](../../../../tests/catalog-trust-boundaries.test.ts)、[连接器设置](../../../../tests/connectors-settings-behaviors.test.ts)、账号 live（已移除路径 `tests/live-feed-accounts.e2e.test.ts`）。
 - [Feed 与 Inbox 生命周期](../../../../tests/feed-inbox-lifecycle.test.ts)、[研究来源授权](../../../../tests/feed-research-authority.test.ts)、[Inbox 自动场景](../../../../tests/inbox-automatic-scenes.test.ts)。
 
 账号来源由连接 owner 按测试安装、Feed 插件、项目、槽和记录取当前连接。槽用 `integrationKeyOf` 取得的服务，记录用 `source_id`。夹具经 `pluginBindingScope` 与 `withConnectorConnections` 安排绑定、读当前状态和修订。账号只有连接器取得的引用进 Integration，Feed 来源不保存账号 id、凭据引用或令牌。直驱 Listener 的测试继续使用原有 Feed、Listener 与 Signal；provider 替身可替换外部响应，账号仍须绑定。公开 RSS、研究来源等继续走它们自己的测试路径。删掉来源服务和调度器的空转 Home 参数，账号同步夹具则显式接收隔离 Home。复制或伪造旧敏感字段来验证拒绝及过滤的安全样例保留。

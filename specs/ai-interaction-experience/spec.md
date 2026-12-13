@@ -260,7 +260,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 
 ## 10. 代码与资料入口
 
-本机仓库：Molis Work `/Users/yijunwang/code/goalboard`；Prologue `/Users/yijunwang/code/prologue`。隔离工作树中的仓库路径以实际检出为准。先读两仓适用 `AGENTS.md` 和受影响包 README。以下 Molis 链接使用仓库内相对路径，便于工作树和代码审阅。
+本机仓库：Molis Work `<molis-work-repo>`；Prologue `<prologue-repo>`。隔离工作树中的仓库路径以实际检出为准。先读两仓适用 `AGENTS.md` 和受影响包 README。以下 Molis 链接使用仓库内相对路径，便于工作树和代码审阅。
 
 ### 规范
 
@@ -278,7 +278,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 - [助理合同](../../packages/contracts/src/services/assistant.ts)、[Agent 合同](../../packages/contracts/src/services/agent-host.ts)、[情境合同](../../packages/contracts/src/services/contextual.ts)。
 - [助理 Prompt](../../apps/local-host/src/assistant/assistant-agent.ts)、[助理服务](../../apps/local-host/src/assistant/assistant-service.ts)、[能力工具网关](../../horizontal/agent-host/src/adapters/prologue-action-gateway.ts)。
 - [Agent Host 适配器](../../horizontal/agent-host/src/adapters)、[Host 情境服务](../../apps/local-host/src/contextual)。
-- [设计系统](../../packages/design-system/src)、[项目讨论 UI](../../packages/im-ui/src)。
+- [设计系统](../../packages/design-system/src)、项目讨论 UI（已移除路径 `packages/im-ui/src`）。
 - [Coding](../../plugins/native/coding/src)、[插件创作台](../../horizontal/plugin-studio/src)、[灵光](../../plugins/native/lingguang/src)、`Alchemist`、[Cognia](../../plugins/native/cognia/src)、[Pages](../../plugins/native/pages/src)。其余按插件清单继续核对。
 
 ### Prologue 仓库内入口
@@ -804,7 +804,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 
 ## 19. I0 独立组合切片（2026-10-11）
 
-本轮基准：`origin/main=d72fdc4c7`（开工 fetch 已核对），工作树 `/Users/yijunwang/code/molis-ai-interaction-i0`，分支 `feature/ai-interaction-i0`。从 `8d0d7dd84` 完整恢复本文、参考图与入口文档；原 §1–18 的目标、AC-01–12 和 D1–D6 保留。原主检出未跟踪目录已不存在，不在那里写文件。
+本轮基准：`origin/main=d72fdc4c7`（开工 fetch 已核对），工作树 `~/code/molis-ai-interaction-i0`，分支 `feature/ai-interaction-i0`。从 `8d0d7dd84` 完整恢复本文、参考图与入口文档；原 §1–18 的目标、AC-01–12 和 D1–D6 保留。原主检出未跟踪目录已不存在，不在那里写文件。
 
 本轮目标为可供下一独占浏览器时段验证的高保真预览代码；全线仍以「内部完整」为目标。现在不启动服务、不构建、不跑浏览器或真实模型；纯逻辑测试和局部无输出静态检查不等于完整工程验证、原型实操或用户验收。
 

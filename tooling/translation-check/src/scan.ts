@@ -514,16 +514,22 @@ const sdkTranslators = (source: ts.SourceFile, reference: Reference, repository:
     if (!repository && ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) {
       for (const { name, initializer } of statement.declarationList.declarations) {
         if (!requiresUi(initializer, reference)) continue;
-        if (ts.isIdentifier(name)) names.add(`${reference(name)}.t`);
+        if (ts.isIdentifier(name)) {
+          names.add(`${reference(name)}.t`);
+          names.add(`${reference(name)}.tryUiText`);
+        }
         if (ts.isObjectBindingPattern(name)) for (const item of name.elements) {
-          if (nameOf(item.propertyName ?? item.name) === "t" && ts.isIdentifier(item.name)) names.add(reference(item.name)!);
+          if (["t", "tryUiText"].includes(nameOf(item.propertyName ?? item.name) ?? "") && ts.isIdentifier(item.name)) names.add(reference(item.name)!);
         }
       }
     }
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)
       || statement.moduleSpecifier.text !== SDK_UI || (!repository && statement.importClause?.isTypeOnly)) continue;
     const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) names.add(`${reference(bindings.name)}.t`);
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      names.add(`${reference(bindings.name)}.t`);
+      names.add(`${reference(bindings.name)}.tryUiText`);
+    }
     if (bindings && ts.isNamedImports(bindings)) for (const item of bindings.elements)
       if ((repository || !item.isTypeOnly) && ["t", "tryUiText"].includes(item.propertyName?.text ?? item.name.text)) names.add(reference(item.name)!);
   }
@@ -605,7 +611,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
   function mention(node: ts.Node) {
     if (ts.isStringLiteralLike(node) && STABLE_KEY.test(node.text)) result.mentions.add(node.text);
   }
-  if (!imports.size) {
+  if (!imports.size && !/\b(?:text_key|key)\b/.test(text)) {
     const visit = (node: ts.Node) => { mention(node); ts.forEachChild(node, visit); };
     visit(source);
     return result;
@@ -655,9 +661,9 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
           if (found.dynamic && !forwards.has(unwrap(node.arguments[index]))) result.dynamic.push({ file, line, callee, prefix: found.prefix, embedded });
         }
       }
-      if (repository && isTextKey(node)) {
+      if (isTextKey(node)) {
         const value = ts.isPropertyAssignment(node) ? unwrap(node.initializer) : node.name;
-        if (!forwards.has(value) && !ts.isStringLiteralLike(value)) {
+        if (!forwards.has(value)) {
           const found = keysOf(value, tables, false);
           for (const choice of found.keys) if (choice.key) result.calls.push({ file, line, ...choice, callee: nameOf(node.name)!, embedded });
           if (found.dynamic) result.dynamic.push({ file, line, callee: nameOf(node.name)!, prefix: found.prefix, embedded });

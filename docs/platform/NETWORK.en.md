@@ -6,7 +6,7 @@ Molis Work is a local-first workbench: your goals, notes and files live on your 
 
 Commands you run in the terminal panel, commands the host runs after you approve them (such as `git push`), external agents you start yourself, and external links you click are your own actions and are not covered here.
 
-> For maintainers: any new outbound request (`fetch`, `https.request`, a networked command in a child process) needs a class on this page first, or an entry in an existing class, with host, trigger, what is sent and the limits. Initially checked against `main` on 2026-10-09; class 0 was re-checked on 2026-10-10 against `06a64c98c`; classes 14–16 (account avatars, central Auth V2 service, and personal cloud sync via Cloudflare Worker/R2) were added on 2026-11-26 against `2ca43ef58f`.
+> For maintainers: any new outbound request (`fetch`, `https.request`, a networked command in a child process) needs a class on this page first, or an entry in an existing class, with host, trigger, what is sent and the limits. Initially checked against `main` on 2026-10-09; class 0 was re-checked on 2026-10-10 against `06a64c98c`; classes 14–16 (account avatars, central Auth V2 service, and personal cloud sync via Cloudflare Worker/R2) were added on 2026-11-26 against `2ca43ef58f`; class 5 was updated for the batch `129-4` host network forwarder (the legacy Studio `hostNetwork` path was retired in `113-5`).
 
 ## At a glance
 
@@ -17,7 +17,7 @@ Commands you run in the terminal panel, commands the host runs after you approve
 | 2 | Feed sources (RSS, YouTube) | Catalog feeds and the public RSS addresses you enter | Ordinary read requests |
 | 3 | Web search (AnySearch) | `api.anysearch.com` | The search words |
 | 4 | Pages and links you name | The addresses you give | Ordinary read requests, without your credentials |
-| 5 | Plugins made in the plugin studio | The sites the plugin declared and you approved | The plugin's own requests |
+| 5 | Installed plugins with `local:network` (Host network forwarder, 129-4) | Public HTTP(S) destinations reached via the Host forwarder (cloud metadata, private and loopback targets refused) | The plugin's own HTTP(S) requests, authenticated per worker and pinned to verified public addresses |
 | 7 | (no longer used) the former Alchemist market pulse | — | Removed with the old Alchemist; the number is kept and not reused |
 | 8 | On this machine | Loopback addresses | Never leaves your computer |
 | 9 | (no longer used) the former plugin studio build check | — | Removed with the old studio in 113-5; the number is kept and not reused |
@@ -68,11 +68,15 @@ DNS follows your system configuration. Work does not send a separate connectivit
 - The workbench paste field can read the exact HTTP(S) link you submit. A company name may resolve to a private address. A loopback service must be named explicitly as `localhost`, `127.0.0.1` or `[::1]`, with only loopback answers. A loopback answer for any other name stops the request. Each redirect is checked again. Private access continues only within the same private origin. A public page cannot redirect to a private or loopback address. Assistants, scheduled actions, plugin self-calls and links found in a page use the public-address policy. Markdown, JSON and PDF imports and HTTP failures carry the site’s HTTP status.
 - Requests omit credentials and cookies. Link-local addresses, known cloud metadata and workload credential endpoints, and Work’s own loopback service ports stay protected. Private model, MCP and OAuth endpoints have their own policies. Document and AnySearch requests honor the system HTTP(S) proxy and `NO_PROXY`. If a destination requires a proxy and only SOCKS is configured, the request stops and the workbench explains how to switch to an HTTP proxy.
 
-### 5. Plugins made in the plugin studio
+### 5. Installed plugins with `local:network` (Host network forwarder, 129-4)
 
-- **When:** you try or install a plugin made in the studio and it goes online while running.
-- **Where to:** the hosts that plugin declared and you approved.
-- **Limits:** https only, no credentials in the address, any port: approval is by name, so every port of an approved name counts as approved and the saved secret may go on the first request to any port of that name (a self-hosted service may use its own); a redirect to another port leaves the origin, so the secret stays behind and is never added back; every address actually connected to must be public (the placeholder address range is accepted like an ordinary network, an established development-machine decision); a redirect is followed only to a host you approved, each hop checked as the first one, the plugin's saved secret left behind when the host changes; a redirect to a host you did not approve is not followed and comes back to the plugin as it is; 15 seconds (all hops), 1 MiB response, 256 KiB request. The host asks for gzip and br itself (a deflate answer is decoded too) and hands the plugin the decoded text (a plugin's own accept-encoding does not count); the 1 MiB applies both to the bytes on the wire and to the decoded bytes, and an encoding it cannot read fails with a clear error. Checks and acceptance run offline, and manual trials are read-only (GET, HEAD).
+- **When:** any installed code plugin (built-in, Studio-authored, or third-party package) that holds `local:network` makes outbound network requests inside the networked `ExtensionHost` tier. The legacy Studio-only `hostNetwork` path was retired with the old Studio in `113-5`; all code plugins now share the batch `129-4` Host network forwarder (see [`S-plugin-network-forwarder`](../system/security-invariants/S-plugin-network-forwarder.md)).
+- **Where to:** public HTTP/HTTPS destinations requested by the plugin through the Host forwarder; ports are not allowlisted (`C-04` enforces destination address boundaries).
+- **Limits:**
+  - **Single confined egress:** macOS Seatbelt permits outbound connections only to the forwarder's numeric loopback port; Linux network tiers run under `bwrap --unshare-net` and relay over a Host-owned private `0600` Unix socket so plugins cannot open direct external sockets.
+  - **Dedicated forwarder subprocess & per-worker credentials:** each Home starts an isolated empty-environment forwarder subprocess on first networked-tier launch; each worker receives a distinct credential (missing or revoked credentials return `407`), and only `CONNECT host:port` and plain `http:` proxy requests are accepted (`400` otherwise).
+  - **Strict public-address & anti-DNS-rebinding (`C-04`):** local/private hostnames (`localhost`, `.internal`, `.local`, `.lan`, `.corp`, etc.) and protected IP ranges (cloud metadata, RFC 1918/ULA private ranges, loopback, link-local, IPv4-mapped IPv6, and numeric shorthands) are refused (`403`). If any DNS answer is protected, the entire request is refused; allowed requests connect directly to the verified public IP (fake-IP placeholders are likewise resolved via system DNS and connected only to verified public records).
+  - **Immediate teardown on revocation (`C-09`):** revoking `local:network`, disabling/uninstalling the plugin, or closing the Home immediately revokes that worker's credential, terminates all open tunnels and in-flight proxy requests, and blocks pending checks from connecting.
 
 ### 7. (No longer used)
 

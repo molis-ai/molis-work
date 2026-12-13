@@ -566,7 +566,7 @@ const authoredRequired = ["name", "description", "applies_to", "body"] as const;
 const proposalSchema = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text,
   truncated: { type: "boolean" }, json_invalid: { const: true }, answer: text }, [...authoredRequired, "truncated"]);
 const skillIdText = { type: "string", minLength: 1, maxLength: SKILL_LIMITS.skillIdChars, pattern: "^[a-z0-9][a-z0-9-]*$" } as const;
-const replacements = { type: "object", maxProperties: 50, propertyNames: { type: "string", maxLength: 80 }, additionalProperties: { type: "string", maxLength: 200 } } as const;
+const replacements = { type: "object", additionalProperties: { type: "string" } } as const;
 
 /**
  * Writing Skills of one's own in settings (specs/prologue-strategies/skill.md §10, batch 41): the person's, no MCP tool, never handed
@@ -601,7 +601,7 @@ const caseId = { type: "string", minLength: 1, maxLength: 80 } as const;
 const caseSchema = object({ ...caseFields, case_id: caseId }, [...caseRequired, "case_id"]);
 const verdict = { enum: [...SKILL_TRIAL_VERDICTS] };
 const trialSchema = object({ verdict, truncated: { type: "boolean" }, judge_truncated: { type: "boolean" }, judge_answer: text,
-  cells: { type: "array", maxItems: 16, items: object({ consumer: SKILL_ENTRY_SCHEMA, side: { enum: ["live", "editing"] },
+  cells: { type: "array", items: object({ consumer: SKILL_ENTRY_SCHEMA, side: { enum: ["live", "editing"] },
     output: text, truncated: { type: "boolean" }, verdict, differences: { type: "array", items: text }, failed: { const: true }, error_code: text },
   ["consumer", "side", "output", "truncated", "verdict", "differences"]) } }, ["verdict", "truncated", "judge_truncated", "cells"]);
 /** The form while it is written: a field may still be empty or longer than saving allows (a kept model proposal); saving checks them. */

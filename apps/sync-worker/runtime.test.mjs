@@ -88,5 +88,5 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   await assert.rejects(()=>clients[2].history.purge(namespace,key,inspected.revision,restored.revision,false),error=>(error.details?.reason??error.code)==='sync.confirm_purge');
   await assert.rejects(()=>clients[2].history.restore(namespace,key,inspected.revision,inspected.currentRevision,'stale-third-device'),error=>(error.details?.reason??error.code)==='sync.version_changed');
   await clients[2].history.purge(namespace,key,inspected.revision,restored.revision,true);
-  await assert.rejects(()=>clients[2].history.inspect(namespace,key,inspected.revision));assert.deepEqual(samples[2].read().notes.portable,current.local.value,'purging a backup never deletes the restored head');
+  await assert.rejects(()=>clients[2].history.inspect(namespace,key,inspected.revision),error=>error.details?.status===404&&error.details?.server_code==='SYNC_RECOVERY_MISSING');assert.deepEqual(samples[2].read().notes.portable,current.local.value,'purging a backup never deletes the restored head');
 });

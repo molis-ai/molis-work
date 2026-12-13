@@ -48,7 +48,7 @@ Assistant/Coding 跨主人回执与后续使用的本地接入已收束。人工
 
 ## 6664 接入后的唯一180读（2026-11-09，用户批准第 2 步）
 
-用户选了性能门的 B 路，并批准先在合并提交 `19a147808` 上按原工具跑一次 180 读。在用户终端执行一次：Node 24.14.0 / pnpm 11.9.0，原 `scripts/memory-evaluation/scale.mts --b2` 入口，构建、浏览器双机器槽，新建短 TMPDIR `/private/tmp/mv0-s180-1EkQBc9q`，0 模型、0 付费，没有碰真实 Home。脚本带一次性 `started` 标记，没有重跑。前后预检逐字段相同，`ready=true`，工作树都干净，进程退出 0。原件在 `/Users/oreal/Documents/Molis-Evaluations/memory-v0/2026-11-09-adopt-6664-read/`，其中 `independent-recount.json` 是从 180 条原始样本重算的结果，与报告的汇总完全相同：9 个合成 Home，3330 条 seed，180 次读取，180 个唯一回执，失败 0；B2 每次读取都是 2 次 list、返回 8 条，三档 list 合计返回仍为 9 / 76 / 752 条。
+用户选了性能门的 B 路，并批准先在合并提交 `19a147808` 上按原工具跑一次 180 读。在用户终端执行一次：Node 24.14.0 / pnpm 11.9.0，原 `scripts/memory-evaluation/scale.mts --b2` 入口，构建、浏览器双机器槽，新建短 TMPDIR `/private/tmp/mv0-s180-1EkQBc9q`，0 模型、0 付费，没有碰真实 Home。脚本带一次性 `started` 标记，没有重跑。前后预检逐字段相同，`ready=true`，工作树都干净，进程退出 0。原件在 `~/Documents/Molis-Evaluations/memory-v0/2026-11-09-adopt-6664-read/`，其中 `independent-recount.json` 是从 180 条原始样本重算的结果，与报告的汇总完全相同：9 个合成 Home，3330 条 seed，180 次读取，180 个唯一回执，失败 0；B2 每次读取都是 2 次 list、返回 8 条，三档 list 合计返回仍为 9 / 76 / 752 条。
 
 | 条数 | B2首读中位数ms / 原上限 | B2暖读中位数ms / 原上限 | B2暖读经验P95 ms / 原上限 | 原门 |
 | --- | ---: | ---: | ---: | --- |
@@ -2895,7 +2895,7 @@ App只在现home-restore-contract增加本地窄守卫，核真实Error、精确
 
 **SDK纯配方复用的边界。** 独立树仅修改access.ts、原memory-access.live.test.ts与SDK短合同。相同同步checkMany批次中按完整kind/classification复用成功、深冻结的解析结果；未知/失败、身份、每条授权、当前性、Session、到期与异步等待前后检查均保持，无跨批/跨调用缓存。原四文件103项通过；独审指出新增例原为文件Host后，仅将该例补成真实indexed混合3条读取并逐维改变kind/scene/extra，重跑相关25项及类型检查通过。生产补丁与独审版逐字一致，独立Astra审查无阻塞。尚未本地提交、换App包或再次测时，不据此宣称解决性能；原12次诊断预算已用完，暂不运行新的180次规模。
 
-**原件已持久保存。** 前轮正式180读、本轮12读分段、SDK补丁与独审、主干工程候选/原失败、Linux日志与截图分别保存在 `/Users/oreal/Documents/Molis-Evaluations/memory-v0/2026-11-06-closeout/` 的formal-180、diagnostic-12、sdk-read-local、integration-local、linux-current子目录。每份均从实际原件复制后逐字读回；只保存合成测试材料，无真实Home、密钥或上传。该目录是不可覆写的本批原件存档，当前状态仍只在本spec维护；存档不补回缺失B1原件或提高验收结论。
+**原件已持久保存。** 前轮正式180读、本轮12读分段、SDK补丁与独审、主干工程候选/原失败、Linux日志与截图分别保存在 `~/Documents/Molis-Evaluations/memory-v0/2026-11-06-closeout/` 的formal-180、diagnostic-12、sdk-read-local、integration-local、linux-current子目录。每份均从实际原件复制后逐字读回；只保存合成测试材料，无真实Home、密钥或上传。该目录是不可覆写的本批原件存档，当前状态仍只在本spec维护；存档不补回缺失B1原件或提高验收结论。
 
 **已证实重复计算的集中收束（本地实施短合同）。** 关键独审指出纯分类配方补丁只覆盖SDK热点的一部分，不能因它已通过正确性就先假定性能可关账。当前同次观察仍反复线性找身份，checkMany已拥有的规范快照又被JSON复制；App的isForgotten也每条重新编译同一marker查询。沿现有写主人集中消除这些已定位的重复计算，再作一次采用提案，不逐小补丁换包/规模测试。
 
@@ -2948,7 +2948,7 @@ App真正采用增量仅lock、同名tgz及sha/provenance、vendor README五路�
 
 上限仍取Git83421中同Node24.14的原spec记录，没有重设；缺失的B1原始答卷/同口径原件仍缺，10条数值达线不能关闭完整MEM-38。1000暖读从上批abdb＋2a49的159.404降至本批9a12＋6785的107.193ms，约32.75%；两组合还包含主干及App SQL变化，不能归因成单一SDK收益。CPU/进程和MySQL只作启动前后观察，负载约2.315/3.286/3.619至2.050/2.962/3.461、MySQL均healthy，不证明期间始终空闲。没有profiler或新分段数据，不能把旧104ms backend占比直接套到本批；2256次逐项遗忘检查未被此次实现削减是代码事实，不是本批阶段计时。
 
-正式原件与完整交接已直接保存在 `/Users/oreal/Documents/Molis-Evaluations/memory-v0/2026-11-06-combined-read/`，包括首次启动失败、同nonce续办、实际报告、全部原预检与前后环境。当前只证明这个新组合的显式MemoryService读取成本；不是最终任务Context、真实质量/token成本、原生Linux CI或本人体验。停止追加采集，MEM-38及完整V0保持未通过。下一步只按现有数据收窄剩余读取/当前性成本；若改变Port、当前性、布局或冻结方法，另按真实合同提出，不删除授权、遗忘或遗漏回执来过门。本节是测后文档同步，保持未提交，不消耗第二次本地提交。
+正式原件与完整交接已直接保存在 `~/Documents/Molis-Evaluations/memory-v0/2026-11-06-combined-read/`，包括首次启动失败、同nonce续办、实际报告、全部原预检与前后环境。当前只证明这个新组合的显式MemoryService读取成本；不是最终任务Context、真实质量/token成本、原生Linux CI或本人体验。停止追加采集，MEM-38及完整V0保持未通过。下一步只按现有数据收窄剩余读取/当前性成本；若改变Port、当前性、布局或冻结方法，另按真实合同提出，不删除授权、遗忘或遗漏回执来过门。本节是测后文档同步，保持未提交，不消耗第二次本地提交。
 
 
 ### 同步读取批次安全合同（2026-11-06，用户批准本地实现）
@@ -3151,7 +3151,7 @@ App真正采用增量仅lock、同名tgz及sha/provenance、vendor README五路�
 | --- | --- | --- |
 | 每日整理只看一小块、只在条目变了才重跑 | 每天本地 4 点排一次 `memory.upkeep`；模型整理只收 `active().slice(-60)`、每条前 200 字；按范围的条目 `id:version:state` 指纹没变就不再调模型。用户在新会话里纠正、旧条目还没改，这次纠正不会触发整理 | [memory-host.ts](../../apps/local-host/src/memory/memory-host.ts)（`scheduleUpkeep`）、[service.ts](../../horizontal/memory/src/service.ts)（`upkeep`） |
 | 整理只认字面重复，90 天没用就停用 | 规则合并只认相似度 ≥ 0.85 的字面重复；模型给的重复线索还要过文本相似度 ≥ 0.3（`RELATED_TEXT`）才合并，冲突直接上报；自动条目 90 天没有「使用」就 `auto_disabled` | [service.ts](../../horizontal/memory/src/service.ts)（`upkeep`） |
-| 「使用」只是请求收到了响应 | `lastUse` 只取 `state='response-observed'` 的回执，不知道任务结果或用户反馈 | [memory-ledger.ts](../../packages/storage/src/adapters/memory-ledger.ts)（`lastUse`） |
+| 「使用」只是请求收到了响应 | `lastUse` 只取 `state='response-observed'` 的回执，不知道任务结果或用户反馈 | `packages/storage/src/adapters/memory-ledger.ts`（`lastUse`） |
 | 后台学习有词表前置门 | `worthLearning` 要求最新一句命中「以后／喜欢／always…」等 `STANDING_WISH`；P2-01 已计划去掉（MEM-45）。**已完成（决定 90，用户 2026-12-08）**：`STANDING_WISH` 已删，`worthLearning` 只看最新一句非空与有允许学习的去处，值不值得记由提炼模型判断；`DO_NOT_REMEMBER` 保留为单向否决，提示词同时要求模型对任何语言的「不要记」一条不提 | [learning.ts](../../horizontal/memory/src/learning.ts) |
 | 助理准备的召回语境没进开轮召回 | 助理调用 `forRun` 时带 `query: "${task} ${work.title}"`，但开轮配方里没有查询字段；SDK 开轮任务召回用的是开轮消息拼起来的文本 | [assistant-memory-bridge.ts](../../apps/local-host/src/assistant/assistant-memory-bridge.ts)、[run-recipe.ts](../../horizontal/memory/src/run-recipe.ts)、Prologue [agent-memory-context.ts](https://github.com/molis-ai/molis-prologue/blob/c764d970/packages/sdk/src/composition/core/agent-memory-context.ts) |
 | 空常驻也发一次召回 | 配方固定 `pinned: []`，Agent Host 照传 `resident: []`；SDK 见 `resident !== undefined` 就以空引用再走一次 resident 召回与授权读取 | [run-recipe.ts](../../horizontal/memory/src/run-recipe.ts)、[prologue-run.ts](../../horizontal/agent-host/src/adapters/prologue-run.ts)、Prologue `agent-memory-context.ts` |

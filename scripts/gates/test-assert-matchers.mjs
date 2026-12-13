@@ -1,18 +1,27 @@
-// F-TEST-03: a refusal test must check what was refused. Two shapes let an `assert.throws` / `assert.rejects` pass for the wrong
+// F-TEST-03: a refusal test must check what was refused. Three shapes let an `assert.throws` / `assert.rejects` pass for the wrong
 // reason, so a C-01..C-12 refusal test written that way proves nothing:
 //   - one argument, `assert.throws(fn)` / `assert.rejects(p)`: ANY error passes (a TypeError from a typo, a SyntaxError, a missing
 //     fixture), so the call states nothing about the refusal it claims to test;
 //   - a string (or undefined) second argument, `assert.throws(fn, "message")`: Node's 2nd argument is `validateError`, and a
-//     string there is a failure message used ONLY when nothing is thrown, so again any error passes.
+//     string there is a failure message used ONLY when nothing is thrown, so again any error passes;
+//   - a tautological second argument (`() => true`, `(_) => { return true; }`, `Boolean`, `Object`, `{}`, `/.*/`): every error passes
+//     without inspecting code, type, or message.
 // The matcher must say what is expected: an object such as `{ code: "…" }` (preferred: codes are the public contract, message
-// text is not), a RegExp, an Error class, or a validation function. An absolute refusal in scripts/check-health-gates.mjs over
-// every tracked tests/** file (113-2 kept it out of the retired scripts/gates/source-counts.mjs).
+// text is not), a non-trivial RegExp, an Error class, or a validation function that actually checks the error. An absolute refusal
+// in scripts/check-health-gates.mjs over every tracked test file across the workspace (113-2 kept it out of the retired
+// scripts/gates/source-counts.mjs).
 import ts from "typescript";
 
-const TEST_SOURCE_FILE = /^tests\/.+\.(?:ts|mts|mjs)$/;
+const TEST_SOURCE_FILE = /^(?:tests\/.+|(?:apps|examples|horizontal|modules|packages|plugins|scripts|server|tooling)\/.+\/tests?\/.+|.+\.test)\.(?:ts|mts|mjs)$/;
+const ARCHIVED_SPEC_FILE = /^specs\/archive\//;
 const ASSERT_RECEIVER = /^(?:assert|strict|nodeAssert)$/;
 const ASSERT_MODULE = /^(?:node:)?assert(?:\/strict)?$/;
 const REFUSAL_METHODS = new Set(["throws", "rejects"]);
+const TAUTOLOGICAL_REGEX = /^\/(?:\.\*|\^|\$|(?:\.\*\?))\/[a-z]*$/;
+
+function isTestSourceFile(file) {
+  return typeof file === "string" && !ARCHIVED_SPEC_FILE.test(file) && !file.endsWith(".d.ts") && TEST_SOURCE_FILE.test(file);
+}
 
 function unwrapTypeNodes(node) {
   while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
@@ -34,6 +43,27 @@ function isStringOrUndefinedMatcher(expression) {
     if (ts.isIdentifier(callee) && callee.text === "String") return true;
     if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === "JSON" && callee.name.text === "stringify") return true;
   }
+  return false;
+}
+
+function isAlwaysTrueExpression(expression) {
+  const node = unwrapTypeNodes(expression);
+  return node.kind === ts.SyntaxKind.TrueKeyword;
+}
+
+function isTautologicalMatcher(expression) {
+  const node = unwrapTypeNodes(expression);
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+    const body = node.body;
+    if (!ts.isBlock(body)) return isAlwaysTrueExpression(body);
+    if (body.statements.length === 1 && ts.isReturnStatement(body.statements[0]) && body.statements[0].expression) {
+      return isAlwaysTrueExpression(body.statements[0].expression);
+    }
+    return false;
+  }
+  if (ts.isIdentifier(node) && (node.text === "Boolean" || node.text === "Object")) return true;
+  if (ts.isObjectLiteralExpression(node) && node.properties.length === 0) return true;
+  if (ts.isRegularExpressionLiteral(node) && TAUTOLOGICAL_REGEX.test(node.text)) return true;
   return false;
 }
 
@@ -80,7 +110,7 @@ function refusalMethod(node, bindings) {
 }
 
 function scanRefusalAssertions(file, text, onCall) {
-  if (!TEST_SOURCE_FILE.test(file) || file.endsWith(".d.ts") || typeof text !== "string") return [];
+  if (!isTestSourceFile(file) || typeof text !== "string") return [];
   if (!text.includes("throws") && !text.includes("rejects")) return [];
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const bindings = assertBindings(sf);
@@ -124,13 +154,31 @@ export function findMissingAssertMatchers(file, text) {
   ));
 }
 
-/** Absolute gate across all tracked `tests/**` files forbidding `assert.throws` / `assert.rejects` without a real error matcher. */
+/**
+ * F-TEST-03: `assert.throws(fn, () => true)` (or `(_) => { return true; }`, `Boolean`, `Object`, `{}`, catch-all regex) passes for
+ * EVERY thrown error without inspecting what was refused. Exported for unit and mutation tests.
+ */
+export function findTautologicalAssertMatchers(file, text) {
+  return scanRefusalAssertions(file, text, (method, args) => (
+    args.length >= 2 && isTautologicalMatcher(args[1])
+      ? `assert.${method}() uses a tautological matcher (${args[1].getText().trim()}) that accepts any error; assert a specific { code: "…" }, RegExp, Error class, or predicate checking the error`
+      : null
+  ));
+}
+
+/** Absolute gate across all tracked test files forbidding `assert.throws` / `assert.rejects` without a real error matcher. */
 export function testAssertMatcherProblems(snapshot) {
   const problems = [];
   for (const file of snapshot.files) {
-    if (!TEST_SOURCE_FILE.test(file) || file.endsWith(".d.ts")) continue;
+    if (!isTestSourceFile(file)) continue;
     const text = snapshot.read(file);
-    if (text !== null) problems.push(...findStringAssertMatchers(file, text), ...findMissingAssertMatchers(file, text));
+    if (text !== null) {
+      problems.push(
+        ...findStringAssertMatchers(file, text),
+        ...findMissingAssertMatchers(file, text),
+        ...findTautologicalAssertMatchers(file, text),
+      );
+    }
   }
   return problems;
 }

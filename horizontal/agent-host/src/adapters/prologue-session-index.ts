@@ -117,7 +117,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       if (value.schema !== SESSION_INDEX_SCHEMA || value.ref?.id !== id || value.ref?.kind !== "session"
         || typeof value.title !== "string" || !Array.isArray(value.attempts)
         || ![value.owner?.project_id, value.owner?.plugin_id, value.owner?.install_id].every(v => typeof v === "string" && v.length > 0)) {
-        throw new Error("Coding 会话归属索引损坏，不能当作空会话继续");
+        throw new Error("会话归属索引损坏，不能当作空会话继续");
       }
       if (value.workspace !== undefined && value.workspace !== "required" && value.workspace !== "none" && value.workspace !== "business"
         || value.attempts.some(attempt => (attempt.frozen.workspace ?? "required") !== (value.workspace ?? "required")
@@ -125,7 +125,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
         throw new Error("会话工作区模式索引不一致，不能猜测执行授权");
       }
       if (value.attempts.some(attempt => attempt.timing !== undefined && !validRunTiming(attempt.timing))) {
-        throw new Error("Coding 显示时间索引损坏，不能猜测历史时间");
+        throw new Error("会话显示时间索引损坏，不能猜测历史时间");
       }
       indexes.set(id, { value, version: record.version });
       return structuredClone(value);
@@ -138,7 +138,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     const previous = indexUpdates.get(id) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(async () => {
       const index = await read(id);
-      if (!index) throw new Error("Coding 会话归属索引不可用，不能改变执行记录");
+      if (!index) throw new Error("会话归属索引不可用，不能改变执行记录");
       change(index);
       await save(index);
     });

@@ -28,7 +28,7 @@ async function fixture(t: TestContext, before = 'model = "original"\n') {
   return { directory, home, config, skill, launcher, before, service };
 }
 
-test("AC-03 Runtime reads the linked configuration, distinguishes a missing target and propagates read errors", async t => {
+test("ARCV-03 Runtime reads the linked configuration, distinguishes a missing target and propagates read errors", async t => {
   const f = await fixture(t);
   const runtime = f.service();
   const target = join(f.directory, "linked-config.toml");

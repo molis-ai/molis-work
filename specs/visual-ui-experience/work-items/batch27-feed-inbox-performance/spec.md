@@ -7,7 +7,7 @@
 | 场景 | 起点与当前路径 | 可操作与完成信号 |
 | --- | --- | --- |
 | Feed 首开详情 | 已打开项目，首次进入 Feed，等真实列表可点后点一条持久化的消息。分别量进 Feed 到列表与点条目到详情。当前经 [Feed stage](../../../../plugins/native/feed/src/browser/stage.ts) 的 `readDocument` 读该条 `persisted-detail` | 同一条详情真实正文出现，原详情控件可操作。记录选择与占位的首次可见反馈 |
-| Inbox 转成待办后第一次打开 | 先从真实 Inbox 条目创建待办并取得完成卡，Todo 仍未打开。计时从点完成卡「打开」开始。旧「打开待办」入口已随 #1169 改走通用创作入口 | 同一已创建待办的标题、来源与可用编辑控件出现。量完成卡到切换、等待反馈、资料可读与可操作。[现行用例](../../../../tests/todo-from-inbox.e2e.test.ts) |
+| Inbox 转成待办后第一次打开 | 先从真实 Inbox 条目创建待办并取得完成卡，Todo 仍未打开。计时从点完成卡「打开」开始。旧「打开待办」入口已随 #1169 改走通用创作入口 | 同一已创建待办的标题、来源与可用编辑控件出现。量完成卡到切换、等待反馈、资料可读与可操作。现行用例（已移除路径 `tests/todo-from-inbox.e2e.test.ts`） |
 | Inbox 更新前 20 条建议 | 点真实配置区的批量按钮。[Inbox 客户端](../../../../plugins/native/inbox/src/browser/client.ts) 先 POST `/judgment/evaluate`，再以 `readDocument` 取得整个舞台并重画子树 | 计按钮反馈、判断响应、舞台文档响应、页面更新与可用、完成提示。核对实际 20 条已有事项的建议和写入次数，观察同一选择、草稿和列表位置 |
 
 第 06 批 N49 的 `discoverScenesFor` 已合回该批的 `00bedcd38`。Inbox 的 stage 会经 `readJudgment` 读取候选场景，所以本批只复用其目录与场景次数证据。判断 POST、Feed 详情、Todo 打开与页面渲染需各自量实际耗时。按原样记录 N49 尚未进入当前主线的状态。[第 06 批交接](https://github.com/molis-ai/molis-work/issues/1743#issuecomment-6766509965)

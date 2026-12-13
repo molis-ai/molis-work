@@ -63,7 +63,7 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 
 项目指导是平台的，不随 Goals：只开 `projects.guidance.read`。连接的客户端能读项目说明，不能新增或修改；只有本人在项目设置里写，助理或工作流的提议也在那里由本人采用或不要（用户 2026-12-06）。
 
-已精确授权的动作暂不可用时，`tools/list` 隐藏它；调用原工具名仍交给 Host 判断，返回同一原因和稳定错误码（例如 `actions.plugin_disabled`），并在这次操作留行时附可查询的诊断编号。未知、未授权、撤权或 provider/version 不匹配的名字仍在 MCP 入口拒绝，不恢复管理工具权限。
+已精确授权的动作暂不可用时，`tools/list` 隐藏它；调用原工具名仍交给 Host 判断，返回同一原因和稳定错误码（例如 `actions.plugin_disabled`），并在这次操作留行时附可查询的诊断编号。未知、未授权、撤权或提供方不匹配的名字仍在 MCP 入口拒绝，不恢复管理工具权限。
 
 修改已有对象时，动作schema声明了读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）就建议带上读到的值：带了而对象已被别人改过，由对象的主人拒绝，原事实不变，先重新读取再决定是否提交。平台不强制带版本：schema 写成可选的不带也能提交。实际schema允许的`expected_revision: null`仍表示create-if-absent。
 
@@ -90,4 +90,4 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 
 Goals 事件拒绝的现行 code 使用 goals.<原前缀>.<原因>，例如 goals.event_config.version_conflict、goals.event_progress.stale_goal、goals.event_http.unexpected_field。消息、kind 与 details 保持原含义；不读取或返回旧前缀。
 
-规划 issue.code 的现行 enum 为 goals.planning.*；包含该输出的 goals.planning.impact、goals.planning.graph.check、goals.tree.check、goals.tree.decide 均为版本1。MCP树检查名为 molis_work_v1_action_goals.tree.check；发现与授权应固定当前版本，旧工具名不再提供。semantic_review.review_action固定goals.planning.impact。
+规划 issue.code 的现行 enum 为 `goals.planning.*`；包含该输出的 `goals.planning.impact`、`goals.planning.graph.check`、`goals.tree.check`、`goals.tree.decide` 均为无版本后缀的现行动作（按决定 70 动作无版本后缀）。MCP 树检查名为 `molis_work_v1_action_goals.tree.check`，旧带版本后缀的工具名不再提供。`semantic_review.review_action` 固定为 `goals.planning.impact`。

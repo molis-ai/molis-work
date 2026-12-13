@@ -66,7 +66,7 @@ test("CLI preserves first-flag and inline JSON precedence, file errors and Goal 
   }
 });
 
-// AC-10 exercises the shared language scope through the project command in all three supported languages.
+// ARCV-10 exercises the shared language scope through the project command in all three supported languages.
 test("CLI help and failed input retain storage side effects, error order and injected Host lifetime", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-cli-storage-"));
   const databasePath = join(directory, "nested", "project.db");

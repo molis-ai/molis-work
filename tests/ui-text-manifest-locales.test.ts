@@ -16,7 +16,7 @@ const LOCALES = { default: "zh", available: ["zh"], text_prefix: PREFIX };
 /** A refusal is read by what it names (the field, the value), never by its sentence (PRM-10 4c). */
 const names = (problem: string, ...parts: string[]) => assert.ok(problem !== "" && parts.every(part => problem.includes(part)), `${JSON.stringify(parts)} in ${JSON.stringify(problem)}`);
 
-test("AC-02 manifest localization preserves unmapped declarations, order and permission declarations", () => {
+test("ARCV-02 manifest localization preserves unmapped declarations, order and permission declarations", () => {
   const original = defineArtifactPreviewAction("notes.preview", "Preview", []);
   const other = defineArtifactPreviewAction("notes.read", "Read", []);
   const actions = localizeManifestActions([other, original], {

@@ -110,7 +110,7 @@
 
 报告页使用明确标注的隔离样例，从 Coding 产物目录打开并直接观察，原完成条件、模型 succeeded 与用户 needs-work 同时可见；刷新与标签重开仍读相同 v1。Shelf 设置直接看到“执行时检查，登录尚未确认”。没有调用模型伪造报告证据。窄屏工具请求尺寸与实际视口不一致，不能算 390px 验收；中文 IME、主观手感及真实模型开发仍未验收。
 
-自开发入口已用正式页面创建项目“Molis Work 自开发”，启用 Coding，建立会话 `0237ed91-a288-465a-abc4-86b5907c926f`，地址 `http://127.0.0.1:4198/projects/project-4f6275b5-24a0-4ad6-a6e2-f55dd3b04335/`。隔离 Home 为 `/Users/oreal/.codex/working-data/molis-coding-selfhost-20260924`；使用已有文件凭据后端，不改正式安装。MiniMax-M3 通过正式模型配置和连接测试实际响应。任务草稿为修复插件栏入口被底部按钮遮挡，尚未发起，不能标为 Coding Agent 已完成开发。
+自开发入口已用正式页面创建项目“Molis Work 自开发”，启用 Coding，建立会话 `0237ed91-a288-465a-abc4-86b5907c926f`，地址 `http://127.0.0.1:4198/projects/project-4f6275b5-24a0-4ad6-a6e2-f55dd3b04335/`。隔离 Home 为 `~/.codex/working-data/molis-coding-selfhost-20260924`；使用已有文件凭据后端，不改正式安装。MiniMax-M3 通过正式模型配置和连接测试实际响应。任务草稿为修复插件栏入口被底部按钮遮挡，尚未发起，不能标为 Coding Agent 已完成开发。
 
 ## 持续提交规则（2026-09-22）
 
@@ -402,7 +402,7 @@ Git 子进程清除继承的仓库重定向，禁用 fsmonitor、untrackedCache 
 ## 工作基线与边界
 
 - Molis Work：`4b47329440a8b26f53522b99a44948539e2bbd7d`，初始 `main` 干净；
-  本次在隔离工作树 `/Users/oreal/.codex/worktrees/molis-coding-complete/molis-work`、
+  本次在隔离工作树 `~/.codex/worktrees/molis-coding-complete/molis-work`、
   分支 `codex/molis-coding-complete` 实现，不影响主工作树及 Casebook 工作树。
 - FlyLeaf：`a0267d39d5860575efd0ab080fb0f6887234759b`，初始 `main` 干净，始终只读。
 - Prologue：`3077386c5b7bb86637dfd72b3405d3c629a5a066`，初始 `main` 干净。

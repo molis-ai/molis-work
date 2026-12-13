@@ -56,7 +56,7 @@
 
 表、列由对应 mapper 写成固定名称。上表的业务键仅用于说明现有读取路径，不进入错误详情。`method_id`、`goal_id`、`criterion_id` 等可来自业务输入，进了数据库也仍可能含用户内容。用户 2026-11-09 选择统一提供表、列和短期库行号，不披露业务键，即使某些键由 owner 生成也不另设例外。选择范围继续来自可信动作上下文和仓储参数。 [项目库声明](../../../../plugins/native/goals/src/project-database.ts) · Home 库声明（第 41 批已删）
 
-复用 `ActionError.details`，精确形状为 `{ storage: { table, column, row_ref } }`，三个值均为字符串。`row_ref` 从既有 SELECT 返回的同一行取得表限定的 SQLite `rowid`，使用十进制字符串；只供当前库的当次维护定位，不是跨重建稳定身份。消息与详情排除原 JSON、解析器原异常、业务键、其他列、SQL、凭据和绝对路径，不新增受限维护出口或额外查询。用 Home 实际 DDL 与原生 owner SQL 授权做的内存探针读到了自有表的行号，读取外表被拒；同一业务行另行重建时从行号 5 变成 1。项目库现行语句检查接受 `Rowid` 和 `Cast` 指令，实际查询仍须经原授权验证。此探针不代替实现后逐读取路径的验收。 [Home 语句授权](../../../../packages/storage/src/sqlite-owner-boundary.ts) · [项目语句检查](../../../../packages/plugin-runtime/src/project-database-statements.ts)
+复用 `ActionError.details`，精确形状为 `{ storage: { table, column, row_ref } }`，三个值均为字符串。`row_ref` 从既有 SELECT 返回的同一行取得表限定的 SQLite `rowid`，使用十进制字符串；只供当前库的当次维护定位，不是跨重建稳定身份。消息与详情排除原 JSON、解析器原异常、业务键、其他列、SQL、凭据和绝对路径，不新增受限维护出口或额外查询。用 Home 实际 DDL 与原生 owner SQL 授权做的内存探针读到了自有表的行号，读取外表被拒；同一业务行另行重建时从行号 5 变成 1。项目库现行语句检查接受 `Rowid` 和 `Cast` 指令，实际查询仍须经原授权验证。此探针不代替实现后逐读取路径的验收。 [Home 语句授权](../../../../packages/storage/src/sqlite-owner-boundary.ts) · 项目语句检查（已移除路径 `packages/plugin-runtime/src/project-database-statements.ts`）
 
 ## 谁会收到详情
 

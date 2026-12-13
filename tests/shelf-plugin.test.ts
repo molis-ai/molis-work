@@ -384,7 +384,7 @@ test("hide keeps the copy; delete removes the copy and job folder, not the origi
 
 test("Shelf UI contribution paints stage folds and DropAgent command chrome", () => {
   const host = new UiHost();
-  // AC-20: the host registers the same surface the public Shelf API renders.
+  // ARCV-20: the host registers the same surface the public Shelf API renders.
   assert.equal(shelfSurface.manifest, shelfManifest);
   assert.ok(shelfSurface.workbench?.contributions.includes(shelfUiContribution));
   host.register(ownedContribution(shelfUiContribution, shelfManifest.plugin_uuid));

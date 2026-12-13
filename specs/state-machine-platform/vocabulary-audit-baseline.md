@@ -4,7 +4,7 @@
 
 命名项按 contracts 的 `export type *Status/*State/*Phase` 取全，共 31 个。原审计只留了内联联合的 38 项总数，因此按源树复查所有 contracts 导出类型里由检查脚本识别的状态、相位内联字段，共 71 个。表中保留重复投影及各自的位置。
 
-「公开」是消费者依赖的状态词。「内部」属于平台执行或记账。「派生」由其他事实计算或投影。「非状态机」是结果、模式或接口。公开词汇首片和公开的派生取值见 [平台词表](../../docs/platform/STATE-VOCABULARY.md)，后续采用见 [迁移待办](../backlog/BL-state-machine-migration.md)。持续比较按合并基点，运行 `node scripts/gates/state-vocabulary.mjs --report --base origin/main`。
+「公开」是消费者依赖的状态词。「内部」属于平台执行或记账。「派生」由其他事实计算或投影。「非状态机」是结果、模式或接口。公开词汇首片和公开的派生取值见 平台词表（已移除路径 `docs/platform/STATE-VOCABULARY.md`），后续采用见 [迁移待办](../backlog/BL-state-machine-migration.md)。持续比较按合并基点，运行 `node scripts/gates/state-vocabulary.mjs --report --base origin/main`。
 
 ## 命名类型
 

@@ -84,6 +84,8 @@ export interface PreparedPrompt extends ResolvedPrompt {
   selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
   withInternal(prompt: OwnedPrompt, params?: PromptRequest["params"]): string;
+  /** Buffer the revisions actually sent. Only the confirmed recipient may commit them. */
+  holdForRecipient(): () => void;
   recordUse(call_id?: string): void;
 }
 
@@ -285,10 +287,17 @@ export class PromptRegister {
     };
     // Overflow can introduce a reader after the first send. Bill only the new clause under this same logical call.
     let firstDispatch: string | undefined;
-    return { system: systemText(), withInternal, selectInternal, instructionParts, deferPages, user: request.data, use: own.text.use, recordUse: (call_id?: string) => {
+    let held: PromptUse[] | undefined;
+    const record = (use: PromptUse) => this.recordUse(use, request.caller, firstDispatch);
+    const holdForRecipient = () => {
+      const dispatched = held ??= [];
+      return () => { dispatched.splice(0).forEach(record); };
+    };
+    const recordUse = (call_id?: string) => {
       firstDispatch ??= call_id ?? randomUUID();
-      uses.sent(use => this.recordUse(use, request.caller, firstDispatch));
-    } };
+      uses.sent(use => { if (held) held.push(use); else record(use); });
+    };
+    return { system: systemText(), withInternal, selectInternal, instructionParts, deferPages, user: request.data, use: own.text.use, holdForRecipient, recordUse };
   }
 
   recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {

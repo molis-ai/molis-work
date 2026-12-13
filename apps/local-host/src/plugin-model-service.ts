@@ -104,7 +104,8 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
             else dispatch.onText!(event.text);
           } } : {}) };
         // Team use waits until the member still has access to the answer.
-        const options = team ? { ...request, system: sent.system, prepared: sent } : promptRequest(sent, request);
+        const accept = team && sent.holdForRecipient();
+        const options = promptRequest(sent, request);
         if (injected) {
           const answer = await injected(text, options);
           if (!structured?.schema) return { text: answer, validateResult: () => {} };
@@ -127,7 +128,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         if (team) {
           signal.throwIfAborted();
           team.authority.assertCurrent();
-          sent.recordUse();
+          accept?.();
           if (teamReceipt) observe?.(teamReceipt);
           if (teamDeltas) for (const delta of teamDeltas) {
             // A callback can itself close the page or leave the account.

@@ -1,3 +1,6 @@
+import { allowedEditor } from './fixtures/agent-prompts.js';
+import { PrologueInferenceError, ROLE_POINTER } from '@molis-ai/molis-work-service-agent-host';
+import { fencedMaterialText, MATERIALS_NOTICE } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -116,6 +119,8 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
     if (access === 'denied') return Response.json({ error: 'TEAM_AI_DENIED' }, { status: 403 });
     return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice' });
   });
+  let overflow: { key: string; attempts: Array<{ uses: number; inline: boolean; data: boolean; pointer: boolean }>; loseSeat: boolean } | undefined;
+  const original = "Keep these instructions on every retry. ".repeat(100).trim();
   let calls = 0;
   const waiting = Promise.withResolvers<AbortSignal>();
   const pagesWaiting = Promise.withResolvers<AbortSignal>();
@@ -130,7 +135,13 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
       assert.equal(input.credential_ref, actorRef);
       assert.equal(await input.resolveCredential(input.credential_ref), 'alice-test-key');
       assert.equal(await input.resolveCredential(peerRef), null);
-      assert.match(input.prompt, /fixture question/);
+      if (overflow) {
+        const { key, attempts } = overflow;
+        attempts.push({ uses: homePrompts(teamHome).uses(key).length, inline: Boolean(input.system?.includes(original)),
+          data: input.prompt.includes('fixture question'), pointer: input.instruction_pages?.get(key) === original });
+        if (attempts.length === 1) throw new PrologueInferenceError('MODEL_CONTEXT_OVERFLOW', 'the provider has a smaller window', 400);
+        if (overflow.loseSeat) access = 'denied';
+      } else assert.match(input.prompt, /fixture question/);
       if (calls === 2) {
         assert.ok(input.signal);
         waiting.resolve(input.signal);
@@ -213,7 +224,33 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   observation.layer.flush();
   const usage = observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))?.value;
   assert.deepEqual(usage?.map(row => [row.actor.actor_id, row.work.run_id]), [['alice', 'fake-provider-run-3']]);
-  assert.equal(homePrompts(teamHome).uses(`${pages.manifest.plugin_uuid}/pages.writing-assistant`).length, 1);
+  const register = homePrompts(teamHome), pagesKey = `${pages.manifest.plugin_uuid}/pages.writing-assistant`;
+  assert.equal(register.uses(pagesKey).length, 1);
+  const pointer = `${ROLE_POINTER.owner_id}/${ROLE_POINTER.prompt_id}`;
+  const notice = `${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`;
+  const material = fencedMaterialText({ source: 'page', content: 'fixture question'.repeat(400) });
+  for (const key of [pagesKey, 'system:team-ai/team-ai.reply']) {
+    register.save(key, original, allowedEditor('alice'));
+    for (const loseSeat of [true, false]) await t.test(`${key} overflow, lost seat=${loseSeat}`, async () => {
+      access = 'ok';
+      const keys = key === pagesKey ? [key, pointer, notice] : [key, pointer];
+      const before = keys.map(name => register.uses(name).length);
+      overflow = { key, attempts: [], loseSeat };
+      const call = key === pagesKey
+        ? port.complete(pages.manifest.plugin_uuid, { prompt_id: 'pages.writing-assistant', data: material.text }, {
+          origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+          signal: new AbortController().signal, beforeDispatch: async () => {}, material_notice_offsets: material.material_notice_offsets,
+        }) : ask(loseSeat ? 'retry-denied' : 'retry-success');
+      if (loseSeat) await assert.rejects(call, { code: 'actions.forbidden' });
+      else assert.equal((await call).text, 'fixture answer');
+      assert.deepEqual(overflow.attempts, [
+        { uses: before[0], inline: true, data: true, pointer: false },
+        { uses: before[0], inline: false, data: key !== pagesKey, pointer: true },
+      ], 'no use before the answer has a recipient, including the first inline send');
+      assert.deepEqual(keys.map(name => register.uses(name).length), before.map(n => n + Number(!loseSeat)));
+      if (!loseSeat) assert.equal(new Set(keys.map(name => register.uses(name)[0]!.call_id)).size, 1);
+    });
+  }
 });
 
 test('team AI refreshes once with the same request body and localizes non-JSON upstream errors', async t => {

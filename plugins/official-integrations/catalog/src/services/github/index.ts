@@ -1,5 +1,6 @@
 import { githubAccountReader } from "../../extension-entry.js";
 import { cliMethods } from "../../cli-methods.js";
+import { researchSource } from "./research-source.js";
 import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
@@ -22,6 +23,7 @@ export const githubIntegrationManifest = {
   runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
+    { permission: "sources:read_repository", reason: "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库", reason_text: { key: "github.repository.read" } },
     { permission: "network:github.com", reason: "读取 GitHub 账号信息与未读通知", reason_text: { key: "github.permission.network.reason" } },
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
     { permission: "connections:use", reason: "通过本人选好的 GitHub 账号读取通知" },
@@ -65,8 +67,21 @@ export const githubIntegrationManifest = {
     origins: ["https://api.github.com"],
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",
+  }, {
+    service_id: "github-repositories", title: { key: "github.repository.library" }, summary: { key: "github.repository.read" }, group_id: "code",
+    auth_kind: "none", auth: { methods: [] }, origins: ["https://github.com"],
+    capabilities: [{ label: { key: "github.repository.library" }, fulfillment: "live" }],
   }],
-  integrations: [{ integration_id: "github", kind: "source", service_id: "github" }],
+  integrations: [
+    { integration_id: "github", kind: "source", service_id: "github" },
+    { integration_id: "research-library", kind: "source", service_id: "github-repositories", setup: {
+      fields: [
+        { key: "repository", label: { key: "github.repository.name" }, default: "molis-ai/research-library" },
+        { key: "research_source", label: { key: "github.repository.source" }, pattern: "^[a-z0-9][a-z0-9_-]{0,79}$", default: "twitter-ai-observation" },
+      ],
+      target: { transport: "git", origin: "https://github.com", repository_field: "repository" },
+    } },
+  ],
 } as const satisfies PluginManifest;
 
 export function createGithubIntegrationPlugin(input: {
@@ -80,7 +95,7 @@ export function createGithubIntegrationPlugin(input: {
     async start(context) {
       return {
         accounts: { github: githubAccountReader },
-        sources: { github: pollingSource({
+        sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest, now: input.now,
           createProvider(binding) {
             context.requireGrant("network:github.com");

@@ -9,9 +9,9 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
+import { ownsDefinition, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -135,6 +135,32 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
       for (const result of cleanup) if (result.status === "rejected") throw result.reason;
     }
     for (const item of items) assert.ok(!inProject(item.options.project_id).has(artifactTypeDeclarationKey(item.pluginId, item.typeId)));
+  }));
+
+// Decision 97: a plugin's name is its own word in the reader's language, whoever built it; the Manifest's `name` only where it gave none.
+test("a plugin that is not built in is named by its own words in each language, as the artifact library lists its producers",
+  withDirectory(async directory => {
+    const { home, projects: [reference] } = await homeWithProjects(directory, "名字");
+    const parts = platformParts(directory, reference), original = probe();
+    const words = { zh: "幻灯片 Pro", en: "Slides Pro", ja: "スライド Pro" } as const;
+    const manifest: PluginManifest = { ...original.manifest, name: words.zh, name_text: { key: "slides-pro.directory.name" },
+      ui: { ...original.manifest.ui, locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "slides-pro" } } };
+    const localePacks = () => pluginLocaleReader(manifest, path => {
+      const locale = /locales\/(\w+)\.json$/u.exec(path)?.[1] as keyof typeof words | undefined;
+      return locale && words[locale] ? JSON.stringify({ format_version: 1, owner: PROBE, locale, messages: { "slides-pro.directory.name": words[locale] } }) : null;
+    });
+    const platform = createPluginPlatform({ ...parts.options, home: testPluginPlatformHome(home, () => undefined) });
+    try {
+      assert.deepEqual((await platform.start([{ definition: { ...original, manifest }, localePacks }])).failed, []);
+      for (const locale of ["zh", "en", "ja"] as const) {
+        const source = runWithLocale(locale, () => artifactProducerSources(reference!.project_id, home).find(row => row.plugin_id === PROBE));
+        assert.equal(source?.name, words[locale], locale);
+      }
+    } finally {
+      await platform.closeCoordination();
+      for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
+      parts.store.close();
+    }
   }));
 
 test("a plugin platform takes a position on its Home: a Home it reaches or null; a caller that says nothing is refused, and the Home is not called while a plugin starts",

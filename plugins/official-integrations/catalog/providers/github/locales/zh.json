@@ -3,6 +3,10 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "zh",
   "messages": {
+    "github.repository.read": "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库",
+    "github.repository.library": "研究库",
+    "github.repository.name": "GitHub 仓库",
+    "github.repository.source": "研究来源 ID",
     "github.connection.inbound": "Feed 拉取未读通知",
     "github.connection.outbound": "可在连接设置中检查当前 GitHub 账号。AI 可用能力以能力库为准。",
     "github.connection.summary": "本机账号。Feed 拉取未读通知，可在连接设置中检查账号。",

@@ -1,6 +1,6 @@
 import { PROJECT_REPLICATION_SCHEMA_SQL } from './project-replication-schema.js';
 import { STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
-import { LOCAL_JOURNAL_SCHEMA_SQL, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { LOCAL_JOURNAL_SCHEMA_SQL, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { personalConfigJournal, replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 import { MATERIAL_RECENT_USES_SCHEMA_SQL, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, SINGLE_PROJECT_ROOT_SQL } from "@molis-ai/molis-work-module-projects";
 import { ARTIFACTS_SCHEMA_SQL } from "@molis-ai/molis-work-module-artifacts";
@@ -57,7 +57,6 @@ const PROJECT_DATABASE_SCHEMA = [
   CONTEXT_LEDGER_SCHEMA,
   ATTENTION_SCHEMA_SQL,
   ATTENTION_SYNC_TRACKING_SQL,
-  LOCAL_OPAQUE_BLOB_SCHEMA_SQL,
   PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL,
   PLUGIN_EVENTS_SCHEMA_SQL,
   PLUGIN_NOTIFICATIONS_SCHEMA_SQL,

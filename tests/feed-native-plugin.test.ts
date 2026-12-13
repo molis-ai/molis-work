@@ -89,7 +89,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     imported_at: "2026-09-17T00:00:00.000Z",
     updated_at: "2026-09-17T00:00:00.000Z",
     item_count: 0,
-    ui_kind: "rss",
+    ui_kind: "subscription",
     type_label: "RSS / Atom",
     status_kind: "active",
     status_label: "运行正常",
@@ -101,7 +101,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     configured_endpoint: "https://example.com/feed.xml",
     protocol_status: null,
     home_url: null,
-    editable_endpoint: true,
+    fields: [{ key: "feed_url", label: "Address", value: "https://example.com/feed.xml", editable: true }],
     messages: [],
     runs: [],
     runs_next_cursor: null,
@@ -116,7 +116,7 @@ function itemEntry(overrides: {
   provider?: FeedUiModel["entries"][number]["provider"];
   source_label?: string;
 }): FeedUiModel["entries"][number] {
-  const provider = overrides.provider ?? "rss";
+  const provider = overrides.provider ?? "subscription";
   const sourceLabel = overrides.source_label ?? "Design";
   return {
     entry_id: overrides.entry_id,
@@ -192,7 +192,7 @@ function persistedDetail(overrides: Partial<PersistedFeedDetailModel["item"]> = 
       signal_id: null,
       signal_revision: null,
       item_type: "feed",
-      provider: "rss",
+      provider: "subscription",
       kind: "rss",
       title: "Launch notes",
       summary: "Ship the launch notes",
@@ -270,19 +270,21 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
   assert.match(overlays, /data-feed-source-rail/);
   assert.doesNotMatch(overlays, /data-feed-advanced|data-feed-advanced-open/);
   assert.doesNotMatch(overlays, /Relay|data-relay-import|导入已有历史|与迁移/);
-  assert.match(overlays, /data-feed-choose-kind="custom_rss"/);
-  assert.match(overlays, /RSS \/ Atom/);
+  assert.doesNotMatch(overlays, /data-feed-choose-kind="source:/);
   assert.doesNotMatch(overlays, /网站与博客|持续收集新文章|先选择你想关注的来源/);
-  assert.doesNotMatch(overlays, /data-feed-choose-kind="rss"/);
+  assert.doesNotMatch(overlays, /data-feed-choose-kind="preset:catalog-1"/);
 
   const catalogOverlays = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
     surface: "workbench",
     model: model({
-      source_catalog: [{ id: "catalog-1", name: "Latent Space", category_label: "AI", limited: false }],
+      source_catalog: [{ id: "catalog-1", name: "Notes", setup: { fields: [{ key: "address", label: "Address" }],
+        target: { transport: "https", url_field: "address" }, presets: [{ id: "notes", label: "Latent Space", values: { address: "https://example.org" } }] } }],
     }),
   });
-  assert.match(catalogOverlays, /data-feed-choose-kind="rss"/);
+  assert.match(catalogOverlays, /data-feed-choose-kind="source:catalog-1"/);
+  assert.match(catalogOverlays, /Latent Space/);
+  assert.match(catalogOverlays, /data-feed-choose-kind="preset:catalog-1"/);
 });
 
 test("Feed capture rules belong to a task, not the directory", () => {
@@ -558,8 +560,8 @@ test("Feed stage list is one timeline and the source menu keeps each source's co
   host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const sourceA = source({ source_id: "source-a", name: "GitHub · adeptify", ui_kind: "github" });
   const sourceB = source({ source_id: "source-b", name: "Gmail · product", ui_kind: "gmail" });
-  const emptySource = source({ source_id: "source-empty", name: "空任务", ui_kind: "rss" });
-  const pausedSource = source({ source_id: "source-paused", name: "暂停任务", ui_kind: "rss", status_kind: "paused" });
+  const emptySource = source({ source_id: "source-empty", name: "空任务", ui_kind: "subscription" });
+  const pausedSource = source({ source_id: "source-paused", name: "暂停任务", ui_kind: "subscription", status_kind: "paused" });
   const workbench = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -720,18 +722,18 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const database = new LocalProjectDatabase(databasePath);
   t.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
   const feed = createLocalFeedApplication(database.db);
-  const source = createLocalFeedSourceService(database.db, projectId).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "owner-stage" }).source;
+  const source = (await createLocalFeedSourceService(database.db, projectId).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "owner-stage" } })).source;
   const item = feed.ingestItem({ source, externalId: "reader", title: "Owner stage item", summary: "Owner summary", body: "Exact owner body", occurredAt: "2026-11-01T00:00:00Z", attention: false }).item;
   feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
   let entries = feed.listInboxEntries(projectId), promote = true, catalogReads = 0;
   let recommendationsFailure: Error | undefined;
   let waitForInbox: (() => Promise<typeof entries>) | undefined;
-  const catalog = [{ id: "instance-only", name: "This instance's vocabulary", kind: "rss" as const, feed_url: "https://example.com/feed.xml", category: "technology", category_label: "技术", limitations: [] }];
+  const catalog = [{ id: "instance-only", name: "This instance's vocabulary", setup: { fields: [{ key: "address", label: "URL" }], target: { transport: "https" as const, url_field: "address" } } }];
   const definitions = Object.values(feedQueryActions);
   const service = typedActionClient(new ActionService());
   const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
     handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null,
-      stage: { sourceCatalog: () => { catalogReads++; return catalog; }, recommendations: async () => {
+      stage: { sourceCatalog: async () => { catalogReads++; return catalog; }, recommendations: async () => {
         if (recommendationsFailure) throw recommendationsFailure;
         return { recommendations: [{ item_id: item.item_id, suggested_behavior_ids: [FEED_SAVE_OPTION_ID] }] };
       }, inboxEntries: async () => waitForInbox ? waitForInbox() : entries, promoteAvailable: async () => promote } }) });

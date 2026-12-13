@@ -21,10 +21,6 @@
     "./drivers": {
       "types": "./dist/drivers.d.ts",
       "import": "./dist/drivers.js"
-    },
-    "./rss-transport": {
-      "types": "./dist/rss-transport.d.ts",
-      "import": "./dist/rss-transport.js"
     }
   },
   "files": [

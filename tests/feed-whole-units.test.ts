@@ -10,7 +10,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHos
 import { FEED_ACTION_PERMISSIONS, feedContentActions, toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
-import { completedSourcePull, createTestSourcePull } from "./fixtures/source-pull.js";
+import { withMaterials, completedSourcePull, createTestSourcePull } from "./fixtures/source-pull.js";
 
 // BL-975: a title is stored whole (decision 91). Feed's own previews (hand-in summary 240, synced summary 320 and body 1 600, error
 // summary 400) are cut at whole characters. A 🟢 (two UTF-16 units) on the boundary is kept whole or dropped whole;
@@ -65,15 +65,15 @@ test("BL-975 source sync: the title is stored whole; summary and body previews k
         provenance: { operationId: request.operation_id, providerId: "rss", providerVersion: "1.0.0", bindingRevision: 1,
           retrievedAt: "2026-11-21T08:00:00.000Z", matchedLaneIds: ["intent:exact"], rankProfile: "feed-v1", transportProfileFingerprint: `sha256:${"b".repeat(64)}` },
       });
-      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => {
-        const client = createTestSourcePull({ db });
-        return { ...client, pull: (request, options) => completedSourcePull(client, request, options, [
+      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
+        const client = createTestSourcePull();
+        return withMaterials(client, (request, options) => completedSourcePull(client, request, options, [
           material(request, 1, `${"t".repeat(299)}${GREEN}`, `${"p".repeat(319)}${GREEN}${"q".repeat(1_278)}${GREEN}`),
           material(request, 2, `${"t".repeat(298)}${GREEN}x`, `${"p".repeat(318)}${GREEN}${"q".repeat(1_278)}${GREEN}x`),
           material(request, 3, "普通标题", "普通 的\n预览"),
-        ]) } satisfies typeof client;
+        ]));
       });
-      const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       assert.equal((await service.sync(source.source_id, { idempotencyKey: "bl975-sync-0001" })).created, 3);
       const items = createLocalFeedApplication(store.db).snapshot(DEMO_PROJECT_ID).feed_items;
       const read = (url: string) => createLocalFeedApplication(store.db).getFeedItem(DEMO_PROJECT_ID, items.find(item => item.url === url)!.item_id);

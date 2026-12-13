@@ -63,7 +63,7 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
   const projectId = project.project_id;
   const seed = new LocalProjectDatabase(project.database_path);
   try {
-    const source = createLocalFeedSourceService(seed.db, projectId).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+    const source = (await createLocalFeedSourceService(seed.db, projectId).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
     createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "note", title: "导出失败", summary: "客户反馈", body: "客户的周报导出一直失败。",
       url: "https://example.com/note", occurredAt: new Date().toISOString(), attention: false });
   } finally { seed.close(); }

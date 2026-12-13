@@ -42,6 +42,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
     exact: {
       "storage:private": entry("database", "blue", "workbench.permission-words.keep-its-own-data", "workbench.permission-words.meaning-storage-private"),
       // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the name says so plainly.
+      "sources:read_repository": entry("globe", "amber", "workbench.permission-words.read-repositories", "workbench.permission-words.meaning-read-repositories", { online: true }),
       "materials:fetch": entry("globe", "amber", "workbench.permission-words.read-public-pages", "workbench.permission-words.meaning-materials-fetch", { online: true }),
       "materials:read": entry("file", "blue", "workbench.permission-words.read-document-text"),
       "materials:fetch_local": entry("globe", "plain", "workbench.permission-words.read-pages-on-this-computer"),

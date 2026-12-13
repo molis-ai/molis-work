@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
+import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import {
   DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
@@ -61,10 +61,9 @@ async function itemWithTwoActiveEntries(feed: FeedApp, externalId = "x1") {
 test("a failed scheduled pull still moves the schedule on, so the source is not pulled again on every tick", async () => {
   await withProject("molis-work-feed-sched-fail-", async store => {
     let now = new Date("2026-08-30T09:00:00.000Z"), pulls = 0;
-    const runtimeFactory = (db: typeof store.db) => ({ ...createTestSourcePull({ db }),
-      async pull() { pulls++; throw Object.assign(new Error("down"), { code: "feed_unavailable" }); } });
+    const runtimeFactory = () => withMaterials(createTestSourcePull(), async () => { pulls++; throw Object.assign(new Error("down"), { code: "feed_unavailable" }); });
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now);
-    const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+    const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
     // The same wiring as the feed.sources.tick action: the sync runs under the scheduler's own authority guard.
     const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
@@ -93,12 +92,12 @@ test("a failed scheduled pull still moves the schedule on, so the source is not 
 test("a person's edit during a failing scheduled pull still refuses the bookkeeping and keeps the slot", async () => {
   await withProject("molis-work-feed-sched-edit-", async store => {
     let now = new Date("2026-08-30T09:00:00.000Z");
-    const runtimeFactory = (db: typeof store.db) => ({ ...createTestSourcePull({ db }), async pull() {
-      createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now).update(source.source_id, { name: "Renamed while pulling" });
+    const runtimeFactory = () => withMaterials(createTestSourcePull(), async () => {
+      await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now).update(source.source_id, { name: "Renamed while pulling" });
       throw Object.assign(new Error("down"), { code: "feed_unavailable" });
-    } });
+    });
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now);
-    const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+    const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
     const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now)
@@ -293,15 +292,15 @@ test("syncing a research library again after a package was republished under the
     for (const [name, text] of researchTree(claim)) { mkdirSync(join(tree, name, ".."), { recursive: true }); writeFileSync(join(tree, name), text); }
   };
   try {
-    // The platform reads the library through git (`services.sourcePull.repository.read`); this stands in for it with the files of the currently published tree.
+    // The platform reads the library through the Host snapshot; this stands in for it with the files of the currently published tree.
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, "git"), `#!/bin/sh
 dir="$2"; command="$3"
 case "$command" in
   init) touch "$dir/HEAD" ;;
   rev-parse) echo 0123456789abcdef0123456789abcdef01234567 ;;
-  ls-tree) (cd "$FAKE_GIT_TREE" && find . -type f | sed 's|^\\./||') ;;
-  show) cat "$FAKE_GIT_TREE/\${4#*:}" ;;
+  ls-tree) (cd "$FAKE_GIT_TREE" && find . -type f | while read name; do printf '100644 blob a %s\\t%s\\0' "$(wc -c < "$name")" "\${name#./}"; done) ;;
+  cat-file) cat "$FAKE_GIT_TREE/\${5#*:}" ;;
 esac
 `);
     chmodSync(join(bin, "git"), 0o755);
@@ -318,7 +317,7 @@ esac
       // only on the stored allow that switch writes. A Host with no catalog has no switch to press; this is that press.
       await recordInstallConsent(host.permissions!.service, feedManifest, DEMO_PROJECT_ID, { principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID });
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
-      const source = service.register({ kind: "research_library", repository: "fixture/research", research_source: "obs" }).source;
+      const source = (await service.register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "obs" } })).source;
       const owner: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
       const client = typedActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID })));
       const sync = (key: string) => client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id, idempotency_key: key });
@@ -370,16 +369,16 @@ const COMMITTED_MATERIAL = {
 test("RAC-1214 a scheduled pull that fails judging after it committed spends its slot and raises no source fault", { timeout: 15_000 }, async () => {
   await withProject("molis-work-feed-sched-judged-", async store => {
     let now = new Date("2026-08-30T09:00:00.000Z"), renaming = "";
-    const runtimeFactory = (db: typeof store.db) => {
-      const client = createTestSourcePull({ db });
-      return { ...client, async pull(request, options) {
-        if (renaming) createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).update(renaming, { name: "Renamed while pulling" });
+    const runtimeFactory = () => {
+      const client = createTestSourcePull();
+      return withMaterials(client, async (request, options) => {
+        if (renaming) await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).update(renaming, { name: "Renamed while pulling" });
         return completedSourcePull(client, request, options, [COMMITTED_MATERIAL]);
-      } } satisfies typeof client;
+      });
     };
     const feedOptions = { captureJudgment: async () => { throw new ActionError("actions.execution_failed", "判断失败"); } };
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions);
-    const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+    const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
     const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions)

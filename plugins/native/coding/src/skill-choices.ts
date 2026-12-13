@@ -1,3 +1,4 @@
+import { skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -40,8 +41,8 @@ export async function codingSkillChoices(a: CodingActivation, actions: PluginAct
   const locale = activeUiLocale()?.split("-")[0];
   const own = ownSkillRefs(a.context).map(({ ref, skill }) => ({
     ref,
-    name: tryUiText(`coding.skill.${skill.skill_id}.name`) ?? skill.name,
-    description: tryUiText(`coding.skill.${skill.skill_id}.description`) ?? skill.summary,
+    name: tryUiText(skillDisplayKey("coding", skill.skill_id, "name")) ?? skill.name,
+    description: tryUiText(skillDisplayKey("coding", skill.skill_id, "description")) ?? skill.summary,
     excerpt: [...agentBodyIn(skill, locale)].slice(0, SKILL_EXCERPT_CHARS).join(""),
     available: true,
     assistant_only: false,

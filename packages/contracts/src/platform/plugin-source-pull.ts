@@ -2,13 +2,13 @@ import type { ConnectionServiceCategory } from "./plugin-integrations.js";
 import type { OwnedTextRef } from "./ui-text.js";
 import type { ConnectorPollResult, ConnectorRawEvent } from "../services/connector-host.js";
 
-/** What a plugin holds to pull a public feed (a catalog entry, or an address a person chose) through the platform (`services.sourcePull.pull`). */
+/** What a plugin holds to read a declared HTTPS source or an address a person chose. */
 export const PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION = "sources:pull_public_feed";
 /** What a plugin holds to run a fixed web query through the platform (`services.sourcePull.pull`). */
 export const PLUGIN_SOURCE_PULL_QUERY_PERMISSION = "sources:pull_query";
 /** What a plugin holds to read back an evidence body it pulled (`services.sourcePull.evidence`). */
 export const PLUGIN_EVIDENCE_READ_PERMISSION = "evidence:read";
-/** What a plugin holds to read a research library repository through the platform (`services.sourcePull.repository`). */
+/** What a plugin holds to read a snapshot of a repository entered by the person. */
 export const PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION = "sources:read_repository";
 
 /**
@@ -49,12 +49,8 @@ export interface PluginEvidenceClient {
 /** What a plugin holds to pull an account source (GitHub, Gmail, a directory connector) through the person's bound account (`services.sourcePull.connector`). */
 export const PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION = "sources:pull_connector";
 
-/**
- * How far one public-feed pull may go, each a positive integer. The request's own value wins; one it leaves out is the plugin's Manifest
- * default (`limits.public_feed_pull`); one left out of both is no limit of the platform's, and only the physical floors remain (the feed
- * transport's bounded read, the search layer's own ceilings).
- */
-export interface PublicFeedPullLimits {
+/** Each caller limit overrides just that field of limits.source_pull. */
+export interface SourcePullLimits {
   /** The most materials the pull keeps. */
   readonly max_items?: number;
   /** The most bytes of evidence bodies the pull keeps. */
@@ -64,21 +60,12 @@ export interface PublicFeedPullLimits {
 }
 
 interface SourcePullBase {
-  /** The pull's identity: the same id is the same pull (the platform's search record is kept under it). */
   readonly operation_id: string;
   /** Shown in the pull's record, not used to choose where it goes. */
   readonly source_name: string;
 }
 
-/**
- * What a plugin may ask the platform to fetch. Closed on purpose: a public feed (a catalog entry, or one of the integration's addressed
- * definitions with the address a person gave) and the HTTP cursor of the last pull, or a query. No headers, method, redirect or proxy
- * setting, no provider: where the request goes is decided by the public-feed integration's own allowlists, and a query by the person's
- * default web search source, whose key the plugin never sees (M10: the kinds and the vocabulary are the integration's declarations).
- */
-export type SourcePullRequest =
-  | (SourcePullBase & PublicFeedPullLimits & { readonly kind: "public_feed"; readonly definition_id: string; readonly address?: string; readonly cursor?: unknown })
-  | (SourcePullBase & {
+export type SourcePullRequest = SourcePullBase & {
     readonly kind: "web_query";
     readonly query: string;
     /**
@@ -86,7 +73,7 @@ export type SourcePullRequest =
      * The plugin's own choice: the platform fixes no number.
      */
     readonly read_pages: number;
-  });
+};
 
 export type SourcePullKind = SourcePullRequest["kind"];
 
@@ -119,80 +106,31 @@ export interface SourcePullResult {
   readonly receipts: readonly unknown[];
   readonly budget: unknown;
   readonly warnings: readonly string[];
-  /** For the feed kinds: the HTTP outcome (status, validators) the next pull's `cursor` is made from. */
-  readonly http_receipt: RssFetchReceipt | null;
 }
 
-/**
- * A research library on GitHub: the repository (`owner/name`) and one source in it. Closed like a pull: the platform decides how the
- * repository is fetched (its own cache, its own `git`), never the plugin.
- */
-export interface RepositoryReadRequest {
-  readonly repository: string;
-  readonly source_id: string;
-}
-
-/** One published, hash-checked finding of a research library at one immutable revision. */
-export interface RepositoryEntry {
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string;
-  readonly body: string;
-  readonly url: string;
-  readonly published_at: string;
-  readonly tags: readonly string[];
-  readonly provenance: Readonly<Record<string, unknown>>;
-}
-
-export interface RepositoryReadResult {
-  readonly repository: string;
-  /** The Git revision every entry was read at. */
-  readonly revision: string;
-  readonly entries: readonly RepositoryEntry[];
-}
-
-/** One public feed a person may choose: the platform's catalog, which is also the list of feeds it will fetch. */
-export interface SourceCatalogEntry {
-  readonly source_id: string;
-  readonly name: string;
-  readonly feed_url: string;
-  readonly enabled: boolean;
-  readonly category: string;
-  readonly category_label: string;
-  readonly limitations: readonly string[];
-}
-
-/**
- * A public-feed definition a person completes with an address of their own, as the integration that fetches it declares it: what the
- * address is (a feed address or a channel). The integration normalizes the address and decides where its pull may go.
- */
-export interface PublicFeedAddressedDefinition {
-  readonly definition_id: string;
-  readonly address: "feed_url" | "channel_id";
-}
-
-/**
- * What a plugin must know to describe a public source the way the platform will fetch it: the catalog, the addressed definitions and
- * the normal form of their addresses, and the HTTP cursor of a feed. Pure: nothing leaves, nothing is written, the same input gives the
- * same answer, and every answer is plain data. These are the public-feed integration's declarations (M10); the platform answers with
- * them because it reads the same catalog to decide where a pull may go and the same cursor to send a conditional request.
- */
 export interface PluginSourceVocabulary {
   presentation(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): Promise<import("./plugin-integrations.js").SourcePresentation>;
-  catalog(): readonly SourceCatalogEntry[];
-  addressed(): readonly PublicFeedAddressedDefinition[];
-  /** The address in the form the pull uses; refuses an address the definition does not accept. */
-  normalizeAddress(definition_id: string, value: string): string;
-  feedFailureCount(cursor: unknown): number;
-  feedCursorAfterFailure(cursor: unknown): { readonly cursor: unknown; readonly failures: number };
-  feedCursorAfterSuccess(cursor: unknown, receipt: RssFetchReceipt | null, completed_at: string): unknown;
 }
+
+export type SourceValues = Readonly<Record<string, string>>;
+export interface SourceConfiguration {
+  readonly integration_id: string;
+  readonly values: SourceValues;
+  readonly preset_id?: string;
+}
+export interface ConfiguredPull extends SourceConfiguration {
+  readonly operation_id: string;
+  readonly record_key: string;
+  readonly cursor: unknown;
+  readonly limits?: SourcePullLimits;
+}
+export type ConnectorPullRequest = AccountPull | ConfiguredPull;
 
 /**
  * One pull of an account source. The account is the one the person bound to the plugin's `per_record` slot `slot_id` for the record
  * `record_key` (the source), never one the plugin names: there is no connection, credential or token field. Closed on purpose.
  */
-export interface ConnectorPullRequest {
+export interface AccountPull {
   /** A `per_record` slot of the Manifest's `connections.slots`; its service must be the integration's. */
   readonly slot_id: string;
   /** An integration of the Home's registry, of kind `source`. */
@@ -230,37 +168,31 @@ export interface RawEventAdapter {
   toSignalDraft(event: ConnectorRawEvent, context: { project_id: string; source_id: string }): ConnectorSignalDraft;
 }
 
-/** What one public feed request answered: the HTTP cursor of the next pull and the feed's own title and address are read from it. */
-export interface RssFetchReceipt {
-  readonly status: number;
-  readonly not_modified: boolean;
-  readonly etag?: string;
-  readonly last_modified?: string;
-  readonly final_url: string;
-  readonly feed_title?: string;
-  readonly home_url?: string;
-}
-
 export interface ConnectorSourceCatalogEntry {
   readonly plugin_id: string;
   readonly label_ref: OwnedTextRef;
   readonly service_id: string;
   readonly integration_id: string;
   readonly category?: ConnectionServiceCategory;
+  readonly setup?: import("./plugin-integrations.js").SourceSetup<string>;
+  readonly title?: string;
+  readonly presentation?: string;
 }
 
 /**
- * Pulling the accounts a person bound to a plugin's records, through the platform's integration registry. The credential stays
- * with the platform: the plugin gets the events the provider returned and the adapter's drafts, nothing that names the account.
+ * Pulling a source through the integration registry. A configured source uses its declared target. For an account
+ * source the platform keeps the credential, returning events and drafts without naming the account.
  * Needs `connections:use` as well as `sources:pull_connector`, in the action and in the caller.
  */
 export interface PluginConnectorSourceClient {
   /** Active source declarations. Reading the catalog reads no account or binding. */
   catalog(): Promise<readonly ConnectorSourceCatalogEntry[]>;
+  /** Validate and canonicalize typed values offline. Presets are resolved from the declaration. */
+  configure(request: SourceConfiguration): Promise<SourceConfiguration>;
   /** Whether the integration is registered as a source of this slot's service, and its adapter's identity. Pure. */
   open(slot_id: string, integration_id: string): Promise<{ readonly adapter: RawEventAdapter["adapter"] }>;
   /** Concurrent actions and jobs only, never read-only. The binding is read when the pull starts and again when it ends; a change refuses it. */
-  pull(request: ConnectorPullRequest, options?: { readonly signal?: AbortSignal }): Promise<ConnectorPullReceipt>;
+  pull(request: ConnectorPullRequest, options?: Partial<SourcePullOptions>): Promise<ConnectorPullReceipt>;
   /** The integration's adapter on one raw event. Pure: it reads no account. */
   adapt(request: { readonly slot_id: string; readonly integration_id: string; readonly record_key: string; readonly event: ConnectorRawEvent }): Promise<ConnectorSignalDraft>;
   /**
@@ -291,7 +223,7 @@ export interface SourcePullOptions {
 }
 
 /**
- * Pulling public sources, reading evidence bodies and forgetting search records, through the platform. Authority comes from the call
+ * Pulling sources and reading evidence bodies, through the platform. Authority comes from the call
  * the plugin's code is running in, as with `services.connections`: this installation's own concurrent action (or kept job) that
  * declares the permission. Each method is present only when the Manifest declares its permission.
  */
@@ -302,12 +234,7 @@ export interface PluginSourcePullClient {
   pull?(request: SourcePullRequest, options: SourcePullOptions): Promise<SourcePullResult>;
   /** The decrypted body of an evidence reference of the Home's evidence store, or `null` when there is none. */
   readonly evidence?: { read(content_ref: string): Promise<string | null> };
-  /** Forgets the platform's search records of these pulls in this project; returns how many went. */
-  forget?(operation_ids: readonly string[]): Promise<{ readonly records_deleted: number }>;
-  /** The published findings of a research library repository, read by the platform: no path of its cache, no Git output, only the entries. */
-  /** Present with `sources:pull_public_feed`. Pure: usable in any call of this installation, read-only calls included, asked of the permission service as a read; the person turning the permission off refuses it. */
   readonly vocabulary?: PluginSourceVocabulary;
-  readonly repository?: { read(request: RepositoryReadRequest, options?: { readonly signal?: AbortSignal }): Promise<RepositoryReadResult> };
   /** Present with `sources:pull_connector`. */
   readonly connector?: PluginConnectorSourceClient;
 }

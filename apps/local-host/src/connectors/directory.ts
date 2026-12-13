@@ -82,13 +82,13 @@ function connectorUses(kinds: ReadonlySet<IntegrationKind> | undefined, declarat
   return { uses: CONNECTOR_USES.filter(use => has[use]), ...(declaration.categories?.length ? { categories: [...declaration.categories] } : {}) };
 }
 
-/** The directory of services, in the order they were declared: built only from declarations, never from a list of names. */
+/** Anonymous services with no connection methods belong in the source catalog. */
 export function connectorDirectory(declarations: IntegrationDeclarationsView & Partial<Pick<IntegrationRegistry, "mcpOwner">>): readonly ConnectorDirectoryEntryWithSource[] {
   installHostUiText();
   const byService = new Map<string, Set<IntegrationKind>>();
   const declaredSources = new Set<string>();
-  for (const { plugin_id, declaration: { service_id, kind } } of declarations.listIntegrations()) {
-    if (service_id === undefined) continue;
+  for (const { plugin_id, declaration: { service_id, kind, setup } } of declarations.listIntegrations()) {
+    if (service_id === undefined || setup) continue;
     if (kind === "source") {
       declaredSources.add(service_id);
       if (declarations.connectionService(service_id)?.owner !== plugin_id) continue;
@@ -97,7 +97,7 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
     kinds.add(kind);
     byService.set(service_id, kinds);
   }
-  return declarations.connectionServices().map(service => {
+  return declarations.connectionServices().filter(({ declaration }) => declaration.auth_kind !== "none" || declaration.auth.methods.length > 0).map(service => {
     const { declaration, owner, word } = service;
     const uses = owner === PLATFORM_OWNER ? {} : connectorUses(byService.get(declaration.service_id), declaration);
     const entry = directoryEntry(declaration, word, owner === PLATFORM_OWNER ? undefined : declaredSources.has(declaration.service_id));

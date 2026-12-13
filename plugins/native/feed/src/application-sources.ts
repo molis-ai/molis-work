@@ -16,6 +16,14 @@ export class FeedSources {
     this.missed = ports.sources.missed;
   }
 
+  recoverInterrupted(before: string): void {
+    this.ports.listener.recoverInterruptedRuns(before);
+  }
+
+  clearInterrupted(sourceId: string): void {
+    this.ports.historyReads.clearInterrupted(sourceId);
+  }
+
   list(projectId: string): FeedSourceRecord[] {
     return this.ports.sources.query.list(projectId).map(source => this.record(source));
   }

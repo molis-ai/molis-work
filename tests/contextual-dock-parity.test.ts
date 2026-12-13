@@ -37,7 +37,7 @@ test("the Dock and the contextual service see one set: same offers and keys, the
   try {
     const runtime = await host.withProject(reference, runtime => runtime);
     const feed = createLocalFeedApplication(runtime.store.db);
-    const source = createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "parity" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "parity" } })).source;
     const items = [1, 2, 3].map(n => feed.ingestItem({ source, externalId: `parity-${n}`, title: `材料 ${n}`, summary: `摘要 ${n}`, body: `正文 ${n}`,
       occurredAt: new Date().toISOString(), attention: false }).item);
     const entries = items.slice(0, 2).map(item => feed.ensureInboxEntryForFeedItem(reference.project_id, item.item_id, "manual").entry);

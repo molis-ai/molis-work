@@ -46,8 +46,10 @@ test("PRM-10 4c: an unused word, a key built at runtime, a missing translation a
   assert.equal(blocks({ ...clean, ...words({ ...zh, "alpha.page.extra": "多" }, { ...en, "alpha.page.extra": "More" }) }).length, 1, "a word nothing reads");
   assert.equal(blocks({ ...clean, [DIR + "/src/state.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const said = (state: string) => t.text("alpha.page." + state);' }).length, 1,
     "a key built at runtime");
-  assert.notDeepEqual(blocks({ ...clean, ...words(zh, { "alpha.page.open": "Open {name}" }) }), [], "a translation removed from one language");
-  assert.notDeepEqual(blocks({ ...clean, ...words(zh, { ...en, "alpha.page.open": "Open {title}" }) }), [], "an argument named differently in one language");
+  assert.ok(blocks({ ...clean, ...words(zh, { "alpha.page.open": "Open {name}" }) })
+    .some(issue => issue.includes("ui.locale_missing_key alpha.page.close")));
+  assert.ok(blocks({ ...clean, ...words(zh, { ...en, "alpha.page.open": "Open {title}" }) })
+    .some(issue => issue.includes("ui.locale_args alpha.page.open")));
 });
 
 test("FSS-53 the locale gate reads the declared owner, t aliases, constants and both languages", () => {
@@ -55,6 +57,99 @@ test("FSS-53 the locale gate reads the declared owner, t aliases, constants and 
   assert.deepEqual(result.problems, []);
   assert.deepEqual(new Set(result.calls.map(call => call.key)), new Set(["alpha.page.open", "alpha.page.close"]));
   assert.deepEqual(result.dead, ["alpha.page.unused"]);
+});
+
+test("only a computed table index reads every possible word", () => {
+  const render = (value: string) => read({ ...core(), [UI]: `const view = { title: "alpha.page.open", route: "alpha.page.route" }; readText(${value});` });
+  for (const field of ["view.title", 'view["title"]']) {
+    assert.deepEqual(render(field).calls.map(call => call.key), ["alpha.page.open"]);
+  }
+  assert.deepEqual(render("view[state]").calls.map(call => call.key).sort(), ["alpha.page.open", "alpha.page.route"]);
+  const shorthand = read({ ...core(), [UI]: 'const title = "alpha.page.open"; const view = { title, route: makeRoute() }; readText(view.title);' });
+  assert.deepEqual(shorthand.calls.map(call => call.key), ["alpha.page.open"]);
+  assert.deepEqual(shorthand.dynamicCalls, []);
+});
+
+test("a string table parameter cannot vouch for a translation or a TextRef", () => {
+  const result = read({ ...core(), [UI]: [
+    'import { t } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'function show(labels: Record<string, string>, s: string) { return t.text(labels[s]); }',
+    'type Labels = Readonly<{ [K in "open" | "close"]: string }>;',
+    'function mapped(labels: Labels) { return t(labels.open); }',
+    'function pair(labels: readonly [string, string]) { return t(labels[0]); }',
+    'const mk = (keys: Record<string, string>) => ({ key: keys.x });',
+    'mk({ x: `alpha.page.${s}` });',
+    'const mixed = { open: "alpha.page.open", close: `alpha.page.${s}` } as const;',
+    'type Mixed = (typeof mixed)[keyof typeof mixed];',
+    'function fromMixed(keys: Record<string, Mixed>) { return t(keys.close); }',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls.map(call => [call.line, call.callee]), [[2, "t.text"], [4, "t"], [5, "t"], [6, "key"], [10, "t"]]);
+});
+
+test("a table parameter exposes its literal keys at the read, including a misspelling", () => {
+  const result = read({ ...core(), [UI]: [
+    'const labels = { open: "alpha.page.opne", close: "alpha.page.close" } as const;',
+    'type Label = (typeof labels)[keyof typeof labels];',
+    'type Labels = Readonly<Record<string, Label>>;',
+    'function show(words: Labels, s: string) { return readText(words[s]); }',
+    'const topics = { page: { open: "alpha.page.open", close: "alpha.page.close" } } as const;',
+    'type Topic = (typeof topics)[keyof typeof topics]["open" | "close"];',
+    'type Words = { titles: { [K in "page"]: Topic }; pair: readonly [first: Topic, second: Topic] };',
+    'function help({ titles, pair }: Words) { return readText(titles.page) + readText(pair[0]); }',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls, []);
+  assert.deepEqual(result.problems, [UI + ":4: no registered default word for alpha.page.opne"]);
+  assert.deepEqual(new Set(result.calls.map(call => call.key)), new Set(["alpha.page.opne", "alpha.page.close", "alpha.page.open"]));
+});
+
+test("an SDK helper reads the owner's actual const table when constructing a TextRef", () => {
+  const sdk = "packages/plugin-sdk/src/words.ts";
+  const check = (value: string) => read({ ...core(),
+    [sdk]: 'export function word<const Keys extends Record<string, string>>(keys: Keys) { return { key: keys.open }; }',
+    [UI]: 'import { word as ref } from "@molis-ai/molis-work-plugin-sdk"; ref({ open: ' + value + ' });',
+  });
+  assert.deepEqual(check('"alpha.page.open"').dynamicCalls, []);
+  assert.deepEqual(check('"alpha.page.opne"').problems, [sdk + ":1: no registered default word for alpha.page.opne"]);
+  assert.deepEqual(check('`alpha.page.${s}`').dynamicCalls.map(call => call.callee), ["key"]);
+});
+
+test("TextRefs are checked where made and only text references pass their keys on", () => {
+  const result = read({ ...core(), [UI]: [
+    'const labels = { ready: "alpha.page.open", done: "alpha.page.close" } as const;',
+    'const ref = { key: labels[state] }; readText(ref.key);',
+    'const built = { key: "alpha.page." + state };',
+    'const refusal = { reason, text_key: `alpha.page.${state}` }; readText(refusal.text_key);',
+    'function show(word: TextRef) { return readText(word.key); }',
+    'function keydown(event: KeyboardEvent) { return readText(event.key); }',
+    'readText(record.key);',
+    'const owned = { owner, key: makeKey(state), args };',
+    'const row = { key: `row.${id}`, value };',
+    'const key = `alpha.page.${state}`; const pending = { key };',
+    'function field(event: Record<string, string>) { return readText(event.key); }',
+    'const changed: TextRef = { ...ref, key: makeKey(state) };',
+    'const partial = { ready: "alpha.page.open", done: makeKey(state) }; const bad = { key: partial[state] };',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls.map(call => call.line), [3, 4, 6, 7, 8, 10, 11, 12, 13]);
+});
+
+test("same-owner named imports carry only exported translation parameters across modules", () => {
+  const words = DIR + "/src/words.ts", errors = DIR + "/src/errors.ts";
+  const result = read({ ...core(),
+    [UI]: [
+      'import { failure as fail } from "./errors.js";',
+      'import { privateLabel, unrelated } from "./words.js";',
+      'fail("alpha.raw-id", "alpha.page.typo");',
+      'fail("alpha.raw-id", `alpha.page.${state}`);',
+      'privateLabel("alpha.private"); unrelated("alpha.id");',
+    ].join("\n"),
+    [errors]: 'import { label } from "./words.js"; export function failure(id, key) { return label(key); }',
+    [words]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const label = key => t.text(key); const privateLabel = key => t(key); export const unrelated = id => id;',
+    "plugins/native/beta/src/view.ts": 'import { label } from "../../alpha/src/words.js"; label("beta.unrelated");',
+  });
+  assert.deepEqual(result.calls.map(call => call.key), ["alpha.page.typo"]);
+  assert.equal(result.problems.length, 1);
+  assert.ok(result.problems[0]?.includes("alpha.page.typo"));
+  assert.deepEqual(result.dynamicCalls.map(call => [call.file, call.line]), [[UI, 4]]);
 });
 
 test("Manifest TextRefs and declared methods and roles count only their display fields", () => {
@@ -256,7 +351,9 @@ test("D5-07 FSS-53 the one integrations package: own words, each service's Manif
 });
 
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {
-  const result = summarise(scanTree(workingTreeSnapshot(process.cwd())));
+  const scan = scanTree(workingTreeSnapshot(process.cwd()));
+  assert.deepEqual(repositoryProblems(scan), []);
+  const result = summarise(scan);
   assert.ok(result.packs > 2);
   assert.ok(result.calls > 100);
   assert.deepEqual(result.errors, []);

@@ -6,9 +6,9 @@
  * hold too many (a body kept longer) and never one too few (a body that something still points at, deleted).
  */
 
-/** The only bodies the evidence ledger counts: what the Home's evidence store names. A reference to anything else (a research note) is not its. */
+/** The only bodies the evidence ledger counts: what the Home's evidence store names. */
 const BODY_REF = /^molis-work-evidence\/sha256\/[0-9a-f]{64}$/u;
-/** Whether a material's reference names a body in the Home's evidence store, rather than something another library keeps (`research:<id>`). */
+/** Whether a material's reference names a body in the Home's evidence store. */
 export const isFeedBodyRef = (contentRef: string): boolean => BODY_REF.test(contentRef);
 /** Feed's own batch: the most references it names in one call, so each hold or release it makes is one bounded write. */
 export const FEED_CONTENT_LEDGER_BATCH = 5_000;

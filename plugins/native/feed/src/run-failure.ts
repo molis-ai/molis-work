@@ -7,8 +7,7 @@ export type FeedRunFailure = "kept" | "refused" | "not_feed" | "unusable" | "una
 
 /** Only the received HTTP status is needed to distinguish a refusal from a site that never answered. */
 export function feedRunHttpStatus(receipt: FeedSourceRunRecord["receipt"]): number | undefined {
-  const response = receipt?.rss_http;
-  if (response && typeof response === "object" && "status" in response && typeof response.status === "number") return response.status;
+  if (typeof receipt?.http_status === "number") return receipt.http_status;
 }
 
 export function feedRunFailure(run: Pick<FeedUiSourceRun, "phase" | "outcome" | "error_code" | "http_status">): FeedRunFailure | null {

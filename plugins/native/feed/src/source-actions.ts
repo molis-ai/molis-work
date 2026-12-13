@@ -94,9 +94,6 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     const current = ports.feed().sources.get(board, input.source_id);
     const idempotencyKey = input.idempotency_key ?? "";
     if (current.sync_kind === "public_source") {
-      // Feed sets no wall clock of its own: the platform's pull ends a request that never answers. A public feed or web query ends at the
-      // search layer's per-pull deadline, and the caller's signal (the person leaving, the plugin turned off) stops its request too. A
-      // research library ends by git's own timeout on each command; the caller's signal is checked only before and after its snapshot.
       return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal });
     }
     if (isAccountConnectorSyncKind(current.sync_kind)) {
@@ -109,21 +106,21 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     (source, key, authority) => sync({ source_id: source.source_id, idempotency_key: key }, { ...caller, beforeEffect: authority.beforeEffect }), undefined, scheduledSources)
     .tick(at, caller);
   return [
-    bindSource(a.register, (input, caller) => {
+    bindWaiting(a.register, async (input, caller) => {
       const registration = sourceRegistrationInput(input);
       if (!registration) throw new ActionError("actions.input_invalid", "来源参数无效");
       return ports.sources(caller).register(registration);
     }),
     bindWaiting(a.add_account, async (input, caller) => {
-      const sources = (await ports.accountSources?.catalog())?.filter(entry => entry.service_id === input.service);
+      const sources = (await ports.accountSources?.catalog())?.filter(entry => !entry.setup && entry.service_id === input.service);
       const entry = input.integration_id === undefined && sources?.length === 1 ? sources[0]
         : sources?.find(entry => entry.integration_id === (input.integration_id ?? input.service));
       if (!entry) throw feedErrors.source_invalid_configuration("请选择该服务在目录中登记的账号来源");
       return ports.sources(caller).addAccount({ ...input, integration_id: entry.integration_id });
     }),
-    bindSource(a.update, (input, caller) => {
+    bindWaiting(a.update, async (input, caller) => {
       const { source_id, ...patch } = input;
-      return { source: ports.sources(caller).update(source_id, patch) };
+      return { source: await ports.sources(caller).update(source_id, patch) };
     }),
     bindWaiting(a.delete, async (input, caller) => ({ source: await removeFeedSource(ports.sources(caller), input.source_id, input.history_decision, ports.retire), history_decision: input.history_decision })),
     bindSource(a.schedule, (input, caller) => {

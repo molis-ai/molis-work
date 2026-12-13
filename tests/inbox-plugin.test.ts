@@ -420,7 +420,7 @@ function insertFeedItem(project: { database_path: string; project_id: string }, 
       ) VALUES (
         ?2, 'source-inbox-plugin', 'article',
         '确认对象边界', '摘要不应被 Inbox 复制', '正文里包含需要核对的事实',
-        'rss', '测试 RSS', 'rss', ?3, 'https://example.com/item',
+        'rss', '测试 RSS', 'subscription', ?3, 'https://example.com/item',
         'inbox', 'normal', '[]', '测试作者', 'inbox', 1, ?4, ?4, ?4, ?4
       )
     `).run(project.project_id, itemId, `external-${itemId}`, now);

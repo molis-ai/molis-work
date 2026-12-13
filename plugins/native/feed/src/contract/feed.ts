@@ -25,7 +25,7 @@ export interface FeedMaterialRecord {
   updated_at: string;
 }
 
-export const FEED_ITEM_PROVIDERS = ["github", "gmail", "rss", "connector", "other"] as const;
+export const FEED_ITEM_PROVIDERS = ["github", "gmail", "subscription", "connector", "other"] as const;
 export type FeedItemProvider = typeof FEED_ITEM_PROVIDERS[number];
 
 export interface FeedItemRecord {
@@ -93,7 +93,7 @@ export interface FeedQuery {
   list(projectId: string, page: FeedItemPage): FeedItemRecord[];
   get(projectId: string, itemId: string, materials?: { cursor?: string | null; limit: number }): FeedItemRecord;
   materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
-  hasPackage(sourceId: string, externalId: string, hash: string): boolean;
+  hasVersion(sourceId: string, externalId: string, hash: string): boolean;
   facets(): { source_id: string; label: string; count: number }[];
   exists(itemId: string): boolean;
   countBySource(sourceId: string): number;
@@ -155,8 +155,7 @@ export interface FeedModuleDependencies {
 
 /**
  * Feed's own error codes, every one `feed.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
- * (plugin SDK `actionHttpStatus`), so Feed keeps no status table of its own. The RSS and YouTube integrations and the platform's source
- * pull refuse in their own names (`rss.*`, `youtube.*`, `actions.input_invalid`).
+ * (plugin SDK `actionHttpStatus`), so Feed keeps no status table of its own.
  * Every status is the one the Feed route answered for the code's old name: the missing things 404, the changed-under-you things 409,
  * caller refusals 400; an internal deletion-contract violation remains 500.
  */

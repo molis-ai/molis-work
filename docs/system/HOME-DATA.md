@@ -103,7 +103,6 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `modules/artifacts` | `ARTIFACTS_SCHEMA_SQL` | `library_artifacts`、`library_artifact_versions`（成果库） |
 | | `PROCESS_ITEMS_SCHEMA_SQL` | `process_items`、`process_item_versions`（过程项，不进成果库） |
 | `packages/storage` | `LOCAL_JOURNAL_SCHEMA_SQL` | `events`、`idempotency_records`（共享日志，见 4.5） |
-| | `LOCAL_OPAQUE_BLOB_SCHEMA_SQL` | `opaque_blobs` |
 | `modules/context-ledger` | `CONTEXT_LEDGER_SCHEMA` | `context_edges` |
 | `modules/attention-resumption` | `ATTENTION_SCHEMA_SQL` | `attention_dispositions`（分区级本人对关注项的处置记录；各插件的关注条目与事件落在各自独立分区库内） |
 | `modules/projects` | `PROJECT_GUIDANCE_SCHEMA_SQL`（`src/project-guidance.ts`） | `guidance_entries`、`guidance_revisions`（项目长期说明及其修订，第 44 批从 Goals 接过来） |

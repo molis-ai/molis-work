@@ -5,9 +5,9 @@ import type { IntegrationDrivers } from "@molis-ai/molis-work-contracts/platform
 import { CATALOG_CONNECTORS } from "./catalog.js";
 import { externalDocumentErrors, readExternalDocument, type ExternalDocumentSource } from "./document-import.js";
 import { createCatalogIntegrationPlugin } from "./index.js";
-import { githubDrivers } from "./services/github/drivers.js";
+import { createGithubIntegrationPlugin } from "./services/github/index.js";
 import { gmailDrivers } from "./services/gmail/drivers.js";
-import { rssDrivers } from "./services/rss/drivers.js";
+import { createRssIntegrationPlugin } from "./services/rss/index.js";
 
 /** The documents' refusal of a credential, by its own code. */
 const DOCUMENT_REFUSED = externalDocumentErrors.needs_auth("").code;
@@ -18,12 +18,12 @@ const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ 
 
 /**
  * What the official integrations declare the Host does for their services (D3 A, D5-07: one package): their integrations, listed RSS,
- * GitHub, Gmail and then the catalog's own; documents; public-feed pulls, a published research library, and recent mail for onboarding.
+ * GitHub, Gmail and then the catalog's own; material sites, documents and recent mail for onboarding.
  */
 export const drivers: IntegrationDrivers = Object.freeze({
   integrations: ports => [
-    ...rssDrivers.integrations(),
-    ...githubDrivers.integrations(ports),
+    createRssIntegrationPlugin(),
+    createGithubIntegrationPlugin({ now: ports.now, providerFor: ports.provider("github") }),
     ...gmailDrivers.integrations(ports),
     ...catalogIntegrations(ports),
   ],
@@ -32,8 +32,6 @@ export const drivers: IntegrationDrivers = Object.freeze({
     read: ({ source, url }, ports) => readExternalDocument({ source: source as ExternalDocumentSource, url }, ports),
     refused: error => error instanceof ActionError && error.code === DOCUMENT_REFUSED,
   },
-  public_feed: rssDrivers.public_feed,
-  repository: githubDrivers.repository,
   mailbox: gmailDrivers.mailbox,
 } satisfies IntegrationDrivers);
 

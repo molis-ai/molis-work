@@ -364,8 +364,8 @@ export interface PluginManifest {
 
 /** Default budgets by service, each value a positive integer; `parsePluginManifest` refuses any other key. */
 export interface PluginLimitsDeclaration {
-  /** A public-feed pull (`services.sourcePull.pull`, kind `public_feed`). */
-  readonly public_feed_pull?: import("./plugin-source-pull.js").PublicFeedPullLimits;
+  /** Defaults for one configured source pull. */
+  readonly source_pull?: import("./plugin-source-pull.js").SourcePullLimits;
 }
 
 /** One surface a Manifest opts into, with the policy written there and the Manifest path an author tool points at. */

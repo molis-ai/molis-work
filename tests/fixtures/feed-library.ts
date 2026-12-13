@@ -11,10 +11,10 @@ import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { driverConnector } from "./connector-control.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
-  FEED_PLUGIN_ID, feedSourceCatalog, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
+  FEED_PLUGIN_ID, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
   type FeedApplication, type FeedSourceRecord, type FeedSourceSchedulerDispatch, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
-import { listRegisterableFeeds, feedCategoryLabel } from "@molis-ai/molis-work-integration-catalog";
+import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 
 // A Feed library arranged without the Plugin Runtime: the tests that need rows in a project library before (or beside) the Host starts the
@@ -134,8 +134,6 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
   }, projectId);
 }
 
-/** Public catalog fixture arranged through Feed's own projection, without the deleted Host business export. */
-export const listTestFeedSourceCatalog = () => feedSourceCatalog({ catalog: () => listRegisterableFeeds().map(source => ({
-  source_id: source.sourceId, name: source.name, feed_url: source.feedUrl, enabled: source.enabled, category: source.category,
-  category_label: feedCategoryLabel(source.category), limitations: [...(source.limitations ?? [])],
-})) });
+export const listTestFeedSourceCatalog = () => rssIntegrationManifest.integrations[0].setup.presets.map(item => ({
+  id: item.id, name: item.label, feed_url: item.values.feed_url, limitations: item.limitations ?? [],
+}));

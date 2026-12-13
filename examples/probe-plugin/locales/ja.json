@@ -3,6 +3,9 @@
   "owner": "5e20f0a3-18e4-472d-bdea-d804c0e6c437",
   "locale": "ja",
   "messages": {
+    "probe.public": "公開ノート",
+    "probe.read": "選択した公開ノートを読み取ります",
+    "probe.address": "ノート URL",
     "probe.service": "ノートの同期と検索",
     "probe.token": "トークン",
     "probe.name": "テスト用ノート",

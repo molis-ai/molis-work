@@ -3,6 +3,10 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "ja",
   "messages": {
+    "github.repository.read": "入力したリポジトリのファイルを読み取ります。ローカル Git がアクセスできる非公開リポジトリも含みます",
+    "github.repository.library": "研究ライブラリ",
+    "github.repository.name": "GitHub リポジトリ",
+    "github.repository.source": "研究ソース ID",
     "github.connection.inbound": "Feed で未読通知を取得",
     "github.connection.outbound": "接続設定から現在の GitHub アカウントを確認できます。AI が使える機能は機能カタログで確認できます。",
     "github.connection.summary": "この端末のアカウントを接続します。Feed で未読通知を取得し、接続設定でアカウントを確認できます。",

@@ -27,7 +27,7 @@ export class FeedModule implements FeedApi {
     this.query = {
       list: (projectId, page) => records.list(projectId, page),
       materials: (projectId, itemId, cursor, limit) => records.materials(projectId, itemId, cursor, limit),
-      hasPackage: (sourceId, externalId, hash) => records.hasPackage(sourceId, externalId, hash),
+      hasVersion: (sourceId, externalId, hash) => records.hasVersion(sourceId, externalId, hash),
       facets: () => records.facets(),
       get: (projectId, itemId, materials) => records.get(projectId, itemId, materials),
       exists: (itemId: string) => records.exists(itemId),

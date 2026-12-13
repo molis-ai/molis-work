@@ -9,7 +9,7 @@ import { inConnectorTransaction, invalidateConnectorRequests, readConnectorsStor
 
 type Service = PluginConnectionServiceDeclaration;
 type ServiceRow = {
-  plugin_id: string; install_id: string; generation: string; declaration: string; words: string; mark: string | null;
+  plugin_id: string; install_id: string; generation: string; declaration: string; facts: string; words: string; mark: string | null;
 };
 type Words = {
   name: string; name_text: PluginManifest["name_text"]; owner: TextOwner; default?: string;
@@ -62,7 +62,7 @@ function facts(service: Service): string {
 /** Keep only the entries read by the service and its provenance, never a plugin's whole dictionary. */
 function serviceWords(manifest: PluginManifest, service: Service, reader: PluginLocaleReader | null): string {
   const keys = new Set<string>();
-  JSON.stringify([manifest.name_text, service], (_, value) => {
+  JSON.stringify([manifest.name_text, service, manifest.integrations?.filter(item => item.service_id === service.service_id)], (_, value) => {
     if (value && typeof value.key === "string") keys.add(value.key);
     return value;
   });
@@ -79,7 +79,7 @@ function registered(row: ServiceRow): RegisteredConnectionService {
   const word = connectorWords(words.owner, words.default ? {
     owner: row.plugin_id, textOwner: words.owner, default: words.default, pack: locale => words.packs[locale] ?? null,
   } : null);
-  return { owner: row.plugin_id, installId: row.install_id, declaration: JSON.parse(row.declaration), textOwner: words.owner, word,
+  return { owner: row.plugin_id, installId: row.install_id, declaration: JSON.parse(row.declaration), facts: JSON.parse(row.facts), textOwner: words.owner, word,
     pluginName: words.name_text ? word(words.name_text) : words.name, generation: row.generation, markUri: row.mark ?? undefined };
 }
 

@@ -22,7 +22,7 @@ test("a judgment link hands content on only for the ticked results and records w
   seedDemoBoard(dbPath, PROJECT);
   const db = new LocalProjectDatabase(dbPath);
   const feed = createLocalFeedApplication(db.db);
-  const source = createLocalFeedSourceService(db.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(db.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   feed.ingestItem({ source, externalId: "urgent", title: "客户投诉", summary: "需要处理", body: "需要今天处理的投诉", occurredAt: new Date().toISOString(), attention: false });
   feed.ingestItem({ source, externalId: "noise", title: "例行通知", summary: "无关", body: "例行的系统通知", occurredAt: new Date().toISOString(), attention: false });
   const judged: string[] = [];
@@ -35,7 +35,7 @@ test("a judgment link hands content on only for the ticked results and records w
   } } };
   const published = await withFunctionsServiceAsync(home, async service => {
     const draft = service.create({ primitive: "choice", name: "要不要处理" });
-    service.update(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [{ key: "handle", description: "需要处理" }, { key: "skip", description: "不需要" }] });
+    await service.update(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [{ key: "handle", description: "需要处理" }, { key: "skip", description: "不需要" }] });
     await service.preview(draft.id, "需要处理的样例");
     return service.get(draft.id);
   }, functions);

@@ -68,6 +68,10 @@
     "rss.category.ai-research": "AI / Research",
     "rss.category.dev": "Engineering / Development",
     "rss.category.policy": "Central banks / Policy",
-    "rss.category.general-news": "General news"
+    "rss.category.general-news": "General news",
+    "rss.source.title": "RSS / Atom",
+    "rss.source.address": "HTTPS feed URL",
+    "rss.channel.title": "YouTube channel",
+    "rss.channel.address": "Channel ID or public channel URL"
   }
 }

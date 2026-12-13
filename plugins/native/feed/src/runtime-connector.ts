@@ -217,7 +217,7 @@ export function authorizeRuntimeSource(connections: PluginConnectionsClient | un
 export async function runtimeConnectorStatus(connector: PluginConnectorSourceClient): Promise<ConnectorAuthStatus> {
   const [catalog, answer] = await Promise.all([connector.catalog(), connector.accounts()]);
   // R8 product preset (BL-917): GitHub notifications and Gmail scopes have dedicated setup forms.
-  const others = catalog.filter(entry => entry.integration_id !== entry.service_id || (entry.service_id !== "github" && entry.service_id !== "gmail"))
+  const others = catalog.filter(entry => !entry.setup).filter(entry => entry.integration_id !== entry.service_id || (entry.service_id !== "github" && entry.service_id !== "gmail"))
     .map(({ service_id, integration_id, plugin_id, label_ref }) => {
       const status = Object.hasOwn(answer, service_id) ? answer[service_id] : undefined;
       return { service_id, integration_id, plugin_id, label_ref, ...(status ? { bound: status.bound } : {}) };

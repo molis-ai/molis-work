@@ -4,7 +4,7 @@
  * `control.account.request(...)`, keeping credentials strictly in the Host (C-02) and requests confined to Manifest origins (C-04, C-10).
  */
 import type { PluginAccountReader, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
@@ -14,6 +14,7 @@ import { catalogPluginUuid } from "./plugin-uuids.js";
 import { cliAccount } from "./cli-account.js";
 import { catalogAccountPresentation, catalogWhoami, createCatalogProvider } from "./provider.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "./request-profiles.js";
+import { researchSource } from "./services/github/research-source.js";
 import { githubAccountPresentation } from "./services/github/account-presentation.js";
 import { createGithubProvider, githubWhoami } from "./services/github/provider.js";
 import { gmailAccountPresentation } from "./services/gmail/account-presentation.js";
@@ -22,7 +23,7 @@ import { GMAIL_SCOPE_PRESETS } from "./services/gmail/scope.js";
 import { GMAIL_HOST, PROFILE_PATH } from "./services/gmail/provider-sync.js";
 import { gmailHealthResponse } from "./services/gmail/health-response.js";
 import { gmailSays } from "./services/gmail/words.js";
-import { readRssHttpState } from "./services/rss/http-state.js";
+import { rssSources, rssSourcePresentation } from "./services/rss/sources.js";
 
 const RSS_PLUGIN_UUID = "92a2b080-d770-485a-b695-0bac9e9c0c46";
 const GITHUB_PLUGIN_UUID = "07f1ab23-3499-4e60-b804-8c6150d9c277";
@@ -108,14 +109,6 @@ export function catalogAccounts(id: string, manifest: PluginManifest): Record<st
   } };
 }
 
-function presentRss({ cursor }: SourcePresentationInput): SourcePresentation {
-  const state = readRssHttpState(cursor);
-  return {
-    conditional_request: state.etag ? "etag" : state.last_modified ? "last-modified" : state.last_success_at ? "unvalidated" : "not-fetched",
-    home_url: state.home_url ?? null,
-  };
-}
-
 function presentGmail(): SourcePresentation {
   return { scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label_key }) => ({ value, label: gmailSays(label_key) })) };
 }
@@ -127,7 +120,7 @@ const UUID_TO_CATALOG_ID = new Map<string, string>(
 export function createOfficialIntegration(pluginUuid: string, manifest: PluginManifest): PluginDefinition {
   if (pluginUuid === RSS_PLUGIN_UUID) {
     return definePlugin({ manifest, async start() {
-      return { presentSource: (_id, request) => presentRss(request) };
+      return { sources: rssSources(manifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     } });
   }
 
@@ -135,7 +128,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
     return definePlugin({ manifest, async start() {
       return {
         accounts: { github: githubAccountReader },
-        sources: { github: pollingSource({
+        sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest,
           createProvider(binding) {
             return createGithubProvider({

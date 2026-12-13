@@ -141,9 +141,6 @@ export { heldInstalls, pluginHeldElsewhere, type HeldInstall, type InstallRef, t
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
 
-export { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
-export { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
-export { createIntelligenceCollectAdapter, type IntelligenceCollectRequest, type IntelligenceCollectResult, type IntelligenceCollectAdapter } from "./search-intelligence-client.js";
 
 
 export { withConnectorConnections } from "./connectors/store.js";
@@ -176,7 +173,8 @@ export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
-export { createConnectorSourcePort, sourceAccountClientFor } from "./connectors/access.js";
+export { sourceAccountClientFor } from "./connectors/access.js";
+export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
 export { activateConnectorConnection } from "./connectors/oauth.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";

@@ -14,7 +14,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { getCatalogSpec } from "./catalog.js";
+import { getCatalogSpec, type CatalogConnectorId } from "./catalog.js";
 import { catalogOAuthMethod } from "./oauth-methods.js";
 import { cliMethods } from "./cli-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
@@ -40,24 +40,24 @@ const DOCUMENT_SOURCES: Readonly<Record<string, { service: string; methods: read
 };
 
 /** The fields a credential is pasted in, each labelled by the service's own `credential.<field>` word. */
-const credential = (separator: ":" | "|", ...fields: readonly [role: PluginConnectionCredentialDeclaration["fields"][number]["role"], key: string, type: "text" | "email" | "url" | "password", placeholder?: string][]): PluginConnectionCredentialDeclaration => ({
-  separator, fields: fields.map(([role, key, type, placeholder]) => ({ role, label: { key }, type, ...(placeholder ? { placeholder } : {}) })),
+const credential = (separator: ":" | "|", ...fields: readonly [role: PluginConnectionCredentialDeclaration["fields"][number]["role"], label: { key: string }, type: "text" | "email" | "url" | "password", placeholder?: string][]): PluginConnectionCredentialDeclaration => ({
+  separator, fields: fields.map(([role, label, type, placeholder]) => ({ role, label, type, ...(placeholder ? { placeholder } : {}) })),
 });
 /** What some of the services' cards say or ask beyond the shared shape. */
 const CONNECTION_CARDS: Readonly<Record<string, PluginConnectionCardDeclaration>> = {
   loom: { purpose: { key: "loom.connection.purpose" } },
   figma: { purpose: { key: "figma.connection.purpose" }, preferred_method: "mcp" },
-  feishu: { preferred_method: "cli", client_note: { key: "feishu.connection.client-note" }, own_app: true, credential: { ...credential(":", ["username", "feishu.credential.app-id", "text", "cli_…"], ["secret", "feishu.credential.app-secret", "password"]),
+  feishu: { preferred_method: "cli", client_note: { key: "feishu.connection.client-note" }, own_app: true, credential: { ...credential(":", ["username", { key: "feishu.credential.app-id" }, "text", "cli_…"], ["secret", { key: "feishu.credential.app-secret" }, "password"]),
     exchange: { url: "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token" } } },
-  lark: { own_app: true, credential: { ...credential(":", ["username", "lark.credential.app-id", "text", "cli_…"], ["secret", "lark.credential.app-secret", "password"]),
+  lark: { own_app: true, credential: { ...credential(":", ["username", { key: "lark.credential.app-id" }, "text", "cli_…"], ["secret", { key: "lark.credential.app-secret" }, "password"]),
     exchange: { url: "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal", username: "app_id", secret: "app_secret", result: "tenant_access_token" } } },
-  wechat: { preferred_method: "token", credential: { ...credential(":", ["username", "wechat.credential.corp-id", "text", "ww…"], ["secret", "wechat.credential.corp-secret", "password"]),
+  wechat: { preferred_method: "token", credential: { ...credential(":", ["username", { key: "wechat.credential.corp-id" }, "text", "ww…"], ["secret", { key: "wechat.credential.corp-secret" }, "password"]),
     exchange: { url: "https://qyapi.weixin.qq.com/cgi-bin/gettoken", username: "corpid", secret: "corpsecret", result: "access_token", as_query: "access_token" } } },
-  bitbucket: { credential: credential(":", ["username", "bitbucket.credential.atlassian-email", "email"], ["secret", "bitbucket.credential.api-token", "password"]) },
-  jira: { credential: credential("|", ["site", "jira.credential.site-domain", "text", "your-site.atlassian.net"], ["username", "jira.credential.atlassian-email", "email"], ["secret", "jira.credential.api-token", "password"]) },
-  confluence: { credential: credential("|", ["site", "confluence.credential.site-domain", "text", "your-site.atlassian.net"], ["username", "confluence.credential.atlassian-email", "email"], ["secret", "confluence.credential.api-token", "password"]) },
-  salesforce: { credential: credential("|", ["site", "salesforce.credential.instance-url", "url", "https://your.my.salesforce.com"], ["secret", "salesforce.credential.access-token", "password"]) },
-  adobe: { credential: credential("|", [{ header: "x-api-key", query: "client_id" }, "adobe.credential.client-key", "text"], ["secret", "adobe.credential.access-token", "password"]) },
+  bitbucket: { credential: credential(":", ["username", { key: "bitbucket.credential.atlassian-email" }, "email"], ["secret", { key: "bitbucket.credential.api-token" }, "password"]) },
+  jira: { credential: credential("|", ["site", { key: "jira.credential.site-domain" }, "text", "your-site.atlassian.net"], ["username", { key: "jira.credential.atlassian-email" }, "email"], ["secret", { key: "jira.credential.api-token" }, "password"]) },
+  confluence: { credential: credential("|", ["site", { key: "confluence.credential.site-domain" }, "text", "your-site.atlassian.net"], ["username", { key: "confluence.credential.atlassian-email" }, "email"], ["secret", { key: "confluence.credential.api-token" }, "password"]) },
+  salesforce: { credential: credential("|", ["site", { key: "salesforce.credential.instance-url" }, "url", "https://your.my.salesforce.com"], ["secret", { key: "salesforce.credential.access-token" }, "password"]) },
+  adobe: { credential: credential("|", [{ header: "x-api-key", query: "client_id" }, { key: "adobe.credential.client-key" }, "text"], ["secret", { key: "adobe.credential.access-token" }, "password"]) },
 };
 
 /** The service this connector is, and the card shown for it where a person connects accounts. */
@@ -112,7 +112,7 @@ function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[
   return integrations;
 }
 
-const PERMISSION_REASONS: Readonly<Record<string, { network: string; secret: string }>> = {
+const PERMISSION_REASONS = {
   "google-calendar": { network: "google-calendar.permission.network.reason", secret: "google-calendar.permission.secret.reason" },
   outlook: { network: "outlook.permission.network.reason", secret: "outlook.permission.secret.reason" },
   "google-drive": { network: "google-drive.permission.network.reason", secret: "google-drive.permission.secret.reason" },
@@ -155,12 +155,12 @@ const PERMISSION_REASONS: Readonly<Record<string, { network: string; secret: str
   "brave-search": { network: "brave-search.permission.network.reason", secret: "brave-search.permission.secret.reason" },
   "deepseek-search": { network: "deepseek-search.permission.network.reason", secret: "deepseek-search.permission.secret.reason" },
   tavily: { network: "tavily.permission.network.reason", secret: "tavily.permission.secret.reason" },
-} as const;
+} as const satisfies Record<CatalogConnectorId, { network: string; secret: string }>;
 
 export function catalogIntegrationManifest(connectorId: string): PluginManifest {
   const spec = getCatalogSpec(connectorId);
   const integrations = catalogIntegrations(connectorId);
-  const reasons = PERMISSION_REASONS[connectorId]!;
+  const reasons = PERMISSION_REASONS[spec.id];
   return {
     plugin_uuid: catalogPluginUuid(connectorId),
     name: spec.title,

@@ -392,6 +392,27 @@ export interface PluginServiceProjectHints {
   readonly dependencies?: readonly string[];
 }
 
+/** A source describes its inputs and the one destination a pull can reach. */
+export interface SourceSetup<Word = PluginConnectionWord> {
+  readonly fields: readonly {
+    readonly key: string;
+    readonly label: Word;
+    readonly pattern?: string;
+    readonly default?: string;
+    readonly editable?: boolean;
+  }[];
+  readonly presets?: readonly {
+    readonly id: string;
+    readonly label: Word;
+    readonly values: Readonly<Record<string, string>>;
+    readonly group?: Word;
+    readonly limitations?: readonly Word[];
+  }[];
+  readonly target: { readonly transport: "https"; readonly url_field: string }
+    | { readonly transport: "https"; readonly url_template: string }
+    | { readonly transport: "git"; readonly origin: string; readonly repository_field: string };
+}
+
 /** One thing the plugin does with a service. */
 export interface PluginIntegrationDeclaration {
   /** Unique across the Home's registry. */
@@ -401,7 +422,9 @@ export interface PluginIntegrationDeclaration {
   readonly service_id: string;
   /** Only `document_import`: the name of the document source it reads, such as `google-docs`. */
   readonly document_source?: string;
-  /** Only `document_import`: what the source is called where a person picks it; the service's title without it. */
+  readonly setup?: SourceSetup;
+  readonly presentation?: string;
+  /** What the source is called where a person picks it; the service's title without it. */
   readonly title?: PluginConnectionWord;
   /**
    * Only `document_import`, and required there: the ways of connecting to the service its reading works with. The import takes a

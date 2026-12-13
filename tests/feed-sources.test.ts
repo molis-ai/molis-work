@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
+import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
@@ -32,13 +32,11 @@ test("public Feed sources register offline, replay terminal sync, and roll back 
     seedDemoBoard(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
-      let runtimeCreated = 0;
       let executeCount = 0;
       let retained = "";
-      const runtimeFactory = (db: typeof store.db) => {
-        runtimeCreated += 1;
-        const client = createTestSourcePull({ db });
-        return { ...client, async pull(request, options) {
+      const runtimeFactory = () => {
+        const client = createTestSourcePull();
+        return withMaterials(client, async (request, options) => {
           executeCount += 1;
           retained = "# Full retained article\n\nEvidence body.";
           return completedSourcePull(client, request, options, [{
@@ -50,14 +48,14 @@ test("public Feed sources register offline, replay terminal sync, and roll back 
               retrievedAt: "2026-08-29T08:00:00.000Z", matchedLaneIds: ["intent:exact"], rankProfile: "feed-v1",
               transportProfileFingerprint: `sha256:${"b".repeat(64)}` },
           }]);
-        } } satisfies typeof client;
+        });
       };
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory);
       const definition = listTestFeedSourceCatalog()[0]!;
-      const firstRegistration = service.register({ kind: "rss", definition_id: definition.id });
+      const firstRegistration = await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: definition.id, values: {} });
       assert.equal(firstRegistration.registered, true);
-      assert.equal(runtimeCreated, 0, "registration must not perform network/runtime setup");
-      const duplicate = service.register({ kind: "rss", definition_id: definition.id });
+      assert.equal(executeCount, 0, "registration must not fetch");
+      const duplicate = await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: definition.id, values: {} });
       assert.equal(duplicate.registered, false);
       assert.equal(duplicate.source.source_id, firstRegistration.source.source_id);
 
@@ -78,7 +76,7 @@ test("public Feed sources register offline, replay terminal sync, and roll back 
 
       // Fail the final journal write after material, Source, and Run writes.
       // A real SQLite failure must roll the entire public-result commit back.
-      const rollbackSource = service.register({ kind: "custom_rss", feed_url: "https://example.com/rollback-feed.xml" }).source;
+      const rollbackSource = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/rollback-feed.xml" } })).source;
       store.db.exec(`CREATE TEMP TRIGGER reject_source_completion BEFORE INSERT ON events
         WHEN NEW.type = 'feed_source.sync_completed'
         BEGIN SELECT RAISE(ABORT, 'injected source commit failure'); END;`);
@@ -96,6 +94,7 @@ test("public Feed sources register offline, replay terminal sync, and roll back 
       store.db.exec("DROP TRIGGER reject_source_completion");
       const retried = await service.sync(rollbackSource.source_id, { idempotencyKey: "source-rollback-0001" });
       assert.equal(retried.created, 1);
+      assert.equal(executeCount, 3, "retry after a failed commit must fetch again");
       assert.equal(retried.run.phase, "terminal");
       assert.equal(retried.run.recovery_count, 1);
       assert.equal(retried.source.item_count, 1);
@@ -124,15 +123,15 @@ test("public Feed interruption preserves current owner failures and an uncoded r
   try {
     const queries: string[] = [];
     let failure: unknown = Object.assign(new Error("Source needs authorization"), { code: "connector.needs_auth" });
-    const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => {
-      const client = createTestSourcePull({ db });
-      return { ...client, async pull(request, options) {
+    const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
+      const client = createTestSourcePull();
+      return withMaterials(client, async (request, options) => {
         if (request.kind === "web_query") queries.push(request.query);
         if (failure) throw failure;
         return completedSourcePull(client, request, options);
-      } };
+      });
     });
-    const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+    const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     for (const [error, expected, operation] of [
       [failure, "connector.needs_auth", "owner-code-1"],
       [Object.assign(new Error("Unsafe upstream value"), { code: "private detail with spaces" }), "feed.provider_interrupted", "owner-code-2"],
@@ -151,7 +150,7 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     assert.equal((await service.sync(source.source_id, { idempotencyKey: "owner-code-2" })).replayed, true);
 
     // C-04 D-19: keep the interruption record and return the Host's proxy remedy to the person who requested the web search.
-    const web = service.register({ kind: "web_query", query: " 水 " }).source;
+    const web = (await service.register({ kind: "web_query", query: " 水 " })).source;
     // Decision 91: only the leading/trailing whitespace of what the person typed is trimmed.
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).config.query, "水");
     failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
@@ -166,7 +165,7 @@ test("public Feed interruption preserves current owner failures and an uncoded r
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("custom RSS registration rejects private and catalog-shadowing URLs before network", () => {
+test("custom RSS registration rejects private and catalog-shadowing URLs before network", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-custom-rss-"));
   const databasePath = join(directory, "molis-work.sqlite");
   try {
@@ -174,27 +173,22 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
     const store = new LocalProjectDatabase(databasePath);
     try {
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
-      // RAC-1753: what the integrations refuse is refused in their own names, and the Feed's own refusals keep Feed's; each answers 400.
-      const refusal = (run: () => unknown) => {
-        try { run(); } catch (error) { const { status, body } = actionErrorResponse(error); return [body.code, status]; }
+      const refusal = async (run: () => unknown) => {
+        try { await run(); } catch (error) { const { status, body } = actionErrorResponse(error); return [body.code, status]; }
         return assert.fail("expected a refusal");
       };
-      assert.deepEqual(refusal(() => service.register({ kind: "custom_rss", feed_url: "http://127.0.0.1/feed.xml" })), ["rss.custom_url_invalid", 400]);
-      assert.deepEqual(refusal(() => service.register({ kind: "custom_rss", feed_url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv" })), ["rss.use_youtube_channel", 400]);
-      assert.deepEqual(refusal(() => service.register({ kind: "custom_rss", feed_url: "https://www.reddit.com/r/news/.rss" })), ["rss.use_official_reddit", 400]);
-      assert.deepEqual(refusal(() => service.register({ kind: "youtube_channel", channel_id: "not a channel" })), ["youtube.channel_invalid", 400]);
-      assert.deepEqual(refusal(() => service.register({ kind: "web_query", query: "  " })), ["feed.source_query_invalid", 400]);
-      assert.deepEqual(refusal(() => service.register({ kind: "rss", definition_id: "no-such-feed" })), ["feed.source_definition_unavailable", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "http://127.0.0.1/feed.xml" } })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv" } })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.reddit.com/r/news/.rss" } })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "youtube-channel", values: { channel_id: "not a channel" } })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "web_query", query: "  " })), ["feed.source_query_invalid", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", preset_id: "no-such-feed", values: {} })), ["host.source.configuration", 400]);
       const catalog = listTestFeedSourceCatalog()[0]!;
-      assert.throws(
-        () => service.register({ kind: "custom_rss", feed_url: catalog.feed_url }),
+      await assert.rejects(
+        () => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: catalog.feed_url } }),
         (error: unknown) => error instanceof ActionError && error.code === "feed.source_use_catalog",
       );
-      const custom = service.register({
-        kind: "custom_rss",
-        feed_url: "https://feeds.example.com/first.xml",
-        name: "Custom feed",
-      }).source;
+      const custom = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/first.xml" }, name: "Custom feed" })).source;
       service.feed.sources.upsert({
         ...custom,
         cursor: {
@@ -205,13 +199,13 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
           },
         },
       });
-      const edited = service.update(custom.source_id, {
-        feed_url: "https://feeds.example.com/next.xml",
+      const edited = await service.update(custom.source_id, {
+        values: { feed_url: "https://feeds.example.com/next.xml" },
       });
-      assert.equal(edited.config.feed_url, "https://feeds.example.com/next.xml");
+      assert.equal((edited.config.values as Record<string, string>).feed_url, "https://feeds.example.com/next.xml");
       assert.deepEqual(edited.cursor, {}, "editing the feed URL clears validators tied to the old address");
-      assert.throws(
-        () => service.update(custom.source_id, { feed_url: catalog.feed_url }),
+      await assert.rejects(
+        () => service.update(custom.source_id, { values: { feed_url: catalog.feed_url } }),
         (error: unknown) => error instanceof ActionError && error.code === "feed.source_use_catalog",
       );
     } finally {
@@ -236,10 +230,8 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
     try {
       const seenHeaders: Headers[] = [];
       let fetchCount = 0;
-      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db =>
-        createTestSourcePull({
-          db,
-          async fetch(_input, init) {
+      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () =>
+        createTestSourcePull({ async fetch(_input, init) {
             fetchCount += 1;
             const headers = new Headers(init?.headers);
             seenHeaders.push(headers);
@@ -266,7 +258,7 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
             });
           },
         }));
-      const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       const first = await service.sync(source.source_id, { idempotencyKey: "rss-http-sync-0001" }).catch((error) => {
         const failed = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
         assert.fail(`first RSS sync failed with ${failed.last_error_code}: ${String(error)}`);
@@ -284,7 +276,7 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
       assert.equal(second.created, 0);
       assert.equal(second.deduped, 0);
       assert.equal(second.run.empty, true);
-      assert.deepEqual(second.run.receipt?.rss_http, {
+      assert.deepEqual((second.run.receipt?.receipts as unknown[])[0], {
         status: 304,
         not_modified: true,
         final_url: listTestFeedSourceCatalog()[0]!.feed_url,
@@ -297,7 +289,7 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
       // messages come back instead of being skipped by the old validators. What deleting turned off stays off: the schedule is manual.
       service.delete(source.source_id, "delete_local_history");
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 0);
-      const revived = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+      const revived = await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
       assert.equal(revived.source.source_id, source.source_id);
       assert.deepEqual(revived.source.cursor, {}); assert.equal(revived.source.last_sync_at, null);
       assert.deepEqual(revived.source.schedule, { mode: "manual" });
@@ -326,19 +318,13 @@ test("RSS transient failures preserve history and become actionable only after t
     const store = new LocalProjectDatabase(databasePath);
     try {
       let recover = false;
-      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => {
-        const client = createTestSourcePull({ db });
-        return { ...client, async pull(request, options) {
-          if (!recover) throw Object.assign(new Error("temporary provider failure"), { code: "feed_unavailable" });
-          return completedSourcePull(client, request, options);
-        } };
-      });
-      const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({
+        fetch: async () => new Response(null, { status: recover ? 304 : 200 }),
+      }));
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       for (let attempt = 1; attempt <= 3; attempt += 1) {
-        await assert.rejects(
-          service.sync(source.source_id, { idempotencyKey: `rss-recovery-000${attempt}` }),
-          (error: unknown) => error instanceof ActionError && error.code === "feed.source_sync_interrupted",
-        );
+        const result = await service.sync(source.source_id, { idempotencyKey: `rss-recovery-000${attempt}` });
+        assert.equal(result.run.error_code, "feed_unavailable");
         const current = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
         assert.equal(readRssHttpState(current.cursor).consecutive_failures, attempt);
         assert.equal(current.status, attempt < 3 ? "active" : "error");
@@ -365,6 +351,17 @@ test("RSS transient failures preserve history and become actionable only after t
   }
 });
 
+test("the RSS worker rejects both DOCTYPE and entity declarations before returning any item", async () => {
+  for (const declaration of ['<!DOCTYPE rss>', '<!ENTITY sample "replacement">']) {
+    const xml = declaration + '<rss version="2.0"><channel><title>News</title><item><title>Story</title><link>https://example.org/1</link></item></channel></rss>';
+    const client = createTestSourcePull({ fetch: async () => new Response(xml, { headers: { "content-type": "application/rss+xml" } }) });
+    const { result } = await client.connector.pull({ integration_id: "custom-rss", record_key: "news", operation_id: "refuse-xml",
+      values: { feed_url: "https://example.org/news.xml" }, cursor: {} }, { signal: new AbortController().signal, hold: async () => assert.fail("unexpected body") });
+    assert.equal(result.ok, false);
+    assert.equal(result.details?.error_code, "feed_parse_failed");
+  }
+});
+
 test("RSS parse failures immediately create a configuration recovery reference", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-rss-parse-fault-"));
   const databasePath = join(directory, "molis-work.sqlite");
@@ -372,15 +369,10 @@ test("RSS parse failures immediately create a configuration recovery reference",
     seedDemoBoard(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
-      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => {
-        const client = createTestSourcePull({ db });
-        return { ...client, async pull(request, options) {
-          return { ...(await completedSourcePull(client, request, options)), outcome: "failed", requirement_met: false,
-            receipts: [{ kind: "lane", laneId: "exact-1", state: "failed", itemCount: 0, errorCode: "feed_parse_failed" }],
-            warnings: ["feed_parse_failed"], budget: { stopReason: "internal_failure" } };
-        } };
-      });
-      const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({
+        fetch: async () => new Response("<html>Error</html>", { headers: { "content-type": "text/html" } }),
+      }));
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       const result = await service.sync(source.source_id, { idempotencyKey: "rss-parse-fault-0001" });
       assert.equal(result.run.error_code, "feed_parse_failed");
       assert.equal(result.source.status, "error");
@@ -411,7 +403,7 @@ test("source scheduler persists the next run, collapses missed slots, and preven
     try {
       let now = new Date("2026-08-30T09:00:00.000Z");
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => now);
-      const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       const scheduled = service.configureSchedule(source.source_id, {
         mode: "interval",
         enabled: true,
@@ -478,7 +470,7 @@ test("non-retryable scheduled source failures create one actionable Inbox refere
     try {
       let now = new Date("2026-08-30T09:00:00.000Z");
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => now);
-      const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
       now = new Date("2026-08-30T09:05:00.000Z");
       const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async () => {
@@ -507,7 +499,7 @@ test("non-retryable scheduled source failures create one actionable Inbox refere
   }
 });
 
-test("source lifecycle keeps secrets out of configuration and honors explicit history deletion", () => {
+test("source lifecycle keeps secrets out of configuration and honors explicit history deletion", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-source-lifecycle-"));
   const databasePath = join(directory, "molis-work.sqlite");
   try {
@@ -515,8 +507,8 @@ test("source lifecycle keeps secrets out of configuration and honors explicit hi
     const store = new LocalProjectDatabase(databasePath);
     try {
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
-      const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
-      const updated = service.update(source.source_id, {
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+      const updated = await service.update(source.source_id, {
         name: "Product RSS",
         description: "产品与 Agent 更新",
         scope: "new articles",
@@ -537,12 +529,12 @@ test("source lifecycle keeps secrets out of configuration and honors explicit hi
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 1);
 
       // Adding the deleted source again brings it back under its own id, with the history kept when it was deleted (spec slimming §5.2).
-      const revived = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+      const revived = await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
       assert.deepEqual([revived.registered, revived.source.source_id, revived.source.status, revived.source.enabled], [true, source.source_id, "active", true]);
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).sources.some((item) => item.source_id === source.source_id), true);
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id).length, 1);
       service.delete(source.source_id, "retain_history");
-      const replacement = service.register({ kind: "custom_rss", feed_url: "https://example.com/new-lifecycle.xml" }).source;
+      const replacement = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/new-lifecycle.xml" } })).source;
       service.feed.ingestItem({
         source: replacement,
         externalId: "lifecycle-item-2",
@@ -566,7 +558,7 @@ test("source lifecycle keeps secrets out of configuration and honors explicit hi
   }
 });
 
-test("Gmail source configuration accepts only incrementally enforceable range presets", () => {
+test("Gmail source configuration accepts only incrementally enforceable range presets", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-gmail-scope-"));
   const databasePath = join(directory, "molis-work.sqlite");
   try {
@@ -576,9 +568,9 @@ test("Gmail source configuration accepts only incrementally enforceable range pr
       const sourceService = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
       const gmail = gmailSource(store.db);
       assert.equal(gmail.config.scope, "in:inbox is:unread");
-      const configured = sourceService.update(gmail.source_id, { scope: "is:starred" });
+      const configured = await sourceService.update(gmail.source_id, { scope: "is:starred" });
       assert.equal(configured.config.scope, "is:starred");
-      assert.throws(
+      await assert.rejects(
         () => sourceService.update(gmail.source_id, { scope: "from:someone@example.com" }),
         (error: unknown) => error instanceof ActionError
           && error.code === "feed.source_invalid_configuration",
@@ -665,10 +657,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.doesNotMatch(page, /不会迁移账号凭据/);
 
     const definition = listTestFeedSourceCatalog()[0]!;
-    const registered = await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources", "POST", {
-      kind: "rss",
-      definition_id: definition.id,
-    });
+    const registered = await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources", "POST", { kind: "configured", integration_id: "custom-rss", preset_id: definition.id, values: {} });
     assert.equal(registered.status, 201);
     const registeredBody = await registered.json() as { source: { source_id: string; sync_kind: string } };
     assert.equal(registeredBody.source.sync_kind, "public_source");
@@ -787,13 +776,13 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
   }
 });
 
-test("D0117 source history removes signals, revisions and events atomically and retains other sources", () => {
+test("D0117 source history removes signals, revisions and events atomically and retains other sources", async () => {
   const directory = mkdtempSync(join(tmpdir(), "feed-signal-history-")), file = join(directory, "project.db");
   seedDemoBoard(file); const store = new LocalProjectDatabase(file);
   try {
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
-    const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
-    const other = service.register({ kind: "custom_rss", feed_url: "https://example.com/retained-signals.xml" }).source;
+    const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+    const other = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/retained-signals.xml" } })).source;
     const signals = new SignalsModule(fromProjectConnection(store.db));
     const draft = { project_id: DEMO_PROJECT_ID, source_id: source.source_id, provider_dedupe_id: "history", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c" }, provenance: {} };
     const first = signals.commands.submitDraft(draft).signal;

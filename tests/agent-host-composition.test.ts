@@ -646,8 +646,8 @@ test("S-task-grant-subjects a reader can report only to its own installation for
 async function offerRoundFeed(t: TestContext, w: Awaited<ReturnType<typeof roundWorld>>, round: Awaited<ReturnType<typeof w.open>>, beforeRead?: () => Promise<void>) {
   const { project } = round;
   const body = "Only the authorized reader sees this Feed body";
-  const { item, definition, handler } = await w.localHost.withProject(project.reference, ({ store }) => {
-    const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Fixture source" }).source;
+  const { item, definition, handler } = await w.localHost.withProject(project.reference, async ({ store }) => {
+    const source = (await createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Fixture source" })).source;
     const feed = createLocalFeedApplication(store.db, undefined, project.project_id);
     const item = feed.ingestItem({ source, externalId: "round-feed-body",
       title: "Fixture item", summary: "A summary", body, occurredAt: "2026-12-10T00:00:00.000Z", attention: false }).item;

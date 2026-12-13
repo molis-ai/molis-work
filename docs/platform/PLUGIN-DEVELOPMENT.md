@@ -129,6 +129,16 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 只有在需要验证完整真实安装/运行/卸载链路时，嵌入式集成测试才使用 `@molis-ai/molis-work-app-local-host` 的公共 `runPluginDevelopment(input, options)`：输入是已授权的源码目录、项目、grants（`PluginDevelopmentInput` 没有操作者字段）；options 注入操作者 `actor_id`（嵌入的调用方自己传：这个函数既不固定它，也不读 `input` 里的身份）、真实 Artifact owner、UiHost、Plugin Runtime repository、私有存储工厂，以及 `actions: { registry, client, project_id }`。registry/client 必须来自同一 Host：分别使用 `host.actionRegistry(reference)` 和 `host.syncActionClient(reference)`；项目已打开后才可同步调用。独立测试可显式共享一个 ActionService，不在生产创建临时注册表兜底。它与应用命令使用同一安装/运行/卸载实现，返回 `PluginDevelopmentResult`，不要求导入仓库测试文件。数据库装配属于应用 Host，不属于 SDK 或 CLI。CLI 的 `PluginCliHost.runDevelopment` 是具名的注入接口，不是任意方法总线。命令行的开发入口（`runLocalPluginDevelopment`）复用 Host 函数 `developInPrivateHost`，在本次私有 Host 打开的 reference 中运行。操作者固定为 `local-plugin-developer`，输入中的 `actor_id`、`actor_kind` 或 `audit_actor_id` 在加载代码前拒绝；项目必须匹配 reference。旧开发 typed ID 已删除，插件的 consumes 声明、身份参数或复制的描述符均不能恢复入口。开发状态仍必须带当前 marker，普通非空目录拒绝，只有本次创建的 Host 由本次调用关闭。
 
+## 提供无需账号的来源
+
+在 `connection_services` 声明自己的服务，写 `auth_kind: "none"` 和 `auth: { methods: [] }`。在 `integrations` 的 `kind: "source"` 条目上引用它的 `service_id`，用 `setup.fields` 声明输入，用 `setup.presets` 提供可直接选择的条目。Feed 从 `services.sourcePull.connector.catalog()` 取得文字与表单，保存用户原文和 `configure` 返回的规范值。提供方用 `pollingSource({ manifest, normalize, createProvider })` 实现读取，`normalize` 只处理输入格式。
+
+- HTTPS 来源声明 `sources:pull_public_feed`。`setup.target` 的 `transport` 为 `https`，手填地址用 `url_field`，固定地址用 `url_template`。预设与模板的源站必须列在服务的 `origins`。在 `sync` 里调用一次 `control.request(validators?)`，只能传 `etag` 与 `last_modified`。把下次请求需要的状态放进游标。返回 `304` 时保留游标，成功返回空列表。
+- Git 来源声明 `sources:read_repository`。`target` 写 `transport: "git"`、`origin` 和 `repository_field`。安装页告知用户插件能读取其输入的仓库，含本机 Git 有权访问的私有仓库。`await control.snapshot()` 返回当前提交号 `revision` 与 `readText(path)`。Host 运行本机 Git，插件只读这个提交内的普通文件。
+- 消费方调用 `connector.pull` 要有 `sources:pull_connector` 和对应的传输权限，用 `integration_id`、`values`、可选 `preset_id` 标识配置，传入 `record_key`、`operation_id` 和 `cursor`。账号来源仍需 `connections:use` 与本人绑定的记录槽。`limits.source_pull` 的默认值可被请求逐项覆盖，提供方和传输层的上限始终有效。
+
+完整示例见 [probe 的笔记来源](../../examples/probe-plugin/src/service.ts) 与 [集成开发说明](../../skills/molis-plugin-dev/integrations.md)。
+
 ## 项目后台调度与投递
 
 项目 Runtime 插件可使用以下公共服务；不存在 Schedule 专用装配口。平台服务按宿主服务表（`apps/local-host/src/plugin-service-permissions.ts`）一处定效果（第 113 批 P3）：读与本机写（下表绝大多数）对同空间已启用的插件一律发出，每次调用只问权限服务、按同空间默认放行，Manifest 不声明也能用；查看本机（`local-tools:read`，只看这台电脑装了哪些声明的命令行工具、不运行；`commands:read`，读本人家目录下的命令文件，项目里的命令仍按同空间默认；两者按读来问但同样要本人同意，12-05 评审）、执行（`terminal:run`、`vcs:run`、`materials:fetch_local`）与外发（`materials:fetch`、`connections:use`、`sources:*`）只认本人安装、启用时记下的长期允许，Manifest 声明了、本人同意了才有；Home 级插件（自带的与装进来的一样）在这个 Home 第一次启用时按它自己的 Manifest 记在 Home 范围（口径（二十四），`recordHomeEnabledConsent`）。动作自己的 `permissions` 写了某项许可时，Manifest 仍要声明它（读 Manifest 时核对）。会跑程序、外发或用本人账号的动作把对应许可写在动作自己的 `permissions` 上（例如 Git 读仓库的动作写 `vcs:run`），调用方要自己持有，不能借提供方的许可（12-05 安全复审）；调用方只在 Manifest 写 `vcs:run`、不写 `vcs` 即可，这样它不会拿到自己跑 git 的服务。身份和项目来自当前激活，插件不能指定安装、actor 或数据库连接。所有服务都随停用、撤权、取消与原调用结束失效，查询动作不能转为写入。

@@ -4,7 +4,7 @@ import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF } from "../coordination-prompts.js";
-import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -53,7 +53,7 @@ import { roundGateway } from "./prologue-round-gateway.js";
 import { roundInstructions } from "./prologue-run-instructions.js";
 import { runModelParams } from "./prologue-run-params.js";
 import { placeOf, type PlanPlace, type createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
-import { type InstructionPart, READ_ROLE_PROMPT, rolePromptDelivery, rolePromptReader } from "./prologue-role-materials.js";
+import { READ_ROLE_PROMPT, rolePromptDelivery, rolePromptReader } from "./prologue-role-materials.js";
 import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE } from "../surface-prompts.js";
 import { emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
@@ -278,10 +278,15 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   const additional: InstructionPart[] = [...(onBoard ? [TASKBOARD_PROMPT] : []), ...parts.methods, ...surfaces];
   // Each child reference is new for this run. It cannot be part of the stable instructions.
   if (stepBoard) input.selectPrompt?.(CONFIRMED_PLAN);
-  const tail = [parts.childInstructions, ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...surface.notices.map(notice => notice.body),
-    (parts.rewinds ? CHECKPOINT.body : ""), ...(input.round_tail ?? [])].filter(Boolean);
+  const dynamic = [parts.childInstructions, ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...surface.notices.map(notice => notice.body),
+    (parts.rewinds ? CHECKPOINT.body : "")].filter(Boolean);
+  const roundTail = input.round_tail ?? [];
+  const tail = [...dynamic, ...roundTail.map(part => part.body)];
   const delivery = rolePromptDelivery([...input.character.instructions, ...additional],
-    input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)), ...tail], deferPrompts, deps.options.budgets);
+    input.provenance.frozen.model_context?.window_tokens, [
+      input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)),
+      ...dynamic, ...roundTail.map(instructionBudgetText),
+    ], deferPrompts, deps.options.budgets);
   if (delivery.materials.length) input.selectPrompt?.(ROLE_POINTER);
   const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
   const resolvedMcpTools = !none && !business

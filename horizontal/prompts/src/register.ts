@@ -5,7 +5,7 @@ import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type Mate
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
-import { REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
+import { type InstructionPart, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
 /** The Home SQLite handle, as the storage package opens it. */
 export type PromptDatabase = ReturnType<typeof openHomeBlockDatabase>;
@@ -77,7 +77,7 @@ export interface PromptPageSelection {
 /** A resolved call, and the record of it: written once, when the caller says the call was dispatched. */
 export interface PreparedPrompt extends ResolvedPrompt {
   /** Separate editable instruction pages from short immutable directives and the language tail. */
-  instructionParts(): readonly { body: string; on_demand_id?: string }[];
+  instructionParts(): readonly InstructionPart[];
   /** Hold the originals behind references until the next send actually includes one of their pages. */
   deferPages(instructions: Iterable<string>, taskId?: string, attachments?: readonly (MaterialText & { material_id: string })[]): PromptPageSelection;
   /** Record a fixed clause used by an adapter without appending a second copy to system. */
@@ -294,14 +294,14 @@ export class PromptRegister {
       body: request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body,
       ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
     }));
-    const tail: string[] = [];
+    const tail: InstructionPart[] = [];
     if (own.prompt.reply_language === "follow") {
       const { use } = this.inForce(REPLY_LANGUAGE.owner_id, REPLY_LANGUAGE.prompt_id, REPLY_LANGUAGE);
       uses.add(use);
-      tail.push(replyLanguageLine(request.language));
+      tail.push({ prompt_id: REPLY_LANGUAGE.prompt_id, position: "round_tail", body: replyLanguageLine(request.language) });
     }
     const additional = new Map<string, string>();
-    const instructionParts = () => [...instructions, ...[...additional.values(), ...tail].map(body => ({ body }))];
+    const instructionParts = () => [...instructions, ...[...additional.values()].map(body => ({ body })), ...tail];
     const systemText = () => composePrompt("", ...instructionParts().map(part => part.body));
     const withInternal = (prompt: OwnedPrompt, params: PromptRequest["params"] = {}) => {
       const { body, key } = selectInternal(prompt, params);

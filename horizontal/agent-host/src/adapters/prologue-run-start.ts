@@ -88,8 +88,8 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
   ] : role.prompts.filter(prompt => prompt.position !== "round_tail").map(promptInstruction);
   // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing
   // them never starts. Like the reply language, which comes last, it is about this round only.
-  const roundTail = [...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES.body] : []),
-    ...role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.body)];
+  const roundTail = [...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES] : []),
+    ...role.prompts.filter(prompt => prompt.position === "round_tail")];
   return {
     beforeStart: execution?.beforeStart,
     assertBeforeStart: execution?.assertBeforeStart,

@@ -6,10 +6,9 @@ import { createConservativeCounter, createPrologueError, DEFAULT_CONTEXT_WINDOW_
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ROLE_POINTER } from "../run-prompts.js";
-import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { windowOutputCeiling } from "./prologue-frozen.js";
 
-export type InstructionPart = { body: string; on_demand_id?: string };
 export const READ_ROLE_PROMPT = "read-role-prompt";
 
 export function promptInstruction(prompt: Pick<AgentPromptText, "body" | "prompt_id" | "owner_id">): InstructionPart {
@@ -25,12 +24,13 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
   if (!parts.some(part => part.on_demand_id)) return delivered();
   const counter = createConservativeCounter();
   const available = windowTokens - outputTokens - context.reduce((sum, text) => sum + counter.count(text).tokens, 0);
-  let units = bodies.reduce((sum, text) => sum + text.length, Math.max(0, parts.length - 1) * 2);
-  if (!defer && units <= budgets.instructionChars && counter.count(bodies.join("\n\n")).tokens < available) return delivered();
+  const budget = parts.map(instructionBudgetText);
+  let units = budget.reduce((sum, text) => sum + text.length, Math.max(0, parts.length - 1) * 2);
+  if (!defer && units <= budgets.instructionChars && counter.count(budget.join("\n\n")).tokens < available) return delivered();
 
   // A prompt id is local to its owner. Two different owners may have chosen the same id.
   const candidates = parts.flatMap(({ body, on_demand_id: id }, index) => id ? [{ body, id, index, tokens: counter.count(body).tokens }] : []);
-  let tokens = candidates.reduce((total, part) => total + part.tokens, counter.count(parts.filter(p => !p.on_demand_id).map(p => p.body).join("\n\n")).tokens + 2 * parts.length);
+  let tokens = candidates.reduce((total, part) => total + part.tokens, counter.count(parts.filter(p => !p.on_demand_id).map(instructionBudgetText).join("\n\n")).tokens + 2 * parts.length);
   for (const part of candidates.sort((a, b) => b.tokens - a.tokens)) {
     const id = originals.has(part.id) ? `${part.id} [${part.index + 1}]` : part.id;
     const pointer = fillPrompt(ROLE_POINTER.body, { reader: READ_ROLE_PROMPT, id: JSON.stringify(id) });

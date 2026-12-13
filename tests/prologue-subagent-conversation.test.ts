@@ -1,9 +1,12 @@
+import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
+import { childPromptDelivery, childTail } from "../horizontal/agent-host/dist/adapters/prologue-child-setup.js";
+import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/taskboard-prompt.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DatabaseSync } from "node:sqlite";
-import { PROMPT_TABLES_SQL, PromptRegister, fillPrompt, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { PROMPT_TABLES_SQL, PromptRegister, fillPrompt, promptHash, replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -27,7 +30,7 @@ const userTexts = (body: Wire) => body.messages.filter(one => one.role === "user
 const owner = { project_id: "p", plugin_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860", install_id: "i", actor_id: "person" };
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
-const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+const { createRuntime, createConservativeCounter } = await import(requireSdk.resolve("@prologue/sdk"));
 
 /** The fixture model's window: each round's text budget for the Skills it picks comes from it (D-15). */
 const WINDOW = 64_000;
@@ -273,6 +276,26 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
 });
 
 // SAI-03/04/05/08/09/10: actual Node HTTP, actual SDK/Session histories and disk reopen; no mocked subagent owner.
+test("a child near the token boundary gets the same role pages under every workbench language", () => {
+  const counter = createConservativeCounter(), body = "Read the assigned notes. ".repeat(500).trimEnd();
+  const languages = WORKBENCH_LANGUAGES.languages.map(({ name }) => replyLanguageLine(name));
+  const tailTokens = languages.map(text => counter.count(text).tokens);
+  assert.ok(Math.max(...tailTokens) <= counter.count(REPLY_LANGUAGE.body).tokens, "the language reserve covers the shipped catalog");
+  // One token above fitting the shortest tail, leaving half the window free for output.
+  const window = 2 * (counter.count(body + "\n\n" + TASKBOARD_PROMPT.body).tokens + Math.min(...tailTokens) + 1);
+  const prefixes = new Set<string>();
+  for (const line of languages) {
+    const role = { role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: [], prompts: [
+      resolvedPrompt("reader", body), { ...resolvedPrompt(REPLY_LANGUAGE.prompt_id, line), position: "round_tail" as const },
+    ] };
+    const delivery = childPromptDelivery(role, window);
+    prefixes.add(delivery.instructions);
+    assert.equal(delivery.originals.get("reader"), body);
+    assert.deepEqual(childTail(role), [{ role: "system", zone: "dynamic", text: line }]);
+  }
+  assert.equal(prefixes.size, 1);
+});
+
 test("subtask original requests deliver once, continue the same child and survive reopen", { timeout: 60_000 }, async () => {
   const release = Promise.withResolvers<void>();
   let parentCalls = 0, childCalls = 0;

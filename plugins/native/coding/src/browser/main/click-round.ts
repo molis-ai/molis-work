@@ -50,12 +50,14 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
   if (s.sending) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingRerunChecks);
   if (!run || run.light) return;
+  const call = target.dataset.codingCheckCall;
+  if (!call) { status(page, uiText.text("coding.turn.redo-unavailable"), true); return; }
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent;
   const id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, undefined, intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: true, continuation_line: uiText.text("coding.round.card.rerun-check") });
+    await startRound(page, id, undefined, intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: call, continuation_line: uiText.text("coding.round.card.rerun-check") });
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);

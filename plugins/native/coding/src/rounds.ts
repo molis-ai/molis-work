@@ -1,7 +1,7 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ReaskRef } from "./reask.js";
-import type { AgentImageMaterial, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentImageMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text: the
@@ -42,6 +42,21 @@ export interface CodingRound {
 /** Use the same completed activity for the report card and the subsequent check. */
 export const completedCommand = (item: { readonly name: string; readonly state: string }) =>
   item.state === "completed" && (item.name === "run-command" || item.name === "start-command");
+
+type CheckActivity = Pick<AgentToolActivity, "name" | "call_id" | "target" | "command_end"> & { readonly state: string };
+
+/** A successful receipt can be stale even if it can no longer be identified for a rerun.
+ * Never substitute a later unknown or failed command, or fall back to an older successful one. */
+export function lastSuccessfulCheck(activity: readonly CheckActivity[]) {
+  for (let index = activity.length - 1; index >= 0; index--) {
+    const row = activity[index]!;
+    if (!completedCommand(row) || row.command_end !== 0) continue;
+    const identified = row.call_id?.trim() && row.target?.trim()
+      && !activity.some((other, at) => at !== index && other.call_id === row.call_id);
+    return { index, receipt: identified ? row : undefined };
+  }
+  return undefined;
+}
 
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
 export type CodingRunView = AgentRunView & { readonly round?: CodingRound };

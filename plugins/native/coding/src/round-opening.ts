@@ -6,7 +6,7 @@ import { codingMaterialKey, materialSelection, savedMaterials } from "./material
 import { codingData, noticeFields, requestWords } from "./model-data.js";
 import { planExecutionTask, type CodingFixedPlan } from "./plans.js";
 import { reaskMaterial } from "./reask.js";
-import { type CodingRound, completedCommand, readRound, roundTaskText } from "./rounds.js";
+import { type CodingRound, lastSuccessfulCheck, readRound, roundTaskText } from "./rounds.js";
 import { filled, roundImages, text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
 import { codingFailure, codingText } from "./words.js";
@@ -29,7 +29,7 @@ function continuedOriginal(body: Record<string, unknown>, sessionId: string | nu
 export async function roundOpening(context: PluginStartContext, actions: PluginActionClient, record: CodingSessionRecord,
   body: Record<string, unknown>, plan: CodingFixedPlan | null, drafts: Readonly<Record<string, unknown>>) {
   const continued_from = continuedOriginal(body, record.runtime_session_id);
-  const check = !!continued_from && body.rerun_check === true;
+  const check = !!continued_from && body.rerun_check !== undefined;
   const repeat = body.repeat_run_id !== undefined;
   const priorId = repeat ? body.repeat_run_id : body.resumes ? body.origin_run_id : undefined;
   const prior = continued_from ?? (priorId !== undefined && record.runtime_session_id
@@ -55,8 +55,8 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
 
   const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
   // A check comes from the source run's Host activity. The page supplies the reference only.
-  const activity = check ? source?.activity.filter(completedCommand).at(-1) : undefined;
-  if (check && (!activity?.target || !activity.call_id)) throw codingFailure("coding.turn.redo-unavailable");
+  const activity = check && source ? lastSuccessfulCheck(source.activity)?.receipt : undefined;
+  if (check && (!activity || activity.call_id !== body.rerun_check)) throw codingFailure("coding.turn.redo-unavailable");
   const rerun = check || !planned && stored?.replay?.rerun_check;
   const question = check || planned ? undefined : repeat ? stored?.replay?.reask : body.reask;
   const reask = question === undefined ? undefined : await reaskMaterial(drafts, record, question, actions);

@@ -44,8 +44,9 @@ test("A Coding pick and the run details follow the exact installation's current 
         try {
           const op = document.createElement("button"), node = document.createElement("section");
           op.dataset.codingRerunChecks = "first";
+          op.dataset.codingCheckCall = "original-check";
           const first = { ref: { session_id: "sdk", run_id: "first" }, frozen: { role_id: "builder" },
-            activity: [{ call_id: "original-check", name: "run-command", state: "completed", target: "pnpm check @test.ts" }] };
+            activity: [{ call_id: "original-check", name: "run-command", state: "completed", command_end: 0, target: "pnpm check @test.ts" }] };
           const check = { ...first, ref: { ...first.ref, run_id: "check" }, round: { request: t.text("coding.round.card.rerun-check") } };
           const sent = [], s = { allRuns: [first, check], current: "app", intent: "discuss", workspaceId: "w" };
           for (const name of ["methodSelections", "mcpSelections", "mcpSourceSelections", "actionSelections", "materialSelections",
@@ -118,7 +119,7 @@ test("A Coding pick and the run details follow the exact installation's current 
       const { sent, error } = await page.evaluate<{ sent: Array<Record<string, unknown>>; error: string }>(`operations(...${JSON.stringify([
         locale, ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), ref])})`);
       assert.deepEqual(sent[0]!.continued_from, { session_id: "sdk", run_id: "first" });
-      assert.equal(sent[0]!.rerun_check, true);
+      assert.equal(sent[0]!.rerun_check, "original-check");
       assert.equal(sent[0]!.intent, "execute");
       assert.ok(!("task" in sent[0]!) && !("material_notice_offsets" in sent[0]!));
       assert.ok(!JSON.stringify(sent[0]).includes("pnpm check @test.ts"), "only the source run can supply the command");

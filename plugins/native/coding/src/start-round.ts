@@ -398,8 +398,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
 
 /**
  * The next round after the person answered a round parked at a restart (BL-156): started the way the parked round was
- * (`last-start:<session>`) by the one who answered (the caller, as the Host knows it from the call), it takes the answer from the session's queue. Refused, the answer stays queued and the reason is
- * returned; 「从断点继续」 starts it later. A session still being recovered is read once and the round tried once more.
+ * (`last-start:<session>`) by the one who answered (the caller, as the Host knows it from the call). The round
+ * must identify the accepted answer in the queue. A session still being recovered is read once and tried once more.
  */
 export const roundAfterParkedAnswer = async (a: CodingActivation, record: CodingSessionRecord, session: { runtime_id: string; session_id: string },
   runId: string, pendingId: string, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite): Promise<{ started: true; run_id: string } | { started: false; reason: string }> => {
@@ -411,7 +411,7 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, record: Coding
     const current = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
     const latest = current.latest_run, queued = queuedAnswerFor(current.queued_inputs, runId, pendingId);
     if (!queued || latest?.ref.session_id !== session.session_id || latest.ref.run_id !== runId || !isTerminalAgentPhase(latest.phase))
-      throw codingFailure("coding.server.start-unknown");
+      throw codingFailure("coding.server.answer-followup-unknown");
     return startRound(a, record, { ...continuedBody(saved, { event: "parked_question_answered" }),
       resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: queued.input_id } }, api, execution, beforeWrite);
   };

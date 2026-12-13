@@ -12,10 +12,15 @@ import { codingGoalTitles } from "../plugins/native/coding/dist/goal-titles.js";
 import { codingInputPatch } from "../plugins/native/coding/dist/inputs.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 let restoreText: (() => void) | undefined;
-test.before(() => { restoreText = installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }); });
+function useText(locale: "zh" | "en" | "ja") {
+  restoreText?.();
+  const packs = locale === "zh" ? chinesePagePacks("coding") : ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale));
+  restoreText = installTextForTest({ locale, packs });
+}
+test.before(() => useText("zh"));
 test.after(() => { restoreText?.(); });
 
 test("one unreadable runtime history does not hide other sessions or lose its draft", async () => {
@@ -117,11 +122,13 @@ test("answer route preserves the original run and questionnaire, rejects foreign
   }finally{db.close();}
 });
 
-const parkedSession = (applied = false) => {
+type AnswerState = "queued" | "applied" | "missing" | "duplicate";
+const parkedSession = (state: AnswerState = "queued") => {
   const ref = { session_id: "sdk", run_id: "parked" };
+  const input = { input_id: "queued-answer", source: "host", text: "answer", key: "answer.asked", left_by: { run_id: ref.run_id, applied: state === "applied" } };
   return { session: { runtime_id: "prologue", session_id: "sdk" }, runs: [{ ...ref, run_id: "earlier" }, ref],
     latest_run: { ref, phase: "completed" },
-    queued_inputs: [{ input_id: "queued-answer", source: "host", text: "answer", key: "answer.asked", left_by: { run_id: ref.run_id, applied } }] };
+    queued_inputs: state === "missing" ? [] : state === "duplicate" ? [input, { ...input, input_id: "other" }] : [input] };
 };
 
 // BL-156 (specs/ai-interaction-experience §15.9): an answer to a round parked at a restart ends that round; Coding opens the
@@ -130,11 +137,11 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
   const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const sessions=new CodingSessionStore(db),at='2026-10-17T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
-  const saved=new Map<string,string>(),calls:string[]=[];let busy=0, applied=false;
+  const saved=new Map<string,string>(),calls:string[]=[];let busy=0, state: AnswerState = "queued";
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string})=>{
       calls.push(definition.capability_id);
-      if(definition.capability_id===agent.readSession.capability_id)return parkedSession(applied);
+      if(definition.capability_id===agent.readSession.capability_id)return parkedSession(state);
       if(definition.capability_id===agent.readRun.capability_id)return {phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}]};
       if(definition.capability_id===agent.controlRun.capability_id||definition.capability_id===agent.inspectRecovery.capability_id)return {runs:[],blockers:[]};
       // The first thing a round reads; a session still being recovered refuses it the way the Agent Host does.
@@ -146,18 +153,31 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
   try {
     const unknown=await call();
     assert.deepEqual(unknown.next_round,{started:false,reason:'读不到这一轮是怎样开始的'},'without how the parked round started, no round is guessed');
-    assert.equal(unknown.message,'已回答、下一轮没能开始：读不到这一轮是怎样开始的。回答留在排队里，点「从断点继续」再开始。');
+    assert.ok(unknown.message.includes(unknown.next_round!.reason!));
     const last = {intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'web-user',origin_task:'约复盘会'};
-    for (const [origin_run_id, consumed] of [["earlier", false], ["parked", true]] as const) {
-      saved.set("last-start:app", JSON.stringify({ ...last, origin_run_id }));
-      applied = consumed; calls.length = 0;
-      const stale = await call();
-      assert.equal(stale.accepted, true);
-      assert.equal(stale.next_round?.started, false);
-      assert.equal(calls.filter(key => key === agent.controlRun.capability_id).length, 1);
-      assert.ok(!calls.includes(agent.startRun.capability_id) && !calls.includes(projectDirectoryActions.get.capability_id));
+    for (const [locale, accepted, unverified, view, queue] of [
+      ["zh", "回答已接受", "无法确认", "查看会话", "排队"],
+      ["en", "answer was accepted", "couldn’t confirm", "Check the session", "queue"],
+      ["ja", "回答を受け付けました", "確認できません", "会話をご確認", "待機列"],
+    ] as const) {
+      useText(locale);
+      try {
+        for (const receipt of ["queued", "missing", "duplicate", "applied"] as const) {
+          const origin_run_id = receipt === "queued" ? "earlier" : "parked";
+          saved.set("last-start:app", JSON.stringify({ ...last, origin_run_id }));
+          state = receipt; calls.length = 0;
+          const stale = await call();
+          assert.equal(stale.accepted, true);
+          assert.equal(stale.next_round?.started, false);
+          assert.ok(stale.message.includes(accepted) && stale.message.includes(view), stale.message);
+          assert.ok(!stale.message.includes(queue), "an unverified follow-up cannot promise an answer is still queued");
+          if (receipt !== "queued") assert.ok(stale.message.includes(unverified), stale.message);
+          assert.equal(calls.filter(key => key === agent.controlRun.capability_id).length, 1);
+          assert.ok(!calls.includes(agent.startRun.capability_id) && !calls.includes(projectDirectoryActions.get.capability_id));
+        }
+      } finally { useText("zh"); }
     }
-    applied = false;
+    state = "queued";
     busy=2;calls.length=0;
     const refused=await call();
     assert.equal(calls.filter(id=>id===projectDirectoryActions.get.capability_id).length,2,'busy: the round is tried once more, not in a loop');

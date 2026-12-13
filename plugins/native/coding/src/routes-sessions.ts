@@ -280,7 +280,7 @@ const ROUTES: RouteMaker[] = [
         // Only the activation's own wake loop can supply a stored origin or a wait outcome.
         if (body.resumes !== undefined)
           throw codingFailure("coding.server.no-run-record");
-        if (body.rerun_check !== undefined && (body.rerun_check !== true || !body.continued_from || body.nudge_reply !== undefined
+        if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from || body.nudge_reply !== undefined
           || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
           || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
           || body.executor_material !== undefined || body.resume_answer !== undefined))
@@ -440,8 +440,7 @@ const ROUTES: RouteMaker[] = [
         throw error;
       });
       if (control.kind !== "answer") return { accepted: true };
-      // The answer's receipt, in the words the page shows. A round parked at a restart ended with the answer; the next round
-      // takes it from the session's queue, or, refused, it waits there for 「从断点继续」.
+      // The answer was accepted. A missing follow-up receipt cannot establish what is still queued.
       const say = codingText;
       if (!question?.parked || body.continue_after_answer === false) return { accepted: true, message: say("coding.server.answered") };
       const next = busy.has(record.session_id) ? { started: false as const, reason: say("coding.server.submitting") } : await (async () => {

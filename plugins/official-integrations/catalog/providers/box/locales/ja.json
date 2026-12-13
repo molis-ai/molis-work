@@ -21,7 +21,11 @@
     "box.guide.token-note": "Box Developer Console でアプリと一時的な開発者トークンを作成できます。開発者トークンには有効期限があります。",
     "box.oauth.note": "読み取り権限は Box アプリ管理画面で設定してください。",
     "box.setup.open-box-developer-console": "Box Developer Console を開く",
-    "box.permission.network.reason": "Box のファイルを検索し、許可を得て名前を変更します",
-    "box.permission.secret.reason": "安全に保存された Box の接続資格情報を使用します"
+    "box.permission.network.reason": "Box ファイルを検索、ダウンロードし、許可を得てアップロードや名前の変更を行います",
+    "box.permission.secret.reason": "安全に保存された Box の接続資格情報を使用します",
+    "box.file.read": "Box ファイルを読み取る",
+    "box.file.read.description": "指定した Box ファイルをダウンロードして資料として保存します。",
+    "box.file.upload": "Box にアップロード",
+    "box.file.upload.description": "選択したファイルを指定の名前で Box フォルダにアップロードします。"
   }
 }

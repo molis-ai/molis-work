@@ -5,7 +5,7 @@
   "messages": {
     "dropbox.file.rename": "重命名 Dropbox 文件",
     "dropbox.file.rename.description": "输入改名前后的完整路径，在同一个 Dropbox 文件夹内改名。",
-    "dropbox.connection.auth-help": "Dropbox App 生成的 access token。只读列出根目录。",
+    "dropbox.connection.auth-help": "粘贴 Dropbox 应用的访问令牌。上传和改名需要文件写入权限。",
     "dropbox.connection.inbound": "项目资料可读 Dropbox 文件",
     "dropbox.connection.summary": "云盘文件。",
     "dropbox.connection.token-label": "Dropbox 访问令牌",
@@ -15,7 +15,13 @@
     "dropbox.guide.oauth-link": "查看 Dropbox OAuth 指南",
     "dropbox.guide.token-note": "在 Dropbox App Console 创建应用并取得访问令牌后可粘贴。",
     "dropbox.setup.open-dropbox-app-console": "打开 Dropbox App Console",
-    "dropbox.permission.network.reason": "查看 Dropbox 文件，经授权在原文件夹内改名",
-    "dropbox.permission.secret.reason": "使用已安全保存的 Dropbox 连接凭据"
+    "dropbox.permission.network.reason": "搜索和下载 Dropbox 文件，经授权后上传和改名",
+    "dropbox.permission.secret.reason": "使用已安全保存的 Dropbox 连接凭据",
+    "dropbox.file.search": "搜索 Dropbox 文件",
+    "dropbox.file.search.description": "按文件名或内容搜索。Dropbox 最多返回 10,000 条匹配结果，含文件夹。",
+    "dropbox.file.read": "读取 Dropbox 文件",
+    "dropbox.file.read.description": "按路径或文件 ID 下载 Dropbox 文件，保存为资料。",
+    "dropbox.file.upload": "上传到 Dropbox",
+    "dropbox.file.upload.description": "将选中的文件上传到 Dropbox。填写包含文件名的新路径。"
   }
 }

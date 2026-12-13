@@ -3,7 +3,7 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "zh",
   "messages": {
-    "google-drive.file.upload.help": "将选中的文件内容上传到 Google 云端硬盘。",
+    "google-drive.file.upload.help": "将选中的文件按原文件名上传到 Google 云端硬盘。",
     "google-drive.file.upload": "上传文件到 Google 云端硬盘",
     "google-drive.file.search": "搜索 Google 云端硬盘文件",
     "google-drive.file.search.description": "搜索 Google 云端硬盘中的文件名和内容，排除文件夹和回收站。",

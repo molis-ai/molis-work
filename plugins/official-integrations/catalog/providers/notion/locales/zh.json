@@ -18,12 +18,12 @@
     "notion.guide.token-note": "支持官方 PAT 或 Internal Integration Token；可读内容以用户权限或已共享给集成的页面为准。",
     "notion.setup.create-notion-integration": "创建 Notion Integration",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth 配置说明",
-    "notion.permission.network.reason": "读取 Notion 账号信息与最新动态",
+    "notion.permission.network.reason": "读取 Notion 页面和数据源，经授权后编辑页面、发表评论",
     "notion.permission.secret.reason": "使用已安全保存的 Notion 连接凭据",
     "notion.page.read": "读取 Notion 页面",
     "notion.page.read.description": "以 Markdown 读取 Notion 页面，可用返回的块 ID 继续读取省略的部分。",
     "notion.content.search": "搜索 Notion 标题",
-    "notion.content.search.help": "逐页匹配已共享的页面和数据源标题。即使本页没有匹配项，也可以用 next_cursor 继续。",
+    "notion.content.search.help": "按标题搜索共享的页面和数据源。",
     "notion.page.create": "新建 Notion 页面",
     "notion.page.create.help": "在已共享的 Notion 页面下按指定标题新建子页面。",
     "notion.page.append": "追加 Notion 页面内容",
@@ -31,6 +31,8 @@
     "notion.page.update": "修改 Notion 页面属性",
     "notion.page.update.help": "按属性名填写 Notion 属性值，更新指定页面。",
     "notion.page.comment": "评论 Notion 页面",
-    "notion.page.comment.help": "在指定的 Notion 页面上发表文字评论。"
+    "notion.page.comment.help": "在指定的 Notion 页面上发表文字评论。",
+    "notion.data-source.query": "查询 Notion 数据源",
+    "notion.data-source.query.help": "读取数据源中的记录及属性，可指定筛选条件和排序方式。"
   }
 }

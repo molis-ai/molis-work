@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
 import { readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
@@ -15,10 +17,10 @@ async function worker(t: TestContext, serviceId: string, initialScopes?: string)
   const person = await host.localPersonContext(project.reference);
   const client = host.actionClient(project.reference);
   const catalog = await client.discover(person);
-  const call = (capability_id: string, input: unknown) => {
+  const call = (capability_id: string, input: unknown, caller: ActionCallContext = person) => {
     const view = catalog.find(row => row.capability_id === capability_id);
     assert.ok(view?.availability.available, capability_id);
-    return client.invoke(person, { capability_id, provider_id: view.provider.provider_id }, input);
+    return client.invoke(caller, { capability_id, provider_id: view.provider.provider_id }, input);
   };
   async function authorize(connectionId?: string, additionalScopes?: string[]) {
     const start = await startApiOAuth(home, { serviceId, displayName: "Work", origin,
@@ -33,10 +35,10 @@ async function worker(t: TestContext, serviceId: string, initialScopes?: string)
     return start.connection_id;
   }
   const account = await authorize();
-  const sent: { url: URL; method: string; body: string; type: string }[] = [];
+  const sent: { url: URL; method: string; body: string; type: string; argument?: string }[] = [];
   let reply: Response;
   oauthNetwork(t, (url, init) => {
-    sent.push({ url: new URL(url), method: init.method, body: init.body, type: init.headers["content-type"]! });
+    sent.push({ url: new URL(url), method: init.method, body: init.body, type: init.headers["content-type"]!, argument: init.headers["dropbox-api-arg"] });
     assert.equal(init.headers.authorization, "Bearer test-access-" + serviceId);
     return reply;
   });
@@ -62,7 +64,7 @@ async function worker(t: TestContext, serviceId: string, initialScopes?: string)
       original_file: { filename, mime: "application/octet-stream", data_base64: Buffer.from(original).toString("base64") } }) as { version_uuid: string };
     return { version_uuid };
   }
-  return { home, owner: materialOwner(person), call, sent, answer, grant, write, importFile };
+  return { home, host, project, person, catalog, owner: materialOwner(person), call, sent, answer, grant, write, importFile };
 }
 
 test("Gmail searches by the original query and reads a multipart thread without attachments", async t => {
@@ -267,4 +269,100 @@ test("Dropbox refuses moves to another folder and renames only after the scope u
   assert.equal(sent.length, 0);
   const metadata = { id: "id:abc", name: "new.txt", path_display: input.to_path };
   assert.deepEqual(await write("dropbox.file.rename", "https://api.dropboxapi.com/2/files/move_v2", input, { metadata }), metadata);
+});
+
+test("Gmail encodes only reviewed plain fields and preserves the original reply identifiers", async t => {
+  const { call, grant, answer, sent, host, project, person, catalog } = await worker(t, "gmail");
+  const message = { to: "reader@example.org", cc: "member@example.org", subject: "進捗 📝 ".repeat(12) + "Report",
+    text: "One\n  <b>plain</b>\r\n".repeat(500) };
+  const id = "gmail.message.send";
+  await assert.rejects(call(id, message), { code: "service.scope_required" });
+  await grant("https://www.googleapis.com/auth/gmail.send");
+  for (const field of ["to", "cc", "subject"]) {
+    await assert.rejects(call(id, { ...message, [field]: "hello\r\nBcc: someone@example.org" }), { code: "service.forbidden" });
+  }
+  await assert.rejects(call(id, { ...message, raw: "bypass" }), { code: "actions.input_invalid" });
+  const agent: ActionCallContext = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" }, audience: "agent" };
+  const view = catalog.find(item => item.capability_id === id)!;
+  const held = host.prepareActionReview(agent, view, message, project.reference);
+  const card = actionToolReview(view, id, message, held.accountSelection);
+  assert.ok(card.fields.some(row => row.value === JSON.stringify(message)));
+  const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
+  await assert.rejects(call(id, { ...message, to: "other@example.org" }, reviewed), { code: "actions.offer_changed" });
+  assert.deepEqual(sent, []);
+  const receipt = { id: "m", threadId: "t" };
+  answer(receipt);
+  assert.deepEqual(await call(id, message, reviewed), receipt);
+  const target = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
+  assert.equal(sent[0]!.url.href, target);
+  const envelope = JSON.parse(sent[0]!.body);
+  assert.deepEqual(Object.keys(envelope), ["raw"]);
+  const [headers, content] = Buffer.from(envelope.raw, "base64url").toString().split("\r\n\r\n");
+  assert.ok(headers.includes("To: " + message.to + "\r\nCc: " + message.cc));
+  assert.ok(headers.includes("Content-Type: text/plain; charset=UTF-8"));
+  const subject = [...headers.matchAll(/=\?UTF-8\?B\?([^?]+)\?=/gu)].map(part => Buffer.from(part[1]!, "base64").toString()).join("");
+  assert.equal(subject, message.subject);
+  assert.equal(Buffer.from(content, "base64").toString(), message.text);
+  const message_id = "<original@example.org>";
+  answer({ messages: [{ id: "m", payload: { headers: [{ name: "Message-ID", value: message_id }], mimeType: "text/plain",
+    body: { data: Buffer.from("original").toString("base64url") } } }] });
+  const thread = await call("gmail.thread.read", { threadId: "t" }) as { messages: { message_id: string }[] };
+  assert.equal(thread.messages[0]!.message_id, message_id);
+  const reply = { ...message, threadId: "t", in_reply_to: message_id };
+  await assert.rejects(call("gmail.message.reply", { ...reply, in_reply_to: "m" }), { code: "actions.input_invalid" });
+  answer(receipt);
+  assert.deepEqual(await call("gmail.message.reply", reply), receipt);
+  assert.equal(sent[2]!.url.href, target);
+  const response = JSON.parse(sent[2]!.body);
+  assert.equal(response.threadId, reply.threadId);
+  const raw = Buffer.from(response.raw, "base64url").toString();
+  assert.ok(raw.includes("In-Reply-To: " + message_id + "\r\nReferences: " + message_id + "\r\n"));
+  answer({}, 503);
+  await assert.rejects(call(id, message), { code: "actions.outcome_unknown" });
+  assert.equal(sent.length, 4);
+});
+
+test("Dropbox search paginates separately and file arguments travel beside the selected bytes", async t => {
+  const { home, owner, call, answer, sent, grant, importFile, host, person, catalog, project } = await worker(t, "dropbox");
+  const query = "進捗 & notes", path = "/Projects/進捗 📄.txt";
+  const item = { id: "id:xyz", name: "進捗 📄.txt" };
+  const match = (kind: string) => ({ metadata: { ".tag": "metadata", metadata: { ...item, ".tag": kind } } });
+  answer({ matches: [match("file"), match("folder")], has_more: true, cursor: "position" });
+  const page = await call("dropbox.file.search", { query }) as { items: unknown[]; next_cursor: string };
+  assert.deepEqual(page.items, [item]);
+  assert.equal(sent[0]!.url.href, "https://api.dropboxapi.com/2/files/search_v2");
+  assert.deepEqual(JSON.parse(sent[0]!.body), { query });
+  answer({ matches: [], has_more: false });
+  assert.deepEqual(await call("dropbox.file.search", { query, cursor: page.next_cursor }), { items: [], next_cursor: null });
+  assert.equal(sent[1]!.url.href, "https://api.dropboxapi.com/2/files/search/continue_v2");
+  assert.deepEqual(JSON.parse(sent[1]!.body), { cursor: "position" });
+  const bytes = Buffer.from([0, 255, 1]);
+  answer(new Response(bytes));
+  const result = await call("dropbox.file.read", { path }) as { file: MaterialRef };
+  const held = await readConversationAttachment(home, owner, result.file, { as: "original" });
+  assert.deepEqual(Buffer.from(held.original!), bytes);
+  assert.equal(sent[2]!.url.href, "https://content.dropboxapi.com/2/files/download");
+  assert.deepEqual(JSON.parse(sent[2]!.argument!), { path });
+  assert.equal(sent[2]!.body, "");
+  const original = "Unmodified\n  bytes";
+  const file = await importFile(item.name, original);
+  await assert.rejects(call("dropbox.file.upload", { path, file }), { code: "service.scope_required" });
+  await grant("files.content.write");
+  const saved = { ...item, path_display: path };
+  answer(saved);
+  assert.deepEqual(await call("dropbox.file.upload", { path, file }), saved);
+  assert.equal(sent[3]!.url.href, "https://content.dropboxapi.com/2/files/upload");
+  assert.deepEqual(JSON.parse(sent[3]!.argument!), { path });
+  assert.equal(sent[3]!.body, original);
+  assert.equal(sent[3]!.type, "application/octet-stream");
+  answer({}, 409);
+  await assert.rejects(call("dropbox.file.upload", { path, file }), { code: "service.invalid" });
+  const agent: ActionCallContext = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" }, audience: "agent" };
+  const view = catalog.find(item => item.capability_id === "dropbox.file.search")!;
+  const input = { query };
+  const approval = host.prepareActionReview(agent, view, input, project.reference);
+  const before = sent.length;
+  answer({}, 401);
+  await assert.rejects(call(view.capability_id, input, { ...agent, reviewed_account: approval.reviewedAccount }), { code: "service.reauth_required" });
+  assert.deepEqual(sent.slice(before).map(item => item.url.href), ["https://api.dropboxapi.com/2/files/search_v2"]);
 });

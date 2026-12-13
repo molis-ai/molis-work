@@ -8,15 +8,15 @@ const text = { type: "string" } as const;
 const hit = objectSchema({ id, object: id, url: id, title: text });
 const title = arraySchema(objectSchema({ plain_text: text }));
 const result = objectSchema({ id, object: id, url: id, title, properties: objectSchema({}) }, ["id", "object", "url"]);
-const post = { path: "/v1/search", fixed: {}, parameters: ["start_cursor"] };
+const post = { path: "/v1/search", fixed: {}, parameters: ["query", "start_cursor"], cursor_parameter: "start_cursor" };
 const search = serviceAction("notion.content.search", {
-  title: "Search Notion titles", description: "Match titles on one page of shared pages and data sources. Continue with next_cursor even if this page has no matches.",
+  title: "Search Notion titles", description: "Search shared pages and data sources by title.",
   title_text: { key: "notion.content.search" }, description_text: { key: "notion.content.search.help" },
   account: { ...account, post }, effect: "read",
   input: objectSchema({ query: id, cursor }, ["query"]), output: objectSchema({ items: arraySchema(hit), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
   const start_cursor = cursor.read();
-  const { data } = await request(post.path, { parameters: start_cursor ? { start_cursor } : {},
+  const { data } = await request(post.path, { parameters: { query, ...(start_cursor && { start_cursor }) },
     response: objectSchema({ results: arraySchema(result), has_more: { type: "boolean" } }) });
   const next = "next_cursor" in data && data.next_cursor;
   if (data.has_more && (typeof next !== "string" || !next)) return refuse("upstream");
@@ -26,8 +26,27 @@ const search = serviceAction("notion.content.search", {
     const parts = title ?? (property && typeof property === "object" && "title" in property && property.title);
     if (!Array.isArray(parts)) return refuse("upstream");
     return { id, object, url, title: parts.map(part => typeof part?.plain_text === "string" ? part.plain_text : refuse("upstream")).join("") };
-  }).filter(item => item.title.toLowerCase().includes(query.toLowerCase()));
+  });
   return { items, next_cursor: data.has_more && typeof next === "string" ? cursor.next(next) : null };
+});
+
+const dataSource = { path: "/v1/data_sources/{data_source_id}/query", fixed: {}, parameters: ["filter", "sorts", "start_cursor"], cursor_parameter: "start_cursor" };
+const row = objectSchema({ id, url: id, properties: objectSchema({}) });
+const query = serviceAction("notion.data-source.query", {
+  title: "Query a Notion data source", description: "Read rows and their properties, optionally filtering and sorting them.",
+  title_text: { key: "notion.data-source.query" }, description_text: { key: "notion.data-source.query.help" },
+  account: { ...account, post: dataSource }, effect: "read",
+  input: objectSchema({ data_source_id: id, filter: objectSchema({}), sorts: arraySchema(objectSchema({})), cursor }, ["data_source_id"]),
+  output: objectSchema({ items: arraySchema(row), next_cursor: cursor, incomplete: { type: "boolean" } }),
+}, async ({ filter, sorts }, { request, cursor, refuse }) => {
+  const start_cursor = cursor.read();
+  const { data } = await request(dataSource.path, { parameters: { filter, sorts, ...(start_cursor && { start_cursor }) },
+    response: objectSchema({ results: arraySchema(row), has_more: { type: "boolean" },
+      request_status: objectSchema({ type: id }) }, ["results", "has_more"]) });
+  const next = "next_cursor" in data && data.next_cursor;
+  if (data.has_more && (typeof next !== "string" || !next)) return refuse("upstream");
+  return { items: data.results.map(({ id, url, properties }) => ({ id, url, properties })),
+    next_cursor: data.has_more && typeof next === "string" ? cursor.next(next) : null, incomplete: data.request_status?.type === "incomplete" };
 });
 
 const page = objectSchema({ id, markdown: { type: "string" }, truncated: { type: "boolean" }, unknown_block_ids: arraySchema(id) });
@@ -105,5 +124,5 @@ const comment = serviceAction("notion.page.comment", {
   return { id: data.id };
 });
 
-export default { actions: [search, read, create, append, update, comment],
+export default { actions: [search, read, query, create, append, update, comment],
   additional_scopes: ["insert_content", "update_content", "insert_comments"], scope_upgrade: "reconnect" } satisfies ServiceActions;

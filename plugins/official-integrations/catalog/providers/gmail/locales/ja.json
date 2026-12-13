@@ -10,7 +10,7 @@
     "gmail.draft.create": "Gmail の下書きを保存",
     "gmail.draft.create.description": "選択した .eml メールを送信せずに Gmail の下書きに保存します。",
     "gmail.connection.inbound": "Feed でメールを読み取り専用取得",
-    "gmail.connection.outbound": "許可すると下書きを保存できます。送信は Gmail で行ってください。",
+    "gmail.connection.outbound": "許可すると、下書きの保存とプレーンテキストでの送信や返信ができます。",
     "gmail.connection.send-mail": "メールを送信",
     "gmail.connection.summary": "この端末のアカウントを接続します。Feed でメールを読み取り専用で取得します。",
     "gmail.connection.purpose": "メールをプロジェクトに取り込み、やり取りやタスクを整理できます。",
@@ -18,12 +18,12 @@
     "gmail.guide.mcp-link": "Gmail 公式 MCP を見る（開発者プレビュー）",
     "gmail.guide.mcp-note": "Google Workspace 開発者プレビューへの参加資格が必要です。Molis Work ではまだ接続していません。",
     "gmail.guide.oauth-link": "Google OAuth クライアントを作成",
-    "gmail.guide.oauth-note": "Google Cloud クライアントとローカルのコールバックを設定してください。初回接続は読み取り専用です。下書きの保存には追加の許可が必要です。",
+    "gmail.guide.oauth-note": "Google Cloud クライアントとローカルのコールバックを設定します。初回接続は読み取り専用です。下書きの保存と送信には追加の許可が必要です。",
     "gmail.guide.token-note": "OAuth Playground で gmail.readonly のアクセストークンを取得して貼り付けてください。期限切れ後は再取得が必要です。",
     "gmail.setup.create-oauth-client": "OAuth クライアントを作成",
     "gmail.setup.enable-the-gmail-api": "Gmail API を有効化",
     "gmail.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
-    "gmail.permission.network.reason": "Gmail のメールを読み取り、許可を得て下書きを保存します",
+    "gmail.permission.network.reason": "Gmail のメールを読み取り、許可を得て下書きの保存、送信、返信を行います",
     "gmail.permission.secret.reason": "アカウントごとに分離して保存された Gmail の接続資格情報を使用します",
     "gmail.mail.no-body": "読み取れるメール本文がありません（添付ファイルは読み取られません）",
     "gmail.mail.no-subject": "件名なしのメール",
@@ -37,6 +37,10 @@
     "gmail.scope.starred": "スター付きメール",
     "gmail.scope.starred-description": "Gmail でスターを付けたメールだけを読み込みます",
     "gmail.scope.important": "重要なメール",
-    "gmail.scope.important-description": "Gmail が重要と判断したメールだけを読み込みます"
+    "gmail.scope.important-description": "Gmail が重要と判断したメールだけを読み込みます",
+    "gmail.message.send": "Gmail で送信",
+    "gmail.message.send.description": "宛先と必要に応じて Cc を指定し、プレーンテキストのメールを送信します。",
+    "gmail.message.reply": "Gmail で返信",
+    "gmail.message.reply.description": "元の件名と threadId を使い、元のメールの message_id を in_reply_to に指定してプレーンテキストで返信します。"
   }
 }

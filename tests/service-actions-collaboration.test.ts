@@ -181,11 +181,12 @@ test("Notion worker continues after a page without title matches and sends only 
     const body = JSON.parse(init.body);
     if (url.endsWith("/search")) {
       assert.equal(init.method, "POST");
+      assert.equal(body.query, "notes");
       if (!body.start_cursor) return Response.json({ results: [], has_more: true, next_cursor: "position" });
-      assert.deepEqual(body, { start_cursor: "position" });
+      assert.deepEqual(body, { query: "notes", start_cursor: "position" });
       return Response.json({ results: [
         { object: "page", id: "a", properties: { Title: { title: [{ plain_text: "April" }, { plain_text: " Notes" }] } }, url: "https://notion.so/a" },
-        { object: "data_source", id: "b", title: [{ plain_text: "Calendar" }], url: "https://notion.so/b" },
+        { object: "data_source", id: "b", title: [{ plain_text: "Notes" }], url: "https://notion.so/b" },
       ], has_more: false, next_cursor: null });
     }
     writes.push([init.method, new URL(url).pathname, body]);
@@ -195,7 +196,8 @@ test("Notion worker continues after a page without title matches and sends only 
   assert.deepEqual(page.items, []);
   assert.ok(page.next_cursor);
   assert.deepEqual(await call("notion.content.search", { query: "notes", cursor: page.next_cursor }),
-    { items: [{ object: "page", id: "a", title: "April Notes", url: "https://notion.so/a" }], next_cursor: null });
+    { items: [{ object: "page", id: "a", title: "April Notes", url: "https://notion.so/a" },
+      { object: "data_source", id: "b", title: "Notes", url: "https://notion.so/b" }], next_cursor: null });
   assert.deepEqual(await call("notion.page.create", { parent, properties }), { id: "a" });
   assert.deepEqual(await call("notion.page.append", { page_id: "a", children }), { block_ids: ["b"] });
   assert.deepEqual(await call("notion.page.update", { page_id: "a", properties }), { id: "a" });
@@ -345,4 +347,29 @@ test("WeCom worker uses the application exchange, preserves partial delivery and
   assert.deepEqual(await call("wechat.message.send", input), { msgid: "m1", invaliduser: "u2" });
   denied = true;
   await assert.rejects(call("wechat.message.send", input), { code: "service.scope_required" });
+});
+
+test("Notion binds each data source to one encoded path segment and keeps the query when paging", async t => {
+  const { call, token } = await setup(t);
+  token("notion");
+  const id = "notion.data-source.query";
+  const input = { data_source_id: "project #1", filter: { property: "Done", checkbox: { equals: true } } };
+  const row = { id: "item", url: "https://notion.so/item", properties: { Done: { checkbox: true } } };
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(url, "https://api.notion.com/v1/data_sources/project%20%231/query");
+    assert.equal(init.method, "POST");
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body.filter, input.filter);
+    if (!body.start_cursor) return Response.json({ results: [row], has_more: true, next_cursor: "second" });
+    assert.equal(body.start_cursor, "second");
+    return Response.json({ results: [], has_more: false, next_cursor: null, request_status: { type: "incomplete" } });
+  });
+  for (const data_source_id of ["parent/other", ".."]) {
+    await assert.rejects(call(id, { ...input, data_source_id }), { code: "service.forbidden" });
+  }
+  await assert.rejects(call("notion.content.search", { query: "mutation Change { publish }" }), { code: "service.forbidden" });
+  assert.deepEqual(sent, []);
+  const first = await call(id, input) as { items: unknown[]; next_cursor: string };
+  assert.deepEqual(first.items, [row]);
+  assert.deepEqual(await call(id, { ...input, cursor: first.next_cursor }), { items: [], next_cursor: null, incomplete: true });
 });

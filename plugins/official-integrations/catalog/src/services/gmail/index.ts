@@ -33,9 +33,9 @@ export const gmailIntegrationManifest = {
   runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
-    { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经授权后保存草稿", reason_text: { key: "gmail.permission.network.reason" } },
+    { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经授权后保存草稿、发送和回复邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
-    { permission: "connections:use", reason: "通过本人选好的 Gmail 账号读取邮件和保存草稿" },
+    { permission: "connections:use", reason: "通过本人选好的 Gmail 账号读取邮件、保存草稿、发送和回复邮件" },
   ],
   capabilities: {
     provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
@@ -67,7 +67,7 @@ export const gmailIntegrationManifest = {
     }, { kind: "mcp", endpoint: "https://gmailmcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" }] },
     capabilities: [
       { label: { key: "gmail.connection.inbound" }, fulfillment: "live" },
-      { label: { key: "gmail.connection.send-mail" }, fulfillment: "unfulfilled" },
+      { label: { key: "gmail.connection.send-mail" }, fulfillment: "live" },
     ],
     outbound_note: { key: "gmail.connection.outbound" },
     setup_links: connectionLinks,

@@ -79,7 +79,8 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
         const post = options.account.post;
         requested = true;
         const reply = await account.request(path, post ? { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify(post.graphql ? { query: post.graphql, variables: parameters ?? {} } : { ...post.fixed, ...parameters }) } : init);
+          body: JSON.stringify(post.graphql !== undefined ? { query: post.graphql, variables: parameters ?? {} }
+            : path === post.cursor_path ? parameters : { ...post.fixed, ...parameters }) } : init);
         if (!write) checkRead(reply);
         else if (reply.status < 200 || reply.status >= 300) rejected(String(reply.status));
         const invalid = (): never => {

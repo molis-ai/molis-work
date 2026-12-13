@@ -31,6 +31,29 @@ function text(row: Record<string, unknown>, key: string) {
   return typeof value === "string" ? value : null;
 }
 
+const post = { path: "/conversations/search", fixed: {}, parameters: ["query", "pagination"], cursor_parameter: "pagination.starting_after" };
+const search = serviceAction("intercom.conversation.search", {
+  title: "Search conversations", description: "Find Intercom conversations by subject, message word or state.",
+  title_text: { key: "intercom.conversation.search" }, description_text: { key: "intercom.conversation.search.description" },
+  account: { ...account, post }, effect: "read",
+  input: objectSchema({ query: { ...objectSchema({ field: { type: "string", enum: ["source.subject", "source.body", "state"] },
+    operator: { type: "string", const: "=" }, value: str }), additionalProperties: false }, cursor: nullable }, ["query"]),
+  output: objectSchema({ items: arraySchema(objectSchema({ id: str, state: str, subject: nullable })), next_cursor: nullable }),
+}, async ({ query }, { request, cursor, refuse }) => {
+  const starting_after = cursor.read();
+  const { data } = await request(post.path, { parameters: { query, ...(starting_after && { pagination: { starting_after } }) },
+    response: objectSchema({ conversations: arraySchema(objectSchema({ id: str, state: str, source })), pages: objectSchema({}) }) });
+  return { items: data.conversations.map(item => ({ id: item.id, state: item.state, subject: text(item.source, "subject") })),
+    next_cursor: nextPage(data.pages, cursor, refuse) };
+});
+
+function nextPage(pages: Record<string, unknown>, cursor: ServiceCall["cursor"], refuse: ServiceCall["refuse"]) {
+  const next = pages.next;
+  const token = next && typeof next === "object" && "starting_after" in next ? next.starting_after : null;
+  if (next && (typeof token !== "string" || !token)) return refuse("upstream");
+  return typeof token === "string" ? cursor.next(token) : null;
+}
+
 const contacts = serviceAction("intercom.contact.list", {
   title: "List contacts", description: "List Intercom contacts with their names and email addresses.",
   title_text: { key: "intercom.contact.list" }, description_text: { key: "intercom.contact.list.description" },
@@ -42,11 +65,8 @@ const contacts = serviceAction("intercom.contact.list", {
   const { data } = await request("/contacts" + query, { response: objectSchema({
     data: arraySchema(objectSchema({ id: str })), pages: objectSchema({}),
   }) });
-  const next = "next" in data.pages ? data.pages.next : null;
-  const token = next && typeof next === "object" && "starting_after" in next ? next.starting_after : null;
-  if (next && (typeof token !== "string" || !token)) return refuse("upstream");
   return { items: data.data.map(row => ({ id: row.id, name: text(row, "name"), email: text(row, "email") })),
-    next_cursor: typeof token === "string" ? cursor.next(token) : null };
+    next_cursor: nextPage(data.pages, cursor, refuse) };
 });
 
 // Write conversations is configured on the app. A pasted token may not report its grants.
@@ -89,4 +109,4 @@ const reopen = serviceAction("intercom.conversation.reopen", {
   input: objectSchema({ id, admin_id: id, message_type: { type: "string", const: "open" } }), output: receipt,
 }, deliver);
 
-export default { actions: [read, contacts, reply, close, reopen], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, read, contacts, reply, close, reopen], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

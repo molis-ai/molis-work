@@ -2040,6 +2040,7 @@
     "workbench.assistant-review.surface.wait-ms": "Wait {ms} milliseconds",
     "workbench.assistant-review.surface.window-position": "at the window position ({x}, {y})",
     "workbench.assistant-review.value.irreversible": "Changes data and cannot be undone",
+    "workbench.assistant-review.value.scoped-query": "Query using an account with additional permissions",
     "workbench.assistant-review.value.reversible": "Changes data and can be edited or undone where it was changed",
     "workbench.assistant-send.add-turn": "Add to this turn",
     "workbench.assistant-send.answer-questions-above": "Answer the questions above",

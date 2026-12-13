@@ -90,9 +90,7 @@ test("HubSpot keeps grants separate by object and checks the update receipt", as
       const body = JSON.parse(init.body);
       const properties = ["firstname", "lastname", "email"];
       assert.deepEqual(body.properties, properties);
-      assert.deepEqual(body.filterGroups, properties.map(propertyName => ({
-        filters: [{ propertyName, operator: "CONTAINS_TOKEN", value: query }],
-      })));
+      assert.deepEqual(body, { query, properties, ...(body.after && { after: "10" }) });
       if (body.after === "10") return Response.json({ total: 11, results: [contact] });
       assert.equal(body.after, undefined);
       return Response.json({ total: 11, results: [contact], paging: { next: { after: "10" } } });
@@ -232,4 +230,27 @@ test("LinkedIn returns the post URN, distinguishes a missing grant and never rep
   response = new Response(null, { status: 201 });
   await assert.rejects(call("linkedin.post.publish", input), { code: "actions.outcome_unknown" });
   assert.equal(sent.length, 4);
+});
+
+test("Intercom searches with a structured filter and takes only the cursor from the next page", async t => {
+  const query = { field: "source.body", operator: "=", value: "support" };
+  const { call, token, sent } = await setup(t, "intercom", (url, init) => {
+    assert.equal(url, "https://api.intercom.io/conversations/search");
+    assert.equal(init.method, "POST");
+    const body = JSON.parse(init.body);
+    if (body.pagination) {
+      assert.deepEqual(body, { query, pagination: { starting_after: "two" } });
+      return Response.json({ conversations: [], pages: {} });
+    }
+    assert.deepEqual(body, { query });
+    return Response.json({ conversations: [{ id: "1", state: "open", source: { type: "chat", subject: "Question" } }],
+      pages: { next: { starting_after: "two", url: "https://other.example/next" } } });
+  });
+  token();
+  const action = "intercom.conversation.search";
+  await assert.rejects(call(action, { query: "mutation { write }" }), { code: "actions.input_invalid" });
+  assert.deepEqual(sent, []);
+  const first = await call(action, { query }) as { items: unknown[]; next_cursor: string };
+  assert.deepEqual(first.items, [{ id: "1", state: "open", subject: "Question" }]);
+  assert.deepEqual(await call(action, { query, cursor: first.next_cursor }), { items: [], next_cursor: null });
 });

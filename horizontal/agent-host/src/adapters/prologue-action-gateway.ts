@@ -818,10 +818,12 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown, 
     typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
   const delivery = accountSelection?.delivery;
   return presentToolReview({ kind: "tool-operation", tool, summary: [view.provider.title, view.action.title, accountSelection?.label].filter(Boolean).join(" · "), ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
-    reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
+    effect === "read" ? reviewField("效果", "使用已追加授权的账号查询", "effect",
+      { value: [reviewText("workbench.assistant-review.value.scoped-query")] }) : reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
       { value: [reviewText(isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
     ...delivery ? [
-      reviewField("Site", delivery.method + " " + delivery.url, "site", { format: "exact" }),
+      reviewField("Site", [delivery.method + " " + delivery.url,
+        ...Object.entries(delivery.headers ?? {}).map(([key, value]) => key + ": " + value)].join("\n"), "site", { format: "exact" }),
       reviewField("Content", typeof delivery.content === "string" ? delivery.content : JSON.stringify(delivery.content, null, 2), "content", { format: "exact" }),
     ] : inputFields(view.action.input_schema, sent),
     reviewField("完整参数", JSON.stringify(sent, null, 2), "exact-arguments", { format: "exact" }),

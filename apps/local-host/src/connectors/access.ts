@@ -33,7 +33,7 @@ import type { ConnectorSetupCheckScope } from "./directory.js";
 import { type StoredMcpConfiguration, closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
 import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext, connectorAccountControl, oauthRefreshGuard, readApiOAuthAccount, resolveApiOAuthToken } from "./oauth.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
-import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, hasConnectorsStore, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
+import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, connectorHomeKey, hasConnectorsStore, onConnectorResourcesClose, subscribeConnectorChanges, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
 import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant, tokenParts } from "./oauth.js";
 
 // ---------------------------------------------------------------------------
@@ -133,6 +133,8 @@ export async function resolveApiConnection(home: string, id: string, control: Co
 type AccountTarget = { kind: "candidate"; token: string; scopes?: string[] } | { kind: "saved"; connection: ConnectorConnectionRecord };
 interface AccountAction {
   readonly declaration: ActionAccount;
+  /** A confirmed request may be dispatched just once, even if the provider returns 401. */
+  onDelivery?(): void;
   readonly upload?: Uint8Array;
   scopeRefused?(): never;
   readonly material?: (bytes: Buffer) => Promise<unknown>;
@@ -180,7 +182,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
   if (!service) throw pluginRequestErrors.service_unknown("服务没有声明账号请求地址");
   const method = connection?.auth_method ?? "token";
   const cli = reader === "document_import" && method === "cli" && access?.fetchImpl;
-  let exchanged: string | undefined, refreshed = false;
+  let refreshed = false;
   const scheme = method === "token" || method === "oauth" ? service.credential[method] : undefined;
   if (!cli && !scheme) throw pluginRequestErrors.connection_unavailable("服务不支持这个账号的凭据");
   const pinned = target.kind === "candidate" ? connectionTenantOrigin(id, { token: target.token }, home)
@@ -195,7 +197,8 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const origin = reachable(service, dispatch.url, "检查账号");
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
       refuseCredentialHeaders(service, dispatch);
-      if (connection && !delivery && !action?.declaration.post) checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection.connection_id, dispatch);
+      const read = connection && !delivery && !action?.declaration.post;
+      const checkRead = read ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection.connection_id, dispatch) : undefined;
       if (cli) {
         const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
         const body = await response.text();
@@ -207,13 +210,15 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         const url = service.tenant?.gateway && method === "oauth" ? gatewayUrl(service.tenant, id, dispatch.url, origin, authExtras) : dispatch.url;
         if (!url) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
         const parts = method === "token" ? tokenParts(id, token, home) : { token };
+        let exchanged: string | undefined;
         if (method === "token" && exchange) {
-          if (!exchanged) {
-            const result = await exchangeCredential(dispatch, exchange, parts.username!, parts.token, reader);
-            if ("status" in result) return result;
-            if (identity && !exchange.as_query) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
-            exchanged = result.token;
+          const result = await exchangeCredential(home, connection?.connection_id, dispatch, exchange, parts.username!, parts.token, reader);
+          if ("status" in result) {
+            if (delivery) throw pluginRequestErrors.connection_unavailable("Application credential exchange failed");
+            return result;
           }
+          if (identity && !exchange.as_query) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
+          exchanged = result.token;
           current();
         }
         const headers = exchanged && exchange?.as_query
@@ -227,7 +232,10 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         }
         const secrets = [parts.token, ...(exchanged ? [exchanged] : []), ...Object.values(headers).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
         const signal = reader === "recent_mail" ? AbortSignal.any([dispatch.signal, AbortSignal.timeout(20_000)]) : dispatch.signal;
-        const reply = await sendOnce({ ...dispatch, url, signal }, headers, undefined, {}, secrets, reader, action);
+        // Only GET/HEAD actions may follow. Identity checks and declared POSTs stay at their exact destination.
+        const redirect = action && read ? followWithin(service, pinned, url, "Service action", checkRead) : undefined;
+        action?.onDelivery?.();
+        const reply = await sendOnce({ ...dispatch, url, signal }, headers, redirect, {}, secrets, reader, action);
         if (identity && exchange?.as_query && reply.status === 200) {
           let result;
           try { result = JSON.parse(reply.body); } catch { return { ...reply, status: 502, body: "" }; }
@@ -244,7 +252,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const connectionId = connection!.connection_id;
       const first = await sendWith(access ?? await resolveApiConnection(home, connectionId, control, id));
       // A document restarts the entire read on a structured refusal. Mail retries one request in the whole call.
-      if (delivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
+      if (action?.onDelivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
       refreshed = reader === "recent_mail";
       const next = await resolveApiConnection(home, connectionId, control, id, "if_available");
       if (!next) return first;
@@ -266,11 +274,36 @@ function queryCredential(url: URL, field: string, token: string): Record<string,
   return {};
 }
 
+// Only saved connections can reuse a tenant token. The credential and its exchange reply stay in this process.
+const tenantTokens = new Map<string, { home: string; url: string; token: string; until: number; drop(): void }>();
+onConnectorResourcesClose(async home => {
+  for (const entry of tenantTokens.values()) if (entry.home === home) entry.drop();
+});
+
+function holdTenantToken(home: string, id: string, key: string, url: string, token: string, until: number) {
+  tenantTokens.get(key)?.drop();
+  const drop = () => {
+    clearTimeout(timer);
+    unsubscribe();
+    revoke();
+    tenantTokens.delete(key);
+  };
+  const timer = setTimeout(drop, until - Date.now()).unref();
+  const unsubscribe = subscribeConnectorChanges(home, changed => { if (changed === id) drop(); });
+  const revoke = onHomePermissionRevoked(home, drop);
+  tenantTokens.set(key, { home, url, token, until, drop });
+}
+
 /** An application credential proves the application id. Neither the exchange reply nor its temporary key belongs to the reader. */
-async function exchangeCredential(dispatch: PluginConnectionDispatch, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
+async function exchangeCredential(home: string, connectionId: string | undefined, dispatch: PluginConnectionDispatch, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
   username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
   const url = new URL(exchange.url);
   if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("换取凭据的地址与账号不符");
+  const name = connectorHomeKey(home);
+  const key = connectionId && JSON.stringify([name, connectionId]);
+  const stored = key ? tenantTokens.get(key) : undefined;
+  const start = Date.now();
+  if (stored && stored.url === exchange.url && stored.until > start) return { token: stored.token };
   const fields = { [exchange.username]: username, [exchange.secret]: secret };
   if (exchange.as_query) url.search = new URLSearchParams(fields).toString();
   const response = await sendOnce({ ...dispatch, url, headers: exchange.as_query ? {} : { "content-type": "application/json" },
@@ -287,6 +320,12 @@ async function exchangeCredential(dispatch: PluginConnectionDispatch, exchange: 
     });
   }
   if (typeof token !== "string" || !token) return answer(401);
+  dispatch.current();
+  const seconds = result[exchange.expires_in];
+  // Leave a minute for clock skew and transit. No reported lifetime means no reuse.
+  if (key && connectionId && Number.isFinite(seconds) && seconds > 60) {
+    holdTenantToken(name, connectionId, key, exchange.url, token, start + (seconds - 60) * 1000);
+  }
   return { token };
 }
 
@@ -648,8 +687,12 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
 }
 
 export function matchesDeliveryPath(template: string, url: URL): boolean {
-  const parts = decodeURIComponent(url.pathname).split("/");
-  const expected = decodeURIComponent(template).split("/");
+  const segments = (path: string) => {
+    try { return decodeURIComponent(path).replace(/\/$/u, "").split("/"); }
+    catch { throw new ActionError("plugin.connections_read_only", "Invalid request path", { text_key: "common.service.forbidden" }); }
+  };
+  const parts = segments(url.pathname);
+  const expected = segments(template);
   return parts.length === expected.length && expected.every((segment, i) => segment.startsWith("{") || segment === parts[i]);
 }
 
@@ -741,7 +784,7 @@ async function sendThrough(home: string, reader: AccountReader, service: Connect
       const url = tenant?.gateway && auth_method === "oauth" ? gatewayUrl(tenant, service_id, dispatch.url, origin, authExtras) : dispatch.url;
       if (exchange) {
         const parts = tokenParts(service_id, token, home);
-        const result = await exchangeCredential({ ...dispatch, ...control }, exchange, parts.username!, parts.token);
+        const result = await exchangeCredential(home, connection_id, { ...dispatch, ...control }, exchange, parts.username!, parts.token);
         if ("status" in result) return result;
         const target = new URL(dispatch.url);
         const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
@@ -908,8 +951,11 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
   }
   let result = response.body;
   if (response.status >= 200 && response.status < 300) {
-    if (action?.material) result = JSON.stringify(await action.material(response.bytes!));
-    else if (declaration?.response === "text") result = JSON.stringify(result);
+    if (action?.material) {
+      // Only a complete download is an original. A pending or partial response is not a file.
+      if (response.status !== 200) throw pluginRequestErrors.upstream("Expected a complete file");
+      result = JSON.stringify(await action.material(response.bytes!));
+    } else if (declaration?.response === "text") result = JSON.stringify(result);
     else if (declaration?.response === "empty") {
       if (result) throw pluginRequestErrors.upstream("Expected an empty response");
       result = "null";

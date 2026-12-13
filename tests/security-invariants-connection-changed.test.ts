@@ -1,3 +1,4 @@
+import { runningProjectPlatforms } from "../apps/local-host/dist/running-project-platforms.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -141,7 +142,7 @@ async function runningHome(t: TestContext) {
     return rows.map(row => row.item);
   };
   t.after(async () => { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); await host.close(); await rm(home, { recursive: true, force: true }); });
-  return { home, host, ports, store, get broadcasts() { return announced(); } };
+  return { home, host, ports, store, heard, get broadcasts() { return announced(); } };
 }
 
 test("RAC-493a S-54 a connection change is announced to the projects of that Home whose platform runs, starts none, and tells a released or another Home's nothing", async t => {
@@ -149,7 +150,11 @@ test("RAC-493a S-54 a connection change is announced to the projects of that Hom
   await announceConnectionChanged(s.home, "conn-1");
   assert.deepEqual(s.broadcasts, [], "no platform running: nothing is started to hear it");
   await ensureProjectPlugins(s.ports);
+  const expected = (await runningProjectPlatforms(s.home)).map(({ platform }) => platform.hostEvents);
+  assert.ok(expected.length > 1, "fixture includes distinct running recipients");
   await announceConnectionChanged(s.home, "conn-1");
+  assert.equal(s.heard.length, expected.length, "one delivery to each running platform");
+  for (const recipient of expected) assert.equal(s.heard.filter(item => item.host === recipient).length, 1);
   assert.deepEqual(s.broadcasts, [{ project: DEMO_PROJECT_ID, event: HOST_CONNECTION_CHANGED_EVENT, payload: { connection_id: "conn-1" } }]);
   await announceConnectionChanged(s.home + "-other", "conn-2");
   assert.equal(s.broadcasts.length, 1, "another Home's connection is no business of this Home's projects");

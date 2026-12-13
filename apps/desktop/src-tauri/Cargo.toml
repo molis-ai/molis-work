@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Molis Work macOS App: WebView plus local TUI PTY"
 license-file = "../../../LICENSE"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.88"
 
 [[bin]]
 name = "molis-work-desktop"

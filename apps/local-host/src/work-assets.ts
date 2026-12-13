@@ -26,13 +26,13 @@ function validSection(section: unknown): section is PluginDataSectionSnapshot {
   return typeof s.plugin_id === "string" && s.plugin_id.length > 0 && s.plugin_id.length <= 200
     && typeof s.section_id === "string" && s.section_id.length > 0 && s.section_id.length <= 200
     && typeof s.schema_version === "number" && Number.isSafeInteger(s.schema_version) && s.schema_version >= 1
-    && (s.title === undefined || (typeof s.title === "string" && s.title.length <= 200))
-    && Array.isArray(s.items) && s.items.length <= 100;
+    && (s.title === undefined || (typeof s.title === "string"))
+    && Array.isArray(s.items);
 }
 function bundleInput(value: unknown): AssetBundle {
   if (!value || typeof value !== "object") throw new ImError("assets.invalid","不是工作资产包");
   const b=value as AssetBundle;
-  if (b.format !== "molis-work-assets" || b.version !== 1 || typeof b.source_project_id !== "string" || !b.source_project_id || b.source_project_id.length > 200 || typeof b.title !== "string" || !Array.isArray(b.artifacts) || b.artifacts.length > 100 || !Array.isArray(b.sections) || b.sections.length > 100 || !b.sections.every(validSection) || !Array.isArray(b.dependencies)) throw new ImError("assets.invalid","工作资产包格式无效");
+  if (b.format !== "molis-work-assets" || b.version !== 1 || typeof b.source_project_id !== "string" || !b.source_project_id || b.source_project_id.length > 200 || typeof b.title !== "string" || !Array.isArray(b.artifacts) || !Array.isArray(b.sections) || !b.sections.every(validSection) || !Array.isArray(b.dependencies)) throw new ImError("assets.invalid","工作资产包格式无效");
   for (const a of b.artifacts) {
     if (!a || typeof a.owner_actor_id !== "string" || !a.owner_actor_id || !a.producer || !a.content || !["inline","reference"].includes(a.content.kind) || !isUuid(a.version_uuid)) throw new ImError("assets.invalid","成果内容无效");
     if (!a.origin || typeof a.title !== "string" || !a.title.trim() || typeof a.media_type !== "string") throw new ImError("assets.invalid","成果缺少来源、标题或媒体类型");

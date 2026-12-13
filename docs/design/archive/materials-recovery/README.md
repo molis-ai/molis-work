@@ -1,12 +1,12 @@
 # 33-2 · 材料核对、改范围与 Coding 一轮里的材料（定样）
 
-**状态**：用户 2026-11-04 全部选定：材料核对 **B**、改范围与换模型 **A**、Coding 一轮里的材料 **A**（看过「走一遍」切片后定）；决定记在 [onboarding-coverage §10](../../../specs/onboarding-coverage/spec.md#10-决策记录) 与 [CHO §11](../../../specs/coding-harness-optimization/spec.md#11-决策记录)。产品代码已随第 33 批（[#2082](https://github.com/molis-ai/molis-work/pull/2082)）合入。里面全是示例数据。
+**状态**：用户 2026-11-04 全部选定：材料核对 **B**、改范围与换模型 **A**、Coding 一轮里的材料 **A**（看过「走一遍」切片后定）；决定记在 [onboarding-coverage §10](../../../../specs/onboarding-coverage/spec.md#10-决策记录) 与 [CHO §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。产品代码已随第 33 批（[#2082](https://github.com/molis-ai/molis-work/pull/2082)）合入。里面全是示例数据。
 
-这是路线书[第 33 批](../../../specs/post-anticorruption-roadmap/reference/batches/33.md)第 2 项「材料、大清单与重启接续」的样张。只读核查（同批文件「本批核账 · 第 2 项」）发现，[04 的 Onboarding 全程](../onboarding-full-journey/README.md)和 [#1783 的 33 定样](../coding-env-recovery/README.md)已经画了大文件夹清点、三种整理失败、缩小范围、采用部分失败、关掉后重开和从 Coding 缺项补齐工作目录，这里不重画；只补它们没覆盖、界面上有差别的三处：
+这是路线书[第 33 批](../../../../specs/post-anticorruption-roadmap/reference/batches/33.md)第 2 项「材料、大清单与重启接续」的样张。只读核查（同批文件「本批核账 · 第 2 项」）发现，[04 的 Onboarding 全程](../onboarding-full-journey/README.md)和 [#1783 的 33 定样](../coding-env-recovery/README.md)已经画了大文件夹清点、三种整理失败、缩小范围、采用部分失败、关掉后重开和从 Coding 缺项补齐工作目录，这里不重画；只补它们没覆盖、界面上有差别的三处：
 
 | 块 | 对应需求 | 04／#1783 缺什么 |
 | --- | --- | --- |
-| 材料核对：读到了什么 | [ONB-35～38](../../../specs/onboarding-coverage/spec.md#4-验收标准)、§3.14「真实文件支持与遗漏说明」 | 04 只在文件行上标「重复」「读不了」「只留引用」；没有画「发现、选中、读好、用到、带进项目」五件事怎样核对，按规则不读的怎样说，代码目录里没有常见后缀的文件怎样按内容认，像密钥的文件怎样不外发；清单的「恢复上次选择」「授权没了」「空文件夹 ≠ 时间范围里没有」也没有 |
+| 材料核对：读到了什么 | [ONB-35～38](../../../../specs/onboarding-coverage/spec.md#4-验收标准)、§3.14「真实文件支持与遗漏说明」 | 04 只在文件行上标「重复」「读不了」「只留引用」；没有画「发现、选中、读好、用到、带进项目」五件事怎样核对，按规则不读的怎样说，代码目录里没有常见后缀的文件怎样按内容认，像密钥的文件怎样不外发；清单的「恢复上次选择」「授权没了」「空文件夹 ≠ 时间范围里没有」也没有 |
 | 改范围与换模型 | ONB-40、42、45 | 04 只画了失败后缩小范围；增补材料、换模型、旧结果晚到时，只重做哪一部分、旧摘要怎样不冒充新范围，没有画 |
 | Coding 一轮里的材料 | 33 的「材料和任务在各种中断后都能接着做」、CHO-12、ONB-44 的后半段 | Coding 读材料（`plugins/native/coding/src/materials.ts`）在 main 上读不到就整轮停下，但界面怎样说哪一份、留下了什么、怎样接着，#1783 的四块里没有 |
 
@@ -22,7 +22,7 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 
 - **04（已批准）**：前两块画在 04 的沉浸式框架里（标题栏、一张带光的纸、常驻底栏，左边问、右边景），步骤是 04 的「材料 → 模型 → 读取与整理 → …」；隐私一句、「只读勾选的，原文件不改」照抄 04。
 - **#1783 与 12（已定）**：第三块用 [Coding 样张框架](../coding-frame/README.md)，恢复块是 12 的恢复 A（发生了什么、保留了什么、主次按钮、先往下走、技术细节），清单行沿 33 环境 A。
-- **组件板实件**：文件组与文件行（`renderFileGroup`／`renderFileRow`／`renderFileKind`，和产品引导 `context-onboarding.ts` 用的同一套）、按钮（带 ↵ 键帽）、状态签与状态环、徽标、分段、标签页、单选、折叠、骨架、步骤短线都是 [`../kit/`](../kit/README.md) 的渲染函数和样式。
+- **组件板实件**：文件组与文件行（`renderFileGroup`／`renderFileRow`／`renderFileKind`，和产品引导 `context-onboarding.ts` 用的同一套）、按钮（带 ↵ 键帽）、状态签与状态环、徽标、分段、标签页、单选、折叠、骨架、步骤短线都是 [`../kit/`](../../kit/README.md) 的渲染函数和样式。
 
 ## 三块的方案
 

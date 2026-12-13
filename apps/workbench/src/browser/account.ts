@@ -61,9 +61,11 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       document.body.append(dialog);
       dialog.showModal();
     }
-    let mode = 'login', transaction: AuthReply | null = null, challenge: string | null = null, address = '', busy = false, generation = 0, retryAt = 0, timer: ReturnType<typeof setInterval> | undefined;
+    let mode = 'unavailable', transaction: AuthReply | null = null, challenge: string | null = null, address = '', busy = false, generation = 0, retryAt = 0, timer: ReturnType<typeof setInterval> | undefined;
     let disposeManagement: (() => void) | undefined;
     let methods: LoginCapabilities["methods"] | null = null;
+    const availableMode = () => entry ? firstMode() : methods?.includes("ACCOUNT_PASSWORD") ? "login"
+      : methods?.includes("PHONE_OTP") ? "phone" : methods?.includes("EMAIL_CODE") ? "signup" : "unavailable";
     let providerTimer: ReturnType<typeof setTimeout> | undefined, providerWindow: Window | null = null;
     const buttons: [HTMLButtonElement, string][] = [];
     const firstMode = () => buttons.find(([b]) => !b.hidden)?.[1] ?? 'social';
@@ -111,7 +113,8 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         if (form.hidden) return;
       }
       buttons.forEach(([b,m])=>{b.disabled=busy;b.setAttribute('aria-pressed',String(m===mode));});
-      if(mode==='provider') { form.append(node('p',readText("workbench.account.complete-authorization-browser-view-updates-automatically"))); button("workbench.account.cancel-sign",()=>{cancel();mode='login';draw();});return; }
+      if (mode === "unavailable") return;
+      if(mode==='provider') { form.append(node('p',readText("workbench.account.complete-authorization-browser-view-updates-automatically"))); button("workbench.account.cancel-sign",()=>{cancel();mode=availableMode();draw();});return; }
       if(challenge) { form.append(node('p',readText(mode==='reset'?'workbench.account.reset-recipient':'workbench.account.code-recipient',{address:mode==='phone'?address.replace(/^(\+86)(\d{3})\d{4}(\d{4})$/, '$1 $2****$3'):address}),'mw-muted')); field("workbench.account.six-digit-code",'code','text','one-time-code'); const resend=button("workbench.account.resend-code",()=>perform(async()=>{if(mode==='phone'||mode==='signup'){await sendCode(generation);}else{await request('/auth/transactions/'+transaction!.handle+'/resend',{});retryAt=Date.now()+60000;}})); resend.dataset.resend=''; const tick=()=>{resend.disabled=busy||Date.now()<retryAt;resend.textContent=readText("workbench.account.resend-code")+(Date.now()<retryAt?' ('+Math.ceil((retryAt-Date.now())/1000)+')':'');};timer=setInterval(tick,1000);tick(); }
       else if(mode==='reset-ready') { field("workbench.account.new-password-least-12-characters",'password','password','new-password');field("workbench.account.confirm-new-password",'confirm','password','new-password'); }
       else { field(mode==='phone'?"workbench.account.china-mainland-phone-number-86":mode==='login'?"workbench.account.email-or-phone":"workbench.account.email",'address',mode==='phone'?'tel':mode==='login'?'text':'email',mode==='phone'?'tel-national':mode==='login'?'username':'email');if(mode==='login') field("workbench.account.password",'password','password','current-password'); }
@@ -132,7 +135,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
           form.append(row);
         }
       }
-      else if(challenge||mode==='reset'||mode==='reset-ready')button('workbench.account.back-to-login',()=>switchMode('login')).className='mw-btn mw-btn--link account-back';
+      else if(challenge||mode==='reset'||mode==='reset-ready')button('workbench.account.back-to-login',()=>switchMode(availableMode())).className='mw-btn mw-btn--link account-back';
       const submit = node('button', readText(challenge ? "workbench.account.verify-continue" : mode==='reset-ready'
         ? "workbench.account.reset-password" : mode==='login' ? "workbench.account.sign" : "workbench.account.send-code"), 'mw-btn mw-btn--primary');
       submit.type='submit';
@@ -244,18 +247,18 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
           const status=await request('/auth/transactions/'+transaction!.handle);
           if(own!==generation)return;
           if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED'&&!(entry&&account.state==='OFFLINE_CACHED'))throw Error('Session missing');providerWindow?.close();providerWindow=null;await showAccount(account);return;}
-          if(['CANCELLED','EXPIRED'].includes(status.status||'')||popup?.closed){cancel();mode='login';draw();message.textContent=readText("workbench.account.sign-was-not-completed-please-start-again");return;}
+          if(['CANCELLED','EXPIRED'].includes(status.status||'')||popup?.closed){cancel();mode=availableMode();draw();message.textContent=readText("workbench.account.sign-was-not-completed-please-start-again");return;}
           providerTimer=setTimeout(()=>void poll(),1000);
-        }catch(error){if(own===generation){cancel();mode='login';draw();fail(error);}}};
+        }catch(error){if(own===generation){cancel();mode=availableMode();draw();fail(error);}}};
         providerTimer=setTimeout(()=>void poll(),750);
-      }catch(error){cancel();mode='login';draw();throw error;}});
+      }catch(error){cancel();mode=availableMode();draw();throw error;}});
     }
 
     async function finish() { let result=await submitStep({step:'COMPLETE'});if(result.account)await showAccount(result.account as Extract<AccountView, {state: "AUTHENTICATED" | "OFFLINE_CACHED"}>);else {mode='reset-ready';draw();} }
     form.onsubmit = (event: SubmitEvent) => {event.preventDefault();const values=new FormData(form), own=generation;void perform(async()=>{
       const password=String(values.get('password')||'');
       if(values.has('confirm')&&password!==values.get('confirm')) {message.textContent=readText("workbench.account.passwords-do-not-match");return;}
-      if(mode==='reset-ready') {await request('/password/reset',{resetHandle:transaction!.handle,newPassword:password});transaction=null;mode='login';draw();message.textContent=readText("workbench.account.password-reset-please-sign-again");return;}
+      if(mode==='reset-ready') {await request('/password/reset',{resetHandle:transaction!.handle,newPassword:password});transaction=null;mode=availableMode();draw();message.textContent=readText("workbench.account.password-reset-please-sign-again");return;}
       if(['login','phone','signup'].includes(mode)) {
         if(!challenge){address=String(values.get('address')||'').trim();if(/^1[3-9][0-9]{9}$/.test(address))address='+86'+address;}
         if(challenge||mode==='login'){
@@ -338,6 +341,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       buttons.forEach(([b,m]) => b.hidden = !available.includes(methodByMode[m]!));
       social.querySelectorAll<HTMLElement>('[data-method]').forEach(b => b.hidden = !available.some(method => method === b.dataset.method));
       if (status) status.textContent = '';
+      mode = availableMode();
       draw();
       if (account.state==='EXPIRED') message.textContent=readText('workbench.account.session-expired-please-sign-again');
     }

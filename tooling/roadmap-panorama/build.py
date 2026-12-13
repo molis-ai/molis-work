@@ -48,7 +48,7 @@ edges=[[p,u] for u in B for p in sorted(par[u],key=B.index) if not any(p in anc(
 out=[]
 for b in B:
     cond=list(ext[b])+[f"决定 {k} · {v}" for k,v in sorted(decs[b].items(),key=lambda kv:int(kv[0]))]
-    out.append(dict(id=b,title=T[b]['title'],stage=stage[b],intro=T[b]['intro'],ask=T[b]['ask'],
+    out.append(dict(id=b,title=T[b]['title'],stage=stage[b],intro=T[b]['intro'],historicalAsk=T[b]['historicalAsk'],
       url=T[b]['url'],**({'common':T[b]['common']} if 'common' in T[b] else {}),
       items=T[b]['items'],pre=sorted(par[b],key=B.index),soft=[{'id':k,'k':v} for k,v in soft[b].items()],cond=cond,
       split=len([u for u in N if bid(u)==b])>1))
@@ -71,6 +71,16 @@ apply_tracks(roadmap,out)
 tools=Path(__file__).resolve().parent
 titles=json.loads((tools/'delivery-titles.json').read_text())
 goals=json.loads((tools/'batch-goals.json').read_text())
+actions=json.loads((tools/'owner-actions.json').read_text())
+for batch,action in actions.items():
+    source=action['source']
+    file,_,anchor=source.partition('#')
+    if batch not in by or action.get('status') not in {'approved','waived','pending'} or not action.get('summary'):
+        raise ValueError(f'{batch} 请核对负责人事项及状态')
+    if file not in {'decisions.md',f'batches/{batch.lower()}.md'} or not anchor or f'<a id="{anchor}"></a>' not in (roadmap/'reference'/file).read_text():
+        raise ValueError(f'{batch} 请核对负责人事项来源 {source}')
+    by[batch]['ownerAction']=dict(status=action['status'],summary=action['summary'],
+        url=f'https://github.com/molis-ai/molis-work/blob/{revision}/specs/post-anticorruption-roadmap/reference/{source}')
 for b in out:
     if b['id'] in goals:
         b['goal']=goals[b['id']]

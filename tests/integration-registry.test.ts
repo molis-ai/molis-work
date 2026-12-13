@@ -78,10 +78,15 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   for (const invalid of [{ home_url: "https://user:secret@example.com" }, { home_url: "javascript:alert(1)" }, { scope_options: [{ value: "x", label: "<script>" }] }, { credential_ref: "secret" }]) {
     result = invalid; await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   }
+  const declaredOptions = Array.from({ length: 33 }, (_, i) => ({ value: "scope-" + i, label: "範囲" + i }));
+  result = { scope_options: declaredOptions };
+  assert.deepEqual((await registry.presentSource("fixture-display", input)).scope_options, declaredOptions);
+  result = { scope_options: [...declaredOptions, declaredOptions[0]] };
+  await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   const rival = definePlugin({ manifest: { ...manifestOf("7d6da99e-34a3-42af-a405-1772ec06afa0", [], []), source_presentations: ["fixture-display"] },
     async start() { return { presentSource: () => ({}) }; } });
   await assert.rejects(registry.enable(rival), { code: "plugin.integration_declaration_conflict" });
-  assert.equal(bound, 0); assert.equal(reads, 5);
+  assert.equal(bound, 0); assert.equal(reads, 7);
   await registry.disable(manifest.plugin_uuid);
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.integration_unavailable" });
   const builtin = await homeIntegrationRegistry("/tmp/t402-pure-presentations-only");

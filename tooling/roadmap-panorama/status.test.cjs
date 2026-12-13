@@ -135,6 +135,39 @@ test('a task preparation handoff and the onboarding base are both required', () 
   }
 });
 
+test('the detail view separates waivers, limited approvals and pending owner actions from the original requests', () => {
+  const el = (tag, className, text) => ({
+    tag, className, text, children: [], append(...children) { this.children.push(...children); },
+  });
+  const render = runInNewContext(section(html, 'function renderOwnerAction(', 'function renderDetail(') + 'renderOwnerAction', { el });
+  for (const [id, label, source] of [
+    ['09', '本人验收已豁免', 'batches/09.md#batch-09-closing-check'],
+    ['113', '已批准', 'decisions.md#decision-70'],
+    ['90', '待负责人处理', 'batches/90.md#batch-90'],
+  ]) {
+    const batch = snapshot.batches.find(row => row.id === id);
+    const box = el('div');
+    render(box,batch);
+    const [current, history] = box.children;
+    assert.equal(current.children[0].text, label);
+    assert.equal(current.className.includes('warn'), id === '90');
+    assert.ok(current.children.at(-1).href.endsWith('/' + source));
+    assert.equal(history.tag, 'details');
+    assert.ok(batch.historicalAsk);
+    assert.equal(history.children[1].text, batch.historicalAsk);
+    const unreviewed = el('div');
+    render(unreviewed, { historicalAsk: batch.historicalAsk });
+    assert.deepEqual(unreviewed.children.map(child => child.tag), ['details']);
+  }
+});
+
+test('56-3 is implementation work without a reserved track', () => {
+  const delivery = snapshot.batches.find(batch => batch.id === '56').items.find(item => item.anchor === 'batch-56-item-3');
+  assert.equal(delivery.kind, '实现');
+  assert.equal(delivery.occ, false);
+  assert.deepEqual(delivery.mainTracks, []);
+});
+
 test('the board renders one vertical stack per dependency level', () => {
   const batches = [
     { id: '01', stage: '1', pre: [] },

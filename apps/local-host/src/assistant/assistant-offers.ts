@@ -15,7 +15,6 @@ import type { AssistantJobs } from "./assistant-jobs.js";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
@@ -61,10 +60,10 @@ export interface HostCardInput {
   card: AssistantPreparedCard;
 }
 
-/** A page's prepared card, bounded and shaped as the contract says; anything else is refused before any check runs. */
+/** A page's prepared card, shaped as the contract says; anything else is refused before any check runs. */
 function checkPreparedCard(card: AssistantPreparedCard | undefined, most: number, fail: (code: string, message: string) => Error): AssistantPreparedCard {
-  const text = (value: unknown, what: string, max: number) => {
-    if (typeof value !== "string" || !value.trim() || value.length > max) throw fail("assistant.invalid", `${what}需要 1–${max} 个字符`);
+  const text = (value: unknown, what: string) => {
+    if (typeof value !== "string" || !value.trim()) throw fail("assistant.invalid", `${what}不能为空`);
     return value.trim();
   };
   if (!card || typeof card !== "object") throw fail("assistant.invalid", "缺少操作卡");
@@ -72,24 +71,24 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, most: number
   if (!ref || typeof ref.capability_id !== "string" || !ref.capability_id || typeof ref.provider_id !== "string" || !ref.provider_id) {
     throw fail("assistant.invalid", "操作卡要写明准确的能力（capability_id、provider_id）");
   }
-  const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string" && item.length <= 120);
+  const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
   if (card.editable !== undefined && !strings(card.editable)) throw fail("assistant.invalid", "可调整的字段写法不对");
   const missing = card.missing === undefined ? undefined : Array.isArray(card.missing)
-    ? card.missing.map(item => ({ field: text(item?.field, "缺少的字段", 120), question: text(item?.question, "要问的问题", 300) })) : null;
+    ? card.missing.map(item => ({ field: text(item?.field, "缺少的字段"), question: text(item?.question, "要问的问题") })) : null;
   if (missing === null) throw fail("assistant.invalid", "缺少的字段写法不对");
   // What the card brings along: as many as one Send carries, said and not dropped; the person's selected text goes whole (decision 91)
   // and the round can read long originals by reference.
   const materials = card.materials === undefined ? undefined : Array.isArray(card.materials) && card.materials.length <= most
     ? card.materials.map(item => {
       if (typeof item?.text !== "string" || !item.text.trim()) throw fail("assistant.invalid", "选中的内容是空的");
-      return { title: text(item.title, "选中内容的标题", 200), text: item.text };
+      return { title: text(item.title, "选中内容的标题"), text: item.text };
     }) : null;
   if (materials === null) throw fail("assistant.invalid", `选中的内容最多 ${most} 段`);
   const object = card.source_object;
   if (object !== undefined && (!object || typeof object.kind !== "string" || !object.kind || typeof object.id !== "string" || !object.id)) {
     throw fail("assistant.invalid", "来源对象写法不对");
   }
-  return { ...(card.choices ? { choices: card.choices } : {}), title: text(card.title, "按钮文字", 40), summary: text(card.summary, "说明", 600),
+  return { ...(card.choices ? { choices: card.choices } : {}), title: text(card.title, "按钮文字"), summary: text(card.summary, "说明"),
     reference: { capability_id: ref.capability_id, provider_id: ref.provider_id }, input: card.input,
     ...(card.editable ? { editable: [...card.editable] } : {}), ...(missing ? { missing } : {}), ...(materials ? { materials } : {}),
     ...(object ? { source_object: { kind: object.kind, id: object.id, ...(object.version !== undefined ? { version: object.version } : {}),
@@ -103,6 +102,7 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, most: number
  */
 export class AssistantOffers {
   constructor(private readonly ports: OfferPorts) {}
+  private readonly placing = new Map<string, Promise<{ work_id: string; card: AssistantCard }>>();
 
   async recordOffer(work: StoredWork, offer: AgentActionOffer & Pick<AssistantPreparedCard, "choices">, views: readonly ActionView[],
     page?: Pick<StoredCard, "from" | "source_object" | "materials" | "runs_as">, beforeSave?: () => void): Promise<{ offer_id: string }> {
@@ -120,18 +120,28 @@ export class AssistantOffers {
    * placed once per page message; nothing runs until the person clicks it, and no model round starts.
    */
   async offerFromPage(input: AssistantPageCardInput, caller: OfferCaller): Promise<{ work_id: string; card: AssistantCard }> {
+    const key = JSON.stringify([this.ports.actorId, caller.project_ref.project_id, input?.message_id]);
+    const pending = this.placing.get(key);
+    if (pending) return pending;
+    const placement = this.placeFromPage(input, caller, key);
+    this.placing.set(key, placement);
+    try { return await placement; }
+    finally { this.placing.delete(key); }
+  }
+
+  private async placeFromPage(input: AssistantPageCardInput, caller: OfferCaller, key: string): Promise<{ work_id: string; card: AssistantCard }> {
     const messageId = String(input?.message_id ?? "");
-    if (!/^[A-Za-z0-9-]{8,80}$/.test(messageId)) throw this.ports.fail("assistant.invalid", "页面消息标识无效");
+    if (!/^[A-Za-z0-9-]{8,}$/.test(messageId)) throw this.ports.fail("assistant.invalid", "页面消息标识无效");
     const card = checkPreparedCard(input.card, this.ports.store.preferences.budgets(this.ports.actorId).materialsPerSend, this.ports.fail);
     const source = input.source && typeof input.source.surface === "string" && input.source.surface.trim()
-      ? { surface: cutHead(input.source.surface.trim(), 120), ...(typeof input.source.title === "string" && input.source.title.trim() ? { title: cutHead(input.source.title.trim(), 120) } : {}) }
+      ? { surface: input.source.surface.trim(), ...(typeof input.source.title === "string" && input.source.title.trim() ? { title: input.source.title.trim() } : {}) }
       : null;
     if (!source) throw this.ports.fail("assistant.invalid", "需要说明来自哪个页面");
     if (isExternalSessionSurface(source) || isExternalSessionObject(card.source_object)) {
       throw this.ports.fail("assistant.unsupported", "外部会话内容只限单轮带入，不能存成长期保留的操作卡");
     }
     // The same message places its card once: a second delivery shows the first.
-    const placed = this.ports.store.setting(this.ports.actorId, `page-card:${messageId}`);
+    const placed = this.ports.store.setting(this.ports.actorId, `page-card:${key}`);
     if (placed) {
       const { work_id, card_id } = JSON.parse(placed) as { work_id: string; card_id: string };
       return { work_id, card: cardView(this.ports.store.card(work_id, card_id)) };
@@ -158,7 +168,7 @@ export class AssistantOffers {
       this.ports.store.relations.link(identity(work), input.work_id ? "material" : "origin", { kind: card.source_object.kind, id: card.source_object.id,
         revision: version === undefined || version === null ? null : String(version) }, `来自「${source.title ?? source.surface}」页面的操作卡`);
     }
-    this.ports.store.setSetting(this.ports.actorId, `page-card:${messageId}`, JSON.stringify({ work_id: work.work_id, card_id: offer_id }));
+    this.ports.store.setSetting(this.ports.actorId, `page-card:${key}`, JSON.stringify({ work_id: work.work_id, card_id: offer_id }));
     return { work_id: work.work_id, card: cardView(this.ports.store.card(work.work_id, offer_id)) };
   }
 

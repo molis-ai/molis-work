@@ -97,7 +97,7 @@ export function emptyDiff(
 
 export function chooseSnapshots(): DiffView {
   const message: DiffWord = ["请先选择两个已固定的文件版本进行对比", "diff.waiting.choose-snapshots"];
-  return withDisplay(emptyDiffView("snapshots", message[0]), { message });
+  return withDisplay(emptyDiffView<DiffInputGroup>(null, message[0]), { message });
 }
 
 function diffWithoutRows(group: DiffInputGroup, message: DiffWord, phase: DiffPhase): DiffView {

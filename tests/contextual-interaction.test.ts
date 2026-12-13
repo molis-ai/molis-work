@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
-  FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineSubjectOffersAction, type ActionReference, type ActionView, type FragmentOfferChoice, type FragmentOffersInput,
+  FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, defineFragmentOffersAction, defineSubjectOffersAction, type ActionReference, type ActionView, type FragmentOfferChoice, type FragmentOffersInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
@@ -70,6 +70,17 @@ const focus = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
 const keyOf = (candidates: readonly ContextualCandidate[], offer: string) => candidates.find(item => item.offer_id === offer)!.key;
 
 // ---- contract ----------------------------------------------------------------------------------------------------
+test("the More menu has a heading in every UI language for all ordered intents and the whole document", () => {
+  const ids = [...FRAGMENT_INTENTS.map(item => item.id), "whole"];
+  assert.deepEqual(ids, ["understand", "question", "expand", "organize", "relate", "rewrite", "combine", "capture", "advance", "whole"]);
+  for (const [locale, whole] of [["zh", "整篇"], ["en", "Whole document"], ["ja", "文書全体"]] as const) {
+    const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
+    const headings = ids.map(id => messages[`workbench.context-bar.group-${id}`]);
+    assert.ok(headings.every(text => typeof text === "string" && text.trim()));
+    assert.equal(headings.at(-1), whole);
+  }
+});
+
 test("fragment offers: declarations are checked at registration; the real Pages declaration passes", () => {
   assert.deepEqual(inspectActionDeclarations([pagesActions.fragmentOffers], undefined), []);
   const bad = defineFragmentOffersAction("x.fragment.offers", ["doc"], "x", [], [choice("a", "understand", "x.run"), choice("a", "question", "x.run")]);
@@ -327,6 +338,31 @@ const find = (state: EditorState, text: string) => {
 };
 const select = (view: PagesEditorView & { state: EditorState }, from: number, to: number) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
 
+test("project lookup keeps the editor selection intact for names and identifiers, but does not take a sentence or multiple blocks as one word", () => {
+  const offers = (view: ReturnType<typeof editor>) => {
+    const selected = readPagesFocus(view.state)!;
+    return prepareSearchFragmentOffers({ request_id: "selection", fragment: {
+      object: { kind: "pages_document", id: "doc" }, granularity: selected.granularity, targets: selected.targets,
+    } }).map(offer => offer.input);
+  };
+  for (const name of ["特定個人情報保護評価書", "跨项目协同工作系统", "project_component_".repeat(4) + "lookup"]) {
+    const view = editor(s.node("doc", null, [p(name)]));
+    select(view, 1, 1 + name.length);
+    assert.deepEqual(offers(view), [{ query: name }]);
+  }
+  const spaces = editor(s.node("doc", null, [p("     ")]));
+  select(spaces, 1, 6);
+  assert.equal(readPagesFocus(spaces.state), null);
+  for (const text of ["我们认为主因是上手困难。", "two words"]) {
+    const view = editor(s.node("doc", null, [p(text)]));
+    select(view, 1, 1 + text.length);
+    assert.deepEqual(offers(view), []);
+  }
+  const view = editor(s.node("doc", null, [p("one"), p("two")]));
+  select(view, 1, find(view.state, "two") + 3);
+  assert.deepEqual(offers(view), []);
+});
+
 test("focus: word, range and several blocks, with the heading path; ticking a task reads as a finished step", () => {
   const view = editor();
   const start = find(view.state, "我们认为");
@@ -428,7 +464,7 @@ test("整篇: a whole-object choice stays reachable from any part of the object,
   const plan = planContextualLayout({ focus: focus({ granularity: "word" }), candidates: word });
   const wholes = word.filter(item => item.scope === "object").map(item => item.key);
   assert.ok(!plan.primary.some(key => wholes.includes(key)), "acting on all of it is never the first guess");
-  assert.deepEqual(plan.more.at(-1), { intent: "whole", title: "整篇", keys: wholes }, "last group, in declared order");
+  assert.deepEqual(plan.more.at(-1), { intent: "whole", keys: wholes }, "last group, in declared order");
   assert.ok(!judgedCandidates(word).some(item => item.scope === "object"), "the judgment is not asked about the whole");
 });
 
@@ -1027,6 +1063,36 @@ test("F-host-subsystems-05 recallForJudgment forwards AbortSignal and judgment s
   assert.equal(out.plan.basis, "judgment");
   assert.ok(out.receipt.screened.some(note => note.includes("记忆")), "timed-out recall is recorded in receipt.screened");
   assert.ok(Date.now() - started < 2_000, "unresponsive recall must not stall judgment past recallMs");
+});
+
+test("changing a recommendation while option keys stay fixed invalidates its cached judgment", async () => {
+  let hint = "Summarize sales";
+  const views = () => [
+    offers(pages, "pages.fragment.offers", [
+      choice("counter", "question", "pages.ai", { hint }), choice("explain", "understand", "pages.ai"),
+    ]),
+    view(pages, "pages.ai"),
+  ];
+  const candidates = fragmentCandidates(views(), focus());
+  const seen: string[] = [];
+  const service = createContextualJudgmentService<string>({
+    wording: questionPort,
+    directory: async () => views(),
+    evaluate: async ({ state, questions }) => {
+      assert.ok(!JSON.stringify(questions.next).includes(hint), "an offer's hint stays in the data");
+      seen.push(state);
+      return { basis: "jev", body: answer(candidates, "counter") };
+    },
+  });
+  const request = { pane_id: "main", focus: focus() };
+  await service.judge(request, "user");
+  await service.judge(request, "user");
+  hint = "Compare margins only";
+  await service.judge(request, "user");
+  await service.judge(request, "user");
+  assert.equal(seen.length, 2);
+  assert.match(seen[0]!, /Summarize sales/);
+  assert.match(seen[1]!, /Compare margins only/);
 });
 
 test("F-host-subsystems-06 judgment cache isolates callers by directory and distinguishes selection/context changes", async () => {

@@ -1,6 +1,6 @@
 # 四形态实件标本 · B
 
-状态：第 15 批设计准备，可打开操作；沿用 2026-11-03／11-04 已定 B。未接产品 renderer、组合服务、真实 Home 或动作，不代表组件板、产品或用户验收完成。需求沿 [智能呈现 §13–16](../../../../specs/intelligent-surfaces/spec.md) 和 [共用控件合同 §7](../../../../specs/shared-sources-and-surfaces/spec.md)。
+状态：第 15 批设计准备，可打开操作；沿用 2026-11-03／11-04 已定 B。未接产品 renderer、组合服务、真实 Home 或动作，不代表组件板、产品或用户验收完成。需求沿 [智能呈现 §13–16](../../../../../specs/intelligent-surfaces/spec.md) 和 [共用控件合同 §7](../../../../../specs/shared-sources-and-surfaces/spec.md)。
 
 ## 打开
 

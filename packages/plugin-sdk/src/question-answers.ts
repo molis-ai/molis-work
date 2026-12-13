@@ -31,16 +31,28 @@ export function questionAnswer(values: unknown):
     const { date: d, time: t } = (value && typeof value === "object" ? value : {}) as { date?: unknown; time?: unknown };
     const date = trim(d), time = trim(t), day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), at = /^(\d{1,2}):(\d{2})$/.exec(time);
     if (!day || !at) return date || time ? `${date}T${time}` : null;
-    const off = -new Date(+day[1]!, +day[2]! - 1, +day[3]!, +at[1]!, +at[2]!).getTimezoneOffset(), size = Math.abs(off);
+    const local = new Date(+day[1]!, +day[2]! - 1, +day[3]!, +at[1]!, +at[2]!);
+    // A gap in the local clock rolls forward in Date. Keep it visibly invalid for the card to correct.
+    if (local.getFullYear() !== +day[1]! || local.getMonth() !== +day[2]! - 1 || local.getDate() !== +day[3]!
+      || local.getHours() !== +at[1]! || local.getMinutes() !== +at[2]!) return `${date} ${time}`;
+    const off = -local.getTimezoneOffset(), size = Math.abs(off);
     return `${date}T${two(+at[1]!)}:${at[2]}${off < 0 ? "-" : "+"}${two(Math.floor(size / 60))}:${two(size % 60)}`;
   };
   const objects = (value: unknown) => (Array.isArray(value) ? value : []).map(ref => {
     const named = String((ref as { value?: unknown })?.value ?? ""), at = named.indexOf(" ");
-    return { kind: named.slice(0, Math.max(at, 0)), id: named.slice(at + 1), label: String((ref as { label?: unknown })?.label ?? "").slice(0, 200) };
+    return { kind: named.slice(0, Math.max(at, 0)), id: named.slice(at + 1), label: String((ref as { label?: unknown })?.label ?? "") };
   });
   const typed: Record<string, (value: unknown) => string | number | null | ReturnType<typeof objects>> = {
     t: value => trim(value) || null, d: value => trim(value) || null, w: moment, r: objects,
-    n: value => { const text = trim(value); return !text ? null : /^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : text; },
+    n: value => {
+      const text = trim(value);
+      if (!text) return null;
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text)) return text;
+      const parsed = Number(text);
+      // Never turn an inexact decimal into an integer answer or round an oversized integer.
+      if (Number.isInteger(parsed) && (!Number.isSafeInteger(parsed) || /\.\d*[1-9]/.test(text))) return text;
+      return Number.isFinite(parsed) ? parsed : text;
+    },
   };
   const numbered = Object.keys(held).filter(id => /^[qtndwr]\d+$/.test(id));
   if (numbered.length) {

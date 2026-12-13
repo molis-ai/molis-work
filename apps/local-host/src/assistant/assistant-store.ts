@@ -98,6 +98,8 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 }
 
 export interface StoredRound {
+  /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
+  delivered_jobs?: string[];
   run_id: string;
   /** This run received a separate handover material; its first user turn displays `text`. */
   handover?: true;
@@ -110,7 +112,7 @@ export interface StoredRound {
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
   opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" }
     | { kind: "handback"; title: string; results: string[]; pending: number }
-    | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin">[] };
+    | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] };
   text: string;
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;

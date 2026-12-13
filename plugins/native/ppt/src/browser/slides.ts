@@ -32,9 +32,9 @@ export function installSlides(page: PptPage): void {
     const { copy_of: copyOf, ...stored } = slides[index]!;
     const edited = {
       ...stored,
-      title: el.slideTitle.value,
-      bullets: el.slideBullets.value.split("\n").map((line) => line.trim()).filter(Boolean),
-      notes: el.slideNotes.value,
+      title: el.slideTitle.value === stored.title.replace(/[\r\n]/gu, "") ? stored.title : el.slideTitle.value,
+      bullets: el.slideBullets.value === stored.bullets.join("\n").replace(/\r\n?/gu, "\n") ? stored.bullets : el.slideBullets.value.split("\n").map((line) => line.trim()).filter(Boolean),
+      notes: el.slideNotes.value === stored.notes.replace(/\r\n?/gu, "\n") ? stored.notes : el.slideNotes.value,
       order: index + 1,
     };
     // A copy a save kept stays marked until the person edits it: then it is their slide.
@@ -57,7 +57,7 @@ export function installSlides(page: PptPage): void {
   page.liveRecord = () => ({
     ...page.open(),
     title: el.titleInput.value,
-    description: el.descriptionInput.value,
+    description: el.descriptionInput.value === page.open().description.replace(/\r\n?/gu, "\n") ? page.open().description : el.descriptionInput.value,
     color_primary: colorOf(el.colorPrimary),
     color_background: colorOf(el.colorBackground),
     color_text: colorOf(el.colorText),

@@ -217,7 +217,7 @@
     "form.cap.publish.title": "回答の収集を開始",
     "form.cap.questions-add.description": "入力した文章をそのまま自由記述の質問として追加します。ローカルで処理し、AI モデルは呼び出しません。",
     "form.cap.questions-add.title": "質問を追加",
-    "form.cap.questions-draft.description": "要望に合わせて設定済みのテキストモデルが質問案を作り、フォームに追加します。情報が足りないときは先に選択式の確認質問を返します。呼び出しに失敗した場合やフォームが変更された場合は書き込みません。",
+    "form.cap.questions-draft.description": "設定済みのテキストモデルが要望に沿って質問を作成します。必要な場合は先に選択式で詳細を確認します。質問は最新の保存済みフォームに追加され、呼び出しに失敗した場合は保存されません。",
     "form.cap.questions-draft.title": "AI で質問を作成",
     "form.cap.results-csv.description": "すべての回答を質問ごとの列にまとめた CSV ファイル（送信日時と回答元付き）として書き出します。Excel や Numbers でそのまま開け、データは変更しません。",
     "form.cap.results-csv.title": "回答を CSV でエクスポート",

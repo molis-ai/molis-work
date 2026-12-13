@@ -1,8 +1,7 @@
 import { verifiedNotices } from "./material-instructions.js";
-import { MATERIALS_NOTICE, fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { randomUUID } from "node:crypto";
-import { hostSupplement } from "./supplement-context.js";
+import { hostSupplement, supplementMaterial } from "./supplement-context.js";
 import { SUPPLEMENT_FILES, SUPPLEMENT_READER } from "./run-prompts.js";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentInputSendRequest, AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -36,7 +35,7 @@ export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runti
     });
     prompts.push(SUPPLEMENT_FILES);
     if (!marked) prompts.push(MATERIALS_NOTICE);
-    materialNote = `\n\n${SUPPLEMENT_FILES.body}\n${fencedMaterials({ source: "attachments", references }, "MATERIALS_" + randomUUID())}`;
+    materialNote = `\n\n${SUPPLEMENT_FILES.body}\n${supplementMaterial({ source: "attachments", references }, input.key).text}`;
   }
   if (offered?.use !== "supplement") return hostSupplement({ ...send, text: input.text + materialNote, source: "host" }, prompts);
   if (offered.install_id !== installId || offered.written_by !== "person" || input.key !== `send.${offered.input_id}`) {

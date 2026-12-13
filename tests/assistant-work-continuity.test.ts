@@ -19,7 +19,7 @@ import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-landing.js";
 import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-material-parts.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { endingReviewReply } from "./fixtures/ending-review.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -120,7 +120,7 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
     () => reply(undefined, "已新建笔记。"),
     // Second round: asked to continue, told the object was changed by hand, it writes from the version it now reads (D-29: the version is
     // the owner's optional field, no longer required by the platform).
-    body => { assert.match(JSON.stringify(body), /这项工作的对象/); assert.match(JSON.stringify(body), /已被修改/); return reply({ name: "change-capability", input: { ...ref("fixture.notes.update"), input: { id: "n1", text: "Q4 draft + hand edit, shorter", expected_version: 2 } } }); },
+    () => reply({ name: "change-capability", input: { ...ref("fixture.notes.update"), input: { id: "n1", text: "Q4 draft + hand edit, shorter", expected_version: 2 } } }),
     () => reply(undefined, "已在你的修改上继续。"),
   ]);
   try {
@@ -154,6 +154,11 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
     assert.equal(again.outcome, "started");
     const second = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "second review");
     assert.equal(second.reviews.length, 1);
+    assert.equal(f.requests.length, 3);
+    const objects = roundMaterial(JSON.stringify(f.requests[2]), "objects");
+    const change = objects.find((item: { relation: string }) => item.relation === "result");
+    assert.deepEqual([change.kind, change.id, change.state, change.recorded_revision, change.current_revision],
+      ["note", "n1", "changed", "1", "2"]);
     assert.ok(second.reviews[0]!.fields.some(field => field.value === "2"), "the approved change carries the version it was read at");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: second.reviews[0]!.review_id, version: second.reviews[0]!.version, decision: "approve" });
     view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "second round");
@@ -172,7 +177,7 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
 test("an object edited by hand while a change to it waits for approval is not overwritten; the round shows the conflict", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { ...ref("fixture.notes.update"), input: { id: "n9", text: "assistant rewrite", expected_version: 1 } } }),
-    body => { assert.match(JSON.stringify(body.messages), /笔记已改变/); return reply(undefined, "笔记在等待确认期间被你改过，没有覆盖。"); },
+    () => reply(undefined, "笔记在等待确认期间被你改过，没有覆盖。"),
   ]);
   try {
     f.notes.set("n9", { text: "original", version: 1 });
@@ -185,6 +190,7 @@ test("an object edited by hand while a change to it waits for approval is not ov
     const change = done.rounds[0]!.activity.find(item => item.verb === "change")!;
     assert.equal(change.state, "failed");
     assert.match(change.detail ?? "", /笔记已改变/);
+    assert.match(JSON.stringify(f.requests[1].messages), /笔记已改变/);
     assert.equal(done.objects.filter(object => object.relation === "result").length, 0, "a refused change produced nothing");
   } finally { await f.close(); }
 });
@@ -232,18 +238,7 @@ test("what the person does in the plugin settles what it made redundant: a sugge
 test("an object the person moved to another project is named where it went, not read across; a deleted one stays missing", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply(undefined, "看过了。"),
-    body => {
-      const text = JSON.stringify(body);
-      assert.match(text, /已被用户移到项目「Other project」/);
-      // ADH-12: where it went and what the person can do there are facts; not recreating it here is the role's to say.
-      const { data, role } = roundParts(body);
-      assert.match(data, /被移走的对象还在它现在的地方：用户可以到那里继续，或把它放回这个项目。/);
-      assert.doesNotMatch(data, /不要在这里重新创建/);
-      assert.match(role, /If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked\./);
-      assert.match(text, /「background」已被移到项目「Other project」。这项工作的范围读不到它现在的正文/);
-      assert.doesNotMatch(text, /secret plan of the other project/, "a Home object of another project is not read from here");
-      return reply(undefined, "它已移到 Other project。");
-    },
+    () => reply(undefined, "它已移到 Other project。"),
   ]);
   // The placement service follows moves: the old identity finds the object in its new place.
   const where = new Map<string, { project_id: string; title: string }>();
@@ -289,6 +284,16 @@ test("an object the person moved to another project is named where it went, not 
     // Continued from the page that still shows the moved note: the round hears where it went, and nothing of its body.
     await f.service.send({ work_id: sent.work.work_id, text: "继续", request_id: "req-00000132", context: page }, { project_ref: f.project });
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
+    assert.equal(f.requests.length, 2);
+    const body = f.requests[1], raw = JSON.stringify(body);
+    const { data, role } = roundParts(body);
+    const objects = roundMaterial(raw, "objects");
+    assert.deepEqual(objects.map(({ relation, id, state, title, moved_to }: Record<string, unknown>) =>
+      [relation, id, state, title, moved_to ?? null]), states.map(state => state.slice(0, 5)));
+    assert.deepEqual(roundMaterial(raw, "object"), { title: "background", moved_to: { kind: "project", title: "Other project" } });
+    assert.doesNotMatch(data, /不要在这里重新创建|do not recreate/);
+    assert.match(role, /If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked\./);
+    assert.doesNotMatch(raw, /secret plan of the other project/, "a Home object of another project is not read from here");
   } finally { await f.close(); }
 });
 

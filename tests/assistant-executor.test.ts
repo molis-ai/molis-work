@@ -7,7 +7,7 @@ import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/as
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionView, type BoundActionClient,
-  type WorkExecutorRole, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+  ActionError, type WorkExecutorRole, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -28,7 +28,7 @@ type Call = { role: WorkExecutorRole; input: Input };
 const PROJECT_REF = { project_id: "project", storage_key: "memory:project" };
 
 /** A plugin that is not Coding, as its page sees it: the six protocol actions over sessions kept in memory. */
-function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
+function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<void>) {
   const sessions = new Map<string, Session>();
   const calls: Call[] = [];
   const started: Array<{ session_id: string; task: string; mode: string }> = [];
@@ -50,6 +50,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
       case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, runtime_session_id: null, recovery: null };
       case "session.update": refuse(mode!); session!.mode = mode; return { session_id: sessionId, mode };
       case "run.start": {
+        await onStart?.();
         const run_id = `run-${session!.runs.length + 1}`, task = String(input.task);
         session!.runs.push(run(run_id, task)); started.push({ session_id: sessionId, task, mode: session!.mode ?? "execute" });
         return { run_id };
@@ -477,9 +478,12 @@ test("handing a work to a plugin carries what its documents say now, read from t
   const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
     action: reader.action, availability: { available: true } };
   let documentText = "Superseded instructions", cancelOnRead = false, cancelled = false;
+  let checkPartition = false, reads = 0;
   const pages = { discover: async () => [view], invoke: async (_reference: unknown, input: unknown) => {
     assert.deepEqual(input, { subject_id: "doc-1" });
     if (cancelOnRead) cancelled = true;
+    if (checkPartition && ++reads > 1) return { subject: { kind: "pages_document", id: "doc-1" }, project_id: "other",
+      title: "Other project", revision: "3", content: "B-only" };
     return { subject: { kind: "pages_document", id: "doc-1" }, revision: "2", title: "calc average 需求", content: documentText };
   } };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
@@ -497,6 +501,7 @@ test("handing a work to a plugin carries what its documents say now, read from t
   assert.equal(store.rounds(work.work_id).length, 1);
   assert.equal(store.get("web-user", work.work_id).pending_handover, true);
   cancelOnRead = cancelled = false;
+  checkPartition = true;
   documentText = "## 错误处理\n空数组抛 RangeError";
   await service.send(input, { project_ref });
   assert.equal(store.get("web-user", work.work_id).pending_handover, undefined);
@@ -504,12 +509,54 @@ test("handing a work to a plugin carries what its documents say now, read from t
   assert.equal(task, "按文档实现");
   const start = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { text: string; material_notice_offsets: number[] } };
   assert.deepEqual(start.material.material_notice_offsets, [0]);
+  assert.ok(!start.material.text.includes("B-only"), "a second read of the same id must not cross into the other project");
+  assert.equal(reads, 1, "metadata, authority and contents share a single read");
   const { contents } = JSON.parse(start.material.text.split("\n")[2]!);
   assert.deepEqual(contents.map(({ title, relation, revision, content }: Record<string, string>) => [title, relation, revision, content]),
     [["calc average 需求", "result", "2", "## 错误处理\n空数组抛 RangeError"]]);
   // The person reads their own message for that round, not the note that travelled with it.
   const shown = (await service.read(work.work_id)).rounds.at(-1)!.turns.find(turn => turn.kind === "user")!.text;
   assert.equal(shown, "按文档实现");
+});
+
+test("revocation while reading the handover is a known refusal and leaves the request id free", async () => {
+  const { store, service, exec, plugin, caller } = fixture();
+  const work = store.create({ actor_id: "web-user", title: "Before receipt", scope: "project", origin: null, ...caller });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  let active = true;
+  const read = service.reads.workObjects.bind(service.reads);
+  service.reads.workObjects = async (...args) => { const result = await read(...args); active = false; return result; };
+  const request = { work_id: work.work_id, text: "implement", request_id: randomUUID() };
+  try {
+    await assert.rejects(service.send(request, { ...caller, assertBeforeStart: () => {
+      if (!active) throw new ActionError("actions.forbidden", "Revoked");
+    } }));
+    assert.equal(exec.started.length, 0);
+    assert.equal(store.requests.workOf("web-user", request.request_id), undefined, "not handed off");
+    assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  } finally { service.reads.workObjects = read; }
+  await service.send(request, caller);
+  assert.equal(exec.started.length, 1);
+});
+
+test("a cancelled send with an outstanding executor receipt does not persist a round or replay the command", async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { store, service, exec, plugin, caller } = fixture([fakeExecutor(PLUGIN, KIND, async () => {
+    entered.resolve(); await release.promise;
+  })]);
+  const work = store.create({ actor_id: "web-user", title: "While sending", scope: "project", origin: null, ...caller });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  let current = true;
+  const request = { work_id: work.work_id, text: "implement", request_id: randomUUID() };
+  const delivery = service.send(request, caller, undefined, () => current);
+  await entered.promise;
+  current = false;
+  release.resolve();
+  await assert.rejects(delivery, { code: "assistant.cancelled" });
+  assert.equal(store.rounds(work.work_id).length, 0, "no late work record");
+  assert.equal(store.get("web-user", work.work_id).pending_handover, true);
+  await assert.rejects(service.send(request, caller), { code: "assistant.pending_request" });
+  assert.equal(exec.started.length, 1, "the command left this Host, so the original key cannot be reissued");
 });
 
 test("an installed external executor receives whole handovers and provenance; revoking its grant prevents further supplements", { timeout: 60_000 }, async t => {

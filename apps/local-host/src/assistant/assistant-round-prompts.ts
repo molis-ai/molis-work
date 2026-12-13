@@ -24,4 +24,7 @@ export const HAND_BACK_TRIGGER = internalPrompt("system:assistant", "round.retur
 export const PARKED_ANSWER = internalPrompt("system:assistant", "round.parked-answer",
   "The person answered the pending question after a restart. Continue the interrupted task using the queued answer.");
 
-export const ASSISTANT_ROUND_PROMPTS = [ROUND_CONTEXT, PARKED_ANSWER, ROUND_METHODS, ROUND_KNOWLEDGE, ASSIGNMENT, HANDBACK, REPORT_ONLY, HAND_BACK_TRIGGER];
+export const SCHEDULED_REQUEST = internalPrompt("system:assistant", "round.scheduled",
+  "This is a standing request now due. Work on the original task within current permissions. The schedule does not grant approval or authorize a new schedule.");
+
+export const ASSISTANT_ROUND_PROMPTS = [ROUND_CONTEXT, SCHEDULED_REQUEST, PARKED_ANSWER, ROUND_METHODS, ROUND_KNOWLEDGE, ASSIGNMENT, HANDBACK, REPORT_ONLY, HAND_BACK_TRIGGER];

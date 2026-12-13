@@ -1,3 +1,4 @@
+import { SCHEDULED_REQUEST } from "./assistant-round-prompts.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
@@ -7,9 +8,9 @@ import { threadReplyMaterials } from "./assistant-thread-types.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantUnsettledChange, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantUnsettledChange, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkObject, type AssistantWorkView, type AssistantHandover, type AssistantExecutorOffer, assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
 import { replyLanguage } from "../reply-language.js";
 import { runBackgroundWork } from "../web-locale.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
@@ -41,7 +42,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 /** The directory lists at most this many; the gateway itself searches all of them. */
 const MAX_ACTION_TOOLS = 1000;
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "publicWork"> & Pick<AssistantRoundMaterials, "readSubject" | "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "publicWork"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
 async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
@@ -154,16 +155,18 @@ export class AssistantDispatch {
     const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin")
       .map(round => ({ author: round.written_by ?? "person", text: round.text }));
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
-    const objects = (await this.link.workObjects(work)).filter(object => object.relation !== "session");
+    // Never re-read an unscoped id after checking ownership. It may have moved between the two calls.
+    const documents = new Map<AssistantWorkObject, ActionSubjectContext>();
+    const objects = (await this.link.workObjects(work, documents)).filter(object => object.relation !== "session" && object.state !== "moved");
     // The executor reads files, not the plugins' objects: what this work made or started from travels as it reads now.
     const readable = objects.filter(object => object.state === "current" || object.state === "changed")
       .sort((a, b) => Number(b.relation === "result") - Number(a.relation === "result"))
       .filter((object, index, all) => all.findIndex(other => other.subject.kind === object.subject.kind && other.subject.id === object.subject.id) === index);
-    const contents = (await Promise.all(readable.map(async object => {
-      const read = await this.link.readSubject(work, object.subject).catch(() => null);
-      if (!read || read === "missing" || !read.content?.trim()) return null;
-      return { title: read.title || object.title, relation: object.relation, revision: read.revision, content: read.content, truncated: read.truncated };
-    }))).filter(Boolean);
+    const contents = readable.flatMap(object => {
+      const read = documents.get(object);
+      return read?.content?.trim() ? [{ title: object.title, relation: object.relation, revision: read.revision,
+        content: read.content, truncated: read.truncated }] : [];
+    });
     return fencedMaterialText({ source: "work-handover", current_author: author ?? "person", work: work.title, history, last_reply: reply,
       objects: objects.map(({ subject, title, relation, state, current_revision }) => ({ subject, title, relation, state, current_revision })),
       contents }, "WORK_" + randomUUID());
@@ -205,8 +208,14 @@ export class AssistantDispatch {
     const skills = [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
     const told = materials.filter(item => !(item.kind === "method" && item.method?.kind === "skill"));
     const locale = intent?.reply_locale ?? this.ports.lastLocale?.();
-    const executor = await this.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills, control: { beforeEffect: async () => { await beforeStart?.(); requireSynchronous(assertBeforeStart?.(), "最终授权检查必须同步完成"); assertSendCurrent(stillCurrent); handoff?.assertCurrent(); },
-      assert_authority_current: () => { requireSynchronous(assertBeforeStart?.(), "最终授权检查必须同步完成"); assertSendCurrent(stillCurrent); handoff?.assertCurrent(); }, ...(locale ? { locale } : {}) } });
+    const assertCurrent = () => {
+      requireSynchronous(assertBeforeStart?.(), "最终授权检查必须同步完成");
+      assertSendCurrent(stillCurrent);
+      handoff?.assertCurrent();
+    };
+    const executor = await this.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills,
+      control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
+        assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
     if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作不由执行方插件承担");
     // The mode chosen before the first Send is saved on the session, where the plugin's page reads it too.
     if (!work.executor.session_id) work = await this.sessions.ensure(this.store, this.actorId, work.work_id, executor, mode, assertBeforeStart);
@@ -222,19 +231,22 @@ export class AssistantDispatch {
       if (skills.length) throw assistantErrors.invalid("选定的技能要在新一轮开始时交给执行方：等这一轮结束后再发");
       // The executor's own control carries both: every answer with the revision it answers, every supplement with its receipt and its source, so words a page wrote reach the round as a note (BL-144).
       const outcome = await this.inputs.deliver(latest, text, materials, context, { answer: async control => { await executor.control(sessionId, latest.ref.run_id, control); },
-        send: async input => { intent?.handed?.(); const receipt = await executor.send(sessionId, latest.ref.run_id, input); handoff?.accepted(); return receipt; } }, intent);
+        send: async input => { assertCurrent(); intent?.handed?.(); const receipt = await executor.send(sessionId, latest.ref.run_id, input); handoff?.accepted(); return receipt; } }, intent);
+      assertCurrent();
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
     const handover = work.pending_handover;
     // Read at send, including on retry. Cancellation or refusal keeps the pending handover and never reuses an old read.
     const material = handover ? { material_id: "work-handover", title: work.title, ...await this.handoverBrief(work, writtenBy) } : undefined;
-    assertSendCurrent(stillCurrent);
-    handoff?.assertCurrent();
+    const task = this.inputs.compose(text, told, context);
+    assertCurrent();
     intent?.handed?.();
-    const runId = await executor.start(sessionId, this.inputs.compose(text, told, context), skills, intent?.resume_answer, material);
+    const runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
     handoff?.accepted();
+    // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
+    assertCurrent();
     if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
-    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}) });
+    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.schedule_label ? { schedule_label: intent.schedule_label } : {}) });
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }
 
@@ -366,6 +378,7 @@ export class AssistantDispatch {
         const event = inputEvent(intent, text);
         const directives = [...ready.instructions ?? []];
         if (event) directives.push(event.prompt);
+        if (intent?.schedule_label) directives.push(SCHEDULED_REQUEST);
         const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
         const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
@@ -388,7 +401,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.schedule_label ? { schedule_label: intent.schedule_label } : {}), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

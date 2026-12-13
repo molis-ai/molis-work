@@ -1,5 +1,6 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { nullableSchema as nullable, arraySchema as array, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { COGNIA_LIMITS } from "./import-file-type.js";
 import { SKIP_REASON } from "./import-reasons.js";
 export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1, maxLength: 500 } as const;
@@ -27,7 +28,7 @@ export const files = { ...array(file), maxItems: 1000 } as const;
 const entry = object({ path: text, status: { enum: ["new", "update", "unchanged", "kept", "skipped"] }, reason: skipReason, role, bytes: integer }, ["path", "status"]);
 export const preview = object({ id, source, entries: array(entry), expires_at: integer });
 export const receipt = object({ id, source_id: id, added: integer, updated: integer, unchanged: integer, kept: integer, skipped: integer, material_ids: array(id), entries: array(entry) });
-const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, description: "正文，UTF-8 最多 2 MB" }, domain_id: nullable(text) } as const;
+const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, description: `Full material text, up to ${COGNIA_LIMITS.text_bytes} bytes in UTF-8.` }, domain_id: nullable(text) } as const;
 const importFields = { kind, name: { ...text, minLength: 1 }, source_id: id, domain_id: nullable(text) } as const;
 export const readInput = object({ id, revision }, ["id"]);
 export const deleted = object({ deleted: { const: true } });

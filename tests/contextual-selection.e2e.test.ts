@@ -122,6 +122,15 @@ test("selecting a real passage automatically highlights the choice from the regi
       await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme },
         { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
       await waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
+      const passage = await frame.evaluate<{ top: number; bottom: number }>(
+        "getSelection().getRangeAt(0).getBoundingClientRect().toJSON()");
+      const bar = await evaluate<{ top: number; bottom: number }>(`(() => {
+        const offset = document.querySelector('iframe[data-plugin-frame="${pagesId}"]').getBoundingClientRect().top;
+        const { top, bottom } = ${button}.closest('.mw-ctx').getBoundingClientRect();
+        return { top: top - offset, bottom: bottom - offset };
+      })()`);
+      assert.ok(passage.bottom > passage.top && (bar.top >= passage.bottom || bar.bottom <= passage.top),
+        `${locale} at ${width}px: the recommendation bar (${bar.top}–${bar.bottom}) must leave the selection (${passage.top}–${passage.bottom}) readable`);
       assert.ok(await evaluate(`(() => { const r = ${button}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.width > 0 })()`));
       assert.ok(await evaluate(`(() => {
         const node = ${button}, range = document.createRange();

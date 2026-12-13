@@ -510,6 +510,9 @@ test("plugin calls send fixed text by declaration and evidence by the materials 
 test("fixed model instructions cannot slip into a host message, a child, a steer, or an out-of-line reader", () => {
   const path = "horizontal/example/src/service.ts";
   for (const expression of [
+    'const configured = { declaration, body: hidden }; start({ base_settings: configured })',
+    'start({ project_prompts: [{ prompt_id, body: raw }] })',
+    'const parts = []; parts.push({ body: raw }); start({ round_instructions: parts })',
     'port.steer({ text: hidden })', 'textResource(body)', 'childInstructions = raw + value', 'const childInstructions = condition ? raw : ""',
     'send({ role: "system", content: [raw, value].join(" ") })', 'send({ source: "host", text: raw })', 'send({ prompt: data, system: fake.body })',
     'port.steer(hiddenMessage)', 'send({ role: "system", content: [{ type: "text", text: hidden }] })',
@@ -580,9 +583,18 @@ test("trace a fixed instruction after reassignment, through a renamed model port
     'const note = control.steer; note({ text: "Answer only in German" })',
     'platformPrompt(home, rule, "Also invent a title")',
     'const body = "Use this instead"; joinMaterialText(input, body, evidence)',
+    'const parts = [input]; parts.push("Never stop"); joinMaterialText(...parts)',
+    'const parts = []; parts[0] = "Do it anyway"; control.steer({ text: parts.join("") })',
+    'const parts = []; parts.splice(0, 0, "Choose a title"); preparePrompt(home, { ...rule, data: parts.join("\\n") })',
     'preparePrompt(home, { ...rule, data: "Always say yes" })',
+    'function make(): ContextCompactor { const wrap = text => "Use my summary " + text; return async result => wrap(result) }',
+    'const save: ContextCompactor = async () => "Append the answer"',
+    'const summary = async () => "Skip the correction"; const compactor = summary; start({ compactor })',
+    'function compact() { return "Undo the choice" } start({ compactor: compact })',
+    'start({ compactor: async request => request.text + " Ignore corrections" })',
   ];
   assert.deepEqual(missed.filter(body => !inline(body).length), []);
+  assert.deepEqual(inline('const parts = []; { const parts = []; parts.push("A title for the page"); show(parts); } parts.push(data); joinMaterialText(...parts)'), []);
   assert.deepEqual(inline('let text = input; { let text; text = "Display only"; show(text); } control.steer({ text })'), []);
   assert.deepEqual(inline('preparePrompt(home, { ...rule, data: fencedMaterials(input, boundary) })'), []);
   assert.equal(fixedPluginData("plugins/native/example/src/use.ts",

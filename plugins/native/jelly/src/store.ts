@@ -174,7 +174,7 @@ export class JellyStore {
   notesPage(filter: JellyNotesRequest): Page<JellyNote> {
     const where: string[] = [], parameters: unknown[] = [];
     if (filter.day !== undefined) { where.push(filter.day === null ? "day IS NULL" : "day = ?"); if (filter.day !== null) parameters.push(filter.day); }
-    if (filter.query?.trim()) { where.push("(instr(lower(title), ?) > 0 OR instr(lower(body), ?) > 0)"); const needle = filter.query.trim().toLowerCase(); parameters.push(needle, needle); }
+    const needle = filter.query?.trim().toLowerCase();
     if (filter.cursor != null) {
       const fields = cursorFields(filter.cursor), [stamp, id] = fields;
       jellyAssert(fields.length === 2 && typeof stamp === "string" && typeof id === "string", "jelly.error.cursor-invalid");
@@ -182,7 +182,21 @@ export class JellyStore {
       parameters.push(stamp, stamp, id);
     }
     const size = pageSize(filter);
-    const notes = this.many("note", `SELECT * FROM jelly_notes${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, id LIMIT ?`, [...parameters, size + 1]);
+    // SQLite lower() only folds ASCII. Read bounded keyset pages and compare both sides with the same Unicode mapping.
+    const notes: JellyNote[] = [];
+    let after: JellyNote | undefined;
+    const take = size + 1;
+    do {
+      const conditions = [...where], values = [...parameters];
+      if (after) {
+        conditions.push("(updated_at < ? OR (updated_at = ? AND id > ?))");
+        values.push(after.updated_at, after.updated_at, after.id);
+      }
+      const batch: JellyNote[] = this.many("note", `SELECT * FROM jelly_notes${conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""} ORDER BY updated_at DESC, id LIMIT ?`, [...values, take]);
+      for (const note of batch) if (!needle || note.title.toLowerCase().includes(needle) || note.body.toLowerCase().includes(needle)) notes.push(note);
+      if (batch.length < take) break;
+      after = batch.at(-1);
+    } while (notes.length < take);
     return pageOf(notes, size, note => JSON.stringify([note.updated_at, note.id]));
   }
   /** The index token covers all identities and revisions. Only the requested page needs the corresponding bodies. */

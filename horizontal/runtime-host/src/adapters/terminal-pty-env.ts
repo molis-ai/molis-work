@@ -177,12 +177,14 @@ function parseNodeVersion(value: string): { major: number; minor?: number; patch
 
 function resolveNvmAliasValue(nvmDir: string, raw: string): string {
   let current = raw.trim();
-  for (let i = 0; i < 8; i++) {
-    if (!current) return "";
+  const seen = new Set<string>();
+  while (true) {
+    if (!current || seen.has(current)) return "";
+    seen.add(current);
     const aliasFile = path.join(nvmDir, "alias", ...current.split("/"));
     try {
       const next = fs.readFileSync(aliasFile, "utf8").trim();
-      if (!next || next === current) break;
+      if (!next) return "";
       current = next;
     } catch {
       break;

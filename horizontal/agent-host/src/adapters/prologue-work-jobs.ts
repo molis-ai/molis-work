@@ -1,7 +1,7 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
-import { ACTION_QUERY_CHECKER, jobQueryTool } from "./prologue-checkers.js";
+import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool } from "./prologue-checkers.js";
 
 type Node = ReturnType<Runtime["boards"]["get"]>["nodes"][number];
 const JOB = "job.";
@@ -33,13 +33,16 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
      * Host wait follows (its wait could not be armed) has no job and no time it was followed from.
      */
     view(graph: string, node: Node): AgentBoardCell["job"] {
-      const wait = isJob(node) ? waitOf(graph, node.id) : undefined, on = wait?.on.find(one => one.kind === "external"), source = on?.kind === "external" ? on.check.source : undefined;
-      if (!wait || !source) return undefined;
+      const wait = isJob(node) ? waitOf(graph, node.id) : undefined;
+      const on = wait?.on.find(one => one.kind === "external");
+      if (!wait || on?.kind !== "external" || !on.check.source) return undefined;
+      const source = on.check.source, query = jobQueryRef(on.check.params);
+      if (!query) throw agentErrors.collaboration_unknown("无法确定后台任务的查询来源");
       const ended = node.state === "succeeded" ? "done" as const : node.state === "failed" ? wait.state === "expired" ? "expired" as const : "failed" as const
         : OVER.includes(node.state) ? "unchecked" as const : undefined;
       // A step the wait could no longer check is held for a person, not ended: the wait's end is the job's.
       const endedAt = ended ? node.endedAtMs ?? wait.settledAtMs : undefined;
-      return { job_id: source.id, started_at: new Date(wait.createdAtMs).toISOString(),
+      return { action: query.action, job_id: source.id, started_at: new Date(wait.createdAtMs).toISOString(),
         ...(ended ? { ended } : {}), ...(endedAt === undefined ? {} : { ended_at: new Date(endedAt).toISOString() }) };
     },
     follow: (async input => {

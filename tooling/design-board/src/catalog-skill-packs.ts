@@ -107,7 +107,7 @@ export function itemChoiceSection(say: Say): string {
   const { weekly, minutes, invoice } = skills(say);
   const plugin: Unavailable = { word: say("workbench.settings-skills.unavailable-for-now"), why: say("workbench.catalog-skill-packs.plugin-legal-review-is-turned-off-so-it"), fix: say("workbench.home-plugin-page.enable-plugin"), locked: true };
   const broken: Unavailable = { word: say("workbench.catalog-skill-packs.broken"), why: say("workbench.settings-skills.its-text-or-files-are-missing"), fix: say("workbench.settings-skills.reinstall"), needsRepair: true };
-  return section("item-choice", say("workbench.catalog-skill-packs.item-row-choice"), `<div class="mw-catalog__specimens">
+  return section("item-choice", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-skill-packs.enabling-right-after-install-three-settings-each-off"), `<ul class="mw-items">${choiceRow(say, { ...weekly, mode: "off" })}${choiceRow(say, minutes)}${choiceRow(say, invoice)}</ul>`)}
     ${specimen(say("workbench.catalog-skill-packs.unavailable-the-three-settings-grey-out-the-status"), `<ul class="mw-items">${
       choiceRow(say, { ...invoice, name: say("workbench.catalog-skill-packs.review-contract-clauses"), what: say("workbench.catalog-skill-packs.marks-the-risky-clauses-of-a-contract-one"), mode: "auto" }, { locked: plugin })}${
@@ -134,7 +134,7 @@ function moreRow(say: Say, skill: Skill, open = false): string {
 
 export function itemDetailsSection(say: Say): string {
   const { weekly, minutes, invoice } = skills(say);
-  return section("item-details", say("workbench.catalog-skill-packs.item-row-details"), `<div class="mw-catalog__specimens">
+  return section("item-details", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-skill-packs.install-review-each-opens-in-place"), `<ul class="mw-items">${moreRow(say, weekly, true)}${moreRow(say, invoice)}</ul>`)}
     ${specimen(say("workbench.catalog-skill-packs.a-long-name-runs-a-script"), `<ul class="mw-items">${moreRow(say, minutes, true)}</ul>`)}
   </div>`);
@@ -169,7 +169,7 @@ function listDetail(say: Say, id: string, narrow: boolean): string {
 export function listDetailSection(say: Say): string {
   const empty = renderEmpty({ icon: "book", title: say("workbench.catalog-skill-packs.no-skills-yet"), body: say("workbench.catalog-skill-packs.a-skill-is-a-way-of-doing-something"),
     action: `<div class="mw-empty__actions">${renderButton({ label: say("workbench.characters.import-local"), variant: "secondary", icon: "download" })}${renderButton({ label: say("workbench.catalog-skill-packs.open-plugin-market"), variant: "primary" })}</div>` });
-  return section("list-detail", say("workbench.catalog-skill-packs.list-and-detail"), `<div class="mw-catalog__specimens">
+  return section("list-detail", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-skill-packs.list-on-the-left-detail-on-the-right"), listDetail(say, "list-wide", false))}
     ${specimen(say("workbench.catalog-skill-packs.narrow-one-side-at-a-time-choosing-moves"), listDetail(say, "list-narrow", true))}
     ${specimen(say("workbench.catalog-skill-packs.no-skills-yet"), empty)}
@@ -192,7 +192,7 @@ export function statusLinkSection(say: Say): string {
   const mode = (m: Mode) => `<p class="mw-status-line">${renderStatusMark({ label: say(MODE_WORD[m]), ...ring(m) })}</p>`;
   const hold = (word: string, why: string, fix?: string) => statusLine(renderStatusMark({ label: word, tone: "hold", state: "unavailable" }), why, fix);
   const blocked = (word: string, why: string, fix: string) => statusLine(renderStatusMark({ label: word, tone: "blocked", state: "blocked" }), why, fix);
-  return section("status-link", say("workbench.catalog-skill-packs.status-with-link"), `<div class="mw-catalog__specimens">
+  return section("status-link", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-skill-packs.in-use-and-not"), `${mode("auto")}${mode("manual")}${mode("off")}`)}
     ${specimen(say("workbench.catalog-skill-packs.unavailable-fixable-in-place"), `${hold(say("workbench.settings-skills.unavailable-for-now"), say("workbench.catalog-skill-packs.no-calendar-connection-so-it-can-t-be"), say("workbench.settings-skills.connect"))}${hold(say("workbench.settings-skills.unavailable-for-now"), say("workbench.catalog-skill-packs.missing-name", { name: say("workbench.catalog-skill-packs.the-plugin-scheduling") }), say("workbench.catalog-skill-packs.add-it"))}${
       hold(say("workbench.settings-skills.unavailable-for-now"), say("workbench.catalog-skill-packs.plugin-legal-review-is-turned-off-so-it"), say("workbench.home-plugin-page.enable-plugin"))}${hold(say("workbench.settings-skills.local-agents-only"), say("workbench.catalog-skill-packs.only-local-agents-can-use-it-why", { why: say("workbench.catalog-skill-packs.it-runs-commands-on-this-computer") }))}`)}

@@ -25,7 +25,7 @@
     "work-brief.change.claim.removed": "A sentence was removed",
     "work-brief.change.claim.reworded": "A sentence was reworded",
     "work-brief.change.first": "This is the first version; nothing to compare.",
-    "work-brief.change.none": "Nothing changed since the last version.",
+    "work-brief.change.none": "Sources and citations are unchanged since the last version.",
     "work-brief.change.removed": "{count} fewer",
     "work-brief.change.source-gone": "This source is gone",
     "work-brief.change.summary": "Its summary changed",

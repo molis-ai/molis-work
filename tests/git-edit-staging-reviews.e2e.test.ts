@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -92,4 +92,29 @@ test(`QEA-77 QEA-78 git returns to a usable directory after switching away from 
   await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden && document.querySelector('[data-git-results]').getAttribute('aria-busy')==='false'");
   assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"), "one.txt");
   assert.equal(ctx.git("diff", "--cached", "--name-only"), "", "navigation and reopening do not stage the file");
+});
+
+test("SLIM-15 Git blocks unresolved default and custom markers in the shipped editor and preserves ordinary lines", { timeout: 120_000 }, async t => {
+  const ctx = await gitEditor(t, true, chrome); if (!ctx) return;
+  const { frame, root } = ctx;
+  const disk = await readFile(join(root, "one.txt"), "utf8");
+  await chooseConflict(frame, 1);
+  await frame.waitFor("!document.querySelector('[data-git-conflict-text]').disabled");
+  const value = () => frame.evaluate("document.querySelector('[data-git-conflict-text]').value");
+  const disabled = () => frame.evaluate("document.querySelector('[data-git-conflict-resolve]').disabled");
+  const pick = "[data-git-conflict-picks] button:first-of-type";
+  assert.equal(await value(), disk);
+  assert.equal(await disabled(), true);
+  await frame.click(pick);
+  assert.equal(await value(), "current one.txt\n");
+  assert.equal(await disabled(), false);
+
+  await edit(ctx, "conflict-text", [
+    "<<<<<<<<<<< HEAD", "current", "<<<<<<< example", "===========", "incoming", ">>>>>>>>>>> incoming", "",
+  ].join("\n"));
+  assert.equal(await disabled(), true);
+  await frame.click(pick);
+  assert.equal(await value(), "current\n<<<<<<< example\n");
+  assert.equal(await disabled(), false);
+  assert.equal(await readFile(join(root, "one.txt"), "utf8"), disk, "choosing a side only edits the draft");
 });

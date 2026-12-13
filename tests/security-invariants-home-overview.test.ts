@@ -44,6 +44,10 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
   await write(rows => rows.upsert("background_task", ROW));
   assert.deepEqual(ownRows(), [{ kind: "background_task", row_id: "s1", state: "running" }]);
 
+  await assert.rejects(write(rows => rows.upsert("background_task", { ...ROW, updated_at: "2026-02-30T10:00:00+08:00" })), { code: "actions.input_invalid" });
+  await write(rows => rows.upsert("background_task", { ...ROW, updated_at: "2028-02-29T00:01:00+08:00" }));
+  await write(rows => rows.upsert("background_task", ROW));
+
   // A rolled-back savepoint undoes its overview write.
   await write((rows, tx) => {
     tx.savepoint(() => { rows.upsert("background_task", { ...ROW, row_id: "undone" }); return { keep: false, value: undefined }; });

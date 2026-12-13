@@ -28,6 +28,7 @@ export async function loopbackModel(t: { after(fn: () => unknown): void }, answe
       const headers = Object.fromEntries(Object.entries(request.headers).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]]));
       const origin = `http://${request.headers.host ?? "127.0.0.1"}`;
       const reply = await answer(new URL(request.url ?? "/", origin).href, { method: request.method ?? "POST", headers, body: Buffer.concat(chunks).toString("utf8"), signal: dropped.signal });
+      if (reply.type === "error") { response.destroy(); return; }
       response.writeHead(reply.status, Object.fromEntries(reply.headers));
       response.end(Buffer.from(await reply.arrayBuffer()));
     } catch (error) {

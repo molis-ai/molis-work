@@ -123,11 +123,9 @@ export function deleteTableColumn(state: EditorState, tablePos?: number): Transa
   const located = tableAt(state, tablePos);
   const hit = tableHit(state);
   if (!located) return null;
-  const rowIndex = hit && hit.tablePos === located.pos ? hit.rowIndex : 0;
-  const colIndex = hit && hit.tablePos === located.pos
-    ? hit.colIndex
-    : located.table.child(0).childCount - 1;
-  const width = located.table.child(rowIndex).childCount;
+  let width = 0;
+  located.table.forEach(row => { width = Math.max(width, row.childCount); });
+  const colIndex = hit && hit.tablePos === located.pos ? hit.colIndex : width - 1;
   if (width <= 1) {
     const paragraph = pagesSchema.nodes.paragraph.create();
     const tr = state.tr.replaceWith(located.pos, located.pos + located.table.nodeSize, paragraph);

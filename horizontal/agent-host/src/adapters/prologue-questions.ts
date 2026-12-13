@@ -3,8 +3,9 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
-// Choice questions use the SDK ceiling for “other”. Text questions inherit the unlimited SDK default.
-export const QUESTIONNAIRE_OVERRIDES = { maxOtherChars: 1_000_000 };
+// Prologue's questionnaire policy caps both overrides at 1,000,000. Without maxReferenceChars
+// the SDK cuts object fields to its default of 200. The person's text answers have no model-set cap.
+export const QUESTIONNAIRE_OVERRIDES = { maxOtherChars: 1_000_000, maxReferenceChars: 1_000_000 };
 const answerLimits = { ...QUESTIONNAIRE_LIMITS, ...QUESTIONNAIRE_OVERRIDES };
 
 /** Discard model-supplied text limits before the SDK freezes the question. The person's answer never passes through this hook. */

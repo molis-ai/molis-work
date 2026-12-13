@@ -20,24 +20,32 @@ SWAP_DONE="0"
 
 cleanup() {
   if [[ "$SWAP_DONE" != "1" && -n "$BACKUP_APP" && -e "$BACKUP_APP" && -n "$TARGET" && ! -e "$TARGET" ]]; then
-    mv "$BACKUP_APP" "$TARGET" || true
+    if mv "$BACKUP_APP" "$TARGET"; then
+      echo "Restored the previous installation at $TARGET" >&2
+    fi
   fi
   if [[ -n "$STAGE_DIR" && -d "$STAGE_DIR" ]]; then
     rm -rf "$STAGE_DIR"
   fi
   if [[ -n "$BACKUP_DIR" && -d "$BACKUP_DIR" ]]; then
-    rm -rf "$BACKUP_DIR"
+    if [[ -e "$BACKUP_APP" ]]; then
+      echo "Previous installation preserved at $BACKUP_APP" >&2
+    else
+      rmdir "$BACKUP_DIR" 2>/dev/null || true
+    fi
   fi
   if [[ -n "$MOUNT_DIR" && -d "$MOUNT_DIR" ]]; then
     hdiutil detach "$MOUNT_DIR" -quiet || true
     rmdir "$MOUNT_DIR" 2>/dev/null || true
   fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ -z "$SOURCE" ]]; then
   case "$(uname -m)" in arm64) ARCH="arm64" ;; *) ARCH="x64" ;; esac
-  SOURCE="$(find "$REPO_ROOT/release/macos" -maxdepth 1 -type f -name "$APP_NAME-*-macos-${ARCH}.dmg" -print 2>/dev/null | sort | tail -1)"
+  SOURCE="$(find "$REPO_ROOT/release/macos" -maxdepth 1 -type f -name "$APP_NAME-*-macos-${ARCH}.dmg" -print 2>/dev/null | sort -V | tail -1)"
 fi
 if [[ -z "$SOURCE" || ! -e "$SOURCE" ]]; then
   echo "Molis Work App or DMG not found. Build it first with pnpm desktop:build:macos, or pass a path." >&2
@@ -67,10 +75,7 @@ if [[ -e "$TARGET" ]]; then
 fi
 
 if ! mv "$STAGED_APP" "$TARGET"; then
-  if [[ -n "$BACKUP_APP" && -e "$BACKUP_APP" && ! -e "$TARGET" ]]; then
-    mv "$BACKUP_APP" "$TARGET" || true
-  fi
-  echo "Failed to install $APP_NAME.app; restored the previous installation." >&2
+  echo "Failed to install $APP_NAME.app." >&2
   exit 1
 fi
 SWAP_DONE="1"
@@ -86,8 +91,6 @@ if [[ -n "$BACKUP_APP" && -e "$BACKUP_APP" ]]; then
   done
   if mv "$BACKUP_APP" "$TRASH_TARGET" 2>/dev/null; then
     echo "Moved the previous app to $TRASH_TARGET"
-  else
-    rm -rf "$BACKUP_APP"
   fi
 fi
 

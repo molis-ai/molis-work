@@ -134,16 +134,16 @@ export class AssistantJobs {
       .map(step => step.job.job_id);
   }
 
-  /**
-   * What the round about to start hears of the work's jobs: those still running, and those that ended since its latest
-   * round began. A round is recorded only once it has started, so a job's end reaches exactly the first round that
-   * starts after it.
-   */
-  async material(work: StoredWork): Promise<string | undefined> {
-    const since = this.ports.store.rounds(work.work_id).at(-1)?.started_at ?? "";
-    const told = (await this.#own(work)).filter(step => !step.job.ended || (step.job.ended_at ?? "") > since);
+  /** Delivery is part of the started round. A failed graph read leaves every unseen ending eligible. */
+  async material(work: StoredWork, delivered: string[] = []): Promise<string | undefined> {
+    const seen = new Set(this.ports.store.rounds(work.work_id).flatMap(round => round.delivered_jobs ?? []));
+    const graph = AssistantJobs.graphOf(work);
+    if (!graph) return undefined;
+    const told = (await this.#steps(graph)).filter(step => step.node_id.startsWith(`job.${work.work_id}.`)
+      && (!step.job.ended || !seen.has(step.node_id)));
     if (!told.length) return undefined;
-    return JSON.stringify(told.map(({ title, job }) => ({ title, job_id: job.job_id, state: job.ended ?? "running" })));
+    for (const step of told) if (step.job.ended) delivered.push(step.node_id);
+    return JSON.stringify(told.map(({ job }) => ({ action: job.action, job_id: job.job_id, state: job.ended ?? "running" })));
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */

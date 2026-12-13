@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream, type ReadStream } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { createReadStream, createWriteStream, linkSync, renameSync, rmSync, type ReadStream } from "node:fs";
+import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
@@ -49,6 +49,19 @@ export function artifactOriginalPath(home: string, projectId: string, sha256: st
  * imported twice are one file. The source is the Host's: a file the person gave its entry (`ActionCallContext.original_file`).
  */
 export async function storeArtifactOriginal(home: string, projectId: string, sourcePath: string, signal?: AbortSignal): Promise<StoredArtifactOriginal> {
+  const staged = await stageArtifactOriginal(home, projectId, sourcePath, signal);
+  try { staged.publish(); return staged.original; }
+  finally { staged.finish(true); }
+}
+
+export interface StagedArtifactOriginal {
+  original: StoredArtifactOriginal;
+  publish(): void;
+  finish(registered: boolean): void;
+}
+
+/** Stream to a private name. Publish only during the synchronous version write after its last permission check. */
+export async function stageArtifactOriginal(home: string, projectId: string, sourcePath: string, signal?: AbortSignal): Promise<StagedArtifactOriginal> {
   const directory = join(projectDirectory(home, projectId), "originals");
   await mkdir(directory, { recursive: true });
   const temporary = join(directory, `.incoming-${randomUUID()}`);
@@ -58,9 +71,25 @@ export async function storeArtifactOriginal(home: string, projectId: string, sou
     await pipeline(createReadStream(sourcePath), new Transform({ transform(chunk: Buffer, _encoding, done) { hash.update(chunk); size += chunk.length; done(null, chunk); } }),
       createWriteStream(temporary, { flags: "wx" }), ...signal ? [{ signal }] : []);
     const sha256 = hash.digest("hex");
-    await rename(temporary, join(directory, sha256));
-    return { sha256, size_bytes: size };
-  } finally { await rm(temporary, { force: true }); }
+    const target = join(directory, sha256);
+    let created = false;
+    return {
+      original: { sha256, size_bytes: size },
+      publish() {
+        signal?.throwIfAborted();
+        try { linkSync(temporary, target); created = true; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          // Repair an existing copy, but never claim a shared name for rollback.
+          renameSync(temporary, target);
+        }
+      },
+      finish(registered) {
+        try { if (!registered && created) rmSync(target, { force: true }); }
+        finally { rmSync(temporary, { force: true }); }
+      },
+    };
+  } catch (error) { await rm(temporary, { force: true }); throw error; }
 }
 
 /**

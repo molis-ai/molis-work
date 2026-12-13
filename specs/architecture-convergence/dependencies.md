@@ -1,6 +1,6 @@
 # 基线依赖图
 
-本次取样提交 `0587346653`。按登记读取每个包的 `package.json.dependencies`，留下指向另一个登记包的边。下表列出全部 75 个节点和 264 条有向边，逐节点深度优先遍历没有回边。表是此次测量的快照。动态动作调用另见[运行调用链](../../docs/system/CALL-CHAINS.md)，源码导入和清单分层由 `pnpm boundary:check` 分别检查。
+本次取样提交为 `0587346653`。按登记读取每个包的 `package.json.dependencies`，只保留指向其他登记包的边。[完整基线表](https://github.com/molis-ai/molis-work/blob/4be86ab5e2a26a847ec1ea9c083d307935a1fc23/specs/architecture-convergence/dependencies.md)包含 75 个节点和 264 条有向边，当时逐节点深度优先遍历没有回边。以下是后续编辑保留的快照节选，含已退役包。当前依赖按登记和包清单重新计算，动态调用见[运行调用链](../../docs/system/CALL-CHAINS.md)，源码导入和清单分层由 `pnpm boundary:check` 检查。
 
 | 调用方 | 直接依赖 |
 | --- | --- |

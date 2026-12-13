@@ -37,7 +37,7 @@ export function isConnectionLoginUrl(value: string): boolean {
  */
 export const sayNamed = (t: Say, image = false): Say => {
   const named: Say = (text, values) => {
-    const common = image && values?.name && t("common.connection-need.image-model"), said = t(text, common ? { ...values, name: common } : values).replace(/(?<=[㐀-鿿]) (?=[㐀-鿿])/gu, "");
+    const common = image && values?.name && t("common.connection-need.image-model"), said = t(text, common ? { ...values, name: common } : values);
     return common && said.startsWith(common) ? common[0]!.toUpperCase() + said.slice(1) : said;
   };
   return named;

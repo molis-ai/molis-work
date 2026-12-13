@@ -1,3 +1,4 @@
+import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { verifiedNotices } from "./material-instructions.js";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
@@ -19,9 +20,14 @@ export function trustedOriginalInput(request: AgentStartRequest, offered: Omit<H
   return structuredClone(original);
 }
 
+/** Source selected on the Host side of the exact run.control operation, outside the submitted action arguments. */
+export type SupplementAuthority = HostOfferedOriginalInput & {
+  readonly delivery?: { readonly text: string; readonly roles: readonly PromptUse[] };
+};
+
 /** A supplement's author comes from its protected operation, never the plugin's source field. */
 export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runtime_id" | "session_id" | "run_id">,
-  offered: HostOfferedOriginalInput | undefined, installId: string, canReadOriginal = false): AgentInputSend {
+  offered: SupplementAuthority | undefined, installId: string, canReadOriginal = false): AgentInputSend {
   const { source: _source, materials, material_notice_offsets, ...send } = input;
   const prompts: OwnedPrompt[] = [];
   const marked = verifiedNotices(input.text, material_notice_offsets).length > 0;
@@ -41,11 +47,12 @@ export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runti
   if (offered.install_id !== installId || offered.written_by !== "person" || input.key !== `send.${offered.input_id}`) {
     throw agentErrors.capability_unavailable("缺少这次补充的本人原件证明");
   }
+  const roles = offered.delivery?.text === input.text ? offered.delivery.roles : undefined;
   const ownText = input.text === offered.text || input.text === offered.text.trim();
   if (marked && ownText) throw agentErrors.capability_unavailable("本人原件不能标成平台资料提示");
   const useReader = canReadOriginal && ownText && input.text.length > AGENT_TEXT_MATERIAL_CHARS;
   if (useReader) prompts.push(SUPPLEMENT_READER);
   const text = useReader ? fillPrompt(SUPPLEMENT_READER.body, { id: JSON.stringify(input.key) }) : input.text;
   return text + materialNote === offered.text ? { ...send, source: "person" }
-    : hostSupplement({ ...send, text: text + materialNote, source: "host", original: { text: offered.text, source: "person" } }, prompts);
+    : hostSupplement({ ...send, text: text + materialNote, source: "host", original: { text: offered.text, source: "person" } }, prompts, [], undefined, roles);
 }

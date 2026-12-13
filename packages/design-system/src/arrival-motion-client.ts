@@ -47,8 +47,23 @@ export const ARRIVAL_MOTION_CLIENT_SCRIPT = String.raw`
     }
     frames.push({ opacity: pace === 'ritual' ? 1 : 0, offset: 1 });
     const group = [...anims, caret?.animate(frames, { duration: total, fill: 'both' })].filter(Boolean);
-    const finish = Promise.all(group.map((animation) => animation.finished.catch(() => {}))).then(() => { el.dataset.state = 'done'; onDone?.(); });
-    const handle = { cancel() { group.forEach((animation) => animation.cancel()); }, skip() { group.forEach((animation) => { try { animation.finish(); } catch { /* already over */ } }); }, finish };
+    const finish = Promise.all(group.map((animation) => animation.finished.catch(() => {}))).then(() => {
+      if (typing.get(el) !== handle) return;
+      el.dataset.state = 'done';
+      onDone?.();
+    });
+    const handle = {
+      cancel() {
+        if (typing.get(el) !== handle) return;
+        typing.delete(el);
+        group.forEach((animation) => animation.cancel());
+      },
+      skip() {
+        if (typing.get(el) !== handle) return;
+        group.forEach((animation) => { try { animation.finish(); } catch { /* already over */ } });
+      },
+      finish,
+    };
     typing.set(el, handle);
     return handle;
   };

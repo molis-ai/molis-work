@@ -5,7 +5,7 @@ import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, t
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { categoryForSource, type ServiceCategoryMap } from "./integration-key.js";
 import type { FeedApplication } from "./application.js";
-import type { FeedHydrate } from "./item-hydration.js";
+import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
 
 export const feedWorkEventsAction = defineWorkEventsAction("feed.events", ["feed_item", "source"], "Feed 事件", ["feed:read", "inbox:read"], ["item-arrived"]);
 export type SourceCategories = () => Promise<ServiceCategoryMap>;
@@ -35,7 +35,7 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
         open: { kind: "group", surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") } });
     }
     for (const original of feed.reads.items(board)) {
-      const occurred = original.source_created_at || original.imported_at;
+      const occurred = original.source_created_at ?? original.source_updated_at ?? original.imported_at;
       if (inboxed.has(original.item_id) || !withinWorkEventWindow(occurred, window)) continue;
       const item = await hydrate(feed.getFeedItem(board, original.item_id));
       let goalLabel = item.linked_goal_id ? uiText.text("feed.work-event.goal-id", { id: item.linked_goal_id }) : "Feed";
@@ -46,7 +46,7 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
       events.push({ event_kind: "item-arrived", event_id: "feed:" + item.item_id, subject: { kind: "feed_item", id: item.item_id }, occurred_at: occurred,
         placement: "occurred", category: (item.source_id && sourceCategories.get(item.source_id)) || DEFAULT_CONNECTION_SERVICE_CATEGORY, title: feedDisplayTitle(item),
         summary: item.summary || item.source_label || "Feed",
-        content: item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || item.title,
+        content: feedItemBody(item) || item.title,
         facts: [[uiText.text("feed.work-event.fact-from"), item.source_label || item.source_kind], [uiText.text("feed.work-event.fact-state"), uiText.text("feed.work-event.recorded")],
           [uiText.text("feed.work-event.fact-attached"), goalLabel]], needs_attention: false,
         open: { kind: "item", surface: FEED_PLUGIN_ID, id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") } });

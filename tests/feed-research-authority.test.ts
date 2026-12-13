@@ -68,7 +68,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
     t.signal.addEventListener("abort", abort, { once: true });
     try {
       const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } })).source;
-      const client = typedActionClient(host.actionClient(reference)), input = { source_id: source.source_id, idempotency_key: "research-authority-1" };
+      const client = typedActionClient(host.actionClient(reference)), input = { source_id: source.source_id };
       const pending = client.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : { code: mode === "revoked" ? "actions.revoked" : "feed.source_configuration_changed" });
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Research sync did not reach Git fetch"); })]);
@@ -85,7 +85,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
       assert.equal(material.length, 1);
       assert.match(sources.feed.getFeedItem(DEMO_PROJECT_ID, material[0]!.item_id).body!, /One verifiable finding/);
       assert.equal(sources.feed.getFeedItem(DEMO_PROJECT_ID, material[0]!.item_id).materials[0]!.provenance.manifest_sha256, hash(manifest));
-      assert.equal((await client.invoke(context, feedSourceActions.sync, input) as { replayed: boolean }).replayed, true);
+      assert.equal((await client.invoke(context, feedSourceActions.sync, input) as { created: number }).created, 0);
       assert.deepEqual(sources.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id), material);
     } finally {
       t.signal.removeEventListener("abort", abort);

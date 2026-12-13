@@ -19,7 +19,7 @@ function integrationChoice(body: Record<string, unknown>) {
   if (!Array.isArray(body.files)) throw codingFailure("coding.server.pick-original-file");
   const files = body.files.map(file => ({ path: parseFilePath(file.path), revision: text(file.revision, "coding.field.review-version"),
     ...(typeof file.resolution === "string" ? { resolution: file.resolution } : {}) }));
-  return { operation_id: text(body.operation_id, "coding.field.operation", 80), files };
+  return { operation_id: text(body.operation_id, "coding.field.operation"), files };
 }
 
 /** Git's writer action, refused calmly when Git does not answer in this project: parallel writers need it, serial rounds do not. */
@@ -33,7 +33,7 @@ const ROUTES: RouteMaker[] = [
     a.context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersRemove), {
       workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"),
       worktree_id: text(request.params.worktreeId, "coding.field.worktree"),
-      operation_id: text(bodyOf(request).operation_id, "coding.field.operation", 80),
+      operation_id: text(bodyOf(request).operation_id, "coding.field.operation"),
     }, codingActionControl(beforeWrite))),
   // The writers' directories and integrating a child's result are Git's actions, offered to plugins only (PG-035, batch 109-2). Without
   // Git there are no directories to list, and a round writes in the main workspace one step after another.
@@ -47,7 +47,7 @@ const ROUTES: RouteMaker[] = [
   (a) => {
     const { context, route } = a;
     return route("coding.prepare-writer-directory", async (request, _api, _execution, beforeWrite) => context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersPrepare),
-      { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"), operation_id: text(bodyOf(request).operation_id, "coding.field.operation", 80) }, codingActionControl(beforeWrite)));
+      { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"), operation_id: text(bodyOf(request).operation_id, "coding.field.operation") }, codingActionControl(beforeWrite)));
   },
   (a) => {
     const { context, route } = a;

@@ -9,6 +9,8 @@ export type { ImportFile } from "./action-schema.js";
 export interface Metadata { title: string; tags: string[]; aliases: string[]; frontmatter: string }
 /** `edited`: an imported material the person changed here; importing its source again keeps their version. */
 export interface Material extends Metadata { id: string; source_id: string; path: string; domain_id: string | null; role: "material" | "wiki" | "index" | "log" | "attachment"; revision: number; hash: string; bytes: number; updated_at: string; mime: string; body: string; edited?: true }
+/** Imported attachments are edited at their source. Copies own their title and domain. */
+export const canEditMaterial = (material: Material) => material.role !== "attachment" || material.source_id === "manual";
 export interface Reference { label: string; material_id: string; revision: number; title: string; path: string; body: string }
 /** `uncited`: the model's answer cites none of its sources; kept for the person to review, and shown as not citing any. */
 export interface Draft { id: string; title: string; body: string; domain_id: string | null; references: Reference[]; mode: "synthesize" | "query"; saved_id: string | null; created_at: string; uncited?: true }

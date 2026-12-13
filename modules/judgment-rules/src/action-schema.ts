@@ -8,8 +8,8 @@ export const nullableText = { type: ["string", "null"] } as const;
 export const primitive = { enum: ["choice", "noul", "score"] } as const;
 const strings = { type: "array", items: text } as const;
 const criteria = { oneOf: [
-  { type: "array", items: SCORE_LEVEL_SCHEMA },
-  { type: "array", minItems: 1, items: { type: "object", properties: { key: text, description: text }, required: ["key", "description"] } },
+  { type: "array", minItems: 2, items: SCORE_LEVEL_SCHEMA },
+  { type: "array", minItems: 2, items: { type: "object", properties: { key: text, description: text }, required: ["key", "description"] } },
   { type: "object", properties: { true_description: text, false_description: text }, required: ["true_description", "false_description"] },
 ] } as const;
 export const patchSchema = { type: "object", properties: {
@@ -28,11 +28,13 @@ export type JudgmentRuleDraftPatch = InferActionInput<typeof patchSchema>;
 const definitionSchema = { type: "object", properties: { ...patchSchema.properties, primitive, model: text },
   required: ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version", "scene_provider_id", "subject_kinds", "scene_map", "action_map"] } as const;
 export const samplesSchema = { type: "array", items: { type: "object", properties: { id, label: text, input: text }, required: ["id", "label", "input"] } } as const;
-export const createInput = objectSchema({ primitive, name: text, function_key: text, definition: definitionSchema, samples: samplesSchema }, []);
-type RuleCreate = DeepReadonly<InferActionInput<typeof createInput>>;
-export type FreshRule = Omit<RuleCreate, "definition" | "samples">;
+/** A new rule from its fields, or (undoing a delete) from a deleted rule's full content and samples: one or the other, never both. */
+const freshInput = objectSchema({ primitive, name: text, function_key: text }, []);
+const contentInput = objectSchema({ definition: definitionSchema, samples: samplesSchema }, ["definition"]);
+export const createInput = { type: "object", oneOf: [freshInput, contentInput] } as const;
+export type FreshRule = DeepReadonly<InferActionInput<typeof freshInput>>;
 /** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */
-export type RuleContent = Required<Pick<RuleCreate, "definition">> & Pick<RuleCreate, "samples">;
+export type RuleContent = DeepReadonly<InferActionInput<typeof contentInput>>;
 
 export const addSampleInput = objectSchema({ id, input: text, label: text }, ["id", "input"]);
 export type SampleInput = Omit<InferActionInput<typeof addSampleInput>, "id">;

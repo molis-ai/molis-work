@@ -177,7 +177,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const publicSource = (await publicSources.register({ kind: "configured", integration_id: "custom-rss", preset_id: preset.id, values: {} })).source;
     publicSources.feed.outRules.create(runtime.project_id, { name: "纳入 Inbox", match: { source_id: publicSource.source_id }, admission: "inbox", judgment: { capability_id: captureDefinition.capability_id, provider_id: captureDefinition.capability_id } });
     const feedActions = bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: [...new Set([...caller.permissions, ...FEED_ACTION_PERMISSIONS])] }));
-    const syncPublic = () => feedActions.invoke(feedSourceActions.sync, { source_id: publicSource.source_id, idempotency_key: "auto-public-once" });
+    const syncPublic = () => feedActions.invoke(feedSourceActions.sync, { source_id: publicSource.source_id });
     localFailure = true;
     const pulled = await syncPublic();
     assert.equal(pulled.created, 1);
@@ -188,9 +188,9 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const publicEntry = publicSources.feed.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === publicItem.item_id)!;
     assert.equal(history().find(record => record.subject.id === attentionEntryKey(publicEntry))!.outcome, "needs_review");
     localFailure = false;
-    assert.equal((await syncPublic()).replayed, true);
+    assert.equal((await syncPublic()).created, 0);
     assert.equal(localCalls, 4);
-    assert.equal(captureCalls, 1, "replaying the collection receipt does not repeat a judgment");
+    assert.equal(captureCalls, 1, "pulling the same item again does not repeat a judgment");
     publicSources.configureSchedule(publicSource.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     now = new Date("2026-09-25T00:05:00Z");
     const scheduler = createLocalFeedSourceScheduler(runtime.store.db, runtime.project_id, async () => {

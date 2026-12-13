@@ -465,6 +465,12 @@ test("a plugin cannot put a second instruction, a prebuilt fence, or a fixed fal
   }
   assert.deepEqual(sites('JSON.stringify({ input, options })'), []);
   assert.deepEqual(sites('input'), []);
+  assert.equal(sites('JSON.stringify({ request_material_id: raw })').length, 1, "a field name alone grants no exception");
+  const byReference = `const ref = "evidence";
+    const pages = [{ material_id: ref, title: "Input", text: input, delivery: "on-demand" as const }];
+    send({ prompt_id: "example.ask", data: JSON.stringify({ request_material_id: ref }) }, pages);`;
+  assert.deepEqual(fixedPluginData(path, byReference), []);
+  assert.equal(fixedPluginData(path, byReference.replace("request_material_id", "instruction")).length, 1);
 });
 
 /** Exact remaining sites on the platform branch. A plugin's delivery deletes its own entry.

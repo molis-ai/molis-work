@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
-import { ActionService, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
+import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -1677,6 +1677,44 @@ test("late refusals keep keyed diagnostics out of both the gateway and a frozen 
     assert.deepEqual(errors, Array(3).fill(original.code));
     assert.equal(original.message, diagnostic);
     assert.equal(original.text_args?.connection, "private account");
+  }
+});
+
+test("an availability change during final authorization keeps the diagnosis in the service and sends only its code to either tool", async () => {
+  const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
+  const problem = { available: false, code: "actions.connection_required", text_key: "workbench.tasks.connection-required",
+    reason: "LOG_ONLY_73 接続待ち", text_args: { connection: "private account" } } as const;
+  for (const route of ["sync", "local", "remote"] as const) {
+    const service = new ActionService();
+    let entered = 0, available = true, checked = 0;
+    const availability = () => available ? { available: true } as const : problem;
+    if (route === "remote") attachNonBlockingCall(availability, async () => { checked++; return availability(); });
+    const provider = { kind: "system" as const, provider_id: "system.notes", title: "Notes" };
+    service.registerProvider({ provider, definitions: [count],
+      handlers: [{ ...count, execution: "sync", availability, handle: () => { entered++; return { count: 1 }; } }] });
+    const caller = { actor_id: "person", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p",
+      permissions: ["notes:read"], validate_authority() { available = false; } };
+    const reference = { capability_id: count.capability_id, provider_id: provider.provider_id };
+    const discover = async () => service.discover(caller);
+    const invoke = async () => route === "sync" ? service.invokeSync(caller, reference, {}) : service.invoke(caller, reference, {});
+    const [view] = await discover();
+    assert.ok(view?.availability.available);
+    const client = { discover, invoke }, gateway = prologueActionGateway({ client, operate: true });
+    const direct = prologueActionTools({ client, tools: [view] });
+    const errors: string[] = [];
+    for (const call of [
+      () => gateway.executors["read-capability"]!({ args: { ...reference, input: {} } } as never),
+      () => direct.executors[direct.names[0]!]!({ args: {} } as never),
+    ]) {
+      available = true;
+      await assert.rejects(async () => call(), (error: Error) => { errors.push(error.message); return true; });
+      assert.equal(available, false);
+    }
+    assert.deepEqual(errors, [problem.code, problem.code], route);
+    available = true;
+    await assert.rejects(invoke(), { code: problem.code, message: problem.reason, text_key: problem.text_key, text_args: problem.text_args });
+    assert.equal(entered, 0);
+    assert.equal(checked, route === "remote" ? 3 : 0);
   }
 });
 

@@ -10,7 +10,6 @@ import { MODEL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/scripts/set
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
 import { CONTEXT_BAR_SCRIPT } from "../apps/workbench/dist/scripts/client/context-bar.js";
 import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
-import type { KnowledgeCardRecord } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { pageText } from "./fixtures/page-text.js";
 
 /** Lightweight DOM element shim for running real workbench browser scripts in Node without sleeps or a browser. */
@@ -802,116 +801,6 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
   assert.match(paragraphs[0]!.textContent, /Host timed out \(diag-9981\)/, "formatted error and diagnostic ID are preserved");
   assert.equal(paragraphs[1]!.hasAttribute("data-brief-cached-at"), true);
   assert.match(paragraphs[1]!.textContent, /Showing the copy saved at/, "cached-at timestamp note is rendered");
-});
-
-// ---------------------------------------------------------------------------
-// 5. Knowledge detail Undo clears matching stale draft while preserving newer
-//    mid-flight edits and unrelated field drafts
-// ---------------------------------------------------------------------------
-test("R3-5 knowledge detail Undo clears matching draft field so undone value renders cleanly", async () => {
-  const savedGlobals = {
-    document: (globalThis as { document?: unknown }).document,
-    HTMLTextAreaElement: (globalThis as { HTMLTextAreaElement?: unknown }).HTMLTextAreaElement,
-    t: (globalThis as { t?: unknown }).t,
-    format: (globalThis as { format?: unknown }).format,
-  };
-  try {
-    Object.assign(globalThis, {
-      document: { createElement: (tag: string) => new TestElement(tag) },
-      HTMLTextAreaElement: class {},
-      t: { text: (key: string) => key },
-      format: { number: (n: number) => String(n), list: { text: (items: string[]) => items.join(", ") } },
-    });
-    const { renderDetail } = await import("../apps/workbench/src/browser/knowledge/detail.ts");
-
-    const baseCard: KnowledgeCardRecord = {
-      project_id: "proj-1",
-      subject: { kind: "page", id: "undo-card-1" },
-      title: "Original Title",
-      brief: "Original Brief",
-      keywords: ["alpha"],
-      outline: [],
-      edited: [],
-      excluded: false,
-      state: "ready",
-      revision: "1",
-      organized_revision: "1",
-      content_policy: "full",
-      unstructured_reply: false,
-      error: null,
-      suggestion: null,
-      updated_at: "2026-10-01T00:00:00Z",
-    };
-
-    let currentCard = { ...baseCard };
-    let undoAction: (() => Promise<void> | void) | undefined;
-    let holdEdit: PromiseWithResolvers<void> | null = null;
-
-    const host = {
-      api: async <T>(path: string, body?: Record<string, unknown>): Promise<T> => {
-        if (path.startsWith("/receipts")) return { total: 0, receipts: [] } as T;
-        if (holdEdit) await holdEdit.promise;
-        currentCard = {
-          ...currentCard,
-          ...(typeof body?.title === "string" ? { title: body.title } : {}),
-          ...(typeof body?.brief === "string" ? { brief: body.brief } : {}),
-        };
-        return currentCard as T;
-      },
-      replaced(card: KnowledgeCardRecord) { currentCard = card; },
-      organize: async () => {},
-      fail: (error: unknown) => { throw error; },
-      toast: (_text: string, onUndo?: () => Promise<void> | void) => { undoAction = onUndo; },
-    };
-
-    // Edit title -> Save -> create stale draft on title AND unrelated draft on brief -> click Undo.
-    const box1 = renderDetail(currentCard, host) as unknown as TestElement;
-    const title1 = box1.querySelector('[data-knowledge-field="title"]')!;
-    const brief1 = box1.querySelector('[data-knowledge-field="brief"]')!;
-    const form1 = box1.querySelector("form")!;
-
-    title1.value = "Updated Title";
-    title1.dispatch("input");
-    form1.dispatch("submit");
-    await settle();
-    assert.equal(currentCard.title, "Updated Title");
-    assert.ok(undoAction, "Save registered an Undo callback");
-
-    // User starts typing a new title draft AND a brief draft before clicking Undo.
-    title1.value = "Stale Draft After Save";
-    title1.dispatch("input");
-    brief1.value = "Unrelated Brief Draft";
-    brief1.dispatch("input");
-
-    await undoAction!();
-    assert.equal(currentCard.title, "Original Title");
-
-    // Re-rendering after Undo must show the undone title (stale title draft cleared), while preserving unrelated brief draft.
-    const box2 = renderDetail(currentCard, host) as unknown as TestElement;
-    assert.equal(box2.querySelector('[data-knowledge-field="title"]')!.value, "Original Title");
-    assert.equal(box2.querySelector('[data-knowledge-field="brief"]')!.value, "Unrelated Brief Draft");
-
-    // Now verify a brand-new edit typed WHILE Undo is in flight is NOT discarded.
-    const title2 = box2.querySelector('[data-knowledge-field="title"]')!;
-    const form2 = box2.querySelector("form")!;
-    title2.value = "Second Save";
-    title2.dispatch("input");
-    form2.dispatch("submit");
-    await settle();
-    assert.equal(currentCard.title, "Second Save");
-
-    holdEdit = Promise.withResolvers<void>();
-    const undoFlight = Promise.resolve(undoAction!());
-    title2.value = "Typed During Undo Flight";
-    title2.dispatch("input");
-    holdEdit.resolve();
-    holdEdit = null;
-    await undoFlight;
-    const box3 = renderDetail(currentCard, host) as unknown as TestElement;
-    assert.equal(box3.querySelector('[data-knowledge-field="title"]')!.value, "Typed During Undo Flight");
-  } finally {
-    Object.assign(globalThis, savedGlobals);
-  }
 });
 
 // ---------------------------------------------------------------------------

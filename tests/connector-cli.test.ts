@@ -124,8 +124,9 @@ test("ASC-16 ASC-25: cancelling or toggling a connection aborts an active CLI ch
 const fs=require('node:fs');
 if(process.argv.includes('notifications')) fs.appendFileSync(${JSON.stringify(reads)},'read');
 if(fs.existsSync(${JSON.stringify(hold)})) {
-  fs.writeFileSync(${JSON.stringify(entered)},'waiting');
   process.on('SIGTERM',()=>{fs.writeFileSync(${JSON.stringify(stopped)},'stopped');process.exit(0);});
+  // The parent can cancel as soon as it sees this file.
+  fs.writeFileSync(${JSON.stringify(entered)},'waiting');
   setInterval(()=>{},1000);
 } else process.stdout.write(JSON.stringify({id:1,login:'same-account'}));`, { mode: 0o755 });
   process.env.PATH = `${home}:${prior}`;

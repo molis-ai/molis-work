@@ -208,6 +208,8 @@ export function directoryWordResolver(reader: PluginTextReader | null, requested
   return (ref, original) => {
     const locale = requested ?? textScope().locale ?? DEFAULT_WEB_LOCALE;
     const options = requested === undefined ? undefined : { locale: requested };
+    // Optional descriptions can have no original. An empty fallback would invalidate even a translated reference.
+    const word = original.trim() ? { ...ref, fallback: original } : ref;
     if (ref.key.startsWith("common.")) {
       const common = workbenchPlatformText;
       const value = common.pack(locale)?.messages[ref.key] ?? common.pack(common.default)?.messages[ref.key];
@@ -215,13 +217,13 @@ export function directoryWordResolver(reader: PluginTextReader | null, requested
         provider.problem?.({ code: "ui.text_missing", owner: common.owner, key: ref.key, locale });
         return original;
       }
-      return say.text({ ...ref, fallback: original }, options);
+      return say.text(word, options);
     }
     if (reader?.owner !== ref.owner) {
       provider.problem?.({ code: "ui.text_missing", owner: ref.owner, key: ref.key, locale });
       return original;
     }
-    return runWithRegisteredText(reader, () => say.text({ ...ref, fallback: original }, options));
+    return runWithRegisteredText(reader, () => say.text(word, options));
   };
 }
 

@@ -8,6 +8,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { defineSettingsActions, defineSubjectOffersAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -17,7 +18,7 @@ import { judgmentRecommendationKeys, subjectOfferChoiceKey } from "@molis-ai/mol
 import {
   bindActionClient, defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
   intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
-  LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
+  ActionError, LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -68,6 +69,53 @@ test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes
     "「挂到…」 not only for Goals");
   const blank = action("notes.create").intake;
   assert.ok(blank && "start" in blank && blank.start && blank.accepts?.length === 0, "a blank starting point");
+});
+
+test("a settings refusal uses only the actual plugin's words or the shared words for its kind", { timeout: 60_000 }, async t => {
+  const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
+  const own = "notes.error.result-missing";
+  let key: string | undefined;
+  let rejectReads = false;
+  const definition: PluginDefinition = { ...sample, async start(context) {
+    const contribution = await sample.start(context);
+    return { ...contribution, actions: contribution.actions?.map(action => {
+      if (action.capability_id !== id("settings.write") && action.capability_id !== id("settings.read")) return action;
+      return { ...action, handle(...args: Parameters<typeof action.handle>) {
+        if (!rejectReads && action.capability_id === id("settings.read")) return action.handle(...args);
+        throw new ActionError("notes.setting_invalid", "Only the project layer is kept", {
+          kind: "invalid", details: { layer: "project" }, ...(key ? { text_key: key } : {}),
+        });
+      } };
+    }) };
+  } };
+  const fixture = { definition, localePacks: () => pluginLocaleReader(sample.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8")) };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
+  const project = await f.project("Settings words");
+  const path = `/settings/${PLUGIN}?project=${project.project_id}`;
+  const page = await f.request(path);
+  const installation = settingsInstallation(await page.text());
+  rejectReads = true;
+  for (const locale of ["zh", "en", "ja"]) {
+    const words = (path: URL) => JSON.parse(readFileSync(path, "utf8")).messages as Record<string, string>;
+    const specific = words(new URL(`locales/${locale}.json`, SAMPLE))[own];
+    const shared = words(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url))["common.error.invalid"];
+    assert.ok(specific && shared && specific !== shared);
+    for (key of [own, "workbench.mainline.error.item-missing", undefined]) {
+      const headers = { cookie: `molis_work_locale=${locale}` };
+      const write = await f.request("/api/settings/plugin-entries/write", { method: "POST", headers,
+        body: { ...installation, plugin_id: PLUGIN, project_id: project.project_id, key: "greeting", layer: "project", change: { set: "Hi" },
+          expected_revision: "0", request_id: `${locale}-${key}` } });
+      const read = await f.request(path, { headers });
+      for (const response of [write, read]) {
+        const body = await response.json() as { code: string; error: string; text_key?: string; call_id: string; diagnostic_id?: string; details: unknown };
+        assert.deepEqual([response.status, body.code, body.details], [400, "notes.setting_invalid", { layer: "project" }]);
+        assert.ok(body.call_id);
+        if (response === read) assert.ok(body.diagnostic_id);
+        assert.equal(body.text_key, key === own ? own : undefined);
+        assert.equal(body.error, key === own ? specific : shared, `${locale} ${key}`);
+      }
+    }
+  }
 });
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
@@ -193,6 +241,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(afterWebClear.focus, null, "PEQ-05: Workbench HTTP trusted decision atomically cleared sample notes");
 });
 
+const SANDBOX_SUMMARY = "Signed sandbox greeting";
 const SIGNED_SANDBOX_ID = "4efd35d8-a9d0-487b-8e6c-652464c132d5";
 /** The standing package's action ids are its own words under `standing.`; a test names one by the part after it. */
 const standing = (name: string) => "standing." + name;
@@ -370,7 +419,7 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
     files["index.mjs"] = STANDING_CODE;
     files["locales/en.json"] = JSON.stringify({
       format_version: 1, owner: manifest.plugin_uuid, locale: "en",
-      messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
+      messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": SANDBOX_SUMMARY },
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
@@ -605,10 +654,20 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   const navRes = await fetch(`${home.origin}/settings/appearance?project=${encodeURIComponent(project.project_id)}`);
   assert.equal(navRes.status, 200);
   assert.ok((await navRes.text()).includes(`/settings/${SIGNED_SANDBOX_ID}`), "signed sandbox plugin appears in Workbench settings nav");
-  const settingsBefore = await fetch(`${home.origin}/settings/${SIGNED_SANDBOX_ID}?project=${encodeURIComponent(project.project_id)}`);
+  const settingUrl = `${home.origin}/settings/${SIGNED_SANDBOX_ID}?project=${encodeURIComponent(project.project_id)}`;
+  const settingsBefore = await fetch(settingUrl);
   assert.equal(settingsBefore.status, 200);
   const settingsHtml = await settingsBefore.text();
   assert.match(settingsHtml, /Welcome/);
+  // The installed package supplies the optional summary, the platform the source of the value.
+  for (const locale of ["zh", "en", "ja"]) {
+    const page = await fetch(settingUrl, { headers: { cookie: `molis_work_locale=${locale}` } });
+    assert.equal(page.status, 200);
+    const row = (await page.text()).split("data-plugin-setting-key=")[1]?.split("</section>")[0];
+    const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
+    assert.ok(row && row.includes(SANDBOX_SUMMARY), locale);
+    assert.ok(row.includes(messages["workbench.scene.project"]), locale);
+  }
   const settingsReader = byId("settings.read");
   const actual = await projectClient.invoke(person, { capability_id: settingsReader.capability_id, provider_id: settingsReader.provider.provider_id },
     { keys: ["greeting"] }) as { values: { key: string; revision: string }[] };
@@ -692,9 +751,9 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real e
 });
 
 /** A signed package with one project-layer setting it keeps in its own storage, and its notes; the same release in every project. */
-function partitionSettingsPackage() {
+function partitionSettingsPackage(value = "Hello") {
   const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", key = "greeting", title = "Shared settings";
-  const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1", layers: { project: "Hello" } }] };
+  const example = { values: [{ key, value, state: "ok", source: "project", revision: "1", layers: { project: value } }] };
   const settings = defineSettingsActions({ scope: "project",
     read: { capability_id: "fixture.settings.read", title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
     write: { capability_id: "fixture.settings.write", title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
@@ -716,6 +775,56 @@ function partitionSettingsPackage() {
         read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id } } });
   }, { pluginId });
 }
+
+test("a project's settings directory opens and saves its installed form, without offering it in another project", sandboxTimeout, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Has settings"), other = await f.project("No settings");
+  const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
+  const original = "\nA\r\nB\nC";
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: partitionSettingsPackage(original) }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 900);
+    await page.command("Page.enable");
+    const settings = async (projectId: string, section = "appearance") => {
+      const loaded = browser.event("Page.loadEventFired");
+      await page.command("Page.navigate", { url: f.origin + "/settings/" + section + "?project=" + projectId });
+      await loaded;
+      await page.wait("document.querySelector('[data-settings-directory-nav] [data-settings-section]')");
+    };
+    const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15";
+    const menu = '[data-settings-form-owner="' + pluginId + '"]';
+    const input = "document.querySelector('[data-plugin-setting-editor] [name=value]')";
+    const open = async () => {
+      await settings(project.project_id);
+      await page.click(menu);
+      await page.wait(input);
+      return page.evaluate(input + ".value");
+    };
+    const save = async () => {
+      await page.click("[data-plugin-setting-editor] [type=submit]");
+      await page.wait("document.querySelector('[data-plugin-setting-editor] output')?.innerText === globalThis.t.text('workbench.settings.plugin-value-saved')");
+    };
+    assert.equal(await open(), "\nA\nB\nC");
+    await save();
+    const person = await f.host.localPersonContext(project.reference);
+    const persisted = await client.invoke(person, { capability_id: "fixture.settings.read" }, { keys: ["greeting"] }) as { values: { value: string }[] };
+    assert.equal(persisted.values[0]?.value, original, "saving without editing preserves the original line breaks");
+    assert.equal(await open(), "\nA\nB\nC");
+    const text = 'Q4 "样例"\n<b>& 50% 「計画」';
+    await page.evaluate(input + ".value = " + JSON.stringify(text));
+    await save();
+    assert.equal(await open(), text);
+    await settings(project.project_id, pluginId);
+    await page.wait(input);
+    assert.equal(await page.evaluate(input + ".value"), text, "opening the plugin's address reaches the same project form");
+    await settings(other.project_id);
+    assert.equal(await page.evaluate("Boolean(document.querySelector(" + JSON.stringify(menu) + "))"), false);
+  } finally { await browser.close(); }
+});
 
 // 44C-01/02 PSD-04 (batch 109-3): two publishers can no longer hold the same plugin id side by side (one installation per plugin in a Home), so
 // what the same-id case proved, settings that one place writes never showing in another, now holds between partitions: one installation runs

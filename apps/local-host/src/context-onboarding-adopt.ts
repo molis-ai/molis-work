@@ -185,7 +185,7 @@ export async function keepDrafts(home: string, journey: ContextJourney, ports: O
   for (let batch of latest) {
     const chosen = batch.candidates.filter(candidate => keep.has(candidate.candidate_id) && !candidate.decision).map(candidate => candidate.candidate_id);
     for (let start = 0; start < chosen.length; start += batchSize) {
-      batch = (await keeping.invoke(keeper, { id: batch.batch_id, expected_revision: batch.revision, keep: chosen.slice(start, start + batchSize) })).batch;
+      batch = (await keeping.invoke(keeper, { id: batch.batch_id, keep: chosen.slice(start, start + batchSize) })).batch;
     }
     kept.push(batch);
   }

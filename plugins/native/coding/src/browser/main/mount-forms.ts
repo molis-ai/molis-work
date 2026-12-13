@@ -52,7 +52,7 @@ async function saveProgress(page: Page) {
   const { lifetime, q, s } = page, view = s.progressView, current = view?.preview?.current;
   if (!view || !current || s.progressSaving || q<HTMLButtonElement>("[data-coding-progress-save]").disabled) return;
   rememberProgressDraft(page);
-  const body = { summary: q<HTMLTextAreaElement>("[data-coding-progress-summary]").value, next_step: q<HTMLTextAreaElement>("[data-coding-progress-next]").value, expected_goal_cursor: current.state.goal_event_cursor };
+  const body = { summary: q<HTMLTextAreaElement>("[data-coding-progress-summary]").value, next_step: q<HTMLTextAreaElement>("[data-coding-progress-next]").value, based_on_cursor: current.state.goal_event_cursor };
   s.progressSaving = true;
   renderProgress(page);
   q("[data-coding-progress-status]").textContent = uiText.text("coding.progress.saving");

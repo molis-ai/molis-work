@@ -1,3 +1,4 @@
+import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, dateLabel, firstCharacters, text } from "./dom.js";
 import { imageUrl, stateOf } from "./list.js";
@@ -113,6 +114,8 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
   const signature = JSON.stringify([job, s.cancelling]);
   if (s.resultSignature === signature) return;
   s.resultSignature = signature;
+  s.copyDraft?.form.stop();
+  s.copyDraft = undefined;
   el.result.replaceChildren();
   el.result.append(heading(page, job), text("p", [job.connection_name, job.model, dateLabel(job.created_at)].filter(Boolean).join(" · "), "images-result-meta"));
   if (job.status !== "succeeded" && job.status !== "saved") el.result.append(statusPanel(page, job));
@@ -122,8 +125,14 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
     caption.className = "mw-textarea images-prompt";
     caption.setAttribute("aria-label", job.images.length ? uiText.text("images.result.caption") : uiText.text("images.compose.prompt"));
     caption.dataset.imagesCopyText = "";
+    caption.name = "prompt";
     caption.value = job.prompt;
-    el.result.append(caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"));
+    const status = text("p", "", "images-result-meta");
+    status.hidden = true;
+    el.result.append(caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"), status);
+    const key = `copy:${s.context}:${job.id}`;
+    const form = formDraft(new DraftStore(page.host.drafts), key, el.result, { status });
+    s.copyDraft = { key, field: caption, form, restored: form.restore() };
   } else el.result.append(text("p", job.prompt, "images-result-prompt"));
   if (job.size || job.aspect_ratio) {
     el.result.append(text("p", `${job.aspect_ratio ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));

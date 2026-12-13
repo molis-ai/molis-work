@@ -95,17 +95,11 @@ export type GoalSourceReviewOffer = Omit<TrustedReviewOffer, "request"> & { requ
   choices: readonly (Omit<TrustedReviewOffer["request"]["choices"][number], "label"> & { label: { key: string } })[];
 } };
 const inputSourceReview = reviewReader<GoalSourceReviewOffer>("goals.inputs.review_source", "goal", "查看待复核的来源版本");
-const inputReviewFields = {
-  goal_id: { ...identifier, type: "string", title: "目标" }, binding_id: { ...identifier, type: "string" },
-  expected_old_digest: { ...snapshotDigest, type: "string" }, observed_new_digest: { ...snapshotDigest, type: "string" },
+const inputReviewSchema = object({
+  goal_id: { ...identifier, title: "目标" }, binding_id: identifier, decision: { enum: ["adopt_latest", "remove"] },
+  expected_old_digest: snapshotDigest, observed_new_digest: snapshotDigest,
   note: { type: "string" },
-} as const;
-const inputReviewSchema = { oneOf: [
-  { type: "object", properties: { ...inputReviewFields, decision: { const: "adopt_latest" } },
-    required: ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"] },
-  { type: "object", properties: { ...inputReviewFields, decision: { const: "remove" } },
-    required: ["goal_id", "binding_id", "decision", "expected_old_digest"] },
-] } as const;
+}, ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"]);
 const inputReviewChange = goalAction<{ decision: "adopt_latest"; binding_id: string; snapshot_digest: string } | { decision: "remove"; binding_id: string }>()(
   "goals.inputs.review_change", "复核来源变更",
   "本人核对原文后采纳当前版本或移除目标中的引用。提交时再次核对绑定与原文的版本", "local_write", inputReviewSchema,

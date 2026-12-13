@@ -114,7 +114,6 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         ? request.body.item_ids.map((value) => String(value).trim()).filter(Boolean)
         : [];
       const itemId = stringValue(request.body.item_id);
-      if (!recipe || (!itemIds.length && !itemId)) return { status: 400, body: { error: "请选择动作和材料" } };
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
       const jobInput: ShelfRunJobInput = {
         recipe,

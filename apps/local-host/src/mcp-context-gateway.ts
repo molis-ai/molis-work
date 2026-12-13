@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { actionGatewayHomeId } from "./action-gateway.js";
@@ -17,7 +17,7 @@ import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-del
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson } from "./web-http.js";
 import { homeHostUrl } from "./host-endpoint.js";
-import { gatewayActionErrorResponse } from "./ui-error-words.js";
+import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export interface ContextGatewayOwner {
@@ -47,12 +47,13 @@ export async function serveRuntimeContext(request: IncomingMessage, response: Se
     // Identity is derived before any owner storage is opened, never read from a tool argument.
     runtimeConnectionIdentity(requireMcpRuntimeContextHost({ runtimeContextHost: host }, protocol), protocol);
     await withCallId(body.call_id, async () => {
+      let invokedErrorOptions: GatewayActionErrorOptions | undefined;
       try {
-        const result = await executeContext(owner, body, host, protocol, disconnected.signal, check, update => { cache = update; });
+        const result = await executeContext(owner, body, host, protocol, disconnected.signal, check, update => { cache = update; }, options => { invokedErrorOptions = options; });
         check();
         sendLocalWebJson(response, 200, { instance_id: instance, result, cache });
       } catch (error) {
-        const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
+        const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home), invokedErrorOptions);
         if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
       }
     });
@@ -64,7 +65,8 @@ export async function serveRuntimeContext(request: IncomingMessage, response: Se
 
 async function executeContext(owner: ContextGatewayOwner, body: Record<string, unknown>,
   host: ReturnType<typeof readContextMetadata>, protocol: ReturnType<typeof readProtocolContext>, signal: AbortSignal,
-  check: () => void, update: (cache: ContextCacheUpdate) => void): Promise<string | null> {
+  check: () => void, update: (cache: ContextCacheUpdate) => void,
+  setErrorOptions: (options: GatewayActionErrorOptions | undefined) => void): Promise<string | null> {
   const withCatalog: LocalWebCatalogRunner = (options, operation) => owner.withCatalog(options, catalog => { check(); return operation(catalog); });
   const link = createRuntimePanelSessionLinker({ withCatalog: (homeDirectory, operation) => withCatalog({ homeDirectory }, catalog => operation({
     aliasTerminalSession: async input => { check(); await catalog.commit(() => { check(); catalog.terminalPanels.aliasSession(input); }); },
@@ -107,7 +109,18 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
       const reference = state.connection ? molisWorkHostProjectReference(state.connection) : undefined;
       const { service, context } = await authorizeMcpActions(owner.host, callerIn(reference?.project_id ?? null), reference, check, check, check);
       await service.discover(context); check();
-      return bindActionClient(service, () => context);
+      const guarded = {
+        discover: (caller: ActionCallContext) => service.discover(caller),
+        discoverOne: (caller: ActionCallContext, ref: ActionReference) => service.discoverOne(caller, ref),
+        invoke: async (caller: ActionCallContext, ref: ActionReference, input: unknown) => {
+          const target = owner.host.inspectOneActionMetadata(caller, ref, reference);
+          setErrorOptions(target && target.provider.kind !== "system" ? { pluginTextPrefix: target.provider.text_prefix ?? null } : undefined);
+          const result = await service.invoke(caller, ref, input);
+          setErrorOptions(undefined);
+          return result;
+        },
+      };
+      return bindActionClient(guarded, () => context);
     },
   });
   const handler = lookupContextTool(tools, tool.name);

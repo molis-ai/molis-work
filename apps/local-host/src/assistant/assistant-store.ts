@@ -1,9 +1,10 @@
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workReference } from "./assistant-service-shared.js";
+import { realpathSync } from "node:fs";
 import path from "node:path";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
-import { activePermissionService } from "../permission-host.js";
+import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies } from "./assistant-action-policies.js";
 import { AssistantPermissionTransitions } from "./assistant-permission-transitions.js";
@@ -13,7 +14,7 @@ import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
@@ -189,6 +190,25 @@ export function readStoredWork(body: unknown): StoredWork {
   return work;
 }
 
+/** Canonicalize a Home path so `/var` vs `/private/var` symlinks and trailing slashes share one UPS singleton. */
+function canonicalHomePath(home: string): string {
+  const resolved = path.resolve(home);
+  let current = resolved;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = realpathSync(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const parent = path.dirname(current);
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
 export class AssistantStore {
   /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
   readonly relations: AssistantRelations;
@@ -219,23 +239,25 @@ export class AssistantStore {
     this.noticeReceipts = assistantNoticeReceipts(db);
     this.preferences = new AssistantSettingRecords(db);
     const dbLocation = typeof (db as { location?: () => string | null }).location === "function" ? (db as { location: () => string | null }).location() : null;
-    const dbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
+    const rawDbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
       ? (path.basename(path.dirname(dbLocation)) === ASSISTANT_STORE_NAME ? path.dirname(path.dirname(dbLocation)) : path.dirname(dbLocation))
       : undefined;
+    const dbHome = rawDbHome ? canonicalHomePath(rawDbHome) : undefined;
     const fallbackPermissions = (): LocalPermissionService => {
       if (this.#ownedPermissions) return this.#ownedPermissions.service;
-      const host = { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false };
-      if (dbHome) {
-        const service = createPermissionService({ database: work => withHomeDatabase(dbHome, PERMISSIONS_HOME_TABLES, library => work(library.writer)), host });
-        this.#ownedPermissions = { service, close() {} };
-        return service;
-      }
       const memory = memoryPermissionDatabase();
-      const service = createPermissionService({ database: memory.database, host });
+      const service = createPermissionService({
+        database: memory.database,
+        host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false },
+      });
       this.#ownedPermissions = { service, close: () => memory.close() };
       return service;
     };
-    this.policies = new AssistantActionPolicies(() => permissions?.() ?? (dbHome ? activePermissionService(dbHome) : undefined) ?? fallbackPermissions());
+    this.policies = new AssistantActionPolicies(() =>
+      permissions?.()
+      ?? (dbHome ? homePermissionServiceFor(dbHome) : undefined)
+      ?? fallbackPermissions(),
+    );
   }
 
   onChange(listener: (workId: string) => void): () => void {
@@ -526,11 +548,12 @@ export interface SharedAssistantStore {
 
 /** The serving Host and its entry points share one Assistant store and its change notifications. */
 export function assistantStoreFor(home: string): SharedAssistantStore {
+  const canonicalHome = canonicalHomePath(home);
   let store: AssistantStore | undefined;
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home)));
+    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(canonicalHome, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(canonicalHome) ?? homePermissionServiceFor(canonicalHome)));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;

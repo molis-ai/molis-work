@@ -164,6 +164,10 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     // The person turned Git on in the project, as its plugin switch records it (batch 113 P3): Git runs commands, which pass only on the stored
     // allow that switch writes. The catalog was written directly above; this is that press.
     await recordInstallConsent(host.permissions!.service, gitManifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+    await host.permissions!.service.recordGrant(
+      { principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+      { scope: { kind: "partition", partitionId: projectId }, subjectKey: "mcp_client:web-user", capability: capability.clientUse, origin: "explicit_grant" },
+    );
     await initializeBoard(host, reference, { actor_id: "web-user", idempotency_key: "init" });
     const client = host.actionClient(reference);
     const text = { workspace_id: workspace.workspace_id, path: ["chart.png"] };
@@ -595,4 +599,47 @@ test("S-workspace-credential-read C-03: non-direct-human workspace file reads, d
   ]) {
     assert.ok(checkedPaths.has(expectedPath), `UPS received resolved resourcePath ${expectedPath}`);
   }
+
+  // 7. P1-26: workspacePathAuthorizer propagates ALL UPS denials (not just C-03): explicit `dir:read` deny,
+  // disabled/unauthorized MCP client, and cross-space isolation all refuse ordinary non-credential README.md.
+  await permissions.recordGrant(directHuman, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: "assistant",
+    capability: capability.dirRead(workspace.workspace_id),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+  await assert.rejects(
+    client.invoke(asAssistant, readFile, { workspace_id: workspace.workspace_id, path: ["README.md"], kind: "text" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "explicit_deny",
+    "explicit dir:read deny blocks assistant reading ordinary README.md",
+  );
+  await assert.rejects(
+    client.invoke(asAssistant, materialsActions.read, { ref: largePublicRef, mode: "text" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "explicit_deny",
+    "explicit dir:read deny blocks assistant windowed materials.read on ordinary large.txt",
+  );
+  await assert.rejects(
+    client.invoke(asAssistant, projectReferenceAction, { reference: "project://README.md" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "explicit_deny",
+    "explicit dir:read deny blocks assistant artifacts.references.open on ordinary README.md",
+  );
+
+  // An external MCP client without `client:use` is denied by UPS (`C-09`), not silently allowed through.
+  const disabledMcp: ActionCallContext = {
+    actor_id: "mcp:unapproved-client",
+    project_id: projectId,
+    audience: "mcp",
+    principal: { kind: "mcp_client", client_id: "unapproved-client" },
+    permissions: ["workspace:read", "artifacts:read"],
+  };
+  await assert.rejects(
+    client.invoke(disabledMcp, readFile, { workspace_id: workspace.workspace_id, path: ["README.md"], kind: "text" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "C-09",
+    "disabled external MCP client is refused by UPS C-09 on ordinary README.md",
+  );
+
+  // Direct human reads are unaffected by the assistant's explicit deny.
+  const humanStillReads = await client.invoke(directHuman, readFile, { workspace_id: workspace.workspace_id, path: ["README.md"], kind: "text" }) as { outcome: string; text?: string };
+  assert.deepEqual([humanStillReads.outcome, humanStillReads.text], ["text", "ordinary readme\n"]);
 });

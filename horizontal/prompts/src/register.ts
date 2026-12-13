@@ -1,6 +1,7 @@
+import { PromptSelection } from "./selection.js";
 import { randomUUID } from "node:crypto";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
@@ -46,7 +47,7 @@ export interface PromptInForce {
   readonly use: PromptUse;
 }
 
-export interface PromptRequest {
+export interface PromptRequest extends MaterialNotices {
   readonly owner_id: string;
   readonly prompt_id: string;
   readonly data: string;
@@ -56,8 +57,6 @@ export interface PromptRequest {
   readonly language: string;
   /** Internal clauses selected by Host code, never by a plugin's input. */
   readonly internal?: readonly OwnedPrompt[];
-  /** Fixed clauses already present in a material, schema or tool. Do not copy them into the system message. */
-  readonly accompanying?: readonly OwnedPrompt[];
   /** More of the same owner's instruction prompts, sent first, in order. */
   readonly before?: readonly string[];
   /** Values the program computes for the bodies' `{{name}}` places. */
@@ -69,14 +68,24 @@ export interface PromptRequest {
   readonly declared?: readonly PromptDefinition[];
 }
 
+/** A reader reports only the final, nonempty range returned to the model. Delivery still waits for dispatch. */
+export interface PromptPageSelection {
+  instruction(key: string): void;
+  material(id: string, start: number, end: number): void;
+}
+
 /** A resolved call, and the record of it: written once, when the caller says the call was dispatched. */
 export interface PreparedPrompt extends ResolvedPrompt {
   /** Separate editable instruction pages from short immutable directives and the language tail. */
   instructionParts(): readonly { body: string; on_demand_id?: string }[];
+  /** Hold the originals behind references until the next send actually includes one of their pages. */
+  deferPages(instructions: Iterable<string>, taskId?: string, attachments?: readonly (MaterialText & { material_id: string })[]): PromptPageSelection;
   /** Record a fixed clause used by an adapter without appending a second copy to system. */
   selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
-  withInternal(prompt: OwnedPrompt): string;
+  withInternal(prompt: OwnedPrompt, params?: PromptRequest["params"]): string;
+  /** Buffer the revisions actually sent. Only the confirmed recipient may commit them. */
+  holdForRecipient(): () => void;
   recordUse(call_id?: string): void;
 }
 
@@ -234,19 +243,40 @@ export class PromptRegister {
       if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
       return { prompt, text: this.inForce(prompt.owner_id, prompt.prompt_id, prompt) };
     }), ...(request.before ?? []).map(read), own];
-    const uses = new Map(parts.map(({ text }) => [text.use.key, text.use]));
-    if (uses.size !== parts.length) throw promptErrors.invalid("A prompt cannot appear twice in one call");
-    const selected = new Set(uses.keys());
-    const selectInternal = (prompt: OwnedPrompt) => {
+    const uses = new PromptSelection();
+    for (const { text } of parts) {
+      if (!uses.add(text.use)) throw promptErrors.invalid("A prompt cannot appear twice in one call");
+    }
+    const selectInternal = (prompt: OwnedPrompt, params?: PromptRequest["params"]) => {
       if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
       const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
-      if (!selected.has(use.key)) {
-        uses.set(use.key, use);
-        selected.add(use.key);
-      }
-      return { key: use.key, body };
+      const text = params ? fillPrompt(body, params) : body;
+      uses.add(use);
+      return { key: use.key, body: text };
     };
-    for (const prompt of request.accompanying ?? []) selectInternal(prompt);
+    const offsets = request.material_notice_offsets ?? [];
+    if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.");
+    const notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
+    const deferPages: PreparedPrompt["deferPages"] = (instructions, taskId, attachments) => {
+      for (const key of instructions) uses.defer(key);
+      const pages = new Map<string, readonly number[]>();
+      if (taskId && notice) pages.set(taskId, offsets);
+      for (const material of attachments ?? []) {
+        const positions = material.material_notice_offsets;
+        if (!validMaterialNotices(material.text, positions)) throw promptErrors.invalid("The attachment does not contain the declared material notices.");
+        if (positions?.length) pages.set(material.material_id, positions);
+      }
+      // All of the attachments and the task share one clause. An inline occurrence is already
+      // present on the first send, even if a second copy is waiting behind a reader.
+      const clause = notice ?? (pages.size ? selectInternal(MATERIALS_NOTICE) : undefined);
+      if (clause && (taskId || !notice)) uses.defer(clause.key);
+      return {
+        instruction: key => uses.include(key),
+        material(id, start, end) {
+          if (clause && end > start && pages.get(id)?.some(at => start < at + clause.body.length && end > at)) uses.include(clause.key);
+        },
+      };
+    };
     const instructions = parts.map(({ prompt, text }) => ({
       body: request.params && text.use.user_revision === null ? fillPrompt(text.body, request.params) : text.body,
       ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
@@ -254,24 +284,30 @@ export class PromptRegister {
     const tail: string[] = [];
     if (own.prompt.reply_language === "follow") {
       const { use } = this.inForce(REPLY_LANGUAGE.owner_id, REPLY_LANGUAGE.prompt_id, REPLY_LANGUAGE);
-      uses.set(use.key, use);
+      uses.add(use);
       tail.push(replyLanguageLine(request.language));
     }
     const additional = new Map<string, string>();
     const instructionParts = () => [...instructions, ...[...additional.values(), ...tail].map(body => ({ body }))];
     const systemText = () => composePrompt("", ...instructionParts().map(part => part.body));
-    const withInternal = (prompt: OwnedPrompt) => {
-      const { body, key } = selectInternal(prompt);
+    const withInternal = (prompt: OwnedPrompt, params: PromptRequest["params"] = {}) => {
+      const { body, key } = selectInternal(prompt, params);
       if (!parts.some(part => part.text.use.key === key)) additional.set(key, body);
       return systemText();
     };
     // Overflow can introduce a reader after the first send. Bill only the new clause under this same logical call.
     let firstDispatch: string | undefined;
-    return { system: systemText(), withInternal, selectInternal, instructionParts, user: request.data, use: own.text.use, recordUse: (call_id?: string) => {
+    let held: PromptUse[] | undefined;
+    const record = (use: PromptUse) => this.recordUse(use, request.caller, firstDispatch);
+    const holdForRecipient = () => {
+      const dispatched = held ??= [];
+      return () => { dispatched.splice(0).forEach(record); };
+    };
+    const recordUse = (call_id?: string) => {
       firstDispatch ??= call_id ?? randomUUID();
-      for (const use of uses.values()) this.recordUse(use, request.caller, firstDispatch);
-      uses.clear();
-    } };
+      uses.sent(use => { if (held) held.push(use); else record(use); });
+    };
+    return { system: systemText(), withInternal, selectInternal, instructionParts, deferPages, user: request.data, use: own.text.use, holdForRecipient, recordUse };
   }
 
   recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {

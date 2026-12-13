@@ -3,7 +3,8 @@ import test from 'node:test';
 import { mkdtemp, mkdir, writeFile, readFile, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
+import { homePrompts } from '@molis-ai/molis-work-app-local-host';
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -37,9 +38,13 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
-    const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
+    const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true as const};
     const session=await adapter.createSession({...owner,directory,title:'review feedback'});
-    const handle=await adapter.start({...owner,directory,session,task:'Change a.ts after host review.',role_id:'writer',role:{role_id:'writer',execution:'text-edit',prompts:[],host_tools:['read-file','write']}});
+    const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
+    host.register(adapter);
+    const handle = await host.start("prologue", { ...owner,directory,session,task:'Change a.ts after host review.', role_id: "writer" }, {
+      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "writer", role_id:'writer',execution:'text-edit',prompts:[],host_tools:['read-file','write'] }] },
+    });
     const first=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});assert.equal(await readFile(join(project,'a.ts'),'utf8'),'original\n');
     const note='第 1 行不要写 wrong，改为 revised。保留新提案供我批准。反馈标记 REVIEW-FEEDBACK-1。';
     const rejected=await queue.respond({review_id:first.review_id, version: first.reference.version,decision:'reject',actor_id:'user',note});assert.equal(rejected.delivery_error,undefined);assert.equal(rejected.note,note);assert.equal(rejected.status,'rejected');
@@ -47,7 +52,10 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'original\n');assert.equal(second.run?.run_id,first.run?.run_id);
     assert.ok(JSON.stringify(requests[2].messages).includes(note),'real next provider request must contain the complete rejection feedback');
     assert.ok(JSON.stringify(requests[2].messages).includes(first.review_id),'feedback remains tied to its exact original review');
-    assert.ok(JSON.stringify(requests[2].messages).includes('New actions remain subject to Host review'));
+    const guide = prompts.inForce("system:agent-host", "review.revise");
+    assert.ok(guide.body.includes("New actions remain subject to Host review"));
+    assert.ok(JSON.stringify(requests[2].messages).includes(guide.body));
+    assert.equal(prompts.uses(guide.use.key).length, 1);
     assert.equal(second.document.kind,'text-edit');assert.equal((second.document as any).after_text,'revised\n');
     await assert.rejects(queue.respond({review_id:first.review_id, version: first.reference.version,decision:'approve',actor_id:'user'}), { code: "agent.review_already_decided" });
     await queue.respond({review_id:second.review_id, version: second.reference.version,decision:'approve',actor_id:'user'});
@@ -86,9 +94,13 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.review-command.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
-    const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
+    const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true as const};
     const session=await adapter.createSession({...owner,directory,title:'command feedback'});
-    const handle=await adapter.start({...owner,directory,session,task:'Touch a file.',role_id:'builder',role:{role_id:'builder',execution:'workspace-write',prompts:[],host_tools:['read-file','run-command']}});
+    const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
+    host.register(adapter);
+    const handle = await host.start("prologue", { ...owner,directory,session,task:'Touch a file.', role_id: "builder" }, {
+      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "builder", role_id:'builder',execution:'workspace-write',prompts:[],host_tools:['read-file','run-command'] }] },
+    });
     const asked=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});
     assert.equal(asked.document.kind,'command');
     const note='先别跑这个命令：计划的下一步是向我确认测试范围。反馈标记 COMMAND-FEEDBACK-1。';
@@ -96,7 +108,8 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     assert.equal(rejected.delivery_error,undefined);assert.equal(rejected.note,note);
     const completed=await until(async()=>{const view=await adapter.read(handle.ref);return view.phase==='completed'?view:null;});
     const next=JSON.stringify(requests.at(-1).messages);
-    assert.ok(next.includes(note),'the reason reaches the model');
+    assert.equal(next.split(note).length - 1, 1, "the reason reaches the model once");
+    assert.equal(prompts.uses("system:agent-host/review.revise").length, 1);
     assert.ok(next.includes('touch ran.txt'),'the refused command is named, not just its kind');
     assert.ok(completed.turns.some(turn=>turn.kind==='notice' && turn.text.includes(note)),'the refusal reaches the run as the Host\'s notice, not as the person\'s words (ai-input-receipts D18)');
     await assert.rejects(access(join(project,'ran.txt')),{code:'ENOENT'},'a refused command never runs');

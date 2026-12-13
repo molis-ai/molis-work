@@ -1,3 +1,4 @@
+import { offeredAction } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
@@ -175,7 +176,7 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
     }
     parentCalls++; seenParent.push(request);
     if (parentCalls === 1) {
-      actionName = request.tools?.find(tool => tool.description?.includes(memoryActions.list.action.title))?.name ?? ""; assert.ok(actionName);
+      actionName = offeredAction(request.tools, MEMORY_PROVIDER_ID, memoryActions.list.capability_id)?.name ?? ""; assert.ok(actionName);
       const character = /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(JSON.stringify(request))?.[0]; assert.ok(character);
       return cogniaScriptedResponse({ name: "dispatch-subagent", input: { instruction: "CHILD_MEMORY_PROBE", character, tools: [actionName], idempotencyKey: "child-memory-probe", maxTurns: 3 } });
     }

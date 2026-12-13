@@ -158,9 +158,12 @@ export class PrologueActionReviews {
   }
 
   release(id: string | undefined): void { if (id) this.#calls.delete(id); }
-  releaseEffect(effect: Effect | undefined): void {
+  releaseEffect(effect: Effect | undefined) {
     const origin = effect?.proposal.origin;
-    if (origin?.run === this.#run && origin?.session === this.session) this.release(origin.toolCall);
+    if (!origin?.toolCall || origin.run !== this.#run || origin.session !== this.session) return;
+    const view = this.#calls.get(origin.toolCall)?.view;
+    this.release(origin.toolCall);
+    if (view) return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   }
   releaseRun(id: string): boolean {
     if (this.#run !== undefined && this.#run !== id) return false;

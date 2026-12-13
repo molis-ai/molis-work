@@ -4,7 +4,19 @@
 language js(typescript);
 
 `$list.join($separator)` as $call where {
-  $separator <: `$reader($...)`,
+  or {
+    $separator <: `$reader($...)`,
+    and {
+      $separator <: JsIdentifierExpression(),
+      // Stop at the nearest scope, including an expression-bodied arrow that can shadow the name.
+      $call <: within or {
+        JsModule(items = $statements), JsScript(statements = $statements),
+        JsFunctionBody(statements = $statements), JsBlockStatement(statements = $statements),
+        JsArrowFunctionExpression(body = $statements)
+      },
+      $statements <: some `const $separator = $reader($...);`
+    }
+  },
   $reader <: r"^(?:globalThis\.)?(?:t|uiText|say|readText|readLocaleText|readWorkbenchText|text)(?:\.text)?$",
   register_diagnostic(
     span = $call,

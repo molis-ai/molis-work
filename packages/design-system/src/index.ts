@@ -34,7 +34,7 @@ export { OVERFLOW_FADE_SAMPLES, OVERFLOW_FADE_WIDTH, overflowSides } from "./ove
 export { OVERFLOW_FADE_STYLES } from "./styles/overflow-fade.js";
 export { HIDDEN_SCROLLBAR_STYLES } from "./styles/scrollbars.js";
 export { DIFF_VIEW_STYLES } from "./styles/diff-view.js";
-export { LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES } from "./styles/list-stage.js";
+export { LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES } from "./styles/list-stage.js";
 export { NOTICE_STYLES } from "./styles/notices.js";
 export { CHART_STYLES } from "./styles/charts.js";
 export { COMPOSITION_STYLES } from "./styles/composition.js";

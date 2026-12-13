@@ -1,3 +1,5 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-role-materials.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
@@ -13,7 +15,7 @@ import { prologueToolName, sameRef, stageInstructions } from "./prologue-node-ki
 import type { RunDeps } from "./prologue-run.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
-import { CHILD_BUSINESS, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES } from "../run-prompts.js";
+import { CHILD_BUSINESS, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
 import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
@@ -40,7 +42,7 @@ export function childTail(role: ChildRole) {
 
 /** The SDK builds a first child's messages itself. Add only this admitted session's frozen tail at its public submit hook.
  * A continuation submits its own messages directly. No parent messages or user text are inspected. */
-export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal): void {
+export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal, select?: SelectPrompt): void {
   const tail = childTail(role);
   if (!tail.length) return;
   done.throwIfAborted();
@@ -49,7 +51,7 @@ export function attachChildTail(runtime: Runtime, session: string, role: ChildRo
   runtime.hooks.register({ id, event: "prompt-submit", blocking: true, forSession: session, handler: ({ input }) => {
     release();
     const original = (input as { messages?: unknown })?.messages;
-    if (!Array.isArray(original)) return { kind: "deny", why: "Missing child prompt messages" };
+    if (!Array.isArray(original)) return { kind: "deny", why: toolReply(TOOL_PROMPTS.childMessages, select) };
     return { kind: "rewrite", input: [...original.filter(m => m.role === "system"), ...tail, ...original.filter(m => m.role !== "system")] };
   } });
   done.addEventListener("abort", release, { once: true });
@@ -60,7 +62,7 @@ async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, 
   const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
   // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
   // undeclared policy now follows the parent's.
-  return runtime.characters.create({ id, name: DUTIES[role.execution].body, role: DUTIES[role.execution].body,
+  return runtime.characters.create({ id, ...modelPersona(role.execution),
     ...(instructionsRef ? { instructionsRef } : {}), tools: delivery.materials.length ? [...tools, READ_ROLE_PROMPT] : tools, memoryPolicy: { recall: false, write: false } });
 }
 
@@ -71,7 +73,8 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
     if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
     try {
       const one = runtime.characters.resolve(ref);
-      if (!sameRef(one.ref, ref) || one.input.role !== DUTIES[role.execution].body) throw agentErrors.role_not_declared("原子角色登记不可用");
+      const expected = modelPersona(role.execution);
+      if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("原子角色登记不可用");
       return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;

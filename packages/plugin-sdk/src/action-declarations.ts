@@ -146,6 +146,12 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`能力 ${key} 的 description_text 必须是无参一行文字引用`);
   }
+  if (Array.isArray(a.fragment_offer_choices)) for (const choice of a.fragment_offer_choices) {
+    if (!isRecord(choice)) continue; // The fragment declaration check reports malformed choices.
+    for (const field of ["title_text", "hint_text"]) {
+      if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`能力 ${key} 的片段动作选项 ${field} 必须是无参一行文字引用`);
+    }
+  }
   if (a.result_scene !== undefined && (!isRecord(a.result_scene) || !isId(a.result_scene.scene_id) || !isVersion(a.result_scene.version) || !isText(a.result_scene.provider_id))) {
     problems.push(`能力 ${key} 的结果场景引用无效`);
   }

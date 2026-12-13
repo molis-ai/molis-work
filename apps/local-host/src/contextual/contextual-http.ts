@@ -62,6 +62,7 @@ export interface ContextualHttpPorts {
 interface Directory {
   views: readonly ActionView[];
   hints: ReadonlyMap<string, string>;
+  fragments: ReturnType<typeof resolveActionLibraryWords>["fragments"];
 }
 type Caller = { readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
 
@@ -90,11 +91,14 @@ const directory = async (caller: Caller) => (await caller.catalog()).views;
 
 /** Only the returned toolbar sees localized descriptions. Judgment and its cache use the declared hint. */
 async function displayPlan(caller: Caller, result: ContextualJudgeResponse): Promise<ContextualJudgeResponse> {
-  const { hints } = await caller.catalog();
-  if (!hints.size) return result;
+  const { hints, fragments } = await caller.catalog();
+  if (!hints.size && !fragments.size) return result;
   const candidates = result.plan.candidates.map(candidate => {
     // A fragment choice declares its own purpose. Several choices may invoke the very same action.
-    if (!candidate.origin) return candidate;
+    if (!candidate.origin) {
+      const words = fragments.get(candidate.key);
+      return words ? { ...candidate, ...words } : candidate;
+    }
     const hint = hints.get(actionKey(candidate.action.provider_id, candidate.action.capability_id));
     return hint ? { ...candidate, hint } : candidate;
   });
@@ -114,8 +118,8 @@ function wordedActions(ports: ContextualHttpPorts): ContextualActions & { catalo
     const words = resolveActionLibraryWords(views, { projectReaders: await readers });
     const hints = new Map<string, string>();
     for (const [view, hint] of words.descriptions) hints.set(actionKey(view.provider.provider_id, view.capability_id), hint);
-    if (words.verbs.size === 0 && words.providers.size === 0) return { views, hints };
-    return { hints, views: views.map(view => {
+    if (words.verbs.size === 0 && words.providers.size === 0) return { views, hints, fragments: words.fragments };
+    return { hints, fragments: words.fragments, views: views.map(view => {
       const verb = words.verbs.get(view), provider = words.providers.get(view);
       if (verb === undefined && provider === undefined) return view;
       const { intake, attach } = view.action;

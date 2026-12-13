@@ -1,36 +1,41 @@
 # 五、插件系统大一统、`S01..S22` 平权协议与创作台专项审查
 
-本分册核查插件平台是否真正兑现「一套逻辑、零特殊分叉、声明即接入、新增插件不改宿主」，以及插件创作台（Plugin Studio）的新架构边界。对照 `docs/platform/PLUGIN-PLATFORM.md`、`docs/platform/PLUGIN-DEVELOPMENT.md`、`skills/molis-plugin-dev/` 与决定 70-72、87、88、92-94 逐项核查。
+本分册核查插件平台是否真正兑现「只有一种插件、一套逻辑、零特殊分叉、声明即接入、新增插件不改宿主」，以及插件创作台（Plugin Studio）的新架构边界。对照 `docs/platform/PLUGIN-PLATFORM.md`、`docs/platform/PLUGIN-DEVELOPMENT.md`、`skills/molis-plugin-dev/` 与决定 70-72、87、88、92-95 逐项核查。
 
 > **松紧度校准**：
-> - **死卡到底**：运行笼特权后门、Linux 沙箱 `null` 未 fail-closed、跨库直查他人 `.db`、`srcdoc` 越界访问 `window.top.document`、`ui.icon` SVG 未做 `C-05` 消毒、启动期急切循环 `requireGrant`、残留签名/版本号锁、Manifest 顶层或安全块放过未知键、SSE 回放跨账号/撤权泄漏。
+> - **死卡到底**：运行笼特权后门、Manifest 残留 `kind` 或按插件出身分叉、沙箱漏护整个安装根目录或联网档绕过宿主转发口、Linux 沙箱 `null` 未 fail-closed、跨库直查他人 `.db`、`srcdoc` 越界访问 `window.top.document`、`ui.icon` SVG 未做 `C-05` 消毒、启动期急切循环 `requireGrant`、懒启动加载完成漏按调用方重核权限、残留签名/版本号锁、Manifest 顶层或安全块放过未知键、同步 `AssetRef` 自生读取权、SSE 回放跨账号/撤权泄漏。
 > - **留足弹性**：`S01..S22` 全是 **Opt-In 按需声明**——插件没有对应业务场景就完全不必接入，绝不按“没接满 22 块”挑刺；创作台与外部插件完全允许在 `srcdoc` 内自绘业务界面（平台只经软指引提醒，绝不在运行期或构建期硬拒自绘）。依据[平台名称登记表](../../../tooling/gates/platform-plugin-names.json)、[交付台账](../../../specs/post-anticorruption-roadmap/reference/delivery-status.json)和[安全不变量](../../../docs/system/SECURITY-INVARIANTS.md)核对当前代码。已登记且仍在计划内的缺口标明归属，已交付项出现回退则按实际影响报告。
 
-## 1. 唯一 `plugin_uuid` 身份、去版本去签名与生命周期
+## 1. 只有一种插件、唯一 `plugin_uuid`、服务与账号分离及懒启动生命周期（决定 95）
 
-- **纯 UUID 身份与零版本/零签名体系**：
-  - 所有插件（内置、创作台生成、外部安装）唯一以小写 `plugin_uuid` 识别；严查源码中残留的短 slug 正则校验、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
-  - `1.0.0` 前必须按名硬拒 Manifest 顶层未知字段、安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键以及退役字段（`version`、`consumes`、`signature`、`upgrade_compatibility`；决定 88 `A1` / 决定 92 ③）。
-- **安装、替换、停用与可选 `supersedes` 升级**：
-  - 核查同 `plugin_uuid` 内容变更重装：平台不锁 `databases.partition` 表结构（`D11`），由人类替换确认面清晰展示新旧作者标签、继承的数据/授权/连接，并提供「先卸载再装」选项。
+- **只有一种插件 & 纯 UUID 身份（去 `kind`、去短名、去版本、去签名）**：
+  - 删 Manifest 顶层 `kind`，`connection_services` / `integrations` / `actions` / `permissions` / `pages` / `settings` 全为任意插件可选声明，声明即开口子；同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
+  - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别（`129-5` 已清零内置短名与对照表）；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
+  - `1.0.0` 前必须按名硬拒 Manifest 顶层未知字段、安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键以及退役字段（`kind`、`version`、`consumes`、`signature`、`upgrade_compatibility`；决定 88 `A1` / 决定 92 ③ / 决定 95）。
+- **服务归平台、账号归用户、插件只声明（决定 95）**：
+  - 插件只声明自带外部服务与所需账号能力，绝不把账号生命周期绑定到单一插件；卸载插件不删用户账号，卸载带来服务的插件时只要还有账号在用就保留服务；外装连接器声明的 OAuth / 远端 MCP 授权在安装确认时钉死方法、公网 HTTPS 源站与回调路径（升级变更须重问），凭据永留宿主密钥库。
+  - **129 批落地分界**：`129-1` 阶段一与 2.2（删 `kind`、懒启动、服务声明）、`129-3`（MCP 凭据入密钥库）、`129-4`（联网宿主转发口）与 `129-5`（只认 UUID）已合入，违反按现行缺陷审；`129-1` 阶段二（服务/账号解耦改写 `S-101`/`S-104` 与内置驱动迁出）、`129-2`（内置视图迁框）与 `129-6`（预装标准包、卸载不装回）按 `delivery-status.json` 核对落地状态，未合入前不将现役 `S-101`/`S-104` 误判为回归。
+- **安装、替换、按需懒启动与可选 `supersedes` 升级**：
+  - 核查同 `plugin_uuid` 内容变更重装：平台不锁 `databases.partition` 表结构（`D11`），由人类替换确认面清晰展示新旧作者标签、继承的数据/授权/连接，并提供「先卸载再装」选项；卸载过的预装插件更新后不自动装回。
   - 破坏性升级视作新 `plugin_uuid` 插件：仅当新插件主动声明 `supersedes: <旧 uuid>` 时，经受控只读旧分库与可选一键继承旧权限迁移，旧库留作备份。
   - 外部代码包声明使用本机文件、网络或终端（`local_access` / `terminal:run`）时，必须在安装时合并向本人征得一次明确同意（个人空间放开外部代码包安装时，若跨全部项目可见须给出明确提示，`A5-1`），同意后长期有效且可在权限页逐项撤回。
-  - **启动期零急切核权（`P1-34`）**：严查插件在 `start()` 阶段循环调用 `context.requireGrant(...)` 索要全部清单权限导致部分撤权后整个插件无法启动；权限必须在具体动作被调用时按需校验。
+  - **按需懒启动与零急切核权（`129-1` / `P1-34`）**：无页面、订阅、后台任务等启动期声明的插件在打开项目时仅按 Manifest 登记，首次实际用到才加载代码、闲置自动卸载（安装/升级/启用/重启时照旧当场运行校验）；**加载完成后必须按每个等待调用方重新核验实时权限才运行处理函数，首次加载途中撤权或停用必须立即终止插件进程**。严查插件在 `start()` 阶段循环调用 `context.requireGrant(...)` 导致部分撤权后整个插件不可用。
   - **故障隔离**：单个插件加载、迁移或刷新报错时不得拖垮 `ExtensionHost` 内其他插件，且发现与诊断日志能精确定位到故障 `plugin_uuid`。
 
-## 2. 分档 `ExtensionHost`、独立分库、懒加载 `srcdoc` 与跨空间资产引用
+## 2. 分档 `ExtensionHost`、宿主联网转发口、独立分库、懒加载 `srcdoc` 与跨空间资产引用
 
-- **扩展进程分档隔离（`C-10` / 决定 88 `A9`）**：
-  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**，零内置同进程豁免；底层 OS 沙箱规则（macOS Seatbelt / Linux `bwrap`）须以真沙箱进程实测拒绝与正式安装路径启动，Linux `sandbox=null` 必须严格 **fail-closed** 并在挂载层遮蔽全部 `C-03` 敏感凭据路径（`1b A1/A2`）。
+- **扩展进程分档隔离与联网转发口（`C-04` / `C-10` / 决定 88 `A9` / 决定 94）**：
+  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**，零内置同进程豁免；沙箱默认拒整个安装数据根目录（含他账号空间与根凭据）并在挂载/规则层遮蔽 `C-03` 敏感凭据路径，Linux `bwrap` 不可用（`sandbox=null`）必须严格 **fail-closed**。
+  - 获授 `local:network` 的插件在 macOS（Seatbelt 仅放行转发口端口）与 Linux（`bwrap --unshare-net` + Unix 套接字只读挂载且对 `local:files` 档遮蔽总目录）均不得直连网络，必须经每 worker 独立凭证的宿主转发口联网守 `C-04`，撤权等待转发口确认吊销后返回。
 - **独立分区 WAL 库**：
-  - 核实全部 20 个内置分区插件与外装有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认旧 6 插件（`goals`/`feed`/`coding`/`schedule`/`risk`/`inbox`）已无业务表残留在分区主库 `molis-work.db`。
+  - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。
 - **100% 按需懒加载 `srcdoc` iframe**：
   - 全部插件视图（含 `Goals`）统一经 `clientFactory` 渲染在 `srcdoc` iframe 内，共用 `<80 KB` `molis-work-plugin-base.css`。
   - 无限分屏/多页签仅挂载当前可见框区，确认 `KEPT_PANE_FRAMES` 隐藏框回收上限已移除（`D17`）；严查插件前端代码越界访问 `window.top.document` 或残留 `?workbenchPane=` 宿主耦合（`C-10`）。
-- **跨空间资产「发布 + `AssetRef` 引用」（决定 72）**：
-  - 个人空间将资产固定为带唯一 `AssetUuid` 的已发布版本（单库单次提交，不可变二进制落 Home `blobs/`），项目空间只存 `AssetRef`（主人 `plugin_uuid` + `asset_uuid` + 当时标题/类型/时间/修订快照），按 UUID 只读取用；项目内要改须「另存一份」成为项目自有对象；原件发新版后支持原地换版，撤回后仅留当时元信息。核查是否仍有跨库事务或旧三步推送账本残留。
-  - **落地进度**：这是第 111 批的终态，按[设计稿](../../../specs/unified-partition-plugins/publish-and-reference.md) §6 的 PR 分步落地。审查前先核对受检提交做到哪一步，还没做到的按计划记，不当回归。
+- **跨空间资产「发布 + `AssetRef` 引用」（决定 72，`111-1/2` 已合入）**：
+  - 个人空间将资产固定为带唯一 `version_uuid` 的不可变版本（记录落插件自库平台表 `molis_fixed_versions`，固定不改原对象修订号，不可变二进制落 Home `blobs/`），成果库以外一律以 `ArtifactReference = { version_uuid }` 引用；项目空间只存 `AssetRef` 按 UUID 只读取用，要改须「另存一份」，原件发新版支持原地换版，撤回后仅留当时元信息。**跨空间读取权唯一以源空间发布记录为真值，随同步到达的 `AssetRef` 绝不自生读取权。**
+  - **剩余范围**：`111-1` 底座与 `111-2` 插件统一接入已合入，仅工作台发布入口（`111-3a`）与全局门禁（`111-3b`）待落地；前者按现行缺陷审，后者按待建计划记。
 
 ## 3. `S01..S22` 统一 Opt-In Manifest 22 场景协议核查
 
@@ -40,7 +45,7 @@
 2. **全局搜索 `⌘K`（`S02`）**：统一走 `search.query`，严格按调用者当前可读范围返回（仅本人按 `⌘K` 可跨全部已打开项目 + 个人空间，并列名提示未打开未搜的项目；助理、工作流、MCP 与插件严禁使用该跨项目全搜特权）；点击命中结果先经原插件核对再打开定位。
 3. **主线/事项线、快捷新建、引用上下文（`S04`/`S05`/`S06`）**：事件登记、快捷新建/拖放吸纳（`intake`/`attach`、`promote_target`）、`@` 引用与终端对象上下文（`subject_context` / `composer_source`）均严格按 Manifest 角色发现。
 4. **成果、文件处理器与导入导出（`S07`）**：核对 `113.1` 补齐的 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。
-5. **到期提醒与通用通知渠道（`S08`/`S09`）**：到期唤醒统一走 `background.wakeups` + `services.due.register` / `onDue`（核查 `Schedule` 已收口为纯后台触发器，人用日历归 `Jelly`、待办归 `Todo`）；通知走 `notifications.channels` Opt-In 声明与「设置 › 通知」用户自主勾选。
+5. **到期提醒与通用通知渠道（`S08`/`S09`）**：到期唤醒统一走 `services.due.register` / `PluginDefinition.onDue`（已退役旧 `services.scheduler.join` 与 `background.wakeups`；核查 `Schedule` 已收口为纯后台触发器，人用日历归 `Jelly`、待办归 `Todo`）；通知走 `notifications.channels` Opt-In 声明与「设置 › 通知」用户自主勾选。
 6. **设置、多标签/标题栏动作/自定义图标（`S10`/`S11`）**：核对 `settings_entries` / `slot: "settings"` / `person_settings`；核对 `accepts_objects` + `recordRow`（及 `record-gone` 404 回传）、`ui.views[].toolbar_actions` 标题栏动作，以及 `ui.icon` 包内 SVG 的 `C-05` 严格消毒。
    - 评审[插件页面](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)时，关闭目录走一次主路径。列表进入详情后缩窄窗格，确认还能看到目标，返回时保留筛选、滚动位置与焦点。有目录贡献时核实集合按主表面 ID 定位，独立对象按所属插件 ID 和对象 ID 打开，重复点击能召回同一对象。内置和外装共用宿主接口。用了 SDK 列表容器或多选条，Manifest 要声明 `style_features: ["list-stage"]`。查有无按插件名分支、另建索引或强制详情头。目录不决定发布资格。涉及发布时核对成果类型、`push.kinds`、动作和权限，仅产生成果不代表可以发布。
    - 评审 [91B-1 和 111-3a](../../../specs/product-experience-polish/spec.md#workbench-directory) 对应改动时，再验默认关闭、展开组不换正文、切正文不改发布草稿、分屏和窄窗恢复。切空间或撤权后，旧响应不能覆盖新选择，未选项目不能读取新版。

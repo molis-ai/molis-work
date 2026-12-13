@@ -1,4 +1,4 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -25,5 +25,5 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
   }
   if (usage.compaction) rows.push(readText("coding.usage-line.compaction", { count: usage.compaction.recorded_calls })
     + (usage.compaction.incomplete ? readText("coding.usage-line.compaction-incomplete") : ""));
-  return format.list.text(rows);
+  return rows.join("\n");
 }

@@ -512,6 +512,9 @@ test("plugin calls send fixed text by declaration and evidence by the materials 
 test("fixed model instructions cannot slip into a host message, a child, a steer, or an out-of-line reader", () => {
   const path = "horizontal/example/src/service.ts";
   for (const expression of [
+    'const configured = { declaration, body: hidden }; start({ base_settings: configured })',
+    'start({ project_prompts: [{ prompt_id, body: raw }] })',
+    'const parts = []; parts.push({ body: raw }); start({ round_instructions: parts })',
     'port.steer({ text: hidden })', 'textResource(body)', 'childInstructions = raw + value', 'const childInstructions = condition ? raw : ""',
     'send({ role: "system", content: [raw, value].join(" ") })', 'send({ source: "host", text: raw })', 'send({ prompt: data, system: fake.body })',
     'port.steer(hiddenMessage)', 'send({ role: "system", content: [{ type: "text", text: hidden }] })',

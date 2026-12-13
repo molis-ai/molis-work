@@ -101,7 +101,7 @@ export function declaredCapabilities(gateway: Gateway) {
       const { view } = row;
       const description = actionDescription(view);
       const branch = { ...actionSchemaForModel(view.action.input_schema), title: view.capability_id, description };
-      const size = JSON.stringify(branch).length;
+      const size = Buffer.byteLength(JSON.stringify(branch), "utf8");
       if (size > PER_BRANCH) continue;
       const cost = size * destinations.length;
       if (cost > remaining) break;

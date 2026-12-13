@@ -66,7 +66,7 @@ function formRoutes(context: PluginStartContext) {
     route(formActions.results, "form.results", request => ({ ...page(request), ...id(request) })),
     route(formActions.close, "form.close", identified),
     route(formActions.importAnswers, "form.answers.import", identified),
-    route(formActions.csv, "form.csv", id),
+    route(formActions.csv, "form.csv", request => ({ ...id(request), dataset: request.query.dataset === "true" })),
     route(formActions.fillPage, "form.fillpage", id),
   ];
 }

@@ -112,3 +112,28 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("Feed keeps creation and update times separate from arrival, including after retry and reopen", t => {
+  const home = mkdtempSync(join(tmpdir(), "feed-source-times-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const dbPath = join(home, "project.db");
+  seedDemoBoard(dbPath, PROJECT);
+  const database = new LocalProjectDatabase(dbPath);
+  const source = createLocalFeedSourceService(database.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const created = "2018-01-01T00:00:00.000Z", updated = "2018-02-01T00:00:00.000Z";
+  const ids: string[] = [];
+  try {
+    const feed = createLocalFeedApplication(database.db);
+    const write = (externalId: string, known: boolean) => feed.ingestItem({ source, externalId, title: externalId, summary: "", refresh: true,
+      occurredAt: known ? updated : null, sourceCreatedAt: known ? created : null, sourceUpdatedAt: known ? updated : null, attention: false }).item;
+    ids.push(write("old", true).item_id, write("unknown", false).item_id);
+    assert.equal(write("old", false).item_id, ids[0]);
+  } finally { database.close(); }
+  const again = new LocalProjectDatabase(dbPath);
+  try {
+    const feed = createLocalFeedApplication(again.db);
+    const values = ids.map(id => feed.getFeedItem(PROJECT, id));
+    assert.deepEqual(values.map(item => [item.source_created_at, item.source_updated_at]), [[created, updated], [null, null]]);
+    assert.ok(values.every(item => item.imported_at > updated));
+  } finally { again.close(); }
+});

@@ -1,4 +1,5 @@
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -59,6 +60,12 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.match(html, /data-home-plugin-unavailable/u);
   assert.match(html, /查看插件状态/u);
   assert.match(html, /Home 插件运行库不可用/u);
+  const settings = await request(`/settings/${builtinPluginUuid("coding")}`, { headers: { accept: "text/html" } });
+  assert.equal(settings.status, 200);
+  assert.match(settings.headers.get("content-type") ?? "", /^text\/html\b/iu);
+  const settingsHtml = await settings.text();
+  assert.match(settingsHtml, /<body\b[^>]*\bdata-home-plugin-store-unavailable\b/iu);
+  assert.deepEqual(pluginDocuments(settingsHtml), [], "settings show recovery without mounting the plugin");
   assert.deepEqual(readStore(runtimePath(home)), before, "no installs, grants, generations or schema were changed");
   assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rendering leaves the bad ledger bytes intact");
   assert.throws(() => openHomePluginStore(home), refusal);

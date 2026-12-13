@@ -320,7 +320,10 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     } finally {
       revoking = undefined;
     }
-    for (const row of revoked) forgetConversation(row.grant_id);
+    for (const row of revoked) {
+      onceGrants.delete(row.grant_id);
+      forgetConversation(row.grant_id);
+    }
     emit(revoked, pending);
     return result;
   };
@@ -473,19 +476,20 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   function applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
     requirePerson(caller);
     if (ops.length === 0) return;
-    const onceRevoked: Array<Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">> = [];
+    const transient = new Map<string, RevokedGrant>();
     const dbOps: PermissionSyncOp[] = [];
     for (const op of ops) {
       if (op.kind === "revoke" && (onceGrants.has(op.grantId) || conversationGrants.has(op.grantId))) {
-        const once = onceGrants.get(op.grantId) ?? forgetConversation(op.grantId)!;
-        onceGrants.delete(op.grantId);
-        onceRevoked.push({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: op.grantId });
+        const once = onceGrants.get(op.grantId) ?? conversationGrants.get(op.grantId)!;
+        transient.set(op.grantId, { scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: op.grantId });
       } else {
         dbOps.push(op);
       }
     }
     if (dbOps.length > 0) {
       write(db => {
+        // Retire in-memory decisions together with the durable ones, only once the transaction commits.
+        revoking!.push(...transient.values());
         for (const op of dbOps) {
           if (op.kind === "toggle") applyToggleInTx(db, op.input);
           else if (op.kind === "store") {
@@ -498,7 +502,13 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         }
       });
     }
-    if (onceRevoked.length > 0) emit(onceRevoked);
+    else if (transient.size) {
+      for (const id of transient.keys()) {
+        onceGrants.delete(id);
+        forgetConversation(id);
+      }
+      emit([...transient.values()]);
+    }
   }
 
   function updateGrantCoverageSync(

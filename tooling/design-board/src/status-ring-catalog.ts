@@ -1,3 +1,4 @@
+import { catalogTitleKey } from "./catalog-directory.js";
 import { escapeHtml, renderStateRing, STATE_RING_FAMILIES, type StateRingFamily, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveCatalogSay, type CatalogSay } from "./catalog-parts.js";
 
@@ -74,7 +75,7 @@ const RING_STATE_KEY: Record<StateRingState, string> = {
 export function renderStateRingCatalog(say: CatalogSay = resolveCatalogSay()): string {
   const doneLabel = say("workbench.catalog-board.ds.ring-state-done");
   const choices = STATE_RING_FAMILIES.map(family => `<div class="mw-ring-catalog__family">${renderStateRing({ state: family.key, size: 28 })}<div><strong>${escapeHtml(say(RING_FAMILY_KEY[family.key]))}</strong><div class="mw-ring-catalog__aliases">${family.states.map(state => `<button type="button" class="mw-btn mw-btn--ghost" data-ring-choice="${state}" aria-pressed="${state === "done"}">${escapeHtml(say(RING_STATE_KEY[state]))}</button>`).join("")}</div></div></div>`).join("");
-  return `<section class="mw-catalog__section" id="status-ring" data-primitive="status-ring"><h2>${escapeHtml(say("workbench.catalog-board.ds.ring-section-title"))}</h2>
+  return `<section class="mw-catalog__section" id="status-ring" data-primitive="status-ring"><h2>${escapeHtml(say(catalogTitleKey("status-ring")))}</h2>
     <div class="mw-ring-catalog__preview">
       <div class="mw-ring-catalog__hero">${renderStateRing({ state: "done", size: 64, label: doneLabel })}<strong data-ring-chosen>${escapeHtml(doneLabel)}</strong></div>
       <div class="mw-ring-catalog__row">${renderStateRing({ state: "done" })}<span>${escapeHtml(say("workbench.catalog-board.ds.ring-sample-row"))}</span><small data-ring-chosen>${escapeHtml(doneLabel)}</small></div>

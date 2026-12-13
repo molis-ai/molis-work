@@ -2,7 +2,7 @@
 // files reaches every package that depends on it, dist/ is not an input, a nested package owns its own files, and a package is
 // rebuilt when nothing is recorded, its inputs changed or its dist/ is not the one its last build left.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -48,6 +48,30 @@ test("options: --clean (or MOLIS_WORK_BUILD_CLEAN=1), --jobs and --dry-run", () 
   assert.equal(parseOptions([], { CI: "true" }).jobs, 4, "CIP-11 CI retains four build workers");
   assert.deepEqual(parseOptions(["--clean", "--jobs", "2", "--dry-run"], {}), { clean: true, jobs: 2, dryRun: true });
   assert.equal(parseOptions([], { MOLIS_WORK_BUILD_CLEAN: "1" }).clean, true);
+});
+
+test("restoring different bytes at the same path, length and time invalidates the recorded build", t => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "molis-restored-build-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const pkg = entry("kit", "packages/kit");
+  const dist = path.join(scratch, pkg.directory, "dist"), file = path.join(dist, "index.js");
+  mkdirSync(dist, { recursive: true });
+  const restore = (value: string) => {
+    writeFileSync(file, `export const color = "${value}";`);
+    utimesSync(file, 1_700_000_000, 1_700_000_000);
+  };
+  restore("blue");
+  const record = { input: "same", output: distDigest(pkg.directory, scratch) };
+  const reason = () => staleReason(pkg, "same", record, scratch);
+  assert.equal(reason(), null);
+  restore("gold");
+  assert.equal(reason(), "dist/ changed or missing");
+  restore("green");
+  assert.equal(reason(), "dist/ changed or missing");
+  restore("blue");
+  assert.equal(reason(), null);
+  rmSync(dist, { recursive: true });
+  assert.equal(reason(), "dist/ changed or missing");
 });
 
 test("distDigest: hashes both dist/ and dist-board/ so stale or missing workbench board outputs trigger rebuild", () => {

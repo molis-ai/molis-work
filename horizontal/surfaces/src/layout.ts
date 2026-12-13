@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PRESENTATION_FORM_KINDS, type FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { HOME_BLOCK_FORMS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeCustomPageBlock, type HomeLayout, type HomePlatformBlock, type HomeLayoutState, type HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_BLOCK_FORMS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeCustomPageBlock, type HomeLayout, type HomePlatformBlock, type HomeLayoutState, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { SurfaceCorrection, SurfaceCorrectionsDatabase } from "./corrections.js";
 
@@ -122,6 +122,26 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
   };
   return {
     read: (): HomeLayoutState => state(row()),
+    correct: (input: SurfaceCorrectionInput, control: LayoutControl, now: () => string) =>
+      write(control, now, found => {
+        const layout = state(found).layout ?? { blocks: [] };
+        const rows = [...(layout.row_overrides ?? [])];
+        const { subject } = input;
+        if (!subject && input.correction !== "reset") throw invalid("首页只支持逐项调整");
+        const at = rows.findIndex(row => subject && row.subject.kind === subject.kind && row.subject.id === subject.id);
+        if (!subject) rows.length = 0;
+        else if (input.correction === "reset") {
+          if (at >= 0) rows.splice(at, 1);
+        } else {
+          const next: HomeRowOverride = { ...rows[at], subject };
+          if (input.correction === "remove") next.hidden = true;
+          if (input.correction === "form") next.form = input.form;
+          if (input.correction === "pin") next.pinned_position = input.position;
+          if (at < 0) rows.push(next);
+          else rows[at] = next;
+        }
+        return { layout: encode(homeLayoutOf({ blocks: layout.blocks, row_overrides: rows })), previous: found?.layout_json ?? encode(null) };
+      }),
     /** Saved as it is and in effect at once; the arrangement it replaces is the one undo brings back. */
     save: (layout: HomeLayout, control: LayoutControl, now: () => string) =>
       write(control, now, found => ({ layout: encode(homeLayoutOf(layout)), previous: found?.layout_json ?? encode(null) })),

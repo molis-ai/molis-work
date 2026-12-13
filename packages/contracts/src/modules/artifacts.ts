@@ -264,7 +264,8 @@ type FixedVersionRegistrationInput<I extends RecordFixedVersionInput> = Omit<I, 
 };
 
 export interface FixedVersionCommandApi<R extends FixedVersionRecord, I extends RecordFixedVersionInput> {
-  registerVersion(input: FixedVersionRegistrationInput<I>): FixedVersionResult<R>;
+  /** Runs at the end of a new version's synchronous write transaction. Replays do not insert a version. */
+  registerVersion(input: FixedVersionRegistrationInput<I>, options?: { beforeCommit?: () => void }): FixedVersionResult<R>;
   markUnavailable(input: MarkArtifactUnavailableInput): FixedVersionResult<R>;
   archiveVersion(input: ArchiveArtifactVersionInput): FixedVersionResult<R>;
 }

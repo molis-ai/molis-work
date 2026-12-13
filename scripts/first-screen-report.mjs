@@ -347,12 +347,20 @@ async function readCatalogUse(host, executable, pages) {
 
 // ---- the summary ----------------------------------------------------------------------------------------------------
 
-const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
 const KINDS = ["html", "css", "js", "font", "api"];
 /** What scripts/gates/page-assets.mjs measures, by path: its literal routes and the built-in packs all live under /assets/. */
 const GATED = (request) => request.url.startsWith("/assets/");
 
 function summarize(dir) {
+  const latest = join(dir, "latest.json");
+  if (existsSync(latest) && !JSON.parse(readFileSync(latest, "utf8")).includes("browser")) {
+    throw new Error("No browser samples in the latest run.");
+  }
   const report = JSON.parse(readFileSync(join(dir, "browser.json"), "utf8"));
   for (const [page, samples] of Object.entries(report)) {
     for (const state of ["cold", "warm"]) {
@@ -361,7 +369,11 @@ function summarize(dir) {
       const wire = (keep) => median(visits.map((visited) => total(visited.requests.filter(keep))));
       const count = (keep) => median(visits.map((visited) => visited.requests.filter(keep).length));
       const parts = KINDS.map((kind) => `${kind} ${wire((request) => request.kind === kind)}/${count((request) => request.kind === kind)}`);
-      const times = ["dcl", "fcp", "load"].map((name) => `${name} ${median(visits.map((visited) => visited.timing[name]))}`);
+      const times = ["dcl", "fcp", "load"].map(name => {
+        const measured = visits.map(visit => visit.timing[name]).filter(Number.isFinite);
+        const count = measured.length === visits.length ? "" : ` (${measured.length}/${visits.length})`;
+        return `${name} ${measured.length ? median(measured) : "unmeasured"}${count}`;
+      });
       const shares = visits.map((visited) => total(visited.requests.filter(GATED)) / total(visited.requests));
       process.stdout.write(`${page} ${state}: total ${wire(() => true)}/${count(() => true)} | page-assets ${(median(shares) * 100).toFixed(1)}% | ${parts.join(" ")} | ${times.join(" ")} ms | load average ${median(visits.map((visited) => visited.load_average)).toFixed(1)}\n`);
     }
@@ -415,9 +427,12 @@ async function main(signal) {
   signal.throwIfAborted();
   mkdirSync(options.out, { recursive: true });
   for (const [file, html] of Object.entries(documents)) writeFileSync(join(options.out, file), html);
-  for (const [name, data] of [["http", report], ["browser", browser], ["audit", audit], ["catalog-use", catalogs]]) {
+  const outputs = [["http", report], ["browser", browser], ["audit", audit], ["catalog-use", catalogs]];
+  for (const [name, data] of outputs) {
     if (data) writeFileSync(join(options.out, `${name}.json`), `${JSON.stringify(data, null, 1)}\n`);
   }
+  // Keep results from other runs available without passing them off as the latest measurement.
+  writeFileSync(join(options.out, "latest.json"), JSON.stringify(outputs.filter(([, data]) => data).map(([name]) => name)));
   process.stdout.write(`written to ${options.out}\n`);
 }
 

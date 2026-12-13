@@ -67,6 +67,7 @@ test("RAC-697 the Host has one route for a plugin's settings page: no plugin is 
   assert.equal(pluginSettingsDataAction(SHELF_SETTINGS_UI_CONTRIBUTION_ID)?.capability_id, "shelf.snapshot");
   assert.equal(pluginSettingsDataAction(CODING_SETTINGS_UI_CONTRIBUTION_ID), undefined);
   assert.equal(view(builtinPluginUuid("coding"))?.settings_runtimes, true);
+  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.settings_mcp_connections, true);
   assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.settings_runtimes, true);
   assert.equal(view(SHELF_PLUGIN_ID)?.settings_runtimes, undefined);
   assert.equal(findPluginSettingsNavItem(SHELF_PLUGIN_ID)?.settings_runtimes, false);

@@ -12,7 +12,7 @@ import { formErrors } from "./error.js";
 import { createInput, id, identity, text, updateInput, version, answers, FORM_DRAFT_INPUT_SCHEMA, importAnswersInput, optionFields, questionFields, submitInput, type FormSubmit } from "./action-schema.js";
 import { readFixedForm, type FormStores } from "./store.js";
 import { createFormSearchHandlers, formSearchActions } from "./search.js";
-import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename } from "./fillpage.js";
+import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename, formResultsTable } from "./fillpage.js";
 
 const storedQuestion = { ...questionFields, order: { type: "integer" } } as const;
 const question = object({ ...storedQuestion, options: array(object(optionFields)), added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(storedQuestion));
@@ -63,8 +63,8 @@ export const formActions = {
     "Import response files from exported fill pages. Count duplicates once, report invalid or unrelated files and record file as the source. Outside collection, only the local user can import files. Other callers receive form.closed without writes.", "local_write",
     importAnswersInput,
     object({ imported: { type: "integer", minimum: 0 }, skipped: { type: "integer", minimum: 0 }, rejected: array(object({ name: text, reason: text })) }), ["form:read", "form:submit"]),
-  csv: define<{ filename: string; mime_type: "text/csv"; content: string; count: number }>()("results.csv", "导出答卷表格", "Export all responses as UTF-8 CSV with a column per question, submission time and source.", "query",
-    object({ id }), object({ filename: text, mime_type: { const: "text/csv" }, content: text, count: { type: "integer", minimum: 0 } })),
+  csv: define<{ filename: string; mime_type: "text/csv" | "application/json"; content: string; count: number }>()("results.csv", "导出答卷表格", "Export all responses with submission times and sources, one column per question. Use UTF-8 CSV by default or pass dataset=true for a JSON table.", "query",
+    object({ id, dataset: { type: "boolean" } }, ["id"]), object({ filename: text, mime_type: { enum: ["text/csv", "application/json"] }, content: text, count: { type: "integer", minimum: 0 } })),
   fillPage: define<{ filename: string; mime_type: "text/html"; content: string }>()("fillpage", "导出填写页文件", "Export a standalone HTML form for offline use. Respondents return a response file. The page uploads nothing.", "query",
     object({ id }), object({ filename: text, mime_type: { const: "text/html" }, content: text })),
   /**
@@ -157,6 +157,8 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.csv, (input) => read(store => {
       const form = store.get(input.id);
       const submissions = store.listSubmissions(input.id);
+      if (input.dataset) return { filename: "responses.json", mime_type: "application/json" as const,
+        content: JSON.stringify(formResultsTable(form, submissions)), count: submissions.length };
       return { filename: formResultsCsvFilename(form.title), mime_type: "text/csv" as const, content: formResultsCsv(form, submissions), count: submissions.length };
     })),
     bindActionHandler(formActions.fillPage, (input) => read(store => {

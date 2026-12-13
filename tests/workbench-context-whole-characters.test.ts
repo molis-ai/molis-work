@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
-// (决定 91); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
+// (决定 91); the headings naming its location also travel whole. The text a card carries
 // to the Assistant goes whole, and the Host's card keeps it whole past DEFAULT_ASSISTANT_BUDGETS.materialChars too (决定 91;
 // the round splits it into parts on whole characters when it is sent). The shipped factory runs on a small page port, as
 // the host sends it (the same esbuild pass as served-page-text.ts); the plugin frame's own copy of the part is cut out of the script the host sends to frames.
@@ -143,9 +143,9 @@ const PASSAGES = [
 // Twelve paragraphs selected at once, each longer than a screen.
 const PARAGRAPHS = Array.from({ length: 12 }, (_, index) => `第${index + 1}段` + "字".repeat(3000));
 const HEADINGS = [
-  { name: "unit 120 is the first half of a pair", title: "章".repeat(119) + PAIR + "章".repeat(5), expected: "章".repeat(119) },
-  { name: "a pair ends exactly at unit 120", title: "章".repeat(118) + PAIR + "章".repeat(5), expected: "章".repeat(118) + PAIR },
-  { name: "spaces around it go before it is cut", title: "  " + "章".repeat(119) + PAIR + "章".repeat(5) + "  ", expected: "章".repeat(119) },
+  { name: "unit 120 is the first half of a pair", title: "章".repeat(119) + PAIR + "章".repeat(5), expected: "章".repeat(119) + PAIR + "章".repeat(5) },
+  { name: "a pair ends exactly at unit 120", title: "章".repeat(118) + PAIR + "章".repeat(5), expected: "章".repeat(118) + PAIR + "章".repeat(5) },
+  { name: "only surrounding spaces are trimmed", title: "  " + "章".repeat(119) + PAIR + "章".repeat(5) + "  ", expected: "章".repeat(119) + PAIR + "章".repeat(5) },
 ];
 // One material's text, in UTF-16 units: the card's passage is two targets joined by a blank line ("\n\n", two units).
 const ONE = DEFAULT_ASSISTANT_BUDGETS.materialChars, HALF_ONE = ONE / 2;
@@ -177,7 +177,7 @@ test("Decision 91: the Assistant card keeps the spaces and line breaks between s
 });
 
 for (const { name, title, expected } of HEADINGS) {
-  test(`RAC-2171 a heading above the passage is cut at 120 units on a whole character: ${name}`, () => {
+  test(`RAC-2171 a heading above the passage stays whole: ${name}`, () => {
     const focus = page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(SAYS, [title]);
     assert.ok(focus);
     assert.deepEqual(focus.surroundings?.heading_path, [expected]);
@@ -239,14 +239,13 @@ for (const { name, text } of PASSAGES) {
 }
 
 for (const { name, title, expected } of HEADINGS.slice(0, 2)) {
-  test(`RAC-2174 the reader a plugin frame runs cuts a heading on a whole character as well: ${name}`, () => {
+  test(`RAC-2174 the reader a plugin frame runs keeps headings whole as well: ${name}`, () => {
     assert.deepEqual(page(frameCopy(), "frame").select(SAYS, [title])?.surroundings?.heading_path, [expected]);
   });
 }
 
 // BL-976: the person selects a passage in an object with a long title and hands it to the Assistant. The workbench names the material
-// 「选中的内容 · <object title>」; the Host's card check takes a material title of at most 200 units, and the Assistant's page messages cut
-// what is in hand at 200 units. Followed through the real entries, on the workbench page and from a side pane's own document: the card the
+// 「选中的内容 · <object title>」. Follow the complete title on the workbench page and from a side pane's own document: the card the
 // page places goes to the real AssistantService (offerFromPage), what is in hand goes through the Assistant's own page-message script. What
 // the Assistant then holds is read back: the title shown, the passage, and the object the entry named.
 /** The workbench page's script as it is served; the Assistant's page-message part is joined into it. */
@@ -254,7 +253,6 @@ const ISLAND = CLIENT_SCRIPT;
 const PREFIX = "选中的内容 · ";
 const TITLES = [
   { name: "a short title", title: "计划" },
-  // The object's title just fits the Host's 200 units on its own (contextual-request.ts keeps it); with the prefix it is over.
   { name: "a title of exactly 200 units, over with the prefix", title: "题".repeat(200) },
   // Prefix (8 units) + 191 units, then a two-unit character across unit 200 of the material's title.
   { name: "a title whose emoji sits across unit 200 of the material's title", title: "题".repeat(191) + PAIR + "题".repeat(5) },
@@ -292,18 +290,21 @@ function assistantStrip() {
   const listeners: Record<string, (event: unknown) => Promise<void>> = {};
   const files: Array<Record<string, unknown>> = [], begun: string[] = [];
   // The brought-text rule reads the page's own words (globalThis.t), as the island does in a browser.
-  const run = new Function("document", "files", "begun", "globalThis", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null;
-    const crypto={randomUUID:()=>"u"},paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
+  const run = new Function("document", "files", "begun", "globalThis", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null,materialRevision=0;
+    const crypto=globalThis.crypto,paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
       reload=async()=>{},poll=()=>{},stepRow=null,detailsPane=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
       askAssistant=()=>{},leaveDiscussion=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
     ${ISLAND.slice(fresh, freshEnd)}
     ${ISLAND.slice(begin, end)}
-    globalThis.tidyMessage = tidyMessage;`);
-  const scope: { t: unknown; tidyMessage?: (raw: unknown) => { text: string } | null } = { t: { text: pageText("zh") } };
+    globalThis.tidyMessage = tidyMessage;
+    globalThis.pageRequestKey = pageRequestKey;
+    globalThis.bring = bring;`);
+  const scope: { t: unknown; crypto: Crypto; tidyMessage?: (raw: unknown) => { text: string } | null;
+    pageRequestKey?: (id: string) => Promise<string>; bring?: (message: unknown) => void } = { t: { text: pageText("zh") }, crypto: globalThis.crypto };
   run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun, scope);
   return { files, begun, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }),
     /** What the Assistant keeps of a page's `molis:assistant-message` before it sends its words. */
-    tidy: scope.tidyMessage! };
+    tidy: scope.tidyMessage!, request: scope.pageRequestKey!, bring: scope.bring! };
 }
 
 /** The Assistant's own reading of a selection on the page (assistant-materials.ts, as it is joined into the island): what it holds to send. */
@@ -419,10 +420,7 @@ function workbench(title: string, host: (body: Record<string, unknown>) => Promi
 const checkMaterial = (held: { title: string; text?: string }, title: string) => {
   assert.equal(held.text, SAYS, "the passage is whole");
   assert.equal(lone(held.title), false, "no half of a character in the title shown");
-  assert.ok(held.title.length <= 200, `the title shown fits the Assistant's 200 units (${held.title.length})`);
-  assert.ok(held.title.startsWith(PREFIX), "it still says it is the selection");
-  if ((PREFIX + title).length <= 200) assert.equal(held.title, PREFIX + title, "a title that fits is shown as it is");
-  else assert.ok(held.title.endsWith("…") && (PREFIX + title).startsWith(held.title.slice(0, -1)), "a shortened title says it is shortened, and is the start of the whole one");
+  assert.equal(held.title, PREFIX + title, "the label and full original name are kept together");
 };
 
 for (const { name, title } of TITLES) {
@@ -465,6 +463,41 @@ for (const { name, title } of TITLES) {
     assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title });
   });
 }
+
+test("BL-976 two pages and objects with identical long prefixes keep their names and identities on the page and in saved cards", async t => {
+  const strip = assistantStrip(), place = await assistantHost(t);
+  const results = [];
+  for (const suffix of ["甲", "乙"]) {
+    const title = "プロジェクト".repeat(50) + suffix;
+    const source = { surface: "surface".repeat(25) + suffix, title };
+    const object = { kind: "document".repeat(11) + suffix, id: "doc".repeat(90) + suffix, title };
+    const materials = [{ title, text: SAYS }];
+    const message_id = "page-message-".repeat(19) + (suffix === "甲" ? "a" : "b");
+    const message = strip.tidy({ message_id, source, object, materials, purpose: "delegate", text: "send" });
+    assert.ok(message);
+    strip.bring(message);
+    const file = strip.files.at(-1)!;
+    assert.deepEqual(file.source, source);
+    assert.deepEqual(file.object, object);
+    assert.equal(file.title, title);
+    const request = await strip.request(message_id);
+    assert.match(request, /^[a-zA-Z0-9-]{8,80}$/u);
+    assert.equal(await strip.request(message_id), request);
+    const card = { title, summary: title.repeat(3), source_object: object, reference: pagesAction, input: { text: SAYS }, materials };
+    const stored = await place({ message_id, source, card });
+    assert.deepEqual(stored.card.from, source);
+    assert.deepEqual(stored.card.source_object, object);
+    assert.deepEqual(stored.card.materials, materials);
+    assert.equal(stored.card.title, title);
+    assert.equal(stored.card.summary, card.summary);
+    assert.equal((await place({ message_id, source, card })).card.card_id, stored.card.card_id);
+    results.push({ request, material: file.material_id, card: stored.card.card_id });
+  }
+  assert.equal(strip.files.length, 2);
+  assert.notEqual(results[0]!.material, results[1]!.material);
+  assert.notEqual(results[0]!.request, results[1]!.request);
+  assert.notEqual(results[0]!.card, results[1]!.card);
+});
 
 test("BL-976 page materials keep their complete titles and passages", async () => {
   const strip = assistantStrip();

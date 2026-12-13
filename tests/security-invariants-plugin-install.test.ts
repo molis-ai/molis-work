@@ -670,7 +670,10 @@ test("S-84 previewing another publisher's package that claims an installed plugi
     const installedWords = () => pluginTextOwner(new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, record.package_digest).packaged!.manifest);
     const before = installedWords();
     assert.equal(before.prefix, "notes");
-    await h.service.preview({ bundle: keyedPackage(packageAuthor(), "borrowed", PACKAGE_PLUGIN_ID) }, who).catch(() => undefined);
+    const preview = await h.service.preview({ bundle: keyedPackage(packageAuthor("Different author"), "borrowed", PACKAGE_PLUGIN_ID) }, who);
+    assert.equal(preview.replacing, true);
+    assert.equal(preview.publisher.publisher_id, "Different author");
+    assert.notEqual(preview.replacing_author, preview.publisher.publisher_id);
     assert.deepEqual(installedWords(), before, "a preview names no one's words");
     assert.equal(pluginTextOwnerOfPrefix("borrowed"), null, "the other package's prefix is indexed for no one");
     assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, installedWords()), null, "the other package's prefix never became the installed plugin's");

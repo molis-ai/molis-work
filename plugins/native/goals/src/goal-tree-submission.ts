@@ -160,7 +160,7 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
       const outcome = { proposal, observed_event_cursor: cursor };
       return outcome;
     });
-    this.ports.attention?.settleProposal(input.project_id, result.proposal);
+    this.ports.attention?.settleProposal(input.project_id, result.proposal, !result.replayed);
     return result;
   }
 

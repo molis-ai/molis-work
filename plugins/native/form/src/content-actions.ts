@@ -100,6 +100,6 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
         }
       } finally { lifetime.dispose(); }
     },
-    create: ({ title }, caller) => write(caller, store => { const form = store.create({ title }); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
+    create: ({ title, request_id }, caller) => write(caller, store => { const form = store.createOnce(title, request_id); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
   });
 }

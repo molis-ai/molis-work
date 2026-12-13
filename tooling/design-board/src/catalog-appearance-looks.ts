@@ -5,7 +5,7 @@
 import { UI_FORMAT_VERSIONS } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiSkinFile, UiTokenValue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fontTokenDeclarations, parseSkinFile, resolveSkin, skinTokenDeclarations, type UiResolvedFont, type UiResolvedSkin } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, type LookTheme } from "@molis-ai/molis-work-design-system";
+import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, jaFontOverrides, type LookTheme } from "@molis-ai/molis-work-design-system";
 
 const THEMES: readonly LookTheme[] = ["light", "dark"];
 
@@ -102,28 +102,6 @@ const differences = (look: BoardLook, theme: LookTheme): string => [
     return mine === fontTokenDeclarations(BASELINE_FONT, [name]) ? [] : [mine];
   }),
 ].join(" ");
-
-const JA_SANS = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans JP"';
-const JA_ROUNDED = '"Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP"';
-const JA_SERIF = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP"';
-const MONO_TOKENS = new Set(Object.values(BASELINE_SPEC.font_roles.find((role) => role.name === "code")!.tokens));
-
-function jaFontOverrides(font: UiResolvedFont): string {
-  const decls: string[] = [];
-  for (const [name, value] of Object.entries(font.tokens)) {
-    if (MONO_TOKENS.has(name) || typeof value !== "string") continue;
-    let next: string | null = null;
-    if (value.includes('"Molis Folio Rounded SC"')) {
-      next = value.replace('"Molis Folio Rounded SC"', `${JA_ROUNDED}, "Molis Folio Rounded SC"`);
-    } else if (value.includes('"Noto Sans SC"')) {
-      next = value.replace('"Noto Sans SC"', `${JA_SANS}, "Noto Sans SC"`);
-    } else if (value.includes('"Songti SC"')) {
-      next = value.replace('"Songti SC"', `${JA_SERIF}, "Songti SC"`);
-    }
-    if (next) decls.push(`--${name}: ${next};`);
-  }
-  return decls.join(" ");
-}
 
 /**
  * Every token a look sets, as the rules that give them to `[data-look]`. The baseline is written whole once for each theme and each other look writes only

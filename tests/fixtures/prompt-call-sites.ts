@@ -125,20 +125,32 @@ function localBindings(source: ts.SourceFile) {
       ? checker.getShorthandAssignmentValueSymbol(id.parent) : checker.getSymbolAtLocation(id);
     return symbol?.declarations?.length === 1 ? symbol.declarations[0] : undefined;
   };
-  // Only mutable bindings need a write index. Scope by declaration, so a UI label shadowing
+  // Index assignments and changes to an array, including a const array. Scope by declaration so a UI label shadowing
   // the data in an inner block cannot make that data into an instruction.
   let writes: Map<ts.Declaration, ts.Expression[]> | undefined;
   function assignments(declaration: ts.Declaration) {
     if (!writes) {
       const index = new Map<ts.Declaration, ts.Expression[]>();
+      const record = (id: ts.Identifier, values: readonly ts.Expression[]) => {
+        const owner = binding(id);
+        if (!owner) return;
+        const list = index.get(owner) ?? [];
+        list.push(...values);
+        index.set(owner, list);
+      };
       const visit = (node: ts.Node) => {
-        if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left)
-          && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
-          const owner = binding(node.left);
-          if (owner) {
-            const list = index.get(owner) ?? [];
-            list.push(node.right);
-            index.set(owner, list);
+        if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+          && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+          if (ts.isIdentifier(node.left)) record(node.left, [node.right]);
+          else if (ts.isElementAccessExpression(node.left) && ts.isIdentifier(node.left.expression)) {
+            record(node.left.expression, [node.right]);
+          }
+        }
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+          const { expression, name } = node.expression;
+          if (ts.isIdentifier(expression)) {
+            if (name.text === "push" || name.text === "unshift") record(expression, node.arguments);
+            if (name.text === "splice") record(expression, node.arguments.slice(2));
           }
         }
         ts.forEachChild(node, visit);
@@ -272,7 +284,8 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
       const declaration = binding(node);
       if (declaration && ts.isImportSpecifier(declaration)) return exportedFixedText(declaration, !!materialIds);
       if (!declaration || !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration))) return false;
-      const mutable = ts.isParameter(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const);
+      const mutable = ts.isParameter(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)
+        || !!declaration.initializer && ts.isArrayLiteralExpression(unwrapExpression(declaration.initializer));
       return inspect(declaration.initializer) || (mutable && binding.assignments(declaration).some(inspect));
     }
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
@@ -282,9 +295,10 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
     }
     if (ts.isBinaryExpression(node)) return inspect(node.left) || inspect(node.right);
     if (ts.isConditionalExpression(node)) return inspect(node.whenTrue) || inspect(node.whenFalse);
+    if (ts.isSpreadElement(node)) return inspect(node.expression);
     if (ts.isArrayLiteralExpression(node)) return node.elements.some(inspect);
     if (ts.isObjectLiteralExpression(node)) {
-      if (!materialIds) return inspect(fieldValue(node, "text")) || inspect(fieldValue(node, "content"));
+      if (!materialIds) return ["text", "content", "body"].some(name => inspect(fieldValue(node, name)));
       return node.properties.some(p => ts.isPropertyAssignment(p) ? !reference(p) && inspect(p.initializer)
         : ts.isShorthandPropertyAssignment(p) ? inspect(p.name) : ts.isSpreadAssignment(p) && inspect(p.expression));
     }
@@ -393,7 +407,7 @@ function toolHints(binding: ReturnType<typeof localBindings>, schema: ts.Express
 /** These routes can carry host text without passing through model.complete. Check the instruction slot
  * at the destination, including local constants and helper returns, before considering transport exceptions. */
 export function inlineInstructions(path: string, text: string, manifest?: PluginManifest) {
-  if (!/\b(?:role_id|prompt|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
+  if (!/\b(?:role_id|prompt|base_settings|project_prompts|round_instructions|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|compactor|ContextCompactor|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
   let bindings: ReturnType<typeof localBindings> | undefined, inspect: ReturnType<typeof fixedText> | undefined;
   const local = () => bindings ??= localBindings(source);
@@ -414,8 +428,30 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
     inspect ??= fixedText(local());
     if (inspect(value)) found.push(textSite(path, value, name));
   };
+  // A compactor may return prose for a later parent request, including through a local formatting helper.
+  const compactors = new Set<ts.Node>();
+  const checkCompactor = (expression: ts.Expression): boolean => {
+    const value = unwrapExpression(expression);
+    const fn = ts.isIdentifier(value) ? local()(value) : value;
+    if (!fn || compactors.has(fn)) return true;
+    compactors.add(fn);
+    if (ts.isVariableDeclaration(fn) && fn.initializer) return checkCompactor(fn.initializer);
+    if (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) || ts.isFunctionDeclaration(fn)) {
+      allReturns(fn, part => { check("compactor", part); return true; });
+    }
+    return true;
+  };
   const visit = (node: ts.Node) => {
+    if ((ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isVariableDeclaration(node))
+        && node.type && ts.isTypeReferenceNode(node.type) && ts.isIdentifier(node.type.typeName)
+        && targetName(node.type.typeName) === "ContextCompactor") {
+      if (ts.isVariableDeclaration(node)) {
+        if (node.initializer) checkCompactor(node.initializer);
+      } else allReturns(node, checkCompactor);
+    }
     if (ts.isObjectLiteralExpression(node)) {
+      const compact = fieldValue(node, "compactor");
+      if (compact) checkCompactor(compact);
       if (literalString(objectProperty(node, "role")) === "system" || literalString(objectProperty(node, "source")) === "host") {
         for (const key of ["text", "content"]) check(key, fieldValue(node, key));
       }
@@ -435,7 +471,7 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
         const rule = property === "default_rule" && content && manifest?.action_scenes?.some(scene => scene.default_rule?.instructions === content);
         if (!scenario && !rule) check("instructions", instructions);
       }
-      check("childInstructions", fieldValue(node, "childInstructions"));
+      for (const name of ["childInstructions", "base_settings", "project_prompts", "round_instructions"]) check(name, fieldValue(node, name));
       if (literalString(fieldValue(node, "kind")) === "deny") check("deny", fieldValue(node, "why"));
       if (fieldValue(node, "admit")?.kind === ts.SyntaxKind.FalseKeyword) check("admit", fieldValue(node, "note"));
       const parameters = fieldValue(node, "parameters");
@@ -471,7 +507,9 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
           for (const key of ["note", "unchecked"]) check("receipt." + key, fieldValue(receipt, key));
         }
       }
-      if (name === "composePrompt" || name === "joinMaterialText") for (const part of node.arguments) check(name, part);
+      if (name === "composePrompt" || name === "joinMaterialText") {
+        node.arguments.forEach((part, index) => check(`${name}[${index}]`, part));
+      }
       if (name === "stageTextResource") check(name, node.arguments[1]);
       if (name === "hostNote" || name === "textResource" || name === "steer" || name === "childInstructions") {
         for (const arg of node.arguments.slice(0, name === "steer" && node.arguments.length === 2 ? 2 : 1)) {

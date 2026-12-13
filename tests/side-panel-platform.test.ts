@@ -410,11 +410,40 @@ function sideFilesPage() {
   });
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
   const edits: unknown[] = [];
-  let submit!: (event: unknown) => Promise<void>;
-  const card = fake({ addEventListener(type: string, listener: typeof submit) { if (type === "submit") submit = listener; } });
+  const createElement = () => {
+    let input!: () => void;
+    return {
+      dataset: {}, value: "", setAttribute() {},
+      addEventListener(type: string, listener: () => void) { if (type === "input") input = listener; },
+      typeText(value: string) { this.value = value; input(); },
+    };
+  };
+  const fields: ReturnType<typeof createElement>[] = [];
+  const keys = { append(field: ReturnType<typeof createElement>) { fields.push(field); } };
+  const save = { disabled: false };
+  const form = {
+    isConnected: true, elements: { title: { value: "" }, brief: { value: "" } },
+    querySelector: (selector: string) => selector === "[data-keyword-fields]" ? keys : selector === "[type=submit]" ? save : null,
+  };
+  let submit!: (event: unknown) => Promise<void>, click!: (event: unknown) => void;
+  const card = fake({
+    querySelector: (selector: string) => selector === "[data-side-card-form]" ? form : fake(),
+    addEventListener(type: string, listener: typeof submit) {
+      if (type === "submit") submit = listener;
+      if (type === "click") click = listener;
+    },
+  });
+  const edit = () => {
+    const current = card.cardRecord as { title: string; brief: string };
+    form.elements.title.value = current.title;
+    form.elements.brief.value = current.brief;
+    fields.length = 0;
+    click({ target: { closest: () => ({ dataset: { sideCard: "edit" } }) } });
+    return { brief: form.elements.brief, fields, save: () => submit({ target: form, preventDefault() {} }) };
+  };
   const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : selector === "[data-side-files-card]" ? card : fake(), addEventListener() {} });
   const page = vm.createContext({
-    document: { documentElement: {}, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
+    document: { documentElement: {}, createElement, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
     molisWorkRequest: async (path: string, options: { body: object }) => {
       asked.push(path);
@@ -428,20 +457,33 @@ function sideFilesPage() {
   vm.runInContext(pageTextScript("zh"), page);
   (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
     kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
-  return { asked, filter, typed, timers, card, edits, submit };
+  return { asked, filter, typed, timers, card, edits, edit };
 }
 
 test("saving only the brief in the side panel leaves punctuation inside a keyword intact", async () => {
-  const { card, edits, submit } = sideFilesPage();
+  const { card, edits, edit } = sideFilesPage();
   const subject = { kind: "document", id: "1" };
   card.cardRecord = { subject, title: "Plan", brief: "Draft", keywords: ["Q1, 2026"] };
-  const keywords = { defaultValue: "Q1, 2026", value: "Q1, 2026" };
-  const form = { elements: { title: { value: "Plan" }, brief: { value: "Final" }, keywords } };
-  await submit({ target: form, preventDefault() {} });
+  const first = edit();
+  assert.deepEqual(first.fields.map(field => field.value), ["Q1, 2026", ""]);
+  first.brief.value = "Final";
+  await first.save();
   assert.deepEqual(edits, [{ subject, brief: "Final" }]);
-  keywords.value = "Q2，2026；Plan";
-  await submit({ target: form, preventDefault() {} });
-  assert.deepEqual(edits[1], { subject, keywords: ["Q2", "2026", "Plan"] });
+
+  const second = edit();
+  assert.equal(second.brief.value, "Final");
+  second.fields[0]!.typeText("Q2，2026；Plan");
+  await second.save();
+  assert.deepEqual(edits[1], { subject, keywords: ["Q2，2026；Plan"] });
+
+  const third = edit();
+  assert.deepEqual(third.fields.map(field => field.value), ["Q2，2026；Plan", ""]);
+  third.fields[0]!.typeText("Q2");
+  third.fields[1]!.typeText("2026");
+  third.fields[2]!.typeText("Plan");
+  await third.save();
+  assert.deepEqual(edits[2], { subject, keywords: ["Q2", "2026", "Plan"] });
+  assert.deepEqual(edit().fields.map(field => field.value), ["Q2", "2026", "Plan", ""]);
 });
 
 test("the side panel's content search sends the words as typed", async () => {

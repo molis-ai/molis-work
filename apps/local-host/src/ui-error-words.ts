@@ -591,6 +591,13 @@ export function gatewayActionErrorResponse(error: unknown, locale: string | null
   return words === null ? response : { status: response.status, body: { ...response.body, error: words } };
 }
 
+/** Settings and project pages only display dictionary words. Keep the original refusal until its owner has been resolved. */
+export function pageActionErrorResponse(error: unknown): { status: number; body: ActionErrorBody } {
+  const { status, body } = actionErrorResponse(error);
+  const words = resolveActionErrorText(error) ?? readErrorWord(keyForError(body.code, body.details, status));
+  return { status, body: { ...body, error: words } };
+}
+
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */
 export function localizeActionErrorResponse(error: unknown, localeOverride?: string | null): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);

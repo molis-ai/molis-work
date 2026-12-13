@@ -52,7 +52,9 @@ export const PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION = "sources:pull_connector";
 /**
  * How far one public-feed pull may go, each a positive integer. The request's own value wins; one it leaves out is the plugin's Manifest
  * default (`limits.public_feed_pull`); one left out of both is no limit of the platform's, and only the physical floors remain (the feed
- * transport's bounded read, the search layer's own ceilings).
+ * transport's bounded read, the search layer's own ceilings). The current exact RSS protocol accepts deadlines from
+ * 1,000 ms, caps them at 60,000 ms, and returns at most 20 materials per request. A full, provider-capped batch is
+ * partial with a provider_limit_applied warning. The upstream protocol has no continuation for the omitted tail.
  */
 export interface PublicFeedPullLimits {
   /** The most materials the pull keeps. */
@@ -217,7 +219,8 @@ export interface ConnectorPullReceipt {
 /** A signal draft the integration's adapter made of one raw event. The owner of the source adds the source, the dedupe and raw event ids and the adapter. */
 export interface ConnectorSignalDraft {
   kind: string;
-  occurred_at: string;
+  /** Provider event time. A poll without source time still has an observation timestamp. */
+  occurred_at: string | null;
   observed_at: string;
   payload: Record<string, unknown>;
   content_refs?: string[];

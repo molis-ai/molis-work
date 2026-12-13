@@ -7,7 +7,7 @@ export function pluginPageFiles(base: string, declaration: PluginOwnerFilesDecla
   const files = ownerFilePaths(base, declaration);
   return (paths: readonly string[]): readonly string[] => {
     authorize("storage:private"); authorize(declaration.read_permission);
-    if (!Array.isArray(paths) || !paths.length || paths.length > 100) throw new ActionError("actions.input_invalid", "请选择要复制或拖出的文件");
+    if (!Array.isArray(paths) || !paths.length) throw new ActionError("actions.input_invalid", "请选择要复制或拖出的文件");
     return paths.map(relative => {
       const file = files.inspect(relative, "file");
       if (!file.stat) throw new ActionError("actions.input_invalid", "文件已不存在");

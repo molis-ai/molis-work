@@ -385,6 +385,42 @@ test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact 
   assert.equal(await count(), before);
 });
 
+test("the side panel identifies Office documents in the list and preview without exposing binary data as text", async t => {
+  installHostUiText();
+  const m = await materialsHome(t);
+  const files = [
+    ["Brief.DOCX", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["data.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ["slides.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  ] as const;
+  for (const [name] of files) {
+    const bytes = Buffer.from("PK\x03\x04\0private bytes");
+    await writeFile(join(m.folder, name), name === "slides.pptx" ? Buffer.concat([bytes, Buffer.alloc(300 * 1024)]) : bytes);
+  }
+  const long = "x".repeat(300 * 1024);
+  await writeFile(join(m.folder, "long.md"), long);
+  await writeFile(join(m.folder, "app.tsx"), "export const value = 3");
+  await writeFile(join(m.folder, "icon.svg"), "<svg/>");
+  const page = await m.call<FileEntriesPage>(materialsFileSource.entries, { cursor: null, limit: 500 });
+  for (const [name, type] of files) {
+    const file = page.entries.find(item => item.title === name)!;
+    assert.equal(file.media_type, type);
+    const preview = await m.call<FileContent>(materialsFileSource.content, { subject: file.subject });
+    assert.equal(preview.media_type, type);
+    assert.equal(preview.encoding, "utf8");
+    assert.equal(preview.revision, "unreadable");
+    assert.ok(preview.data && !preview.data.includes("private bytes"));
+  }
+  const markdown = page.entries.find(item => item.title === "long.md")!;
+  const windowed = await m.call<FileContent>(materialsFileSource.content, { subject: markdown.subject });
+  assert.equal(windowed.revision, `size:${Buffer.byteLength(long)}`);
+  for (const [name, type, text] of [["app.tsx", "text/typescript", "export const value = 3"], ["icon.svg", "image/svg+xml", "<svg/>"]]) {
+    const file = page.entries.find(item => item.title === name)!;
+    const preview = await m.call<FileContent>(materialsFileSource.content, { subject: file.subject });
+    assert.deepEqual([file.media_type, preview.media_type, preview.encoding, preview.data], [type, type, "utf8", text]);
+  }
+});
+
 test("F-hc2-23 & F-hc2-27: Object.prototype property extensions stay text/plain and binary preview messages localize in en and ja", { timeout: 60_000 }, async t => {
   installHostUiText();
   const m = await materialsHome(t);

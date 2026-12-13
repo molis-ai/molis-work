@@ -167,7 +167,7 @@ export async function sampleFirstScreen(origin, page, locale, registered, { sign
   function rememberDocument(entry, result) {
     if (!documents.has(entry)) return;
     const tokens = isHtml(result.headers) ? pageSessionProofs(result.body.toString("utf8")) : [];
-    if (result.status !== 200 || tokens.length !== 1 || !/^[\w-]+\.[\w-]+$/.test(tokens[0])) {
+    if (result.status !== 200 || tokens.length !== 1 || !/^[\w-]+(?:\.[\w-]+)+$/.test(tokens[0])) {
       throw new Error(`${label}: expected a single page-session proof from ${entry}`);
     }
     proofs.set(entry, tokens[0]);

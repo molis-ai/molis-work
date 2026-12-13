@@ -1,7 +1,9 @@
+import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
 import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { modelIdleReason } from "./prologue-model-idle.js";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
@@ -35,6 +37,7 @@ export function createPrologueInference(runtime: Runtime,
   withDispatchGuard: <T>(guard: DispatchControl, operation: () => Promise<T>) => Promise<T>,
   trackTextRun?: TrackTextRun,
   readerTurns: number = DEFAULT_ASSISTANT_BUDGETS.childTurns,
+  modelIdleMinutes?: () => number | undefined,
 ): PrologueInferenceClient & { close(): Promise<void> } {
   const active = new Map<AbortController, Promise<unknown>>();
   // One disabled catalog entry per probed target: a probe needs an exact model, and a disabled one is never chosen by purpose.
@@ -86,7 +89,10 @@ export function createPrologueInference(runtime: Runtime,
     };
     try {
       await guard();
-      return await withDispatchGuard({ beforeEffect: guard, onModelDispatch: sent, assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      const idleMinutes = wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
+      if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
+      const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
+      return await withDispatchGuard({ beforeEffect: guard, onModelDispatch: sent, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly);
           wait.answered();
@@ -100,7 +106,7 @@ export function createPrologueInference(runtime: Runtime,
     } catch (error) { throw refused ?? error; }
   })();
   const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly) => {
-    if (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1) {
+    if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
     return withInferenceImages(runtime, input.images, check, async attachments => {
@@ -123,11 +129,15 @@ export function createPrologueInference(runtime: Runtime,
         const toolNames = readers.map(tool => tool.registration.name);
         // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
         const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
+        const params = {
+          ...(input.max_output_tokens !== undefined ? { maxOutputTokens: input.max_output_tokens } : {}),
+          ...(route && !(readers.length && route.kind === "local") ? route.params : {}),
+        };
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
           credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []),
             // The local check carries no schema on the wire: the model is told it beside the owner's instructions.
             ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS,
-          params: { maxOutputTokens: input.max_output_tokens, ...(route && !(readers.length && route.kind === "local") ? route.params : {}) },
+          ...(Object.keys(params).length ? { params } : {}),
           ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
         // Neither path has a workspace root. The only executors here are the supplied read-only material readers.
@@ -140,9 +150,11 @@ export function createPrologueInference(runtime: Runtime,
         const run = await starting;
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
-        // Prologue limits output per turn. collectRun counts all turns, including commentary before each material read.
+        // Prologue limits output per turn when a ceiling is supplied; otherwise collectRun bounds only at JS string capacity.
         const turns = readers.length ? readerTurns : 1;
-        const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, turns * input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
+        const maxTextChars = input.max_output_tokens !== undefined
+          ? Math.min(bufferLimits.MAX_STRING_LENGTH, turns * input.max_output_tokens * TEXT_UNITS_PER_TOKEN)
+          : bufferLimits.MAX_STRING_LENGTH;
         let streamedText = "", textBeforeLastRead = 0;
         const streamedModels = new Set<string>(), streamedUsage: UsageReceipt[] = [];
         let result: Awaited<ReturnType<typeof collectRun>>;
@@ -214,8 +226,10 @@ export function createPrologueInference(runtime: Runtime,
             await checkAuthorityOnly();
             return kept("cancelled");
           }
-          throw new PrologueInferenceError(error instanceof PrologueInferenceError ? error.code : `inference.${result.state}`, "模型未完成，原材料已保留",
-            error instanceof PrologueInferenceError ? error.status : undefined, execution);
+          throw new PrologueInferenceError(error instanceof PrologueInferenceError ? error.code : `inference.${result.state}`,
+            error instanceof PrologueInferenceError && error.stop_category === "model-idle" ? error.message : "模型未完成，原材料已保留",
+            error instanceof PrologueInferenceError ? error.status : undefined, execution,
+            error instanceof PrologueInferenceError ? error.stop_category : undefined);
         }
         wait.signal.throwIfAborted();
         // Provider-reported output-limit stops (`max-tokens` / `length`) are always surfaced as `kept: "truncated"` (P1-03).
@@ -331,7 +345,8 @@ function safeError(error: unknown): Error {
     && typeof error === "object" && error !== null && "providerReason" in error && error.providerReason === "context-overflow") {
     return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
   }
-  return new PrologueInferenceError(code, "模型请求失败，原材料已保留", status);
+  const stopCategory = typeof error === "object" && error !== null && "stop_category" in error && error.stop_category === "model-idle" ? "model-idle" as const : undefined;
+  return new PrologueInferenceError(code, stopCategory === "model-idle" ? modelIdleReason() : "模型请求失败，原材料已保留", status, undefined, stopCategory);
 }
 
 /** A cancelled caller need not wait for in-flight work to settle. */

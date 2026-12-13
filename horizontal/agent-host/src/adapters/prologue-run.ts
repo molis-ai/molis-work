@@ -4,7 +4,7 @@ import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE
 import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { resultSubmissionTool } from "./prologue-result-submission.js";
 import { roundTextReader } from "./prologue-text-reader.js";
-import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
+import { addMaterialBytes } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
@@ -513,7 +513,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     } } : {}),
     ...(input.compaction ? {
       compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt,
-        maxOutputTokens: windowOutputCeiling(input.provenance.frozen.model_context?.window_tokens),
+        ...((input.provenance.frozen.budget?.max_output_tokens ?? input.model.max_output_tokens) !== undefined
+          ? { maxOutputTokens: input.provenance.frozen.budget?.max_output_tokens ?? input.model.max_output_tokens } : {}),
         connection: {
           protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef, ...cache } }),
     } : {}),
@@ -918,7 +919,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       for (const { control } of activeExact()) await control.beforeEffect();
       return () => { requireSynchronous(original?.()); assertDispatchCurrent(); };
     };
-    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch, onModelDispatch: input.onModelDispatch,
+    const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
+    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch, onModelDispatch: input.onModelDispatch,
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, item.title + "\n\n" + item.text]));
     const submitResult = input.character.result_schema
@@ -1007,9 +1009,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
     // The stop check follows this round; its ending review, when the round's owner gave one, runs with the owner's
     // instructions on the round's own model, behind the same pre-dispatch check.
-    const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
     const dispatchSide = <T>(kind: "compaction" | "ending_review", send: () => Promise<T>) =>
-      deps.dispatchGuards.run({ ...dispatchGuard, modelIdleMs, onModelDispatch: () => input.onModelDispatch?.(input.provenance.frozen[kind]!.prompt_id) }, send);
+      deps.dispatchGuards.run({ ...dispatchGuard, onModelDispatch: () => input.onModelDispatch?.(input.provenance.frozen[kind]!.prompt_id) }, send);
     const reviewCache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
     guardRound(state, input, mode.business, input.ending_review ? { instructions: input.ending_review.prompt, protocol: input.model.protocol, endpoint: input.model.endpoint,
       model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => dispatchSide("ending_review", operation) } : undefined, actionController.signal);
@@ -1022,7 +1023,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchSide("compaction", () => compact(request)) } : config);
     };
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
-      deps.dispatchGuards.run({ ...dispatchGuard, modelIdleMs }, async () => {
+      deps.dispatchGuards.run(dispatchGuard, async () => {
         try { return await start(); }
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.

@@ -2,7 +2,7 @@ import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/moli
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
-import { replyTokens } from "./prologue-run-params.js";
+import { reservedOutputTokens } from "./prologue-run-params.js";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
@@ -32,20 +32,12 @@ export function effectiveContextWindow(
   };
 }
 
-/**
- * How long one reply may be on a model, from its context window (SUP-06): half the stated `context_tokens` (the runtime's default
- * window when the model states none), never under 1,024. A larger window does not mean longer replies: models with a 1M window take
- * 128K of output or less and refuse a request for more, so the half of the default window is also the most asked for. One rule for every caller that sizes a reply by the model rather than
- * by a number of its own; the build agent narrows it further by role.
- */
-export function windowOutputCeiling(contextTokens: number | undefined): number {
-  return Math.max(1_024, Math.floor(Math.min(contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS, DEFAULT_CONTEXT_WINDOW_TOKENS) / 2));
-}
-
 /** Estimate whether the input and reserved output fit the selected model's window. */
-export function fitsModelInput(contextTokens: number | undefined, outputTokens: number, messages: readonly string[]): boolean {
+export function fitsModelInput(contextTokens: number | undefined, outputTokens: number | undefined, messages: readonly string[]): boolean {
+  const window = contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+  const reserve = outputTokens ?? reservedOutputTokens(window);
   const counter = createConservativeCounter();
-  return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, outputTokens) < (contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS);
+  return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, reserve) < window;
 }
 
 /**
@@ -56,12 +48,12 @@ export function fitsModelInput(contextTokens: number | undefined, outputTokens: 
 export function effectiveCompactionAboveTokens(
   compaction: { above_tokens: number; window_ratio?: number },
   context: Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "window_unknown" | "compact_at_percent"> | undefined,
-  reply?: { thinking?: ModelThinking; budget?: AgentRunBudget | null },
+  reply?: { thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null },
 ): number {
   if (!context) return compaction.above_tokens;
   const { window_tokens: window, window_unknown, compact_at_percent: percent } = context;
   if (percent !== undefined) {
-    const room = Math.min(replyTokens(reply ?? {}), Math.floor(window / 2));
+    const room = reservedOutputTokens(window, reply);
     return Math.max(1, Math.min(Math.floor(window * percent / 100), window - room));
   }
   return compaction.window_ratio !== undefined && !window_unknown ? Math.max(1, Math.floor(window * compaction.window_ratio)) : compaction.above_tokens;
@@ -85,7 +77,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
   const modelContext = resolvedWindow && { ...resolvedWindow, prompt_includes_cache: promptIncludesCache(model.protocol),
     ...(model.compact_at_percent === undefined ? {} : { compact_at_percent: model.compact_at_percent }) };
   const compactionAboveTokens = role.compaction
-    ? effectiveCompactionAboveTokens(role.compaction, modelContext, { thinking: model.thinking, budget: request.budget })
+    ? effectiveCompactionAboveTokens(role.compaction, modelContext, { thinking: model.thinking, max_output_tokens: model.max_output_tokens, budget: request.budget })
     : undefined;
   return {
     ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),

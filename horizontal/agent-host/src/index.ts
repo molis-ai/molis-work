@@ -54,7 +54,7 @@ export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from ".
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 export { DELEGATION_TOOLS, assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
-export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput, windowOutputCeiling } from "./adapters/prologue-frozen.js";
+export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput } from "./adapters/prologue-frozen.js";
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
 export { takeImagesIn } from "./adapters/prologue-run-start.js";

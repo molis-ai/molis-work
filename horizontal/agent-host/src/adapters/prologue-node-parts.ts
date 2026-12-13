@@ -162,8 +162,8 @@ async function readPlanUnknownStepIds(
 }
 
 /** The inference client (closed with the runtime). */
-export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards, trackTextRun: TrackTextRun, readerTurns?: number) {
+export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards, trackTextRun: TrackTextRun, readerTurns?: number, modelIdleMinutes?: () => number | undefined) {
   const inference = createPrologueInference(runtime, prepareInferenceCredential(credentials), (guard, operation) => withDispatchControl(dispatchGuards, guard, operation),
-    trackTextRun, readerTurns);
+    trackTextRun, readerTurns, modelIdleMinutes);
   return { inference, close: () => inference.close() };
 }

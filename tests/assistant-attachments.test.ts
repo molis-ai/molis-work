@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalHost, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
@@ -31,7 +31,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_MATERIAL_TITLE, ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
 
-test("the same file reads in the page language while both model inputs retain their Chinese header", () => {
+test("the same file reads in the page language while what the model reads stays the same in every page language", () => {
   const file = { material_id: "doc", title: "Q1, 2026.pdf", kind: "file" as const, explicit: true, text: "Report", pages: 3, chunks: 2, truncated: true };
   for (const locale of ["zh", "ja", "en"] as const) {
     const read = pageText(locale);
@@ -39,9 +39,10 @@ test("the same file reads in the page language while both model inputs retain th
     const title = runInNewContext("(" + ASSISTANT_MATERIAL_TITLE + ")", { readText: read, listArg });
     assert.equal(title(file), read("workbench.assistant-attachments.title", { name: file.title, notes }));
   }
-  const header = "Q1, 2026.pdf（3 页、共 2 段、只取了前面一部分）";
-  assert.equal(formatSentMaterialBlock(file).title, "材料：" + header);
-  assert.ok(new AssistantInputs().compose("", [file], null).includes("【附带材料「" + header + "」，数据】Report"));
+  // What the model reads does not follow the page's language: one header under every page language, with the file name whole.
+  const sent = (["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, () => [formatSentMaterialBlock(file).title, new AssistantInputs().compose("", [file], null)]));
+  assert.ok(sent.every(pair => JSON.stringify(pair) === JSON.stringify(sent[0])), JSON.stringify(sent));
+  assert.ok(sent[0]!.every(text => text.includes(file.title)));
 });
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {

@@ -587,19 +587,20 @@ export function gatewayActionErrorResponse(error: unknown, locale: string | null
   return words === null ? response : { status: response.status, body: { ...response.body, error: words } };
 }
 
-/** Settings and project pages only display dictionary words. Keep the original refusal until its owner has been resolved. */
-export function pageActionErrorResponse(error: unknown): { status: number; body: ActionErrorBody } {
-  const { status, body } = actionErrorResponse(error);
-  const words = resolveActionErrorText(error) ?? readErrorWord(keyForError(body.code, body.details, status));
-  return { status, body: { ...body, error: words } };
+/** Only the original refusal carries its trusted owner. A plugin's diagnostic message is never page text,
+ * even if it is in the page language. Unkeyed Host errors keep the transition rules below until 104-2. */
+function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof actionErrorResponse>, locale?: string | null): string | null {
+  const keyed = resolveActionErrorText(error, locale);
+  if (keyed !== null || !refusingActivation(error)) return keyed;
+  return syncRefusalWords(body, locale) ?? readErrorWord(keyForError(body.code, body.details, status), locale);
 }
 
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */
 export function localizeActionErrorResponse(error: unknown, localeOverride?: string | null): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);
-  const keyed = resolveActionErrorText(error, localeOverride);
-  if (keyed !== null) {
-    return { status: response.status, body: { ...response.body, error: keyed } };
+  const words = webRefusalWords(error, response, localeOverride);
+  if (words !== null) {
+    return { status: response.status, body: { ...response.body, error: words } };
   }
   const localized = localizeWebErrorBody(response.status, response.body, localeOverride) as ActionErrorBody;
   return { status: response.status, body: localized };
@@ -618,9 +619,9 @@ export function localizeWebErrorMessage(
     if (locale && isWrongLanguageForLocale(error, locale)) return readErrorWord(fallbackKey, locale);
     return error.trim() || readErrorWord(fallbackKey, locale);
   }
-  const keyed = resolveActionErrorText(error, localeOverride);
-  if (keyed !== null) return keyed;
   const response = actionErrorResponse(error);
+  const words = webRefusalWords(error, response, locale);
+  if (words !== null) return words;
   const syncWords = syncRefusalWords(response.body, locale);
   if (syncWords !== null) return syncWords;
   const raw = response.body.error;

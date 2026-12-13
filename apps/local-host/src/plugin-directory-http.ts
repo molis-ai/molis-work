@@ -1,11 +1,10 @@
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { directoryForHome } from "./plugin-directory-service.js";
 import { perPartitionPlugins } from "./partition-plugin-host.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
 const GRANTS = "/api/host/directory-grants";
@@ -26,7 +25,7 @@ export async function handleDirectoryGrantHttp(context: WebRequestContext, proje
       sendLocalWebJson(response, 200, { revoked: service.revoke(kind === "grant" ? { grant_id: id } : { plugin_id: id },
         { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }) });
     } catch (error) {
-      const failure = actionErrorResponse(error); sendLocalWebJson(response, failure.status, failure.body);
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }
@@ -64,6 +63,6 @@ async function selectDirectory(context: WebRequestContext, project?: LocalHostPr
       project_id: project?.project_id ?? null, actor_id: LOCAL_PERSON_ACTOR_ID }, serverOptions.chooseDirectory, page ? AbortSignal.any([controller.signal, page.signal]) : controller.signal);
     sendLocalWebJson(response, 200, grant ? { status: "picked", ...grant } : { status: "cancelled" });
   } catch (error) {
-    const failure = actionErrorResponse(error); sendLocalWebJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }
 }

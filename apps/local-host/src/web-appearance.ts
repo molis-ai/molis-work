@@ -9,7 +9,7 @@ import { bindLocalWebAction } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
-import { readLocalWebBody, refuseLocalWebRequest, requestHost, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { appearanceLocale, type WebLocale } from "./web-locale.js";
 import { webPageToken, webRequestAuthenticated } from "./web-sessions.js";
 import { platformChanged } from "./platform-changes.js";
@@ -73,7 +73,7 @@ export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: Mo
         sendLocalWebJson(response, 405, { error: "不支持此操作。" });
       }
     } catch (error) {
-      if (!response.destroyed) respondLocalWebRefusal({ respond: (status, body) => sendLocalWebJson(response, status, body) }, error);
+      if (!response.destroyed) sendLocalWebRefusal(response, error);
     } finally {
       response.off("close", disconnected);
       if (response.destroyed && !response.writableEnded) {

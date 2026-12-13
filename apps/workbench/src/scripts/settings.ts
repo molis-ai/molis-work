@@ -155,7 +155,8 @@ document.addEventListener('submit', async event => {
     else field.value = field.dataset.format === 'json' ? JSON.stringify(saved.value) : saved.value;
     output.textContent = globalThis.t.text('workbench.settings.plugin-value-saved');
   } catch(error) {
-    output.textContent = error instanceof SyntaxError ? globalThis.t.text('workbench.settings.plugin-value-invalid') : String(error.message || error);
+    if (error instanceof SyntaxError) output.textContent = globalThis.t.text('workbench.settings.plugin-value-invalid');
+    else molisWorkRequest.show(output, error);
   } finally { button.disabled = false; }
 });
 `;

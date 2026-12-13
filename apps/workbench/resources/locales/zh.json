@@ -12,6 +12,7 @@
     "common.service.reauth-required": "请在服务连接里重新登录这个账号并确认服务地址。",
     "common.service.method-unsupported": "请连接支持此动作的账号，或使用已连接的 MCP 工具。",
     "common.service.scope-required": "请在服务连接里为这个账号补充授权或更换密钥，完成后再手动执行。",
+    "common.service.review-required": "这个账号有写入权限，查询前会先请你确认请求内容。",
     "common.service.forbidden": "请检查这个账号对目标的访问权限。",
     "common.service.not-found": "请检查目标地址和这个账号的访问权限。",
     "common.service.rate-limited": "服务暂时限制了请求，请稍后再试。",

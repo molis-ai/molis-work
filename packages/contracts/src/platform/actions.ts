@@ -776,6 +776,7 @@ export const SERVICE_REFUSAL_KEYS = {
   account_required: "common.service.account-required", account_choice: "common.service.account-choice",
   account_unavailable: "common.service.account-unavailable", reauth_required: "common.service.reauth-required",
   method_unsupported: "common.service.method-unsupported", scope_required: "common.service.scope-required",
+  review_required: "common.service.review-required",
   forbidden: "common.service.forbidden", not_found: "common.service.not-found", rate_limited: "common.service.rate-limited",
   upstream: "common.service.upstream", invalid: "common.service.invalid", unknown: "common.service.unknown",
 } as const;

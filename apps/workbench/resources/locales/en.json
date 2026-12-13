@@ -12,6 +12,7 @@
     "common.service.reauth-required": "Sign in again and confirm the service address in Connections.",
     "common.service.method-unsupported": "Use a supported connection method or the connected MCP tool.",
     "common.service.scope-required": "Grant access or replace the key for this account in Connections, then run the action again yourself.",
+    "common.service.review-required": "This account can make changes, so you’ll see the query for approval before it runs.",
     "common.service.forbidden": "Check this account’s access to the destination.",
     "common.service.not-found": "Check the target and this account’s access.",
     "common.service.rate-limited": "The service is limiting requests, please try again later.",

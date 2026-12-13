@@ -5,7 +5,7 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { isIrreversible, ActionError, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
+import { assertPinnedMaterialResult, capabilityInput, changeExecutor, changeTool, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
 import { runActionTool } from "./prologue-action-invocation.js";
 import { actionReads, scenarioDescription } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
@@ -75,6 +75,7 @@ export function prologueActionTools(
   symbols = false,
   reviews?: PrologueActionReviews,
   pinnedRevisions?: ReadonlyMap<string, string>,
+  queryGateway?: AgentFrozenRole["action_gateway"],
 ) {
   const tools = [...(actions?.tools ?? [])].sort((a, b) => compareCodeUnits(JSON.stringify([a.capability_id, a.provider.provider_id]),
     JSON.stringify([b.capability_id, b.provider.provider_id])));
@@ -84,7 +85,7 @@ export function prologueActionTools(
   // or rebinding the same choice reuses it.
   const suggests = Boolean(suggest && tools.length);
   // The id covers everything the pack declares: a round that also carries the coding pack's symbol tool is another pack.
-  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, tools: tools.map(view => ({
+  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, ...queryGateway && { retry: true }, tools: tools.map(view => ({
     capability_id: view.capability_id, provider_id: view.provider.provider_id, provider_title: view.provider.title,
     operation: view.operation, action: view.action,
   })) })).digest("hex").slice(0, 24);
@@ -102,7 +103,7 @@ export function prologueActionTools(
       const result = await execution.invoke(actions!.client, view, preparedInput, held);
       assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
       return JSON.stringify(result) ?? "null";
-    }).finally(() => reviews?.release(call.callId));
+    }, reviews).finally(() => reviews?.release(call.callId));
     // Provider and effect lead the description: the name is a hash, and deferred tools are found by searching this text.
     // Kept strictly locale-invariant so switching UI/reply language never mutates toolsFingerprint or invalidates KV-Cache (Decision 67 #5).
     const effect = view.action.effect;
@@ -115,6 +116,10 @@ export function prologueActionTools(
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs) } };
   });
   if (suggests) contributions.push(suggestTool(actions!, new Map(contributions.map((row, index) => [row.registration.name, tools[index]!])), scope, executors, runSignal));
+  if (queryGateway && reviews) {
+    contributions.push(changeTool(timeoutMs));
+    executors[GATEWAY_TOOLS.change] = changeExecutor(queryGateway, runSignal, reviews);
+  }
   const names = contributions.map(item => item.registration.name);
   const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
   // Every round's pack also carries its after-write check, answered only where the round provides the executor; never offered to the model.

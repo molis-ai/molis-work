@@ -186,7 +186,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request, ["before", "history_before", "limit"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["before", "history_before", "limit"]), body: {} }) }),
   // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
   "coding.start-run": entry(define<unknown>()("runs.start", "开始一轮编码", "在已授权的工作目录按所选方式（讨论、规划、修改、执行、评审、并行写入）开始一轮；写操作仍经审查", "local_write",
-      open({ ...session, task: { type: "string" }, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
+      open({ ...session, task: { type: "string", description: "这一轮要做的事；按已确认的计划开始，或重新回答上一轮的提问时可以不写" }, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "collaborate", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
@@ -221,12 +221,13 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.save-changeset": entry(define<unknown>()("changesets.save", "保存变更", "把一轮的改动保存为固定版本变更；重复保存返回原版本", "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
   "coding.read-plan": entry(define<unknown>()("plans.read", "读取编码计划", "读取会话当前计划，或一个已确认的固定修订", "query",
-      closed({ ...session, version_uuid: versionUuid, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS), {
-    toInput: request => fromRequest(request, ["version_uuid", "revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid", "revision"]), body: {} }) }),
-  "coding.save-plan": entry(define<unknown>()("plans.save", "保存编码计划", "按读取时的修订从规划轮次形成计划，或保存修改后的计划", "local_write",
-      open({ ...session, expected_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL), {
+      closed({ ...session, version_uuid: versionUuid }, ["session_id"]), ["artifact:read"], READS), {
+    toInput: request => fromRequest(request, ["version_uuid"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid"]), body: {} }) }),
+  "coding.save-plan": entry(define<unknown>()("plans.save", "保存编码计划", "从规划轮次形成计划，或保存修改后的计划", "local_write",
+      open(session), ["storage:private"], LOCAL), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
-  "coding.confirm-plan": entry(define<unknown>()("plans.confirm", "确认编码计划", "把当前计划确认为固定版本，之后可按此计划执行", "local_write", open(session), ["artifact:read", "artifact:write"], LOCAL), {
+  "coding.confirm-plan": entry(define<unknown>()("plans.confirm", "确认编码计划", "把当前计划确认为固定版本，之后可按此计划执行", "local_write",
+      closed({ ...session, expected_revision: { type: "integer", minimum: 1, description: "本人看过的计划修订号；计划在这之后改过就不确认" } }), ["artifact:read", "artifact:write"], LOCAL), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // The table of background tasks offers this as a row's command (home-background.ts): the same stop the session's own panel has.
   "coding.background-stop": entry(define<unknown>()("background.stop", "停止后台命令", "停止会话里一条还在跑的后台命令，与会话面板里的停止相同", "local_write",

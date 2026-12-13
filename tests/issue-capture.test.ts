@@ -87,7 +87,7 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   assert.deepEqual(await store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { id: fresh.id, discarded: true });
   await assert.rejects(store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { code: "actions.missing" });
   const edited = await store.create({ title: "后来改过", type: "bug", description: "原文" }, caller);
-  const changed = await store.update({ id: edited.id, expected_version: 1, title: "改过的标题" }, caller);
+  const changed = await store.update({ id: edited.id, title: "改过的标题" }, caller);
   await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }, caller), { code: "actions.conflict" });
   assert.deepEqual(store.read(edited.id), changed);
   const blocked = await store.create({ title: "撤权后", type: "bug", description: "原文" }, caller);

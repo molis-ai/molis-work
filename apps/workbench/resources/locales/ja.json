@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.contextual.find.title": "語句検索",
+    "workbench.contextual.find.hint": "このプロジェクトと個人の資料で、同じ言葉が出てくる場所を探します。",
     "workbench.assistant-parked-answer.resume": "再起動前の質問に回答しました。元の作業を再開します。",
     "workbench.assistant-notice.report-origin": "バックグラウンドタスクの報告",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.title": "通知ルールを確認",

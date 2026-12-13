@@ -136,7 +136,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "runtime-settings", handle: ({ request, response, url, runtimeIntegrations, webService, serverOptions }) => handleLocalRuntimeSettingsHttp(request, response, url, runtimeIntegrations, webService, serverOptions.assertAccountCurrent) },
   { id: "project-settings", handle: context => {
     const { request, response, url, serverOptions, projectCount, deletionPorts, composition } = context;
-    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context));
+    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context), serverOptions.assertAccountCurrent);
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/desktop/pty-client.js")) return false;

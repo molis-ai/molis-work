@@ -24,6 +24,7 @@ import { RUN_HOME_STORE } from "./host-presence.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
 import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
+import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
@@ -69,6 +70,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONNECTORS_HOME_TABLES,
   OUTBOUND_MCP_HOME_TABLES,
   WEB_SEARCH_HOME_TABLES,
+  NAVIGATION_PINS_HOME_TABLES,
   PERSON_SETTINGS_HOME_TABLES,
   ORIGINAL_FILES_HOME_TABLES,
   CONVERSATION_ATTACHMENTS_HOME_TABLES,

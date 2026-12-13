@@ -77,7 +77,6 @@ const KNOWN_DIFFERENCES = {
   before: { shipped: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [] },
     installed: { route: 404, code: null, actions: [], methods: [] } },
   official: { shipped: true, installed: null }, // 4.x
-  chosen: { shipped: true, installed: false }, // 4.x
   package_digest: { shipped: false, installed: true }, // 4.x
   // The workbench supplies one document directly and loads the other from a pinned installation.
   frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] }, // 3.x

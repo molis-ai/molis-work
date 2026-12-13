@@ -19,7 +19,7 @@ export function installedRepairStage({ record, manifest }: { record: PluginInsta
   const { install_id, installation_generation, manifest_digest } = record;
   const words = manifest ? projectDirectoryWords(manifest) : { name: uiText.text("workbench.immersive-shell.plugin"), ui: { views: [{ view_id: "recovery", slot: "stage" as const, title: uiText.text("workbench.immersive-shell.plugin") }] } };
   return {
-    directory: { plugin_id: pluginId, chosen: false, ...(scope === "home" ? { home: true } : {}), ...words },
+    directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
     unavailable: {
       scope, surface: pluginId, label: words.name, reason: uiText.text("workbench.unavailable-plugin-stage.package-damaged"),
       packageRepair: { plugin_id: pluginId, target: { install_id, installation_generation, manifest_digest },

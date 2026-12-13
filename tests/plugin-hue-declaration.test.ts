@@ -50,7 +50,7 @@ test("RAC-702 each built-in plugin declares the colour it had on the tab strip b
 
 test("RAC-703 the directory keeps a design-system hue and drops anything else; the page's data carries the first one declared", () => {
   const view = (hue: unknown, id = "main") => ({ view_id: id, slot: "navigator" as const, title: "Ext", hue: hue as UiViewDeclaration["hue"] });
-  const entry = (...views: ReturnType<typeof view>[]) => ({ plugin_id: "8561f861-76c7-4761-8983-a598ed7de99b", name: "Ext", chosen: false, ui: { views } });
+  const entry = (...views: ReturnType<typeof view>[]) => ({ plugin_id: "8561f861-76c7-4761-8983-a598ed7de99b", name: "Ext", ui: { views } });
   const platform = clientPluginDirectory([]);
   assert.equal(platform.find(item => item.id === "artifacts")?.hue, "pink", "the platform has its own colours without any plugins");
   assert.equal(platform.find(item => item.id === "sessions")?.hue, "indigo");
@@ -125,7 +125,7 @@ test("RAC-707 the icon inventory on the board keeps the platform surfaces and th
 });
 
 test("RAC-708 a plugin installed at run time is drawn like a built-in: its hue reaches the page's data the same way", () => {
-  const installed = sanitizePluginDirectory([...builtinPluginDirectory(), ...hostSurfaceDirectory()].map(entry => ({ ...entry, chosen: false })));
+  const installed = sanitizePluginDirectory([...builtinPluginDirectory(), ...hostSurfaceDirectory()]);
   const hues = Object.fromEntries(clientPluginDirectory(installed).flatMap(entry => entry.hue ? [[entry.id, entry.hue]] : []));
   assert.deepEqual(hues, { artifacts: "pink", sessions: "indigo", ...COLOURS });
 });

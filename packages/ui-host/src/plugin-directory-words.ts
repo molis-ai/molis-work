@@ -14,13 +14,11 @@ export interface PluginDirectoryEntry {
   readonly plugin_id: string;
   readonly name: string;
   readonly summary?: string;
-  /** Whether this entry comes from the built-in catalog. External Home stages also use partition membership. */
-  readonly chosen: boolean;
   /**
-   * Trusted marks the Host sets from its own registry of built-ins (W5-02 B1), never from a Manifest a package brings: the plugin
-   * runs in the Home's Runtime (`home`: a platform surface such as the plugin studio or the shelf), and the plugin UUIDs it is shown
-   * and chosen together with (`companions`). Absent means not marked. The page uses them to draw and to pre-tick, and the Host's own
-   * registry decides what a submitted list means. Every other plugin runs per partition (batch 109-3): nothing is "personal".
+   * Host-derived marks computed from each plugin's Manifest and the installed catalog, applied identically to built-in and
+   * external plugins: whether the plugin declares the Home scope (`home`), and the plugin UUIDs it is enabled with
+   * (`companions`). Absent means not marked. The page uses them to draw and pre-tick, while the Host's own catalog decides
+   * what a submitted membership change means. Every other plugin runs per partition (batch 109-3): nothing is "personal".
    */
   readonly home?: true;
   /** Manifest UUIDs enabled together by the catalog. */

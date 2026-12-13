@@ -109,16 +109,19 @@ test("DOCK-04 方案 C: no tile keeps a plugin in the top strip — no pin, no k
   assert.doesNotMatch(html, new RegExp(String.raw`data-plugin-id="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
 });
 
-/** A plugin that runs in the project without being one of the project's chosen plugins, as the Host reports it. */
-const installed = (id: string, name: string) => ({ plugin_id: testPluginUuid(id), name, chosen: false,
+/** A plugin that runs in the project with a stage view, as the Host reports it. */
+const installed = (id: string, name: string) => ({ plugin_id: testPluginUuid(id), name,
   ui: { views: [{ view_id: "app", slot: "stage" as const, title: name }] } });
 
-test("a plugin the project installed at run time opens beside like any other, and is not this list's to remove", () => {
+test("Ruling A5: an installed external plugin opens beside and carries the exact same membership toggle as a built-in plugin", () => {
   const html = renderPluginRail(primitives, [builtinPluginUuid("goals"), testPluginUuid("app-notes")], [installed("app-notes", "笔记")]);
   const own = tileOf(html, testPluginUuid("app-notes"));
   assert.match(own.entry, new RegExp(`data-work-surface-open="${testPluginUuid("app-notes")}"`));
   assert.match(own.beside, new RegExp(`data-rail-beside="${testPluginUuid("app-notes")}"`));
-  assert.equal(own.toggle, "", "taking it out of the project is whoever installed it");
+  assert.match(own.toggle, new RegExp(`data-plugin-toggle="${testPluginUuid("app-notes")}"[^>]*data-state="added"`));
+  // Platform surfaces (Artifacts, Sessions) remain non-plugin entries without a membership toggle.
+  assert.equal(tileOf(html, "artifacts").toggle, "");
+  assert.equal(tileOf(html, "sessions").toggle, "");
 });
 
 test("names and glyphs come out escaped", () => {
@@ -130,7 +133,7 @@ test("names and glyphs come out escaped", () => {
 // ---- W5-02 PR-D (PG-074): the rail's backbone and its extend entry are what the views declare ----------
 
 /** A plugin whose one navigator view says `over`, as a Manifest would. */
-const probe = (id: string, over: Record<string, unknown>, chosen = true) => ({ plugin_id: testPluginUuid(`io.molis.work.probe.${id}`), name: id, chosen,
+const probe = (id: string, over: Record<string, unknown>) => ({ plugin_id: testPluginUuid(`io.molis.work.probe.${id}`), name: id,
   ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: id, icon: "note", order: 20, ...over }] } });
 /** The plugins drawn in one zone of the rail, in the order they are drawn (the project home's own entry is not a plugin). */
 const zoneOf = (html: string, zone: string) => [...html.matchAll(new RegExp(`<button data-rail-zone="${zone}"[^>]*data-work-surface-open="([^"]+)"`, "g"))].map(match => match[1]!).filter(id => id !== "home");
@@ -159,10 +162,18 @@ test("RAC-695 a new plugin takes a backbone place and an extend place by declari
   assert.deepEqual(zoneOf(renderPluginRail(primitives, [builtinPluginUuid("goals"), testPluginUuid("io.molis.work.probe.plain")], plain), "core"), [builtinPluginUuid("goals")]);
 });
 
-test("RAC-695 a directory that marks a plugin installed at run time as the backbone or an extend entry is not believed", () => {
-  const rogue = probe("rogue", { rail: "core", pinned_default: true }, false);
-  assert.equal(extendPluginIds([probe("rogue", { rail: "extend" }, false)]).size, 0);
-  assert.deepEqual(zoneOf(renderPluginRail(primitives, [builtinPluginUuid("goals")], [rogue]), "core"), [], "no backbone place");
+test("RAC-695 Ruling A5: external plugins and built-ins have 100% parity in rail declarations, and explicit user pins control the pinned zone", () => {
+  const extCore = probe("ext-core", { rail: "core" });
+  const extExtend = probe("ext-extend", { rail: "extend" });
+  assert.equal(extendPluginIds([extExtend]).has(extExtend.plugin_id), true, "external extend declarations are honored identically");
+  assert.deepEqual(zoneOf(renderPluginRail(primitives, [extCore.plugin_id], [extCore]), "core"), [extCore.plugin_id], "external core declarations are honored identically when no user pins override them");
+  // When explicit user pins are supplied (including empty `[]` or external plugins in user-chosen order), user pins are authoritative over manifest `rail: "core"`.
+  const extPlain = probe("ext-plain", { group: "make" });
+  const directory = [...builtinPluginDirectory(), extPlain];
+  const enabled = [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed"), extPlain.plugin_id];
+  assert.deepEqual(zoneOf(renderPluginRail(primitives, enabled, directory, true, []), "core"), [], "unpinning everything leaves zero plugins forced into the core zone");
+  assert.deepEqual(zoneOf(renderPluginRail(primitives, enabled, directory, true, [extPlain.plugin_id, builtinPluginUuid("goals")]), "core"),
+    [extPlain.plugin_id, builtinPluginUuid("goals")], "user pins place external and built-in plugins in the person's exact order");
 });
 
 /** RAC-1821 (replaces RAC-1461): the rail's third argument is the directory; the nav opens on the rail's own items, with no island slot before them and no account footer after them. */

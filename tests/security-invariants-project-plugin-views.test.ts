@@ -163,7 +163,7 @@ test("S-47 side documents use the resolved partition view and frame, including a
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const manifest = packageManifest("partition-fixture"), plugin = manifest.plugin_uuid;
   manifest.ui = { contributions: [plugin + ".capture"], views: [{ view_id: "aside", slot: "side", title: "Beside", contribution_id: plugin + ".capture" }] };
-  const directory = [{ plugin_id: plugin, chosen: false, ...projectDirectoryWords(manifest) }];
+  const directory = [{ plugin_id: plugin, ...projectDirectoryWords(manifest) }];
   const input = { projectId: "p", routePrefix: "/projects/p", enabled: [plugin], controlToken: "view-test-session" };
   // Stand in for the live renderer and fail if the workbench calls a build registration after selecting that owner.
   t.mock.method(UiHost.prototype, "mount", () => { throw new Error("the build registration ran inside the shell"); });

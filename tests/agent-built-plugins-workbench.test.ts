@@ -10,7 +10,7 @@ test('a plugin installed from the studio is a rail entry under 更多 that opens
   const packs = chinesePagePacks();
   const primitives = { readText: pageTextForPacks("zh", packs), escapeHtml, icon };
   const pluginId = '9de886d4-ee8b-4024-a599-9fbba135933d';
-  const directory = [{ plugin_id: pluginId, name: '随手记 <b>', chosen: false,
+  const directory = [{ plugin_id: pluginId, name: '随手记 <b>',
     ui: { views: [{ view_id: 'app', slot: 'stage' as const, title: '随手记 <b>' }] } }];
   const draw = (enabled: readonly string[], entries = directory) => withPagePacks('zh', packs, () => renderPluginRail(primitives, enabled, entries));
   const more = /<p class="plugin-rail-subgroup" data-rail-zone="more">更多<\/p>([\s\S]+?)<button[^>]*data-rail-tools-toggle/u.exec(draw([pluginId]))?.[1];

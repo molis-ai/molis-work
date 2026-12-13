@@ -37,7 +37,7 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.ok(!page.includes(content));
   assert.ok(pluginDocuments(page)[0]?.includes('data-installed-plugin="' + pluginId + '">' + content + '</main>'));
   // Two packages installed in the Home and a third supplied by the project.
-  const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, chosen: false, ...marks,
+  const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);
   const notes = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", books = "d3c8bfff-843c-434d-8b8c-41a5526c7346", local = "d91497f8-e430-4ba8-8966-840b283bcb0d";
   const directory = pluginDirectoryFor([pkg(notes, "Notes <1>", { home: true }), pkg(books, "Books", { home: true }, "book"), pkg(local, "Local", {})]);
@@ -57,7 +57,7 @@ test("BL-912 U1 an external package's tab uses its opening Manifest view and car
   const manifest = packageManifest("books-publisher", { name: "Books" });
   const tabFor = (...views: UiViewDeclaration[]) => {
     const words = projectDirectoryWords({ ...manifest, ui: { ...manifest.ui, views } });
-    const directory = pluginDirectoryFor([{ ...words, plugin_id: manifest.plugin_uuid, chosen: false }]);
+    const directory = pluginDirectoryFor([{ ...words, plugin_id: manifest.plugin_uuid }]);
     const tab = clientPluginDirectory(directory).find(entry => entry.id === manifest.plugin_uuid);
     assert.ok(tab);
     return tab;

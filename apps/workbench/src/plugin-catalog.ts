@@ -25,7 +25,7 @@ export interface PluginMarketCard {
 
 /** The shell keys of the plugins that are a way to extend the workbench (a navigator view with `rail: "extend"`), kept out of the list of tools. */
 export function extendPluginIds(directory: PluginDirectory = builtinPluginDirectory()): ReadonlySet<string> {
-  return new Set(directory.filter(entry => entry.chosen && entry.ui.views.some(view => view.slot === "navigator" && view.rail === "extend")).map(entry => entry.plugin_id));
+  return new Set(directory.filter(entry => entry.ui.views.some(view => view.slot === "navigator" && view.rail === "extend")).map(entry => entry.plugin_id));
 }
 
 export interface RailEntry {
@@ -36,10 +36,10 @@ export interface RailEntry {
   icon_svg_data_uri?: string;
   /** The rail group the plugin's view names (W5-06 2b); null is 更多. */
   group: UiViewGroup | null;
-  /** The view's place in the rail apart from its group: `core` (the backbone) or `extend` (a way to extend the workbench); null is an ordinary tool. */
+  /** The view's place in the rail apart from its group: `core` (initial pinned seed) or `extend` (a way to extend the workbench); null is an ordinary tool. */
   rail: UiViewRail | null;
-  /** Whether the project's plugin list chooses it (a built-in); a plugin installed at run time is in the project because it runs there. */
-  chosen: boolean;
+  /** True only for the platform's own non-plugin navigation pages (`artifacts`, `sessions`), which are not project plugin members. */
+  platform?: true;
 }
 
 /** A kind a person can make new from a Goal, as the plugin's view declares it (`creates`). */
@@ -58,7 +58,7 @@ function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefi
 }
 
 function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui">): PluginDirectory {
-  return BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, chosen: true, ...words(entry.manifest) }));
+  return BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, ...words(entry.manifest) }));
 }
 
 /**
@@ -66,12 +66,12 @@ function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirector
  * their tab; they are never in the rail, the market, settings or a project's plugin list.
  */
 export function hostSurfaceDirectory(): PluginDirectory {
-  return HOST_FRAMED_SURFACES.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, chosen: false,
+  return HOST_FRAMED_SURFACES.map(entry => ({ plugin_id: entry.manifest.plugin_uuid,
     ...drawCatalogText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 function hostSurfacePlacement(): PluginDirectory {
-  return HOST_FRAMED_SURFACES.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, chosen: false, ...projectDirectoryWords(entry.manifest) }));
+  return HOST_FRAMED_SURFACES.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, ...projectDirectoryWords(entry.manifest) }));
 }
 
 /** The tab entries of the platform's own surfaces, from their own declarations (the same rule a plugin's tab follows). */
@@ -80,12 +80,9 @@ const hostSurfaceTabs = (surfaces: PluginDirectory): RailEntry[] =>
 
 /**
  * The platform's own surfaces' navigation entries in the page's language: their name, glyph and place as their declarations give them.
- * They come from this build's static list, never from a directory a page or Host supplied, so their declared extend place is believed
- * (`railEntry` believes it only for a chosen entry); the directory the page carries still marks them unchosen, so they are no rail tile.
  */
 export function hostSurfaceEntries(): RailEntry[] {
-  const shipped = hostSurfaceDirectory().map(entry => ({ ...entry, chosen: true }));
-  return hostSurfaceTabs(shipped);
+  return hostSurfaceTabs(hostSurfaceDirectory());
 }
 
 /**
@@ -110,8 +107,7 @@ function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {
     ...(view.icon_svg_data_uri ? { icon_svg_data_uri: view.icon_svg_data_uri } : {}),
     // The group the view declares (W5-06 2b); `personal` is the 计划与整理 group, a view's own placement, not a mark of the person's plugins.
     group: view.group ?? null,
-    // Only a plugin the project chooses can be the backbone or an extend entry, whoever built the directory.
-    rail: entry.chosen ? view.rail ?? null : null, chosen: entry.chosen };
+    rail: view.rail ?? null };
 }
 
 function railFrom(registry: DirectoryRegistry): RailEntry[] {
@@ -124,7 +120,7 @@ function railFrom(registry: DirectoryRegistry): RailEntry[] {
     const at = orders.findIndex(item => item > order);
     const pos = at < 0 ? entries.length : at;
     orders.splice(pos, 0, order);
-    entries.splice(pos, 0, { id, surface: id, label: platformNavigationLabel(id), glyph, group, rail: null, chosen: false });
+    entries.splice(pos, 0, { id, surface: id, label: platformNavigationLabel(id), glyph, group, rail: null, platform: true });
   }
 
   // Installed plugins with only a stage open there; a directory or island view already represents its plugin (ui-host's one rule).
@@ -255,7 +251,7 @@ export function pluginMarketCards(directory: PluginDirectory = builtinPluginDire
     // A plugin whose page lives only in settings (角色) is part of the settings, not something a project adds or
     // removes: it stays out of the market (decision 2026-10-01, specs/post-merge-review §9).
     const nav = listed.ui.views.find((view) => view.slot === "navigator" || view.slot === "island")
-      ?? (!listed.chosen ? listed.ui.views.find((view) => view.slot === "stage") : undefined);
+      ?? listed.ui.views.find((view) => view.slot === "stage");
     if (!nav) return [];
     const svgIcon = !nav.icon ? (nav.icon_svg_data_uri ?? (!listed.ui.icon ? listed.ui.icon_svg_data_uri : undefined)) : undefined;
     const builtinManifest = builtinById.get(listed.plugin_id);

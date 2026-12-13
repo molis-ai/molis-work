@@ -289,7 +289,7 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
     [builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts", "sessions"],
     "平台成果与外部会话入口始终存在，插件保持已启用集合和声明顺序",
   );
-  assert.deepEqual(railEntries([]).map(entry => [entry.id, entry.chosen]), [["artifacts", false], ["sessions", false]]);
+  assert.deepEqual(railEntries([]).map(entry => [entry.id, entry.platform]), [["artifacts", true], ["sessions", true]]);
 
   assert.deepEqual(
     settingsEntries(everything).map((entry) => entry.plugin_id),
@@ -354,7 +354,7 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
 
 test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Manifest as a built-in is: the page reads the places from the runtime directory", async () => {
   const { CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, sanitizePluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench");
-  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ plugin_id: testPluginUuid(`io.example.${id}`), name: id, chosen: false,
+  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ plugin_id: testPluginUuid(`io.example.${id}`), name: id,
     ui: { views: views.map(view => ({ ...view, title: id })) } });
   const installed = sanitizePluginDirectory([
     entry("sidecar", [{ view_id: "pad", slot: "side" }]),
@@ -383,7 +383,7 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   const { builtinPluginDirectory, clientPluginDirectory, pluginTabTitles } = await import("@molis-ai/molis-work-app-workbench");
   // What the page's scripts read is the directory's `accepts_objects` per plugin; the same projection serves a plugin installed at run time.
   const objectTabs = (directory: Parameters<typeof clientPluginDirectory>[0]) => clientPluginDirectory(directory).filter(entry => entry.accepts_objects).map(entry => entry.id);
-  const entry = (id: string, views: Array<{ accepts_objects?: boolean }>) => ({ plugin_id: id, name: id, chosen: true,
+  const entry = (id: string, views: Array<{ accepts_objects?: boolean }>) => ({ plugin_id: id, name: id,
     ui: { views: views.map((view, at) => ({ view_id: `v${at}`, slot: "stage" as const, title: id, ...view })) } });
   assert.deepEqual(objectTabs([entry("notes", [{}, { accepts_objects: true }]), entry("plain", [{}]), entry("bare", [])]), ["artifacts", "notes"]);
   // The shipped plugins: search, placement and side files open these as an object's tab (Artifacts is the platform's own).

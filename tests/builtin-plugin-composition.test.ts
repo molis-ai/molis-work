@@ -165,7 +165,7 @@ test('113-B1 installed and studio plugins declaring manifest.ui search_row, reco
   assert.deepEqual(manifest.ui.record_row, { selector: '[data-vendor-row]', id_dataset: 'vendorRow' });
   assert.deepEqual(manifest.ui.style_features, ['detail-reading', 'notices', 'charts', 'composition', 'resting-state'], 'unknown or duplicate style_features are dropped gently while keeping A4 opt-in features');
   const projected = projectDirectoryWords(manifest);
-  const sanitized = sanitizePluginDirectory([{ plugin_id: manifest.plugin_uuid, chosen: false, ...projected }]);
+  const sanitized = sanitizePluginDirectory([{ plugin_id: manifest.plugin_uuid, ...projected }]);
   const clientDir = clientPluginDirectory(sanitized, ['vendor-tracker']);
   const entry = clientDir.find(item => item.id === manifest.plugin_uuid);
   assert.deepEqual(entry?.search_row, { selector: '[data-vendor-item]', id_dataset: 'vendorItem' });
@@ -205,7 +205,6 @@ test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selector
     const sanitized = sanitizePluginDirectory([{
       plugin_id: parsed.plugin_uuid,
       name: 'Vendor Tracker',
-      chosen: false,
       ui: { views: [], search_row: bad, record_row: bad },
     }]);
     assert.equal(sanitized[0]?.ui.search_row, undefined, `sanitizePluginDirectory drops unsafe search_row: ${bad.selector}/${bad.id_dataset}`);

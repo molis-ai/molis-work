@@ -10,7 +10,7 @@ const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength }
 export const relatedInput = { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"] } as const;
 export type RelatedInput = InferActionInput<typeof relatedInput>;
 
-export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "插件", pattern: UUID_PATTERN }, role_id: { type: "string", title: "角色", maxLength: 71 } } } as const;
+export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "插件", pattern: UUID_PATTERN }, role_id: { type: "string", title: "角色", minLength: 1, maxLength: 71 } } } as const;
 export type RoleInput = InferActionInput<typeof roleInput>;
 
 const KINDS = [["failed", "turn failed"], ["needs-decision", "confirmation or answer required"], ["completed", "completed in your absence"], ["result", "plugin result"], ["material", "new material relevant to the work"], ["reminder", "reminder due"], ["connection", "connection needs attention (sign-in, denied credentials or repeated failures)"]] as const;
@@ -19,15 +19,25 @@ export const addRuleInput = { type: "object", required: ["kind", "label"], prope
   surfaces: { type: "array", title: "在哪些页面", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },
     description: "Page IDs. Use home for project home and the sidebar surface ID for an installed plugin. Unknown pages are refused with the current list." },
   except: { type: "array", title: "仍然提醒的情况", items: { type: "string", enum: KINDS.map(([id]) => id) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
-  until: { type: "string", format: "date-time", title: "到什么时候", description: "Required for pause. Omit to keep a quiet rule indefinitely." },
+  until: { type: "string", format: "date-time", title: "到什么时候", description: "Must be in the future. Required for pause. Omit to keep a quiet rule indefinitely." },
   label: { type: "string", title: "规则说法", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
+}, anyOf: [{ properties: { kind: { const: "quiet" } } }, { required: ["until"] }] } as const;
+
+/**
+ * A rule as the person's settings page saves it: the action's own fields, and whether it is on. Its words are optional there, and it may
+ * name every page installed, however many.
+ */
+export const saveRuleInput = { type: "object", required: ["rule"], properties: {
+  rule: { type: "object", required: ["kind"], properties: { ...addRuleInput.properties,
+    surfaces: { type: "array", items: addRuleInput.properties.surfaces.items }, enabled: { type: "boolean" } } },
+  rule_id: { type: "string", minLength: 1, maxLength: 200 },
 } } as const;
 
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
-  text: { type: "string", title: "到时要做的事" },
-  at: { type: "string", format: "date-time", title: "第一次的时间", description: `${OFFSET_TIMESTAMP_FORMAT} using the offset at the target time in this turn’s time zone.` },
+  text: { type: "string", title: "到时要做的事", pattern: "\\S" },
+  at: { type: "string", format: "date-time", title: "第一次的时间", description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
   repeat: { type: "string", title: "重复", enum: ["none", "daily", "weekly"], description: "none runs once. daily and weekly repeat at the same time." },
-  label: { type: "string", title: "定时说法" },
+  label: { type: "string", title: "定时说法", pattern: "\\S" },
 } } as const;
 export type AddFollowUpInput = InferActionInput<typeof addFollowUpInput>;
 

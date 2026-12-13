@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.contextual.find.title": "在项目里查找",
+    "workbench.contextual.find.hint": "在本项目与个人资料里查找这个词还出现在哪里",
     "workbench.assistant-parked-answer.resume": "已回答重启前的问题，继续原任务。",
     "workbench.assistant-notice.report-origin": "后台任务汇报",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.title": "查看提醒规则",

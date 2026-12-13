@@ -1,4 +1,4 @@
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, offeredAction } from "./fixtures/agent-prompts.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -363,7 +363,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(given);
     if (seen.length === 1) {
-      const tool = given.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(memoryActions.list.action.title));
+      const tool = offeredAction(given.tools, MEMORY_PROVIDER_ID, memoryActions.list.capability_id);
       assert.ok(tool); return cogniaScriptedResponse({ name: tool.name, input: { scope: "project", query: "Release checklist" } });
     }
     return cogniaScriptedResponse(undefined, "核对完成。");

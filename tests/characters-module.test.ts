@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
+import { charactersActions, createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { parseCharacterContent, parseCharacterTools } from "@molis-ai/molis-work-contracts/modules/characters";
 
 const patch = { title: "核对者", instructions: "先核对证据，再给结论。\n保留未验证项。", host_tools: ["read-file", "search"] };
@@ -47,7 +48,8 @@ test("personal Characters survive reopening, isolate actors and do not expose mu
 
 test("SLIM-08: saving a Character changes the next read through the same member and personal references", t => {
   const store = home(t).open(), original = store.create(blank);
-  assert.throws(() => store.create({ ...blank, title: " " }), code("characters.invalid"));
+  const accepts = compileActionSchema(charactersActions.create.action.input_schema);
+  assert.deepEqual([accepts(blank), accepts({ ...blank, title: " " })], [true, false], "a role needs a name");
   const member = store.roles.addMember("project-a", original.character_id);
   const personal = { kind: "personal", character_id: original.character_id } as const;
   const admitted = store.roles.snapshot("project-a", member.current);

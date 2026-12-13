@@ -104,7 +104,7 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
   page.queue = page.queue.then(async () => {
     try {
       if (edit.error) return;
-      const answer = await page.api<SaveAnswer>("/" + flow.workflow_id, { ...body, revision: flow.revision });
+      const answer = await page.api<SaveAnswer>("/" + flow.workflow_id, body);
       flow.revision = answer.workflow.revision;
       const row = ui.workflows.find((item) => item.workflow_id === flow.workflow_id);
       if (row) { Object.assign(row, answer.workflow); drawList(page); }

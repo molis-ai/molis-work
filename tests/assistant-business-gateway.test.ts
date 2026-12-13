@@ -509,7 +509,7 @@ test("a project work finds, reads and — after the person approves the exact in
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
     assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
     const directory = roundMaterial(JSON.stringify(f.requests[0]), "capabilities");
-    assert.ok(directory.available.some((entry: { capability_id: string; provider_id: string }) => entry.capability_id === "fixture.notes.write" && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
+    assert.ok(directory.available.some((entry: { capability_ids: string[]; provider_id: string }) => entry.capability_ids.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
     assert.equal(view.reviews[0]!.summary, "Notes · Save a note");
@@ -1998,6 +1998,24 @@ test("an availability change during final authorization keeps the diagnosis in t
   }
 });
 
+test("the initial directory groups only equal providers, effects and confirmation outcomes", () => {
+  const offer = (provider_id: string, def: ActionDefinition, id: string): ActionView => ({
+    ...def, capability_id: id, provider: { provider_id, title: "Notes", kind: "plugin" }, availability: { available: true },
+  } as ActionView);
+  const reversible = { ...write, action: { ...write.action, undo: { capability_id: "notes.undo", input: { id: "note.id" } } } };
+  const send: ActionDefinition = { ...write, action: { ...write.action, effect: "external_send" } };
+  const offered = [offer("first", count, "notes.read"), offer("first", write, "notes.undo"), offer("first", count, "notes.count"),
+    offer("first", reversible, "notes.edit"), offer("second", reversible, "notes.edit"), offer("first", send, "notes.send")];
+  const { available } = JSON.parse(capabilityDirectory(offered, [], new Set()));
+  assert.deepEqual(available, [
+    { provider_id: "first", effect: "read", irreversible: false, capability_ids: ["notes.read", "notes.count"] },
+    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
+    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: true, capability_ids: ["notes.edit"] },
+    { provider_id: "second", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.edit"] },
+    { provider_id: "first", effect: "external_send", irreversible: true, direct_with_undo: false, capability_ids: ["notes.send"] },
+  ]);
+});
+
 test("system directory, blocked action and round report use the same model contract in all three languages", async () => {
   const modelViews: unknown[] = [];
   for (const title of ["工作列表", "Task list", "作業一覧"]) {
@@ -2133,9 +2151,9 @@ test("the round's capability directory names what cannot run now with its owner'
     assert.deepEqual(directory.unavailable.find((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"),
       { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", capability_id: "fixture.writer.draft", reason: "请先在设置里配置文字模型" });
     const usable = directory.available.filter((row: { provider_id: string }) => row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff");
-    assert.deepEqual(Object.fromEntries(usable.map((row: { capability_id: string; effect: string }) => [row.capability_id, row.effect])),
+    assert.deepEqual(Object.fromEntries(usable.flatMap((row: { capability_ids: string[]; effect: string }) => row.capability_ids.map(id => [id, row.effect]))),
       { "fixture.notes.write": "local_write", "fixture.notes.count": "read" });
-    assert.ok(!directory.available.some((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"));
+    assert.ok(!directory.available.some((row: { capability_ids: string[] }) => row.capability_ids.includes("fixture.writer.draft")));
   } finally { off(); await f.close(); }
 });
 

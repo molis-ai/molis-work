@@ -120,11 +120,35 @@ function localBindings(source: ts.SourceFile) {
   host.fileExists = file => file === source.fileName;
   host.readFile = () => undefined;
   const checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
-  return (id: ts.Identifier) => {
+  const binding = (id: ts.Identifier) => {
     const symbol = ts.isShorthandPropertyAssignment(id.parent)
       ? checker.getShorthandAssignmentValueSymbol(id.parent) : checker.getSymbolAtLocation(id);
     return symbol?.declarations?.length === 1 ? symbol.declarations[0] : undefined;
   };
+  // Only mutable bindings need a write index. Scope by declaration, so a UI label shadowing
+  // the data in an inner block cannot make that data into an instruction.
+  let writes: Map<ts.Declaration, ts.Expression[]> | undefined;
+  function assignments(declaration: ts.Declaration) {
+    if (!writes) {
+      const index = new Map<ts.Declaration, ts.Expression[]>();
+      const visit = (node: ts.Node) => {
+        if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left)
+          && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+          const owner = binding(node.left);
+          if (owner) {
+            const list = index.get(owner) ?? [];
+            list.push(node.right);
+            index.set(owner, list);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      writes = index;
+    }
+    return writes.get(declaration) ?? [];
+  }
+  return Object.assign(binding, { assignments });
 }
 
 function allReturns(node: ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction, valid: (value: ts.Expression) => boolean): boolean {
@@ -247,7 +271,9 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
     if (ts.isIdentifier(node)) {
       const declaration = binding(node);
       if (declaration && ts.isImportSpecifier(declaration)) return exportedFixedText(declaration, !!materialIds);
-      return !!declaration && ts.isVariableDeclaration(declaration) && inspect(declaration.initializer);
+      if (!declaration || !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration))) return false;
+      const mutable = ts.isParameter(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const);
+      return inspect(declaration.initializer) || (mutable && binding.assignments(declaration).some(inspect));
     }
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
       const owner = binding(node.expression);
@@ -367,10 +393,21 @@ function toolHints(binding: ReturnType<typeof localBindings>, schema: ts.Express
 /** These routes can carry host text without passing through model.complete. Check the instruction slot
  * at the destination, including local constants and helper returns, before considering transport exceptions. */
 export function inlineInstructions(path: string, text: string, manifest?: PluginManifest) {
-  if (!/\b(?:role_id|prompt|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|hostNote|instructions|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
+  if (!/\b(?:role_id|prompt|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
   let bindings: ReturnType<typeof localBindings> | undefined, inspect: ReturnType<typeof fixedText> | undefined;
   const local = () => bindings ??= localBindings(source);
+  const targetName = (target: ts.Expression, seen = new Set<ts.Node>()): string => {
+    if (ts.isPropertyAccessExpression(target)) return target.name.text;
+    if (ts.isElementAccessExpression(target)) return literalString(target.argumentExpression) ?? "";
+    if (!ts.isIdentifier(target)) return "";
+    const declaration = local()(target);
+    if (declaration && ts.isImportSpecifier(declaration)) return (declaration.propertyName ?? declaration.name).text;
+    if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer && !seen.has(declaration)) {
+      return targetName(unwrapExpression(declaration.initializer), seen.add(declaration)) || target.text;
+    }
+    return target.text;
+  };
   const found: string[] = [];
   const check = (name: string, value?: ts.Expression) => {
     if (!value) return;
@@ -419,7 +456,12 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
       && node.left.text === "childInstructions") check(node.left.text, node.right);
     if (ts.isCallExpression(node)) {
       const target = unwrapExpression(node.expression);
-      const name = ts.isIdentifier(target) ? target.text : ts.isPropertyAccessExpression(target) ? target.name.text : "";
+      const name = targetName(target);
+      if (name === "platformPrompt" || name === "materialPrompt") check(name + ".data", node.arguments[2]);
+      if (name === "preparePrompt" && node.arguments[1]) {
+        const request = unwrapExpression(node.arguments[1]);
+        if (ts.isObjectLiteralExpression(request)) check("preparePrompt.data", fieldValue(request, "data"));
+      }
       const errorCode = name === "createPrologueError" && literalString(node.arguments[0]);
       if (errorCode && (errorCode.startsWith("TOOL_") || errorCode.startsWith("TASKBOARD_"))) check(name, node.arguments[1]);
       if (name === "stringify" && ts.isPropertyAccessExpression(target) && ts.isIdentifier(target.expression)
@@ -429,7 +471,7 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
           for (const key of ["note", "unchecked"]) check("receipt." + key, fieldValue(receipt, key));
         }
       }
-      if (name === "composePrompt") for (const part of node.arguments) check(name, part);
+      if (name === "composePrompt" || name === "joinMaterialText") for (const part of node.arguments) check(name, part);
       if (name === "stageTextResource") check(name, node.arguments[1]);
       if (name === "hostNote" || name === "textResource" || name === "steer" || name === "childInstructions") {
         for (const arg of node.arguments.slice(0, name === "steer" && node.arguments.length === 2 ? 2 : 1)) {

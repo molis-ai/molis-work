@@ -86,7 +86,7 @@ test("RAC-1892 a flow's name and a run's name are kept whole, however long: only
     assert.ok(workflow.title === long("a"));
     assert.ok((await call<{ workflow: Flow }>(w.get, { id: workflow.workflow_id })).workflow.title === long("a"), "and that is what is stored");
 
-    const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, revision: workflow.revision, title: "😀".repeat(5000) });
+    const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, title: "😀".repeat(5000) });
     assert.ok(renamed.workflow.title === "😀".repeat(5000));
 
     // Blanks inside stay as typed; an empty name stays empty.

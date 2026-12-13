@@ -107,6 +107,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
         },
       } : {}),
       ...(sample?.discussion ? { discussion: sample.discussion } : {}),
+      ...(slot === "home" && caller.audience === "user" ? { homeLayouts: createHomeLayouts(store.db, caller) } : {}),
       ...(home ? { home: home.ports, homeLayout: () => createHomeLayouts(store.db, caller).read().layout } : {}),
       discover: async () => retainSurfaceDirectory(await client.discoverRetained(caller), sample),
       values: read<PresentationValuesInput, PresentationValues>,

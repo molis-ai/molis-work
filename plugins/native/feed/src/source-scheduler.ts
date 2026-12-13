@@ -1,3 +1,4 @@
+import { feedRunFailure } from "./run-failure.js";
 import { toFeedPublicError } from "./application-errors.js";
 import type { FeedSourceRecord } from "./projection.js";
 import type { FeedSourceService } from "./source-service.js";
@@ -67,7 +68,8 @@ export class FeedSourceScheduler {
           // A successful pull can legitimately refresh account metadata. Pin its committed source for schedule bookkeeping.
           beforeEffect = createFeedSourceSyncGuard(service.feed, pulled?.source ?? source, authority);
           await beforeEffect();
-          result.completed += 1;
+          if (pulled && feedRunFailure(pulled.run)) result.failed += 1;
+          else result.completed += 1;
         } catch (error) {
           result.failed += 1;
           // The sync records its own interrupted run on the source after its last check, so the guard pinned to the

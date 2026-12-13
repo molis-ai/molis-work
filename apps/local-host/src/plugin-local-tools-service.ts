@@ -44,8 +44,14 @@ export function createPluginLocalToolsPort(now: () => number = Date.now): Plugin
       }
       const pending = answer.found;
       if (!options.signal) return pending;
-      options.signal.throwIfAborted();
-      return Promise.race([pending, new Promise<never>((_, reject) => options.signal!.addEventListener("abort", () => reject(options.signal!.reason), { once: true }))]);
+      const signal = options.signal;
+      signal.throwIfAborted();
+      let rejectAbort!: (reason: unknown) => void;
+      const cancelled = new Promise<never>((_, reject) => { rejectAbort = reject; });
+      const onAbort = () => rejectAbort(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      try { return await Promise.race([pending, cancelled]); }
+      finally { signal.removeEventListener("abort", onAbort); }
     },
     async isExecutable(candidate) {
       if (process.env[LOCAL_TOOLS_SWITCH_ENV] === "off") return false;

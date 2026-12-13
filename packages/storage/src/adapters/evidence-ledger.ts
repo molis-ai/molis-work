@@ -26,6 +26,9 @@ export const EVIDENCE_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "packages/storage",
   schema: `
+CREATE TABLE IF NOT EXISTS evidence_collection_pending (
+  content_ref TEXT PRIMARY KEY NOT NULL
+);
 CREATE TABLE IF NOT EXISTS evidence_holds (
   content_ref TEXT NOT NULL CHECK (length(content_ref) BETWEEN 1 AND 200),
   partition_id TEXT NOT NULL,
@@ -79,15 +82,17 @@ export class EvidenceLedger {
 
   /**
    * The platform's own clean-up when an installation goes without keeping its data, or a partition is deleted: drops those holds and deletes
-   * each body they referred to that nobody holds any more, in one write transaction (as `releaseAndCollect`), so no body is left behind on disk.
+   * each body that nobody holds any more. Failed deletes remain pending even when this installation has no more holds.
    */
   forgetAndCollect(content: Pick<EvidenceContentStore, "collect">, scope: { readonly install_id: string; readonly partition_id?: string } | { readonly partition_id: string }): { deleted: string[]; kept: string[] } {
     const [where, parameters] = "install_id" in scope ? installScope(scope.install_id, scope.partition_id) : ["partition_id = ?", [scope.partition_id]] as const;
-    return withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => {
+    const released = withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => {
       const refs = db.prepare(`SELECT DISTINCT content_ref FROM evidence_holds WHERE ${where}`).all(...parameters).map(row => String(row.content_ref));
       db.prepare(`DELETE FROM evidence_holds WHERE ${where}`).run(...parameters);
-      return content.collect({ candidates: refs, isReferenced: ref => heldIn(db, ref) });
+      queueCollection(db, refs);
+      return refs;
     });
+    return this.drain(content, released);
   }
 
   /** The holds of one body, for diagnostics and tests; a plugin is never given another's holds. */
@@ -113,13 +118,14 @@ export class EvidenceLedger {
    */
   collect(caller: { readonly permissions: readonly string[] }, content: Pick<EvidenceContentStore, "collect">, candidates: Iterable<string>): { deleted: string[]; kept: string[] } {
     if (!caller.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "只有平台能回收没人引用的证据正文");
-    return withHomeDatabase(this.home, EVIDENCE_HOME_TABLES, ({ reader }) =>
-      content.collect({ candidates, isReferenced: ref => heldIn(reader, ref) }));
+    const refs = unique([...candidates]);
+    withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => queueCollection(db, refs));
+    return this.drain(content, refs);
   }
 
   /**
    * Drops `holder`'s holds (on exactly `refs`, or every one it has when `refs` is `"all"`), then deletes each candidate body nobody holds
-   * any more, in one write transaction: a hold of the same body elsewhere waits for the same lock, so it sees either the body kept or the
+   * any more. Commit the candidates with the release, then recheck holds under the writer lock. A new holder sees the body kept or the
    * body gone (and writes it again), never one about to be deleted. Only a caller carrying `evidence:collect` reaches it (S-98).
    */
   releaseAndCollect(caller: { readonly permissions: readonly string[] }, content: Pick<EvidenceContentStore, "collect">, holder: EvidenceHolder,
@@ -128,7 +134,7 @@ export class EvidenceLedger {
     checkHolder(holder);
     const bodies = unique(candidates);
     const named = refs === "all" ? null : unique(refs);
-    return withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => {
+    const count = withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => {
       let released = 0;
       if (named === null) {
         released = Number(db.prepare("DELETE FROM evidence_holds WHERE partition_id = ? AND owner_install = ? AND holder_key = ?")
@@ -139,9 +145,39 @@ export class EvidenceLedger {
             .run(ref, holder.partition_id, holder.owner_install, holder.holder_key).changes);
         }
       }
-      const { deleted, kept } = content.collect({ candidates: bodies, isReferenced: ref => heldIn(db, ref) });
-      return { released, deleted, kept };
+      queueCollection(db, bodies);
+      return released;
     });
+    return { released: count, ...this.drain(content, bodies) };
+  }
+
+  // A busy file must not stop another partition from reclaiming its own bodies. Only report
+  // failures of the current request, after committing acknowledgements of successful removals.
+  private drain(content: Pick<EvidenceContentStore, "collect">, requested: readonly string[]): { deleted: string[]; kept: string[] } {
+    const own = new Set(requested);
+    const receipt = { deleted: [] as string[], kept: [] as string[] };
+    const failures: unknown[] = [];
+    withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => {
+      const pending = db.prepare("SELECT content_ref FROM evidence_collection_pending").all();
+      const done = db.prepare("DELETE FROM evidence_collection_pending WHERE content_ref = ?");
+      for (const row of pending) {
+        const ref = String(row.content_ref);
+        let result;
+        try {
+          result = content.collect({ candidates: [ref], isReferenced: candidate => heldIn(db, candidate) });
+        } catch (error) {
+          if (own.has(ref)) failures.push(error);
+          continue;
+        }
+        done.run(ref);
+        if (own.has(ref)) {
+          if (result.deleted.includes(ref)) receipt.deleted.push(ref);
+          if (result.kept.includes(ref)) receipt.kept.push(ref);
+        }
+      }
+    });
+    if (failures.length) throw failures[0];
+    return receipt;
   }
 
   close(): void {
@@ -152,6 +188,11 @@ export class EvidenceLedger {
 type HoldScope = readonly [where: string, parameters: readonly string[]];
 const installScope = (installId: string, partitionId?: string): HoldScope => partitionId === undefined ? ["owner_install = ?", [installId]]
   : ["owner_install = ? AND partition_id = ?", [installId, partitionId]];
+
+function queueCollection(db: { prepare(sql: string): { run(ref: string): unknown } }, refs: readonly string[]): void {
+  const insert = db.prepare("INSERT OR IGNORE INTO evidence_collection_pending (content_ref) VALUES (?)");
+  for (const ref of refs) insert.run(ref);
+}
 
 function heldIn(db: { prepare(sql: string): { get(...params: unknown[]): unknown } }, ref: string): boolean {
   return db.prepare("SELECT 1 AS held FROM evidence_holds WHERE content_ref = ? LIMIT 1").get(ref) !== undefined;

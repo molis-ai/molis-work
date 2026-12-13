@@ -33,7 +33,7 @@ export const diffActions = {
     title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },
     description: "Compare two supplied texts line by line, preserving line endings. If the calculation budget is exceeded, return a full deletion and insertion. Neither modify files nor save an artifact.", description_text: { key: "diff.cap.compare.description" },
     permissions: [],
-  }, object({ before: { type: "string", maxLength: 2_000_000 }, after: { type: "string", maxLength: 2_000_000 } }),
+  }, object({ before: { type: "string" }, after: { type: "string" } }),
     object({ identical: boolean, empty: boolean, coarse: boolean,
       ops: { type: "array", items: { oneOf: [
         object({ kind: { const: "equal" }, line: object({ text, ending: text }), before: version, after: version }),

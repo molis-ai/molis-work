@@ -98,8 +98,9 @@ export function exportDocument(page: PagesPage, format: string) {
   const content = markdown ? "# " + (sel.title || uiText.text("pages.doc.untitled")) + "\n\n" + Editor.toMarkdown(body) : htmlDocument(page, body);
   const blob = new Blob([content], { type: markdown ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8" });
   const name = safeName(page, sel.title) + (markdown ? ".md" : ".html");
-  void page.host.download(blob, name).catch((error: unknown) => showNote(page, said(error, ""), true));
-  placed({ verb: "exported", title: sel.title, file: { name, format: markdown ? "Markdown" : uiText.text("pages.export.web") } });
+  void page.host.download(blob, name).then(() => {
+    placed({ verb: "exported", title: sel.title, file: { name, format: markdown ? "Markdown" : uiText.text("pages.export.web") } });
+  }).catch((error: unknown) => showNote(page, said(error, ""), true));
 }
 
 export function printDocument(page: PagesPage) {

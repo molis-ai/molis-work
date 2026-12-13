@@ -31,7 +31,7 @@ const operate = (client: ActionClient, caller: ActionCallContext, views: readonl
 // sections through `plugins.data.sections@1` and read-only `plugins.data.export@1` in the same format.
 
 const THIRD_PARTY_ID = "5e66b395-880b-4d92-bfcc-971e584be24b";
-const SCHEMA = "CREATE TABLE tp_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);";
+const SCHEMA = "CREATE TABLE tp_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL); CREATE TABLE sample_replica_notes (n INTEGER, s TEXT, b BLOB);";
 const ACTIONS = { add: "exportable.items.add", list: "exportable.items.list" } as const;
 const DATABASE = { version: 1, schema: SCHEMA, read_permission: "tp:read", write_permission: "tp:write" };
 const FILES = { entries: [{ name: "notes", kind: "directory" as const }], read_permission: "owner-files:read", write_permission: "owner-files:write" };
@@ -42,7 +42,7 @@ export default {
     const services = context.services;
     return { views: [], actions: [
       { capability_id: ADD, version: 1, handle: async (caller, input) => {
-        await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); });
+        await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); tx.run("INSERT INTO sample_replica_notes VALUES (9007199254740993, '9007199254740993', X'0102')", []); });
         if (input.fileBase64) await services.ownerFiles.write(writer => { writer.mkdir("notes"); writer.writeFile("notes/hello.txt", bytesOf(input.fileBase64), "create"); });
         return true;
       } },
@@ -135,6 +135,8 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
   assert.equal(tpExport.project_id, projectA.project_id);
   assert.equal(tpExport.sections.length, 1);
   const tpItems = (tpExport.sections[0]!.items as Array<{ table: string; rows: Array<Record<string, unknown>> }>).find(item => item.table === "tp_items");
+  const samples = (tpExport.sections[0]!.items as Array<{ table: string; rows: unknown[] }>).find(item => item.table === "sample_replica_notes");
+  assert.deepEqual(samples?.rows, [{ n: { integer: "9007199254740993" }, s: "9007199254740993", b: { base64: "AQI=" } }]);
   assert.ok(tpItems, "exported tp_items table");
   assert.deepEqual(tpItems.rows.map(row => row.label), ["from-third-party"]);
   const ownerFile = tpExport.sections[0]!.files?.find(file => file.path === "notes/hello.txt");

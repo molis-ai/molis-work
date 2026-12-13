@@ -28,7 +28,6 @@ export interface ObservationWriterOptions {
 
 interface Gap { key: CoverageKey; state: ObservationCoverageState; reason: string; started: string; ended: string; count: number }
 interface Tally { key: CoverageKey; truncated: number; redacted: number; by_rule: number }
-interface Quota { day: string; bytes: number; dirty: boolean }
 
 const COALESCE_MS = 60_000;
 /** Gaps of the same kind this close together are one stretch, so a flood of refusals is one row, not thousands. */
@@ -53,7 +52,6 @@ export class ObservationWriter {
   private queue: PendingRecord[] = [];
   private gaps: Gap[] = [];
   private readonly folds = new Map<string, { record_id: string; at: number }>();
-  private readonly quotas = new Map<string, Quota>();
   private readonly cleared = new Set<string>();
   /** Statements prepared on a connection of the block, kept with that connection: a closed one takes its statements with it. */
   private readonly statements = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
@@ -130,32 +128,11 @@ export class ObservationWriter {
     this.schedule();
   }
 
-  /**
-   * Whether `reporter` may have `bytes` more content today (contract-design §4, L5-15). Counted per UTC day in the library, so
-   * a restart does not reset it. Past the daily content-byte allowance, the report is turned down and one `lost` stretch is kept for the reporter alone.
-   */
-  admit(reporter: string, key: CoverageKey, facts: number, bytes: number): boolean {
-    const day = this.options.env.now().toISOString().slice(0, 10);
-    let quota = this.quotas.get(reporter);
-    if (!quota || quota.day !== day) {
-      const row = this.borrow(db => db.prepare("SELECT bytes FROM report_quota WHERE reporter = ? AND day = ?").get(reporter, day) as { bytes: number } | undefined)?.value;
-      quota = { day, bytes: row?.bytes ?? 0, dirty: false };
-      this.quotas.set(reporter, quota);
-    }
-    if (quota.bytes + bytes > OBSERVATION_LIMITS.content_bytes_per_reporter_day) {
-      this.gap(key, "lost", "report_quota", facts);
-      return false;
-    }
-    quota.bytes += bytes; quota.dirty = true;
-    return true;
-  }
-
   /** Write what waits. Never throws: a failure becomes a `lost` stretch for each key of the batch. */
   flush(): void {
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
     const batch = this.queue; this.queue = [];
-    const quotas = [...this.quotas].filter(([, quota]) => quota.dirty);
-    const hasWork = batch.length > 0 || this.gaps.length > 0 || quotas.length > 0 || this.sweepPending;
+    const hasWork = batch.length > 0 || this.gaps.length > 0 || this.sweepPending;
     if (!hasWork && this.started) return;
     if (!hasWork && !this.hasDatabase()) return;
     const wrote = this.borrow(db => {
@@ -163,7 +140,7 @@ export class ObservationWriter {
       const nowDate = this.options.env.now();
       const now = nowDate.toISOString(), today = now.slice(0, 10), gaps = this.gaps.splice(0);
       const needsRetentionSweep = this.sweepPending || this.lastRetentionSweepDay !== today;
-      if (effectiveBatch.length === 0 && gaps.length === 0 && quotas.length === 0 && !needsRetentionSweep) return;
+      if (effectiveBatch.length === 0 && gaps.length === 0 && !needsRetentionSweep) return;
       // Gaps raised while the batch is written (a key that cannot be had) are written with it; if the transaction fails, every
       // one of them goes back, not only those already waiting before it.
       let pendingGaps: Gap[] = gaps;
@@ -189,8 +166,6 @@ export class ObservationWriter {
           for (const tally of tallies.values()) this.cover(db, tally, now);
           pendingGaps = [...gaps, ...this.gaps.splice(0)];
           for (const gap of pendingGaps) this.writeGap(db, gap);
-          for (const [reporter, quota] of quotas) this.run(db, "INSERT INTO report_quota (reporter, day, bytes) VALUES (?, ?, ?) ON CONFLICT (reporter, day) DO UPDATE SET bytes = excluded.bytes",
-            reporter, quota.day, quota.bytes);
           if (effectiveBatch.length > 0) {
             nextStoredBytes = nextStoredBytes === undefined ? measureStoredBytes(db) : nextStoredBytes + batchBytes;
             if (nextStoredBytes > maxDiskBytes) {
@@ -205,7 +180,6 @@ export class ObservationWriter {
         this.sweepPending = sweepMore;
         this.approxStoredBytes = nextStoredBytes;
         if (clearedFolds) this.folds.clear();
-        for (const [, quota] of quotas) quota.dirty = false;
       } catch {
         // What was folded into a record of this batch would point at nothing; the stretches the failed transaction carried wait for the next write.
         this.folds.clear();

@@ -52,7 +52,7 @@ export function epub(heading: string, paragraph: string): Uint8Array {
 
 /** An RTF with a bold line and a plain one; characters past ASCII as RTF's \uN escapes. */
 export function rtf(bold: string, plain: string): Uint8Array {
-  const escaped = (text: string) => [...text].map(char => char.charCodeAt(0) > 127 ? `\\u${(char.charCodeAt(0) << 16) >> 16}?` : char).join("");
+  const escaped = (text: string) => text.split("").map(char => char.charCodeAt(0) > 127 ? `\\u${(char.charCodeAt(0) << 16) >> 16}?` : char).join("");
   return b(`{\\rtf1\\ansi {\\b ${escaped(bold)}}\\par ${escaped(plain)}\\par}`);
 }
 

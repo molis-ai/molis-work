@@ -41,7 +41,13 @@
     {"extensions": [".mkv"], "mime": "video/x-matroska", "skip_onboarding": true},
     {"extensions": [".wave"], "mime": "audio/wav"},
     {"extensions": [".opus"], "mime": "audio/opus"},
-    {"extensions": [".swift", ".py", ".js", ".ts", ".mjs", ".css", ".yaml", ".yml", ".xml", ".toml", ".ini", ".rs", ".go", ".rb", ".sh", ".zsh", ".c", ".h", ".cc", ".cpp", ".m", ".mm"], "editable_source": true},
+    {"extensions": [".py"], "mime": "text/x-python", "editable_source": true},
+    {"extensions": [".js", ".mjs"], "mime": "text/javascript", "editable_source": true},
+    {"extensions": [".ts"], "mime": "text/typescript", "editable_source": true},
+    {"extensions": [".tsx"], "mime": "text/typescript"},
+    {"extensions": [".css"], "mime": "text/css", "editable_source": true},
+    {"extensions": [".yaml", ".yml"], "mime": "application/yaml", "editable_source": true},
+    {"extensions": [".swift", ".xml", ".toml", ".ini", ".rs", ".go", ".rb", ".sh", ".zsh", ".c", ".h", ".cc", ".cpp", ".m", ".mm"], "editable_source": true},
     {"extensions": [".ico", ".icns", ".psd", ".sketch", ".fig", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".tar", ".dmg", ".pkg", ".iso", ".jar", ".war", ".exe", ".dll", ".so", ".dylib", ".a", ".o", ".obj", ".class", ".pyc", ".wasm", ".bin", ".dat", ".db", ".sqlite", ".sqlite3", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".doc", ".xls", ".ppt", ".numbers", ".pages"], "skip_onboarding": true}
   ],
   "directories": [

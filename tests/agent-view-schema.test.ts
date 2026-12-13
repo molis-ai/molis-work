@@ -182,14 +182,21 @@ test("F-cf-09 F-TEST-11 frozenOutput.reply_locale accepts ja and BCP-47 locale t
   for (const locale of ["zh", "en", "ja", "ja-JP", "zh-Hans-CN", "en-US"]) {
     const view = run();
     view.frozen = { ...view.frozen, reply_locale: locale };
-    assert.deepEqual(await serviceAnswering(() => view).service.invoke(caller, readRun, [...ref]), view, locale);
-    const whole = session(view);
-    assert.deepEqual(await serviceAnswering(() => whole).service.invoke(caller, readSession, [ref[0]]), whole, `${locale} (session)`);
+    const runRead = serviceAnswering(() => view);
+    assert.deepEqual(await runRead.service.invoke(caller, readRun, [...ref]), view, locale);
+    const whole = session(view), sessionRead = serviceAnswering(() => whole);
+    assert.deepEqual(await sessionRead.service.invoke(caller, readSession, [ref[0]]), whole, `${locale} (session)`);
+    for (const { settled } of [runRead, sessionRead]) {
+      assert.equal(settled.length, 1);
+      assert.equal(settled[0]!.ok, true);
+      assert.deepEqual(settled[0]!.output_mismatch ?? [], [], locale);
+    }
   }
   for (const badLocale of ["", "123", "ja_JP", "japanese", "zh-hans"]) {
     const view = run();
     (view.frozen as { reply_locale?: unknown }).reply_locale = badLocale;
     await assertOutputMismatch(() => view, readRun, [...ref], badLocale);
+    await assertOutputMismatch(() => session(view), readSession, [ref[0]], badLocale);
   }
 });
 

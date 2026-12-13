@@ -150,7 +150,7 @@ export { readArtifactBrowser, matchArtifactBrowserRoute, exportArtifactVersion, 
 export type { ArtifactBrowserView, ArtifactBrowserRoute } from "./artifact-browser.js";
 export { importArtifactDocument, documentErrors, DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-import.js";
 export type { ArtifactDocumentImportPorts, ArtifactOriginalFile, ImportedArtifactDocument, OfferedOriginal } from "./artifact-document-import.js";
-export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOriginalPath, artifactsProjectData, openArtifactOriginal, storeArtifactOriginal } from "./artifact-original-store.js";
-export type { StoredArtifactOriginal } from "./artifact-original-store.js";
+export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOriginalPath, artifactsProjectData, openArtifactOriginal, stageArtifactOriginal, storeArtifactOriginal } from "./artifact-original-store.js";
+export type { StagedArtifactOriginal, StoredArtifactOriginal } from "./artifact-original-store.js";
 export { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
 export { artifactLinkKindKey, linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";

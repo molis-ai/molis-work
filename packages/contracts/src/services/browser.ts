@@ -93,7 +93,7 @@ export type BrowserClientMessage =
   | { readonly type: "text"; readonly text: string }
   /** An input method's composition in progress (shown underlined in the page); empty ends it. */
   | { readonly type: "compose"; readonly text: string }
-  | { readonly type: "copy" }
+  | { readonly type: "copy"; readonly request_id?: number }
   | { readonly type: "dialog"; readonly id: string; readonly accept: boolean; readonly prompt_text?: string }
   | { readonly type: "file-chooser-cancel"; readonly id: string }
   | { readonly type: "popup-close" }
@@ -108,7 +108,7 @@ export type BrowserServerMessage =
   | { readonly type: "ready" }
   | { readonly type: "state"; readonly state: BrowserPageState }
   /** The page's selected text after the person asked to copy; the panel puts it on the person's clipboard. */
-  | { readonly type: "copied"; readonly text: string }
+  | { readonly type: "copied"; readonly text: string; readonly request_id?: number }
   | { readonly type: "error"; readonly message: string };
 
 /** What "交给助理" takes from the page (spec AC11): the person's selection, or the page's readable text. */

@@ -126,6 +126,7 @@ function minimalInput(schema: unknown): unknown {
   const shape = schema as {
     type?: unknown;
     anyOf?: readonly unknown[];
+    oneOf?: readonly unknown[];
     const?: unknown;
     enum?: readonly unknown[];
     properties?: Record<string, unknown>;
@@ -133,6 +134,7 @@ function minimalInput(schema: unknown): unknown {
     minimum?: number;
   };
   if (shape.anyOf?.length) return minimalInput(shape.anyOf[0]);
+  if (shape.oneOf?.length) return minimalInput(shape.oneOf[0]);
   if (shape.const !== undefined) return shape.const;
   if (shape.enum) return shape.enum[0];
   if (shape.type === "object") {

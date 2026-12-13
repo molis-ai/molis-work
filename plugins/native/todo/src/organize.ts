@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -7,7 +8,7 @@ import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawRepl
 import { TODO_SUBJECT_KIND, todoSourceRef } from "./contract.js";
 import { isTodoDate } from "./dates.js";
 import { todoErrors } from "./error.js";
-import { normalizeForMatch, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
+import type { TodoCandidateDraft, TodoOrganizeMaterial } from "./organize-model.js";
 import { todoRequestKey, type TodoAccess, type TodoFields, type TodoSql, type TodoStore } from "./store.js";
 import type { TodoCandidateDecision } from "./action-schema.js";
 export type { TodoCandidateDecision } from "./action-schema.js";
@@ -23,19 +24,14 @@ interface StoredMaterial extends TodoBatchMaterial { readonly source_key: string
 interface BatchRow { batch_id: string; origin: string; method: string; title: string; body_json: string; status: string; created_at: string; updated_at: string; revision: number; request_id?: string | null }
 interface BatchBody { materials: StoredMaterial[]; candidates: TodoCandidate[]; reference_only: TodoBatch["reference_only"]; notes: string[]; raw_replies?: TodoRawReply[] }
 
-/** FNV-1a, enough to recognise the same pasted text again. */
-function hash(value: string): string {
-  let h = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) h = Math.imul(h ^ value.charCodeAt(index), 0x01000193) >>> 0;
-  return h.toString(36) + value.length.toString(36);
-}
-
-/** A material's identity across imports: its owner's object when known, else its text. */
+/** A material's identity across imports: its owner's object when known, else the full pasted text. */
 export function materialSourceKey(material: Pick<TodoOrganizeMaterial, "subject" | "text">): string {
-  return material.subject ? `s:${material.subject.kind}:${material.subject.id}` : `t:${hash(normalizeForMatch(material.text).slice(0, 4000))}`;
+  return material.subject ? JSON.stringify([material.subject.kind, material.subject.id]) : createHash("sha256").update(material.text).digest("hex");
 }
 
-const fingerprint = (title: string) => cutCharacters(normalizeForMatch(title), 120);
+const fingerprint = (title: string) => title.trim();
+const preselected = (candidate: Pick<TodoCandidateDraft, "kind" | "existing" | "unverified">) =>
+  candidate.kind !== "suggestion" && candidate.existing?.relation !== "conflict" && !candidate.unverified;
 
 /**
  * Organizing results beside the todos: each batch holds candidates until the person decides, and a small memory of
@@ -132,6 +128,7 @@ export class TodoOrganizer {
     }));
     const visibleItems = new Map(this.store.list(access).map(item => [item.id, item]));
     let ignoredAgain = 0, handledAgain = 0;
+    const aliases = new Map<string, string>();
     const byFingerprint = new Map<string, TodoCandidateDraft>();
     for (const draft of input.candidates) {
       const print = fingerprint(draft.title);
@@ -150,17 +147,22 @@ export class TodoOrganizer {
       const twin = byFingerprint.get(print);
       if (twin) {
         const { unverified: twinUnverified, ...twinRest } = twin;
-        byFingerprint.set(print, { ...twinRest, ...(twinUnverified && candidate.unverified ? { unverified: true } : {}), evidence: [...twin.evidence, ...candidate.evidence].slice(0, 5) });
+        aliases.set(candidate.ref, twin.ref);
+        byFingerprint.set(print, { ...twinRest, ...(twinUnverified && candidate.unverified ? { unverified: true } : {}),
+          depends_on: [...twin.depends_on, ...candidate.depends_on],
+          evidence: [...twin.evidence, ...candidate.evidence.filter(entry => !twin.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))] });
         continue;
       }
       byFingerprint.set(print, candidate);
     }
     const ids = new Map<string, string>();
     for (const draft of byFingerprint.values()) ids.set(draft.ref, crypto.randomUUID());
+    for (const [ref, target] of aliases) ids.set(ref, ids.get(target)!);
     const candidates: TodoCandidate[] = [...byFingerprint.values()].map(draft => {
       const { ref, ...rest } = draft;
-      return { ...rest, candidate_id: ids.get(ref)!, depends_on: rest.depends_on.flatMap(other => ids.has(other) ? [ids.get(other)!] : []),
-        selected: rest.kind !== "suggestion" && rest.existing?.relation !== "conflict" && !rest.unverified, decision: null };
+      const ownId = ids.get(ref)!;
+      const dependencies = rest.depends_on.map(other => ids.get(other)).filter((id): id is string => !!id && id !== ownId);
+      return { ...rest, candidate_id: ownId, depends_on: [...new Set(dependencies)], selected: preselected(rest), decision: null };
     });
     const notes = [
       ...(ignoredAgain ? [`你之前忽略过的 ${ignoredAgain} 条没有再列出`] : []),
@@ -369,7 +371,7 @@ function settled(existing: NonNullable<TodoCandidate["existing"]>, action: TodoC
 }
 
 function sourceKeyOf(source: Pick<TodoSourceInput, "subject" | "excerpt">): string {
-  return source.subject ? `s:${source.subject.kind}:${source.subject.id}` : `t:${hash(normalizeForMatch(source.excerpt))}`;
+  return materialSourceKey({ subject: source.subject, text: source.excerpt });
 }
 
 function strip(material: StoredMaterial): TodoBatchMaterial {
@@ -396,7 +398,7 @@ function carriedBatch(record: PlacementRecord): BatchRow {
   try { body = JSON.parse(row.body_json) as BatchBody; } catch { throw invalid(); }
   if (!body || !Array.isArray(body.materials) || !Array.isArray(body.candidates) || !Array.isArray(body.notes) || body.candidates.length > 2000) throw invalid();
   if (body.candidates.some(candidate => candidate?.decision?.item_id)) throw todoErrors.conflict("这份整理结果里已经有加进待办的，留在原处");
-  const candidates = body.candidates.map(candidate => candidate.existing ? { ...candidate, existing: null, selected: candidate.kind !== "suggestion" } : candidate);
+  const candidates = body.candidates.map(candidate => candidate.existing ? { ...candidate, existing: null, selected: preselected(candidate) } : candidate);
   return { ...row, body_json: JSON.stringify({ ...body, candidates }) };
 }
 

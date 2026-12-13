@@ -1,3 +1,5 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
 import { homePrompts } from "../apps/local-host/dist/agent-definitions/instructions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
@@ -11,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE, fencedMaterialText, planPromptMaterials, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelFailure, type PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -859,4 +861,24 @@ test("the evidence budget includes the complete fence and switches to a full pag
   assert.equal(first.delivery, "on-demand");
   assert.deepEqual(extractFencedMaterials(first.text)?.data, data);
   assert.deepEqual(first.material_notice_offsets, [0]);
+});
+
+test("a plugin can tell an empty text reply from a provider outage while keeping the receipt and grant check", async t => {
+  const f = await modelRuntimeFixture(t);
+  for (const empty of [true, false]) {
+    f.answer(async () => empty ? { text: "  \n" } : { text: "agent.inference.empty", status: 503 });
+    await f.invoke(async model => {
+      await assert.rejects(f.complete(model, {}), (error: PluginModelFailure) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "plugin.model_failed");
+        assert.equal(error.details?.reason, empty ? "agent.inference.empty" : undefined);
+        assert.ok(error.execution);
+        assert.deepEqual(error.execution, f.receipts.at(-1));
+        assert.ok(error.validateResult);
+        error.validateResult();
+        return true;
+      });
+      return "handled";
+    });
+  }
 });

@@ -129,7 +129,7 @@ function problems(complex: string): string[] {
   for (const use of uses) {
     const root = /^(?:html|body|:root)\b/.test(use.compound);
     if (KNOWN.has(use.compound)) continue;
-    if (root && !use.argument.startsWith(">")) found.push(`${complex} — the page root may only look at its own children`);
+    if (root && topLevel(use.argument, ",").some(branch => !branch.startsWith(">"))) found.push(`${complex} — the page root may only look at its own children`);
     else if (!root && LARGE.test(use.compound)) found.push(`${complex} — mark this state on the element instead`);
   }
   if (uses.length && SLOW_PSEUDO.test(complex)) found.push(`${complex} — a :has() anywhere in a rule for this pseudo-element makes every node put in the page cost 30 ms of style; set a custom property on the element and read it in the pseudo-element rule`);
@@ -171,6 +171,7 @@ test("VUX-36 no :has() rule anywhere in the source (plugin pages, exported files
 
 test("VUX-36 the checks recognise each page-wide shape, and only those", () => {
   const bad = [
+    "body:has(> .direct, .deep)", "body:has(.deep, > .direct)", "html:has(> :is(.a, .b), .deep)",
     "html:has(.x) .y", "body:has(.x)", ":root:has(.x)", ".immersive-workspace:has(.x) .y", "[data-workspace]:has(.x) > .y", ".tab-workspace:has(.x) .y",
     ".plugin-picker:has(.x) .y", "[data-dock]:has(.x) .y", ".workbench-bar:has(.x) > .y",
     ".a:has(input:checked) strong", ".b:has(.c) > :not(.d)", ".b:has(.c) > *", ".e:has(.f) :is(.g, span)",
@@ -178,6 +179,8 @@ test("VUX-36 the checks recognise each page-wide shape, and only those", () => {
   ];
   for (const selector of bad) assert.notDeepEqual(problems(selector), [], selector);
   const fine = [
+    "body:has(> .direct, > .other)", "html:has(> :is(.a, .b), > .other)", ".row:has(> .direct, .deep)",
+    ".immersive-workspace:has(.is-editing-record)",
     "html:has(> body.x)", ":root:has(> body.x) .y", ".a:has(.b) > .c", ".a:has(.b) :is(.c, .d)", ".a:has(.b):not(.e) .c::before", ".a:has(.b) [data-x]:not(.d)",
     ".row:has(input:checked)", ".a:has(.b)::before", ".a:has(.b) .c::after", "details:not([open])::details-content", "details:has(> .x) > .s::marker", ".a:not(:has(.b)) .c", ".plugin-picker-popover:has(.x) .y", ".immersive-home .home-layout:has(> .z) .home-tl",
   ];

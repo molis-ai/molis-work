@@ -73,8 +73,8 @@ export type PluginPlatformDatabase = PluginEventsDatabase & PluginWiringDatabase
 };
 
 /**
- * One entry of the Host's own start list. A plugin on it is given the library in the Home its Manifest declares
- * (`databases.home`, as `services.database`); `assertDatabaseEntries` says what a list may declare.
+ * One entry of the Host's own start list. Home stores belong to trusted platform components.
+ * Installed plugins declare `databases.partition` for `services.database`; `assertDatabaseEntries` checks the list.
  */
 export interface PluginPlatformEntry extends PluginSupervisorEntry {
   readonly localePacks?: PluginHostExecutorOptions["localePacks"];

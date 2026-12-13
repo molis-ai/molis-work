@@ -10,16 +10,22 @@ interface SymbolReply {
   children?: SymbolReply[];
 }
 
-export async function documentSymbols(client: LspClient, spec: LanguageServerSpec, document: { path: string; text: string; languageId: string }): Promise<WorkspaceDocumentSymbol[]> {
+export async function documentSymbols(
+  client: LspClient,
+  spec: LanguageServerSpec,
+  document: { path: string; text: string; languageId: string },
+  options?: { readonly signal?: AbortSignal },
+): Promise<WorkspaceDocumentSymbol[]> {
   const uri = fileUri(document.path);
+  const reqOptions = options?.signal ? { signal: options.signal } : undefined;
   await client.request("initialize", {
     processId: null, rootUri: null, workspaceFolders: null,
     capabilities: { textDocument: { documentSymbol: { hierarchicalDocumentSymbolSupport: true } } },
     initializationOptions: spec.initializationOptions,
-  });
+  }, reqOptions);
   client.notify("initialized", {});
   client.openDocument(document);
-  const reply = await client.request<SymbolReply[] | null>("textDocument/documentSymbol", { textDocument: { uri } });
+  const reply = await client.request<SymbolReply[] | null>("textDocument/documentSymbol", { textDocument: { uri } }, reqOptions);
   const symbols: WorkspaceDocumentSymbol[] = [];
   const lines = document.text.split(/\r\n|\r|\n/u);
   const valid = (pos?: { line: number; character: number }) => pos && Number.isInteger(pos.line) && Number.isInteger(pos.character)

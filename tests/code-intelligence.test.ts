@@ -3,12 +3,13 @@
 
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { AgentHost, AgentReviewQueue, BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, BUILTIN_LANGUAGE_SERVERS, connectLanguageServer, createCodeIntelligence, createPrologueNodeAdapter, documentSymbols, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -383,4 +384,132 @@ test("a symbol query returns every reference and top-level symbol across pages",
     await assert.rejects(query({ symbol: "greet", cursor: references.next_cursor }), { code: "actions.input_invalid" });
     assert.equal((await query({ symbol: "greet" })).remaining, 0);
   } finally { await intelligence.close(); home.close(); }
+});
+
+test("M5 语言服务器：无默认 15s 请求墙钟，AbortSignal 仅取消在途单次请求且不杀健康进程，显式 timeoutMs 仍生效", { timeout: 15_000 }, async (t) => {
+  const home = workspace();
+  const mainGate = join(home.root, "gate-main");
+  const directGate = join(home.root, "gate-direct");
+  mkdirSync(mainGate, { recursive: true });
+  mkdirSync(directGate, { recursive: true });
+  const serverScript = join(home.root, "gated-lsp.mjs");
+  writeFileSync(serverScript, [
+    'import { appendFileSync, existsSync, renameSync, writeFileSync } from "node:fs";',
+    'import { join } from "node:path";',
+    'const [gateDir, logPath] = process.argv.slice(2);',
+    'const note = (line) => appendFileSync(logPath, line + "\\n");',
+    'const send = (msg) => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...msg }), "utf8"); process.stdout.write(`Content-Length: ${b.length}\\r\\n\\r\\n`); process.stdout.write(b); };',
+    'let seq = 0;',
+    'const waitGate = async (id, method) => {',
+    '  const n = ++seq;',
+    '  const tmp = join(gateDir, `${n}.ready.tmp`);',
+    '  const ready = join(gateDir, `${n}.ready`);',
+    '  const go = join(gateDir, `${n}.go`);',
+    '  writeFileSync(tmp, JSON.stringify({ id, method }));',
+    '  renameSync(tmp, ready);',
+    '  while (!existsSync(go)) await new Promise((resolve) => setImmediate(resolve));',
+    '};',
+    'let buf = Buffer.alloc(0);',
+    'process.stdin.on("data", (chunk) => {',
+    '  buf = Buffer.concat([buf, chunk]);',
+    '  for (;;) {',
+    '    const end = buf.indexOf("\\r\\n\\r\\n");',
+    '    if (end < 0) return;',
+    '    const len = Number(/Content-Length: (\\d+)/i.exec(buf.subarray(0, end).toString("ascii"))?.[1]);',
+    '    const start = end + 4;',
+    '    if (buf.length < start + len) return;',
+    '    const msg = JSON.parse(buf.subarray(start, start + len).toString("utf8"));',
+    '    buf = buf.subarray(start + len);',
+    '    if (msg.method === "exit") { note("exited"); process.exit(0); }',
+    '    if (msg.method === "initialize") { send({ id: msg.id, result: { capabilities: { definitionProvider: true, referencesProvider: true, documentSymbolProvider: true } } }); continue; }',
+    '    if (msg.method === "shutdown") { send({ id: msg.id, result: null }); continue; }',
+    '    if (msg.id === undefined) continue;',
+    '    void (async () => {',
+    '      await waitGate(msg.id, msg.method);',
+    '      if (msg.method === "textDocument/documentSymbol") {',
+    '        send({ id: msg.id, result: [{ name: "greet", kind: 12, range: { start: { line: 0, character: 0 }, end: { line: 2, character: 1 } }, selectionRange: { start: { line: 0, character: 16 }, end: { line: 0, character: 21 } } }] });',
+    '      } else if (msg.method === "textDocument/definition") {',
+    '        send({ id: msg.id, result: [{ uri: msg.params.textDocument.uri, range: { start: { line: 2, character: 9 }, end: { line: 2, character: 14 } } }] });',
+    '      } else if (msg.method === "textDocument/references") {',
+    '        send({ id: msg.id, result: [] });',
+    '      }',
+    '    })();',
+    '  }',
+    '});',
+    'note("started");',
+  ].join("\n"));
+
+  const makeReader = (gateDir: string) => {
+    let seen = 0;
+    return async (): Promise<{ id: number; method: string; release: () => void }> => {
+      const n = ++seen;
+      const ready = join(gateDir, `${n}.ready`);
+      while (!existsSync(ready)) await new Promise<void>((resolve) => setImmediate(resolve));
+      const parsed = JSON.parse(readFileSync(ready, "utf8")) as { id: number; method: string };
+      return { ...parsed, release: () => writeFileSync(join(gateDir, `${n}.go`), "ok") };
+    };
+  };
+  const nextMain = makeReader(mainGate);
+  const nextDirect = makeReader(directGate);
+
+  const spec = { extensions: [".ts"], command: process.execPath, args: [serverScript, mainGate, home.log], languageId: "typescript" } as const;
+  const intelligence = createCodeIntelligence({ findProgram, rootPath: home.root, servers: [spec] });
+  const directChild = spawn(process.execPath, [serverScript, directGate, join(home.root, "direct.log")], { cwd: home.root, stdio: ["pipe", "pipe", "pipe"] });
+  const directClient = connectLanguageServer(directChild);
+
+  try {
+    // 1) 未传 timeoutMs 时不挂默认 15s 墙钟：虚拟时钟推进 25s 后放行仍正常返回。
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const slowCall = intelligence.symbolIndex({ args: { path: "src/a.ts" } } as never);
+      const held = await nextMain();
+      assert.equal(held.method, "textDocument/documentSymbol");
+      t.mock.timers.tick(25_000);
+      held.release();
+      const listed = JSON.parse(textOf(await slowCall)) as { text: string };
+      assert.match(listed.text, /greet:1/u);
+
+      // 2) 显式传入 timeoutMs 仍按期拒绝。
+      const timedReq = directClient.request("textDocument/references", { textDocument: { uri: "file:///work/src/a.ts" } }, 350);
+      const timedHeld = await nextDirect();
+      t.mock.timers.tick(350);
+      await assert.rejects(timedReq, /within 350 ms/u);
+      timedHeld.release();
+    } finally {
+      t.mock.timers.reset();
+    }
+
+    // 3) AbortSignal 取消在途请求：清理 pending 并以取消原因拒绝，迟到响应不污染连接，同一语言服务器进程保持存活且后续请求成功。
+    const abortOne = new AbortController();
+    const abortedLookup = intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" }, signal: abortOne.signal } as never);
+    const abortedHeld = await nextMain();
+    assert.equal(abortedHeld.method, "textDocument/definition");
+    abortOne.abort(new Error("cancel-inflight-symbol"));
+    await assert.rejects(abortedLookup, { message: "cancel-inflight-symbol" });
+    abortedHeld.release();
+
+    const nextCall = intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
+    const defHeld = await nextMain();
+    defHeld.release();
+    const refHeld = await nextMain();
+    refHeld.release();
+    assert.match(textOf(await nextCall), /src\/a\.ts:3:10/u);
+    const starts = readFileSync(home.log, "utf8").trim().split("\n").filter((line) => line === "started");
+    assert.equal(starts.length, 1, "取消单次请求不得杀死或重启健康的语言服务器进程");
+
+    // 4) documentSymbols 直连调用同样转发 AbortSignal 且不杀死底层服务器。
+    const docAbort = new AbortController();
+    const docPromise = documentSymbols(directClient, spec, { path: join(home.root, "src/a.ts"), text: "export const greet = 1;\n", languageId: "typescript" }, { signal: docAbort.signal });
+    const docHeld = await nextDirect();
+    assert.equal(docHeld.method, "textDocument/documentSymbol");
+    docAbort.abort(new Error("cancel-doc-symbols"));
+    await assert.rejects(docPromise, { message: "cancel-doc-symbols" });
+    docHeld.release();
+    assert.equal(directClient.alive, true);
+  } finally {
+    await directClient.close();
+    try { directChild.kill("SIGKILL"); } catch { /* already exited */ }
+    await intelligence.close();
+    home.close();
+  }
 });

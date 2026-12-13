@@ -173,7 +173,7 @@ export async function extractLocally(
     const sourceName = item.kind === "pdf" ? "source.pdf" : path.extname(item.name) ? item.name : `source.${item.mime.slice("image/".length)}`;
     const extracted = await materials.extract!({ file_name: sourceName, bytes: readShelfCopy(access.files, `${staged.inputRoot}/${staged.workNames[index]}`) },
       { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && optionId && optionId !== "auto" ? { ocrLanguages: [optionId] } : {}),
-        timeoutMs: 60_000, limits: { maxBytes: 32 * 1024 * 1024 } });
+        limits: { maxBytes: 32 * 1024 * 1024 } });
     await beforeEffect();
     if (item.kind !== "image" && !extracted.text.trim()) throw shelfErrors.no_text("这份 PDF 没有可抽取的文字");
     const body = item.kind === "image" ? ocrMarkdown([{ name: item.name,

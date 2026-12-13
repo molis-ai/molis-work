@@ -138,6 +138,7 @@ function parseEnvKey(raw: string): Buffer | null {
 function readKeychainService(service: string): string | null {
   if (process.platform !== "darwin") return null;
   try {
+    // Reading `-w` may open the macOS Keychain authorization prompt; wait for the person's decision without a wall-clock kill.
     const out = execFileSync(
       "security",
       [
@@ -148,7 +149,7 @@ function readKeychainService(service: string): string | null {
         service,
         "-w",
       ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: hostChildEnvironment(process.env), shell: false },
     );
     const key = out.trim();
     return key || null;
@@ -186,8 +187,7 @@ function writeKeychain(keyB64: string): boolean {
     //
     // -T /usr/bin/security：信任 security CLI 本身，后续 `security
     // find-generic-password` 读取才不会每次弹授权框。空信任列表（-T ""）会让
-    // 每次读取都弹窗，而读取的 3 秒超时让人来不及点「始终允许」，授权永远
-    // 记不下来。security CLI 与 0600 的 install key 文件同属本地用户信任域。
+    // 每次读取都弹窗。security CLI 与 0600 的 install key 文件同属本地用户信任域。
     execFileSync(
       "security",
       [
@@ -201,7 +201,7 @@ function writeKeychain(keyB64: string): boolean {
         "-T",
         "/usr/bin/security",
       ],
-      { encoding: "utf8", stdio: "ignore", timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
+      { encoding: "utf8", stdio: "ignore", env: hostChildEnvironment(process.env), shell: false },
     );
     return true;
   } catch {

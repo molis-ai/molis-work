@@ -13,6 +13,9 @@ const errors = defineErrorCodes("service", {
 });
 type Failure = keyof typeof errors;
 
+const selector = { account: { type: "string", minLength: 1 } } as const;
+type ServiceSchema<S> = S & { properties: typeof selector };
+
 type ServiceRequest<S> = NonNullable<Parameters<ActionAccountClient["request"]>[1]> & { response: S; parameters?: Record<string, unknown> };
 
 export interface ServiceCall {
@@ -48,22 +51,24 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
   options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & {
     input: S; output: ActionSchema;
   } & ({ effect: "read"; account: ActionAccount & { send?: never } }
-    | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }), run: (input: InferActionInput<S>, call: ServiceCall) => Promise<O>
-): { definition: ActionDefinition<InferActionInput<S> & { account?: string }, O>; handler: ActionHandlerBinding } {
+    | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }),
+  run: (input: Omit<InferActionInput<ServiceSchema<S>>, "account">, call: ServiceCall) => Promise<O>
+): { definition: ActionDefinition<InferActionInput<ServiceSchema<S>>, O>; handler: ActionHandlerBinding } {
   const { input, output, effect, ...metadata } = options;
   const write = effect === "external_send";
-  const definition = createActionDefinition<InferActionInput<S> & { account?: string }, O>(id, write ? effect : "query", {
+  const definition = createActionDefinition<InferActionInput<ServiceSchema<S>>, O>(id, write ? effect : "query", {
     ...metadata, scheduling: "concurrent", permissions: [PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
     ...(write ? { external: true, delegation: "confirmation-only", audiences: ["user", "agent"] as const }
       : { audiences: ACCOUNT_READ_AUDIENCES }),
-    input_schema: { ...input, properties: { ...input.properties as object, account: { type: "string", minLength: 1 } }, additionalProperties: false },
+    input_schema: { ...input, properties: { ...input.properties as object, ...selector }, additionalProperties: false },
     output_schema: output,
   });
   const handler = bindActionHandler(definition, (fields, caller) => {
     const account = caller.account;
     if (!account) throw new ActionError("actions.forbidden", "Missing Host account", { text_key: SERVICE_REFUSAL_KEYS.account_required });
+    let requested = false;
     function rejected(code?: string): never {
-      if (!write) return refuse(code && Object.hasOwn(errors, code) ? code as Failure : "upstream");
+      if (!write || !requested) return refuse(code && Object.hasOwn(errors, code) ? code as Failure : "upstream");
       const failures = options.account.send.definite_failures;
       if (!code || !failures || !Object.hasOwn(failures, code)) throw serviceOutcomeUnknown();
       return refuse(failures[code]!, { provider_code: code });
@@ -72,6 +77,7 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
       async request<S extends ActionSchema>(path: string, { response, parameters, ...init }: ServiceRequest<S>) {
         assertJsonSchema(response, () => refuse("invalid"));
         const post = options.account.post;
+        requested = true;
         const reply = await account.request(path, post ? { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify(post.graphql ? { query: post.graphql, variables: parameters ?? {} } : { ...post.fixed, ...parameters }) } : init);
         if (!write) checkRead(reply);

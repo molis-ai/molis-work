@@ -45,9 +45,10 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
         : shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) !== "connected" ? "reauth_required" as const : undefined;
       const protocol = readProtocol(row.connection_id);
       const granted = protocol?.protocol === method && protocol.serviceId === use.service_id ? protocol.grantedScopes : undefined;
-      const missing = method === "token" && !granted ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
+      const unknownScopes = method === "token" && granted === undefined;
+      const missing = unknownScopes && use.send ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
-      return [{ row, uses, problem, missing, origin: store.targetOrigin(row.connection_id) ?? profile.origins[0],
+      return [{ row, uses, problem, missing, unknownScopes, origin: store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];
     });
   }, true) ?? [];
@@ -137,16 +138,22 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const selection = { ...first.choice, ...(send && target ? { delivery: { method: send.method, url: destination()!,
     content: file ? { name: file.name, bytes: file.bytes, sha256: file.sha256, content_type: send.upload!.content_type } : target.body! } } : {}) };
   let lifetime: ReturnType<typeof createExecutionLifetime> | undefined;
-  let dispatched = false;
+  let dispatched = false, scopeDenied = false;
+  const scopeRefused = (): never => {
+    scopeDenied = true;
+    refuse("scope_required", id, { ...first.choice, scopes: use.scopes, repair: "replace_token" });
+  };
   const assertCurrent = () => {
     lifetime?.assertActive();
     const now = resolve();
     file?.current();
-    if (now.origin !== origin || selection.delivery?.url !== destination() || now.row.connection_id !== row.connection_id || now.row.updated_at !== row.updated_at || now.service.generation !== service.generation ||
-        !isDeepStrictEqual(now.uses, first.uses)) refuse("account_unavailable", id);
+    if (now.origin !== origin || selection.delivery?.url !== destination() || now.row.connection_id !== row.connection_id ||
+        now.row.updated_at !== row.updated_at || now.service.generation !== service.generation || !isDeepStrictEqual(now.uses, first.uses))
+      refuse("account_unavailable", id);
   };
   return { selection, assertCurrent, dispose: () => lifetime?.dispose(),
     rethrow(error) {
+      if (scopeDenied) scopeRefused();
       if (!dispatched) throw error;
       if (error instanceof ActionError && use.send) {
         const code = error.details?.provider_code, failures = use.send.definite_failures;
@@ -175,7 +182,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
           let body = init.body, headers = init.headers;
           if (send || use.post) {
             const content = file ? undefined : { "content-type": "application/json" };
-            if (dispatched || !isDeepStrictEqual(headers, content)) refuse("forbidden", id);
+            if (!isDeepStrictEqual(headers, content)) refuse("forbidden", id);
             if (send) {
               if (method !== send.method || path !== send.path || body !== target!.body) refuse("forbidden", id);
               if (send.upload) headers = { "content-type": send.upload.content_type };
@@ -195,16 +202,18 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
           try {
             const answer = await actionAccountRequest(home, service.declaration, row, first.profile, control,
               { url: url.href, method, headers: { ...headers, ...use.headers }, body },
-              { declaration: use, upload, ...(typeof format === "object" ? {
-                material: (bytes: Buffer) => keepServiceMaterial(home, materialOwner(caller), format.material, bytes, control),
-              } : {}) });
+              { declaration: use, upload,
+                ...(send && first.unknownScopes ? { scopeRefused } : {}),
+                ...(typeof format === "object" ? {
+                  material: (bytes: Buffer) => keepServiceMaterial(home, materialOwner(caller), format.material, bytes, control),
+                } : {}) });
             current();
             const { link, location: _location, ...visible } = answer.headers;
-            const more = use.cursor && "header" in use.cursor
-              ? { nextCursor: visible[use.cursor.header.toLowerCase()], hasNext: Boolean(visible[use.cursor.header.toLowerCase()]) }
-              : continuation(link, use.cursor?.link);
+            const nextCursor = use.cursor && "header" in use.cursor ? visible[use.cursor.header.toLowerCase()] : undefined;
+            const more = use.cursor && "header" in use.cursor ? { nextCursor, hasNext: Boolean(nextCursor) } : continuation(link, use.cursor?.link);
             return { ...answer, headers: visible, ...more, header: use.response_header && visible[use.response_header.toLowerCase()] };
           } catch (error) {
+            if (scopeDenied) throw error;
             if (dispatched) throw serviceOutcomeUnknown();
             current();
             if (error instanceof ActionError && (error.code === "actions.outcome_unknown" || error.code.startsWith("plugin."))) throw error;

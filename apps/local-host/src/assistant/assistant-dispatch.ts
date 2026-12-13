@@ -25,7 +25,7 @@ import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputsOf, type SendIntent } from "./assistant-inputs.js";
-import { carriesExternalSessionInput, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
+import { carriesExternalSessionInput, chosenFile, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { ownerOf, roundStartInput } from "./assistant-round-start.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { recoveryAction } from "./assistant-parked-answer.js";
@@ -268,9 +268,8 @@ export class AssistantDispatch {
       ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
     const autoSkills = intent?.auto_skills !== false;
     const files = intent?.byHost || writtenBy ? [] : materials.flatMap(item => {
-      if (!item.explicit) return [];
-      const file = item.file_attachment ?? item.image?.attachment ?? (item.reference && "material" in item.reference ? item.reference.material : undefined);
-      return file && !file.range ? [structuredClone(file)] : [];
+      const file = chosenFile(item);
+      return file ? [structuredClone(file)] : [];
     });
     const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, files); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
     let base = await roundAuthority();

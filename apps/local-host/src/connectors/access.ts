@@ -134,6 +134,7 @@ type AccountTarget = { kind: "candidate"; token: string; scopes?: string[] } | {
 interface AccountAction {
   readonly declaration: ActionAccount;
   readonly upload?: Uint8Array;
+  scopeRefused?(): never;
   readonly material?: (bytes: Buffer) => Promise<unknown>;
 }
 
@@ -887,11 +888,19 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
   for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && (visibleHeader(name) || !check && name === "x-oauth-scopes" || name === declaration?.response_header?.toLowerCase() || name === cursorHeader)) visible[name] = value;
   if (secrets.some(secret => [response.body, ...Object.values(visible)].some(value => credentialEcho(value, secret))))
     throw pluginRequestErrors.upstream("服务响应包含凭据");
+  // RFC 6750 §3.1. A generic 403 alone says nothing about the missing grant.
+  if (response.status === 403 && action?.scopeRefused) {
+    const challenge = response.headers["www-authenticate"];
+    if (typeof challenge === "string" && /^Bearer\s/iu.test(challenge) && /(?:\s|,)error="insufficient_scope"(?:\s|,|$)/u.test(challenge)) action.scopeRefused();
+  }
   let result = response.body;
   if (response.status >= 200 && response.status < 300) {
     if (action?.material) result = JSON.stringify(await action.material(response.bytes!));
     else if (declaration?.response === "text") result = JSON.stringify(result);
-    else if (declaration?.response === "empty" && !result) result = "null";
+    else if (declaration?.response === "empty") {
+      if (result) throw pluginRequestErrors.upstream("Expected an empty response");
+      result = "null";
+    }
   }
   return { status: response.status, headers: visible, body: result, authenticated: credential !== undefined };
 }

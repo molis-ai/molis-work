@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, SERVICE_REFUSAL_KEYS, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { artifactOriginalPath, importedFileOf } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_SUBJECT_KIND, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -47,23 +49,43 @@ export function selectedUpload(home: string, caller: ActionCallContext, direct: 
       },
     };
   }
-  if (material && (material.subject?.kind !== WORKSPACE_FILE_SUBJECT_KIND || !["fixed", "snapshot"].includes(material.pin?.mode))) denied();
+  if (material && material.pin?.mode !== "fixed" && material.pin?.mode !== "snapshot") denied();
   const snapshot = material?.pin.mode === "snapshot";
-  if (snapshot ? !caller.permissions.includes("workspace:read") :
-    !caller.permissions.includes("artifact:read") && !caller.permissions.includes("artifacts:read")) denied();
   const reference = material ? material.pin.version : input as unknown as ArtifactReference;
   const project = caller.project_id;
   if (!project || !isUuid(reference?.version_uuid)) denied();
-  const read = () => {
+  if (snapshot ? !caller.permissions.includes("workspace:read") :
+    !caller.permissions.includes("artifact:read") && !caller.permissions.includes("artifacts:read")) denied();
+  const artifact = !material || material.subject?.kind === ARTIFACT_SUBJECT_KIND;
+  if (artifact ? material && (snapshot || material.subject.id !== reference.version_uuid) : material.subject?.kind !== WORKSPACE_FILE_SUBJECT_KIND) denied();
+  const version = () => {
     const store = stores();
-    const record = (snapshot ? store?.processItems : store?.artifacts)?.query.getArtifactVersion(project, reference);
+    const saved = snapshot ? undefined : store?.artifacts.query.getArtifactVersion(project, reference);
+    const record = snapshot ? store?.processItems.query.getArtifactVersion(project, reference) : saved;
     if (!record || record.project_id !== project) denied();
-    const file = pinnedFile(caller, record, material?.subject.id ?? null, snapshot);
-    if (!file.content || file.selection) denied();
-    return { file: file.content, digest: record.content_digest };
+    return { record, saved };
   };
-  const { file, digest } = read();
-  const data = Buffer.from(file.text);
-  return { name: file.path.at(-1)!, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex"),
-    current() { if (read().digest !== digest) denied(); }, async read() { return data; } };
+  const { record, saved } = version();
+  const { content, selection } = pinnedFile(caller, record, artifact ? null : material.subject.id, snapshot);
+  const current = () => {
+    const { record: now } = version();
+    if (now.content_digest !== record.content_digest || now.availability !== "available" || now.lifecycle_state !== "active") denied();
+  };
+  if (selection) denied();
+  if (content) return inline(content.path.at(-1)!, Buffer.from(content.text), current);
+  if (!artifact || saved?.origin.kind !== "imported") denied();
+  const file = importedFileOf(saved);
+  if (!file) denied();
+  const { filename, stored } = file;
+  if (!stored) return inline(filename, file.bytes, current);
+  return { name: filename, bytes: stored.size_bytes, sha256: stored.sha256, current,
+    async read(signal: AbortSignal) {
+      const bytes = await readFile(artifactOriginalPath(home, project, stored.sha256), { signal });
+      if (bytes.length !== stored.size_bytes || createHash("sha256").update(bytes).digest("hex") !== stored.sha256) denied();
+      return bytes;
+    } };
+}
+
+function inline(name: string, data: Buffer, current: () => void) {
+  return { name, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex"), current, async read() { return data; } };
 }

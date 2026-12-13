@@ -115,7 +115,7 @@ export function validServiceAction(definition: ActionDefinition, services: reado
   }
   if (send.query !== undefined && (!isRecord(send.query) || Object.values(send.query).some(value => typeof value !== "string"))) return false;
   const file = send.upload;
-  if (file !== undefined && (!isRecord(file) || !field(file.field) || typeof file.content_type !== "string" ||
+  if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
     !/^[\w.+-]+\/[\w.+-]+$/u.test(file.content_type) || Object.keys(properties).some(name =>
       name !== "account" && name !== file.field && !segments.includes("{" + name + "}")))) return false;
   return effect === "external_send" && definition.operation === "command" && delegation === "confirmation-only" &&
@@ -246,10 +246,11 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   const form = isRecord(value.card) && value.card.credential;
   if (isRecord(form) && Array.isArray(form.fields) && form.fields.some(field => isRecord(field) && isRecord(field.role))
     && (!isRecord(reader) || typeof reader.origin !== "string")) problems.push(`Extra credential header requires the identity origin of ${id}`);
-  if (isRecord(form) && form.exchange !== undefined && (!isRecord(reader) || !isRecord(form.exchange) ||
-    typeof form.exchange.url !== "string" || ![...declaredService?.origins ?? [], reader.origin].some(origin =>
-      typeof origin === "string" && String((form.exchange as Record<string, unknown>).url).startsWith(origin + "/")))) {
-    problems.push(`Credential exchange must use the identity origin of ${id}`);
+  if (isRecord(form) && form.exchange !== undefined) {
+    const url = isRecord(form.exchange) && form.exchange.url;
+    const origins = declaredService?.origins ?? (isRecord(reader) ? [reader.origin] : []);
+    if (!isRecord(reader) || typeof url !== "string" || !origins.some(origin => typeof origin === "string" && url.startsWith(origin + "/")))
+      problems.push(`Credential exchange must use the identity origin of ${id}`);
   }
   return problems;
 }

@@ -74,10 +74,16 @@ export function modelMaterialTitle(material: AssistantMaterial): string {
   return notes.length ? `${material.title}（${notes.join("、")}）` : material.title;
 }
 
-export function formatSentMaterialBlock(material: AssistantMaterial): { title: string; text: string } {
+export function chosenFile(material: AssistantMaterial) {
+  if (!material.explicit) return;
   const file = material.file_attachment ?? material.image?.attachment ?? (material.reference && "material" in material.reference ? material.reference.material : undefined);
+  return file && !file.range ? file : undefined;
+}
+
+export function formatSentMaterialBlock(material: AssistantMaterial): { title: string; text: string } {
+  const file = chosenFile(material);
   const head = [
-    file && material.explicit && !file.range ? "File reference: " + JSON.stringify(file) : "",
+    file ? "文件引用：" + JSON.stringify(file) : "",
     `${material.explicit ? "用户明确添加" : "来自当前页面，用户保留"}；类型：${material.kind}${material.draft ? "；未保存草稿" : ""}`,
     material.source ? `来源：${material.source.title ?? material.source.surface}` : "",
     material.object ? `对象：${material.object.title ?? material.object.id}（${material.object.kind}${material.object.version !== undefined ? `，版本 ${material.object.version}` : ""}）` : "",

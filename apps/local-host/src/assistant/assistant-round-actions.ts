@@ -261,7 +261,9 @@ export function assistantRoundActions(
         };
         assertEnabled();
         const account_visible = view.action.account ? await accountChoice.visibility() : undefined;
-        const held = localHost.prepareActionReview({ ...caller, account_visible, permissions: [...view.action.permissions, ...related?.action.permissions ?? []],
+        const permissions = view.action.account?.send?.upload ? (await currentContext()).permissions
+          : [...view.action.permissions, ...related?.action.permissions ?? []];
+        const held = localHost.prepareActionReview({ ...caller, account_visible, permissions,
           allowed_actions: related ? [action, actionReference(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReference(related));
         const mcp = await localHost.connectorMcp?.holdTool(view);
         const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };

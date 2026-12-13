@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort, pluginSlotScope } from "@molis-ai/molis-work-app-local-host";
 import type { ActionAccount, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectSchema, parsePluginManifest, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
@@ -72,6 +72,8 @@ test("the Host checks the complete POST body and extracts continuation values wi
       assert.deepEqual(JSON.parse(init.body), { kind: "notes", term: "a b" });
       return Response.json({}, { headers: { link: '<https://untrusted.example/elsewhere?after=x%2By>; rel="next"', "x-restli-id": "urn:42" } });
     }
+    if (url.endsWith("/large")) return new Response("x".repeat(1024 * 1024 + 1));
+    if (url.endsWith("/unexpected")) return Response.json(null);
     return new Response(null, { status: 202, headers: { "x-next": "continue" } });
   });
   const graphql = port({ post: { path: "/graphql", graphql: "query { viewer { id } }", parameters: [] } });
@@ -94,13 +96,16 @@ test("the Host checks the complete POST body and extracts continuation values wi
   assert.equal(JSON.parse(accepted.body), null);
   assert.equal(accepted.nextCursor, "continue");
   assert.deepEqual(sent, ["https://api.linear.app/search", "https://api.linear.app/status"]);
+  await assert.rejects(empty.request("/unexpected"), { code: "service.upstream" });
+  await assert.rejects(port({ response: "text" }).request("/large"), { code: "service.upstream" });
 });
 
 test("workers read a fixed Linear query, preserve README text and close exactly the GitHub issue reviewed", async t => {
   const { call, token, host, project, agent, view } = await setup(t);
-  token("linear"); token("huggingface"); token("github");
+  token("linear"); token("huggingface"); token("github"); token("slack");
   const issue = { id: "item", identifier: "DOC-4", title: "Review", url: "https://example.org/issue" };
   const readme = "# Hello\n\n  文本\n";
+  let challenge: string | undefined;
   const sent = oauthNetwork(t, (url, init) => {
     if (url === "https://api.linear.app/graphql") {
       assert.equal(init.method, "POST");
@@ -112,12 +117,15 @@ test("workers read a fixed Linear query, preserve README text and close exactly 
     if (url === "https://huggingface.co/team/card/raw/main/README.md") return new Response(readme);
     assert.equal(init.method, "PATCH");
     assert.equal(init.body, '{"state":"closed"}');
+    if (challenge) return new Response(null, { status: 403, headers: { "www-authenticate": challenge } });
     return Response.json({ node_id: "node", state: "closed" });
   });
+  await assert.rejects(call("slack.message.search", { query: "issue" }), { code: "service.scope_required" });
   assert.deepEqual(await call("linear.task.read", { id: issue.identifier }), issue);
   assert.deepEqual(await call("huggingface.readme.read", { kind: "models", owner: "team", name: "card" }), { text: readme });
   const id = "github.issue.close", input = { owner: "a b", repository: "project", number: 4, state: "closed" };
-  for (const owner of ["a/b", "..", "", "a\tb", "a\\b"]) await assert.rejects(call(id, { ...input, owner }));
+  for (const owner of ["a/b", "..", ""]) await assert.rejects(call(id, { ...input, owner }), { code: "actions.input_invalid" });
+  for (const owner of ["a\tb", "a\\b"]) await assert.rejects(call(id, { ...input, owner }), { code: "service.forbidden" });
   assert.equal(sent.length, 2);
   const held = host.prepareActionReview(agent, view(id), input, project.reference);
   const card = actionToolReview(view(id), id, input, held.accountSelection);
@@ -130,6 +138,11 @@ test("workers read a fixed Linear query, preserve README text and close exactly 
   assert.deepEqual(await call(id, input, reviewed), { id: "node" });
   await assert.rejects(call(id, input, reviewed), { code: "actions.offer_changed" });
   assert.deepEqual(sent.slice(2), [address]);
+  challenge = 'Bearer realm="example", error="insufficient_scope"';
+  await assert.rejects(call(id, input), { code: "service.scope_required" });
+  challenge = 'Bearer realm="example"';
+  await assert.rejects(call(id, input), { code: "actions.outcome_unknown" });
+  assert.deepEqual(sent.slice(3), [address, address]);
 });
 
 test("only a chosen original can be uploaded, with its actual name and size fixed at review", async t => {
@@ -148,7 +161,7 @@ test("only a chosen original can be uploaded, with its actual name and size fixe
     return Response.json({ id: "saved", name: "Untitled", mimeType: "application/octet-stream" });
   });
   assert.throws(() => prepare(other.ref), { code: "service.forbidden" });
-  assert.throws(() => prepare({ bytes: "made up" }));
+  assert.throws(() => prepare({ bytes: "made up" }), { code: "actions.input_invalid" });
   const held = prepare(file.ref);
   const content = held.accountSelection!.delivery!.content;
   assert.ok(typeof content === "object");
@@ -159,10 +172,28 @@ test("only a chosen original can be uploaded, with its actual name and size fixe
   assert.deepEqual(sent, ["https://www.googleapis.com/upload/drive/v3/files?uploadType=media"]);
 });
 
+test("a person uploads the imported Artifact original, without substituting extracted text or inline data", async t => {
+  const { token, call } = await setup(t);
+  token("google-drive");
+  const original = "original file bytes";
+  const { version_uuid } = await call("artifacts.import.file", { source: "file", filename: "report.bin",
+    original_file: { filename: "report.bin", mime: "application/octet-stream", data_base64: Buffer.from(original).toString("base64") } }) as { version_uuid: string };
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.body, original);
+    return Response.json({ id: "saved", name: "Untitled", mimeType: "application/octet-stream" });
+  });
+  await assert.rejects(call("google-drive.file.upload", { file: { version_uuid, data_base64: "AQI=" } }), { code: "actions.input_invalid" });
+  assert.deepEqual(sent, []);
+  await call("google-drive.file.upload", { file: { version_uuid } });
+  assert.deepEqual(sent, ["https://www.googleapis.com/upload/drive/v3/files?uploadType=media"]);
+});
+
 test("application tokens stay at the Host, including query credentials, scope refusals and reflected answers", async t => {
   const { home, call, token, person, host, view } = await setup(t);
   token("feishu", "application:private-secret");
   token("wechat", "corporation:private-secret");
+  const lark = token("lark", "application:private-secret");
+  const bitbucket = token("bitbucket", "person@example.org:private-secret");
   token("linear");
   const temporary = "private-short-lived-token";
   let denied = false;
@@ -171,6 +202,14 @@ test("application tokens stay at the Host, including query credentials, scope re
       assert.deepEqual(JSON.parse(init.body), { app_id: "application", app_secret: "private-secret" });
       assert.equal(init.headers.authorization, undefined);
       return Response.json({ code: 0, tenant_access_token: temporary });
+    }
+    if (url.startsWith("https://open.larksuite.com/")) {
+      assert.equal(init.headers.authorization, "Bearer " + temporary);
+      return Response.json({ result: "ok" });
+    }
+    if (url.startsWith("https://api.bitbucket.org/")) {
+      assert.equal(init.headers.authorization, "Basic " + Buffer.from("person@example.org:private-secret").toString("base64"));
+      return Response.json({ result: "ok" });
     }
     if (url.startsWith("https://open.feishu.cn/open-apis/im/")) {
       assert.equal(init.headers.authorization, "Bearer " + temporary);
@@ -194,6 +233,18 @@ test("application tokens stay at the Host, including query credentials, scope re
       { ...connectorControl(), method: "GET", url: new URL("https://other.example.org/"), headers: {} }), { code: "connector.plugin_requests.origin_refused" });
   }
   assert.equal(sent.length, 4);
+  for (const [service_id, connectionId, url] of [
+    ["lark", lark, "https://open.larksuite.com/open-apis/example"],
+    ["bitbucket", bitbucket, "https://api.bitbucket.org/2.0/user"],
+  ] as const) {
+    const target = { plugin_id: "consumer", install_id: "test", service_id, slot_id: service_id };
+    withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id,
+      slotId: target.slot_id, serviceId: service_id, connectionId }));
+    const result = await port.request(target, { ...connectorControl(), method: "GET", url: new URL(url), headers: {} });
+    assert.deepEqual(JSON.parse(result.body), { result: "ok" });
+  }
+  assert.deepEqual(sent.slice(4), ["https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal",
+    "https://open.larksuite.com/open-apis/example", "https://api.bitbucket.org/2.0/user"]);
   const registry = await homeIntegrationRegistry(home);
   for (const service_id of ["wechat", "linear"]) {
     const entry = registry.connectionService(service_id)!;

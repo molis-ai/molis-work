@@ -4,9 +4,10 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
 import { currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionReads, actionDescription } from "./prologue-gateway-declared.js";
+import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -21,11 +22,6 @@ export const actionToolRefs = (refs: readonly ExactActionReference[], scope: str
 
 /** The host tool a role grants to suggest: its tool is the round's own (below), not a Prologue system tool. */
 export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
-/**
- * The name of a round's own suggest tool, one per pack: it records, runs nothing, and is let through without a review
- * (prologue-execution-rules.ts), so it must never share the `molis-action-` prefix every action asks under.
- */
-export const SUGGEST_TOOL_PREFIX = "molis-suggest-";
 /** The suggestion preview fits the default SDK observation budget. */
 const SUGGEST_RESULT_BYTES = 32 * 1024;
 
@@ -92,9 +88,11 @@ export function prologueActionTools(
   });
   const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
+  const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const name = agentActionToolName(reference, scope);
+    effects.set(name, actionEffect(view));
     const wrapped = view.action.input_schema.type !== "object";
     executors[name] = call => runActionTool(call, runSignal, async execution => {
       const held = reviews && !actionReads(view) ? reviews.forCall(call.callId, name, call.args) : undefined;
@@ -124,7 +122,7 @@ export function prologueActionTools(
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
     await reviews.prepare(origin, name, args, view, input, actions!.client);
   };
-  return { pack, executors, names, scope, prepareReview, writes };
+  return { pack, executors, names, scope, prepareReview, writes, effects };
 }
 
 /**
@@ -176,14 +174,14 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     return result;
   });
   return { executor: name, registration: { name,
-    description: "Offer the person one of this round's action tools as a button, with its prepared input, when you suggest something they may want done but have not asked you to do. Nothing runs until they click it.",
+    description: FIXED_SUGGEST.description.body,
     parameters: { type: "object", required: ["action", "title", "summary", "input"], properties: {
-      action: { type: "string", enum: [...byName.keys()], description: "The name of the action tool to offer." },
-      title: { type: "string", description: "The button's words, verb first, at most 40 characters." },
-      summary: { type: "string", description: "What clicking does in the person's words: which object, which key values." },
-      input: { type: ["object", "array", "string", "number", "boolean", "null"], description: "The full prepared input, exactly as that action tool takes it." },
-      editable: { type: "array", items: { type: "string" }, description: "Top-level input fields the person may adjust before running it." },
-      missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: "Required fields you could not fill, each with the question to ask." },
+      action: { type: "string", enum: [...byName.keys()], description: FIXED_SUGGEST.action.body },
+      title: { type: "string", description: FIXED_SUGGEST.title.body },
+      summary: { type: "string", description: FIXED_SUGGEST.effect.body },
+      input: { type: ["object", "array", "string", "number", "boolean", "null"], description: FIXED_SUGGEST.input.body },
+      editable: { type: "array", items: { type: "string" }, description: FIXED_SUGGEST.editable.body },
+      missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: FIXED_SUGGEST.missing.body },
     } },
     effectKind: "external_send" as const, timeoutMs: 15_000 } };
 }

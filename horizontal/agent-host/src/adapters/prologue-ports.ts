@@ -99,7 +99,7 @@ export interface PrologueStartInput {
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   selectPrompt?: import("../model-dispatch.js").SelectPrompt;
   materialDispatch?: import("../model-dispatch.js").MaterialDispatch;
-  onModelDispatch?(sidePrompt?: string): void;
+  onModelDispatch?: import("../model-dispatch.js").Sent;
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
   revocationSignal?: AgentStartExecution["revocationSignal"];
   delegation?: AgentStartExecution["delegation"];
@@ -127,6 +127,7 @@ export interface PrologueStartInput {
   character: {
     id: string;
     name: string;
+    role: string;
     /** Composed prompt bodies. The composition stages them as a resource. */
     instructions: readonly import("./prologue-role-materials.js").InstructionPart[];
     tools: string[];

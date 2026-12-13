@@ -90,14 +90,22 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         } : dispatch.beforeDispatch;
         const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
         const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
+        // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
+        // until the existing final access check succeeds, without making a network check for every token.
+        const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
         let teamReceipt: HostTextReceipt | undefined;
         const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
           ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
           onReceipt: team ? receipt => { teamReceipt = receipt; } : observe,
-          ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };
+          ...(dispatch.onText ? { onProgress: event => {
+            if (event.type !== "text-delta") return;
+            if (teamDeltas) teamDeltas.push(event.text);
+            else dispatch.onText!(event.text);
+          } } : {}) };
         // Team use waits until the member still has access to the answer.
-        const options = team ? { ...request, system: sent.system, prepared: sent } : promptRequest(sent, request);
+        const accept = team && sent.holdForRecipient();
+        const options = promptRequest(sent, request);
         if (injected) {
           const answer = await injected(text, options);
           if (!structured?.schema) return { text: answer, validateResult: () => {} };
@@ -119,8 +127,16 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         }
         if (team) {
           signal.throwIfAborted();
-          sent.recordUse();
+          team.authority.assertCurrent();
+          accept?.();
           if (teamReceipt) observe?.(teamReceipt);
+          if (teamDeltas) for (const delta of teamDeltas) {
+            // A callback can itself close the page or leave the account.
+            signal.throwIfAborted();
+            team.authority.assertCurrent();
+            dispatch.onText!(delta);
+          }
+          signal.throwIfAborted();
         }
         const input = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
         const stopMeta = result.kept === "truncated"
@@ -135,9 +151,9 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
 }
 
 /** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */
-function resolved(home: string, owner: string, prompt: PromptCall, { system, accompanying }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
+function resolved(home: string, owner: string, prompt: PromptCall, { system, material_notice_offsets }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
   try {
-    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, accompanying, ...(system ? { before: system } : {}) });
+    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, material_notice_offsets, ...(system ? { before: system } : {}) });
   } catch (error) {
     if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
     throw error;

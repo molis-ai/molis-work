@@ -262,7 +262,7 @@ function fixtureModel(f: { requests: Request[] }, answer: (request?: PluginModel
   return { choices: () => [{ provider_id: "fixture", model_id: "text", label: "Fixture", vision: false, reasoning_effort: false }],
     availability: () => ({ available: true }),
     async complete(prompt, request) {
-      f.requests.push({ model: "text", messages: [{ role: "user", content: promptCallData(prompt) }] });
+      f.requests.push({ model: "text", messages: [{ role: "user", content: promptCallData(prompt).text }] });
       return { ...answer(request), validateResult: () => {} };
     } };
 }

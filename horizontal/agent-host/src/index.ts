@@ -1,6 +1,6 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
-import { DUTIES, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
+import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -55,7 +55,8 @@ export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
-export { DELEGATION_TOOLS, assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+export { DELEGATION_TOOLS } from "./gateway-prompts.js";
+export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
 export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput, windowOutputCeiling } from "./adapters/prologue-frozen.js";
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
@@ -343,7 +344,7 @@ export class AgentHost implements AgentHostApi {
     const register = this.#prompts;
     if (register) adapter.bindChildPromptDispatch?.((pluginId, role) => {
       const dispatch = promptDispatch(register, pluginId);
-      dispatch.select(DUTIES[role.execution]);
+      modelPersona(role.execution, dispatch.select);
       dispatch.select(TASKBOARD_PROMPT);
       for (const { owner_id, prompt_id, layer, hash, user_revision, position } of role.prompts) {
         if (position === "round_tail") { dispatch.select(REPLY_LANGUAGE); continue; }
@@ -532,6 +533,7 @@ export class AgentHost implements AgentHostApi {
     }
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
+    if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
     if (!instructions.includes(SKILL_BINDINGS) && (bindings.length || actions?.tools.some(view =>
@@ -590,7 +592,7 @@ export class AgentHost implements AgentHostApi {
         host_tools: hostTools,
       },
     }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
-      select: dispatch.selectMaterial, taskSpans: dispatch.taskSpans, replay: dispatch.replay,
+      select: dispatch.selectMaterial, deferInstructions: dispatch.deferInstructions, taskSpans: dispatch.taskSpans, replay: dispatch.replay,
       inline() {
         dispatch.selectMaterial(null);
         for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id);

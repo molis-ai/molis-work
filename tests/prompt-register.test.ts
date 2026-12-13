@@ -1,4 +1,4 @@
-import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { READ_MATERIALS, TASK_POINTER, TEXT_MATERIAL_READER, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -189,7 +189,8 @@ test("overflow after dispatch adds the reader exactly once to the same receipt a
   register.register(owner([prompt("request")]));
   register.register({ owner_id: REPLY_LANGUAGE.owner_id, source: { kind: "system", module: "agent-host", title: "Runtime" },
     prompts: [REPLY_LANGUAGE, UNMARKED_IMAGES, READ_MATERIALS, TASK_POINTER, MATERIALS_NOTICE] });
-  const prepared = register.prepare(call("request", "private", { accompanying: [MATERIALS_NOTICE] }));
+  assert.throws(() => register.prepare(call("request", "private", { material_notice_offsets: [0] })), code("prompts.invalid"));
+  const prepared = register.prepare(call("request", fencedMaterials("private", "test"), { material_notice_offsets: [0] }));
   const system = prepared.withInternal(UNMARKED_IMAGES);
   assert.equal(system, `Do request.\n\n${UNMARKED_IMAGES.body}\n\n${replyLanguageLine("日本語")}`);
   const records = () => db.prepare("SELECT key, call_id FROM prompt_calls ORDER BY key").all() as { key: string; call_id: string }[];

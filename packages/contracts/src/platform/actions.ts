@@ -558,6 +558,12 @@ export interface ActionView extends ActionReference {
   readonly availability: ActionAvailability;
 }
 
+/** Stable reason for a model-facing action directory or refusal. With a text key the diagnostic is for logs only.
+ * An outside provider's own explanation remains its data when there is no separate display contract. */
+export function actionReasonForModel(provider: ActionProvider, blocked: Extract<ActionAvailability, { available: false }>): string {
+  return provider.kind === "system" || blocked.text_key ? blocked.code : blocked.reason;
+}
+
 export interface ActionHandlerBinding {
   readonly capability_id: string;
   /** Trusted provider promises that this handler completes without yielding. */

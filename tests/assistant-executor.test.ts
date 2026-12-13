@@ -355,13 +355,17 @@ test("handing a report to a plugin passes the task outcome without the original 
   store.addRound(work.work_id, { run_id: "report", text: "CAPTION_ONLY", written_by: "host", report_only: true,
     opening: { kind: "report", tasks: [{ title: "整理周报", outcome: "done", origin: "DISPLAY_ONLY" }] },
     materials: [], context: null, started_at: work.created_at });
+  store.addRound(work.work_id, { run_id: "handback", text: "RESULT_CAPTION", written_by: "host",
+    opening: { kind: "handback", results: ["材料复核"], pending: 1, title: "整理周报" },
+    materials: [], context: null, started_at: work.created_at });
   await service.dispatcher.handover(work.work_id, { to: plugin });
   await service.send({ work_id: work.work_id, text: "复核", request_id: randomUUID() }, { project_ref });
   const start = exec.calls.find(call => call.role === "run.start")!.input as { material: { text: string } };
   assert.deepEqual(executorData(start.material.text, "work-handover").history, [
     { author: "host", kind: "report", tasks: [{ title: "整理周报", outcome: "done" }] },
+    { author: "host", kind: "handback", results: ["材料复核"], pending: 1 },
   ]);
-  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY/u);
+  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY|RESULT_CAPTION/u);
 });
 
 test("B36F-02 an Assistant work handed to a plugin stays one work and needs an Assistant role again only after handback", async () => {

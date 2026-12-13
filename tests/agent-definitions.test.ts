@@ -320,10 +320,12 @@ test("a run starts with the person's version of a registered prompt, and its rec
   const home = await mkdtemp(join(tmpdir(), "molis-definitions-"));
   const requests: any[] = [];
   const prefix = "📚章节\n".repeat(16_000), tail = "过长角色指令末尾";
+  const received: number[] = [];
   const materialBody = "附".repeat(30_000), materialTail = "本轮资料最后一句";
   let nextRead: "role" | "material" | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
+    received.push(definitions.prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`).filter(item => item.user_revision === 2).length);
     if (nextRead === "role") {
       nextRead = "material";
       return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "assistant-base", offset: prefix.length, characters: 100 } });
@@ -364,6 +366,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
     assert.ok(JSON.stringify(requests[first]?.system).includes("read-role-prompt"), "the long instruction points to its reader");
     assert.ok(!JSON.stringify(requests[first]).includes(tail));
     assert.ok(requests.slice(first + 1).some(request => JSON.stringify(request.messages).includes(tail)), "the model receives the last page of the saved instruction");
+    assert.deepEqual(received.slice(first, first + 3), [0, 1, 1], "the second revision is in use only when the model receives its first page");
     assert.ok(!JSON.stringify(requests[first]).includes(materialTail));
     assert.ok(requests.slice(first + 2).some(request => JSON.stringify(request.messages).includes(materialTail)), "the same round reads its document through its own reader");
     const longSession = await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", long.work.work_id).session_id! });
@@ -650,6 +653,7 @@ test("a scene keeps its library row but sends the calling installation's own reg
       subject_kinds: [project === "project-b" ? "other_item" : "fixture_item"],
       options: [{ key: "fixture.first", description: version + " option one" }, { key: second, description: version + " option two" }] });
     const scene = { ...declaredScene(sceneId, rule), subject_kinds: rule.subject_kinds };
+    assert.ok(scene.configuration_permissions);
     const manifest = parsePluginManifest(declarationManifest({ action_scenes: [scene],
       permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "Choose an action" })) }));
     const registration = pluginAgentRegistration({ manifest, async start() { throw new Error("declarations only"); } })!;

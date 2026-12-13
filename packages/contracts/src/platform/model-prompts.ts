@@ -212,8 +212,8 @@ export function joinMaterialText(...parts: readonly (string | MaterialText)[]): 
 }
 
 /** A call's user channel. Never infer trust, registration or the presence of evidence from the text itself. */
-export function promptCallData({ data, materials }: Pick<PromptCall, "data" | "materials">): string {
-  if (materials === undefined) return data;
-  const evidence = fencedMaterials(materials, "MATERIALS_" + globalThis.crypto.randomUUID());
-  return data.length ? data + "\n" + evidence : evidence;
+export function promptCallData({ data, materials }: Pick<PromptCall, "data" | "materials">): MaterialText {
+  if (materials === undefined) return { text: data };
+  const evidence = fencedMaterialText(materials);
+  return data.length ? joinMaterialText(data, "\n", evidence) : evidence;
 }

@@ -1,5 +1,4 @@
 import { readWorkbenchText } from "../ui-error-words.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
@@ -155,8 +154,7 @@ export class AssistantService {
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
       // A start the Host writes happens once per key: a repeated settle finds it claimed.
       dispatch: async (work, event, materials, writtenBy, request, stillCurrent) => {
-        const text = event.source === "delegation" ? event.brief
-          : event.results.map(from => readWorkbenchText("workbench.assistant-notice.result", ports.lastLocale?.(), textArgs({ from, title: work.title }))).join("\n");
+        const text = event.source === "delegation" ? event.brief : event.results.join("\n");
         assertSendCurrent(stillCurrent);
         if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
         let handed = false;
@@ -179,9 +177,15 @@ export class AssistantService {
       parent: work => this.delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => this.dispatcher.executorOf(current, pluginId) }), watch: (work, run) => this.continuations.watch(work, run), result: (...args) => this.notices.subtaskResult(...args) });
     this.reports = new AssistantReportRounds({ store, actorId,
       // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
-      open: async (project, title) => {
+      firstRun: async work => {
+        const adapter = (await ports.host()).adapter(RUNTIME);
+        const { runs, latest_run } = await adapter.readSession(sessionRef(work));
+        const first = runs[0];
+        return first && first.run_id !== latest_run?.ref.run_id ? adapter.read(first) : latest_run;
+      },
+      open: async (project, title, pending) => {
         const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
-        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE }, report: { pending }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
       },
       start: (work, text, tasks) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, event: { source: "report", tasks } })),
       followed: async projectId => new Set((await Promise.all(
@@ -348,10 +352,10 @@ export class AssistantService {
       inputHold?.release();
       // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
       // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
-      // Node may still be staging Host-owned text. Its marked refusal proves that this specific start never reached the SDK.
-      const materialsRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
-        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full"].includes(error.code);
-      const uncertain = handed && !materialsRefused;
+      // A marked Host refusal while staging materials or checking a tool declaration precedes SDK acceptance of this start.
+      const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
+        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found"].includes(error.code);
+      const uncertain = handed && !stagingRefused;
       if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);
       if (stillCurrent && !stillCurrent()) throw error;
       // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).

@@ -116,7 +116,9 @@ export type AgentTextMaterial = MaterialNotices & {
    * (the material keeps its own `title`), and records a use only on dispatch with that instruction. A reference
    * alone does not count. Prompt and text are never cut:
    * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
-   * `<title> (<n>/<count>)`, split only between whole characters.
+   * `<title> (<n>/<count>)`, split only between whole characters. A requested range read, a generated label
+   * beyond the title or id limit or a collision with a supplied id keeps the original id and title and uses
+   * the round text reader. A workspace without that reader cannot accept this delivery.
    */
   instruction_prompt_id?: string;
 } & AgentMaterialSource & AgentMaterialOrigin;

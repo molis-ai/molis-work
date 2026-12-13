@@ -131,9 +131,10 @@ export function createPrologueInference(runtime: Runtime,
           ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
         // Neither path has a workspace root. The only executors here are the supplied read-only material readers.
+        // Decision 88 D8 / P1-19: disarm the SDK's default 15-minute wall-clock kill on on-demand material reading runs.
         const starting = readers.length ? runtime.startAgentRun({
           session, start, tools: readers, grants: { toolNames, paths: [] },
-          agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
+          agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], budget: { maxWallClockMs: Infinity }, memory: { skip: true, recall: false, write: false } },
         }).then(started => started.run) : session.startRun(start);
         forget = trackTextRun?.(session.ref.id, starting.then(run => run.ref.id, () => undefined));
         const run = await starting;
@@ -187,6 +188,12 @@ export function createPrologueInference(runtime: Runtime,
         const checkedText = () => route && locallyChecked(value, route.schema, accepts);
         if (result.state !== "completed") {
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
+          // Paid output cut off at the output token / continuation limit is preserved as truncated rather than discarded (Decision 70 / P1-03).
+          if (error instanceof PrologueInferenceError && error.code === "MODEL_OUTPUT_TRUNCATED") {
+            wait.signal.throwIfAborted();
+            if (call && route?.kind === "tool") return kept("truncated", JSON.stringify(call.input));
+            if (value.trim()) return kept("truncated");
+          }
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
           if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && value.trim()) {
             wait.signal.throwIfAborted();
@@ -211,6 +218,15 @@ export function createPrologueInference(runtime: Runtime,
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
         wait.signal.throwIfAborted();
+        // Provider-reported output-limit stops (`max-tokens` / `length`) are always surfaced as `kept: "truncated"` (P1-03).
+        const stopReason = result.terminal.type === "completed"
+          ? (result.terminal as { stopReason?: string }).stopReason
+          : undefined;
+        if (stopReason === "max-tokens" || stopReason === "length") {
+          if (call && route?.kind === "tool") return kept("truncated", JSON.stringify(call.input));
+          if (!value.trim()) throw new PrologueInferenceError("MODEL_OUTPUT_TRUNCATED", "模型输出达到上限且未生成正文，原材料已保留", undefined, execution);
+          return kept("truncated");
+        }
         // Prologue checked the submitted arguments against the schema before completing the run.
         if (call && route?.kind === "tool") {
           const answer = route.answerOf(call);

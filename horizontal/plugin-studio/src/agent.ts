@@ -37,7 +37,7 @@ export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
   prompt(PLUGIN_STUDIO_STANDARDS_PROMPT_ID, { class: "internal", layer: "base", body: renderStudioStandardsPrompt() }),
   prompt(PLUGIN_STUDIO_ROLE_ID),
   prompt(PLUGIN_STUDIO_REVIEWER_ROLE_ID),
-  prompt("plugin-studio-compaction", { purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
+  prompt("plugin-studio-compaction", { reply_language: "none", purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
 ];
 
 const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-file"];

@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -392,6 +392,130 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     assert.equal((await adapter.read(handle.ref)).frozen.budget?.max_turns, max_turns);
     assert.equal(childCalls, childTurns);
     assert.equal(children[0]!.budget.max_turns, childTurns);
+  } finally {
+    await adapter.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("P1-16 KV-cache stability: deterministic child role id across rounds/restarts and child reply-language in dynamic tail on initial dispatch and continuation", { timeout: 60_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-subagent-kvcache-")));
+  type SystemBlock = { type: string; text: string; cache_control?: unknown };
+  type WireBody = { system?: SystemBlock[]; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
+  const parentStatic: string[] = [];
+  const parentDynamic: string[] = [];
+  const childStatic: string[] = [];
+  const childDynamic: string[] = [];
+  const childIds: string[] = [];
+  let parentTurn = 0;
+  const firstUserText = (body: WireBody) => {
+    const first = body.messages.find(m => m.role === "user");
+    if (!first) return "";
+    return typeof first.content === "string" ? first.content : first.content.map(part => part.text ?? "").join("");
+  };
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as WireBody;
+    const blocks = Array.isArray(body.system) ? body.system : [];
+    const staticText = blocks.filter(b => b.cache_control !== undefined).map(b => b.text).join("\n");
+    const dynamicText = blocks.filter(b => b.cache_control === undefined).map(b => b.text).join("\n");
+    if (firstUserText(body).startsWith("KV_CHILD_TASK")) {
+      childStatic.push(staticText);
+      childDynamic.push(dynamicText);
+      return response("Child inspected.");
+    }
+    parentTurn += 1;
+    if (parentTurn === 1 || parentTurn === 3) {
+      parentStatic.push(staticText);
+      parentDynamic.push(dynamicText);
+      const id = staticText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];
+      assert.ok(id, `expected deterministic child id in static system block: ${staticText}`);
+      childIds.push(id);
+      return response("", { name: "dispatch-subagent", input: { instruction: `KV_CHILD_TASK_${parentTurn}`, tools: ["read"], character: id, idempotencyKey: `kv-child-${parentTurn}`, maxTurns: 2 } });
+    }
+    return response("Parent done.");
+  });
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const make = () => createPrologueNodeAdapter({
+    permissions: queue.permissions,
+    boardPermission: sameProjectBoards,
+    app: { appId: "b5f63ef1-2258-4a34-bc9b-d891f48e1a9d", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"),
+    reviewQueue: queue,
+    checks: {
+      holdWorkspaceDirectory: async (project, path) => project === owner.project_id && path === root
+        ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined,
+    },
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
+    resolveCredential: () => "test-only",
+  });
+  let adapter = await make();
+  try {
+    const directory = { canonical_path: root, realpath_verified: true };
+    const manifest = structuredClone(codingAgentManifest);
+    manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reader");
+    const session = await adapter.createSession({ ...owner, directory, title: "KV Parent" });
+    const waitSettled = async (ref: Parameters<typeof adapter.read>[0]) => {
+      for (const deadline = Date.now() + 20_000; ;) {
+        const view = await adapter.read(ref);
+        if (["completed", "failed", "cancelled"].includes(view.phase)) return view;
+        assert.ok(Date.now() < deadline, `timed out waiting for ${ref.run_id}`);
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    };
+    const host1 = new AgentHost({ reviews: queue }); host1.register(adapter);
+    const run1 = await host1.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Round 1" },
+      { manifest, prompts: codingPrompts, authorizedDirectories: [root], reply_language: { locale: "en", name: "English" } });
+    assert.equal((await waitSettled(run1.ref)).phase, "completed");
+    for (const deadline = Date.now() + 20_000; ;) {
+      const list = await adapter.subagents!.list(run1.ref);
+      if (list.length === 1 && list[0]!.state === "completed") break;
+      assert.ok(Date.now() < deadline, "timed out waiting for child 1 to complete");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const children1 = await adapter.subagents!.list(run1.ref);
+    assert.equal(children1.length, 1);
+
+    // Reopen adapter (simulating restart) and run Round 2 with a different reply_language.
+    await adapter.close();
+    queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    adapter = await make();
+    const host2 = new AgentHost({ reviews: queue }); host2.register(adapter);
+    const run2 = await host2.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Round 2" },
+      { manifest, prompts: codingPrompts, authorizedDirectories: [root], reply_language: { locale: "ja", name: "日本語" } });
+    assert.equal((await waitSettled(run2.ref)).phase, "completed");
+    for (const deadline = Date.now() + 5_000; ;) {
+      const list = await adapter.subagents!.list(run2.ref);
+      if (list.length === 1 && list[0]!.state === "completed") break;
+      assert.ok(Date.now() < deadline, `timed out waiting for child 2 to complete: ${JSON.stringify({ list, parentTurn, childIds, childCount: childStatic.length, run2View: await adapter.read(run2.ref) })}`);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    // Continue child 1 after reopen and verify its static prefix & dynamic reply-language tail stay separated.
+    const continued = await adapter.subagents!.command!(run1.ref, children1[0]!.subagent_id,
+      { kind: "continue", child_run: children1[0]!.child_run!, text: "Follow up", request_id: "kv-continue" },
+      { actor_id: owner.actor_id, original_text: "Follow up", execution: {} });
+    assert.equal(continued.state, "applied", JSON.stringify(continued));
+    for (const deadline = Date.now() + 20_000; ;) {
+      const updated = (await adapter.subagents!.list(run1.ref))[0]!;
+      if (updated.child_run?.run_id !== children1[0]!.child_run?.run_id && updated.state === "completed") break;
+      assert.ok(Date.now() < deadline, "timed out waiting for continued child");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    assert.equal(childIds.length, 2);
+    assert.equal(childIds[0], childIds[1], "deterministic child role id stays identical across rounds and restart");
+    assert.equal(parentStatic[0], parentStatic[1], "parent static system prefix stays byte-identical across language change and restart");
+    assert.ok(parentDynamic[0]?.includes("English") && !parentStatic[0]?.includes("English"), "parent reply-language stays in dynamic block");
+    assert.ok(parentDynamic[1]?.includes("日本語") && !parentStatic[1]?.includes("日本語"), "parent switched reply-language stays in dynamic block");
+
+    assert.equal(childStatic.length, 3, "two initial child dispatches + one continuation");
+    assert.equal(childStatic[0], childStatic[1], "child static system prefix stays byte-identical when reply_language changes");
+    assert.equal(childStatic[0], childStatic[2], "continued child static system prefix stays byte-identical");
+    assert.ok(!childStatic[0]?.includes("English") && !childStatic[0]?.includes("日本語"), "reply-language never enters child static cache prefix");
+    assert.ok(childDynamic[0]?.includes("English"), "initial child 1 receives English reply-language in dynamic zone");
+    assert.ok(childDynamic[1]?.includes("日本語"), "initial child 2 receives Japanese reply-language in dynamic zone");
+    assert.ok(childDynamic[2]?.includes("English"), "continued child 1 receives its frozen English reply-language in dynamic zone");
   } finally {
     await adapter.close();
     await rm(root, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiConfirmOptions, UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { StudioBuildResult } from "../build.js";
 import type { StudioDraft } from "../drafts.js";
 import type { StudioSandboxCall, StudioSandboxPreview } from "../sandbox.js";
@@ -15,7 +15,7 @@ export interface StudioHost {
   readonly scope: StudioClientScope;
   invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
   packageInstall(element: HTMLElement, target: UiPackageInstallTarget): Promise<UiPackageInstallOutcome>;
-  confirm(message: string, options?: { danger?: boolean; confirmLabel?: string }): Promise<boolean>;
+  confirm(message: string | UiConfirmOptions): Promise<boolean>;
   showToast(message: string, toneOrError?: boolean | string): void;
 }
 

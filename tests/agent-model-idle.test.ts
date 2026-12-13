@@ -9,10 +9,12 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const minute = 60_000;
@@ -160,4 +162,194 @@ test("the next round takes the changed idle interval, and a person's stop cancel
   assert.equal(end.phase, "stopped");
   assert.equal(end.stop_reason_code, "person");
   assert.notEqual(end.stop_category, "model-idle");
+});
+
+test("P1-19: subagent initial run, subagent continuation, and on-demand material reading outlive 15 minutes with heartbeats, and continuation honors modelIdleMinutes", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "subagent-no-wallclock-"));
+  const sockets = new Map<string, ReturnType<typeof Promise.withResolvers<Socket>>>();
+  const socketFor = (id: string) => {
+    let slot = sockets.get(id);
+    if (!slot) { slot = Promise.withResolvers<Socket>(); sockets.set(id, slot); }
+    return slot;
+  };
+  const pendingStreams = new Map<string, ReturnType<typeof Promise.withResolvers<ServerResponse>>>();
+  const streamFor = (id: string) => {
+    let slot = pendingStreams.get(id);
+    if (!slot) { slot = Promise.withResolvers<ServerResponse>(); pendingStreams.set(id, slot); }
+    return slot;
+  };
+  let parentTurn = 0;
+  let childTurn = 0;
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    const raw = Buffer.concat(chunks).toString("utf8");
+    const body = JSON.parse(raw) as { system?: unknown; messages: Array<{ role: string; content: string | Array<{ text?: string }> }> };
+    const text = body.messages
+      .filter(m => m.role === "user")
+      .map(m => typeof m.content === "string" ? m.content : m.content.map(part => part.text ?? "").join(""))
+      .join("\n");
+    if (text.includes("ON_DEMAND_LONG_READ")) {
+      streamFor("material").resolve(res);
+      return;
+    }
+    if (text.includes("LONG_CHILD_TASK")) {
+      childTurn += 1;
+      streamFor(`child-${childTurn}`).resolve(res);
+      return;
+    }
+    parentTurn += 1;
+    if (parentTurn === 1) {
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];
+      assert.ok(character);
+      const reply = cogniaScriptedResponse({ name: "dispatch-subagent", input: { instruction: "LONG_CHILD_TASK", tools: ["read"], character, idempotencyKey: "long-child", maxTurns: 2 } });
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(await reply.text());
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(await cogniaModelResponse("Parent dispatched.").text());
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const responses = channel("http.client.response.finish");
+  const onResponse = (data: unknown) => {
+    const { request, response } = data as { request: ClientRequest; response: IncomingMessage };
+    const id = response.headers["x-stream-id"];
+    if (request.getHeader("host") === host && typeof id === "string") socketFor(id).resolve(response.socket);
+  };
+  responses.subscribe(onResponse);
+  let minutes = 5;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({
+    permissions: queue.permissions,
+    boardPermission: sameProjectBoards,
+    app: { appId: "185e0e91-4a73-48ba-8cff-af333d4446ff", appVersion: "1.0.0" },
+    storageRoot: join(home, "runtime"),
+    reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://${host}/v1/messages`, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only",
+    modelIdleMinutes: () => minutes,
+  });
+  t.after(async () => {
+    responses.unsubscribe(onResponse);
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await adapter.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+
+  const openStream = async (id: string) => {
+    const res = await streamFor(id).promise;
+    res.writeHead(200, { "content-type": "text/event-stream", "x-stream-id": id });
+    res.flushHeaders();
+    const socket = await socketFor(id).promise;
+    return {
+      res,
+      async heartbeat() {
+        const received = once(socket, "data");
+        res.write(": keep-alive\n\n");
+        await received;
+        await nextTurn();
+      },
+    };
+  };
+  const waitRun = (ref: AgentRunRef) => {
+    const done = Promise.withResolvers<AgentRunView>();
+    const unsub = adapter.observe(ref, view => {
+      if (["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view.ended_at) done.resolve(view);
+    });
+    void adapter.read(ref).then(view => {
+      if (["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view.ended_at) done.resolve(view);
+    });
+    return done.promise.finally(unsub);
+  };
+
+  const waitSubagent = async (parentRef: AgentRunRef, runId: string) => {
+    for (;;) {
+      const row = (await adapter.subagents!.list(parentRef)).find(item => item.child_run?.run_id === runId);
+      if (row && row.state !== "running") return row;
+      await nextTurn();
+    }
+  };
+
+  // 1. Initial subagent survives past 15 minutes (20 minutes total with 4-minute heartbeats).
+  const agentHost = new AgentHost({ reviews: queue }); agentHost.register(adapter);
+  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "owner" };
+  const directory = { canonical_path: home, realpath_verified: true };
+  const manifest = structuredClone(codingAgentManifest);
+  manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reader");
+  const session = await adapter.createSession({ ...owner, directory, title: "Subagent longevity" });
+  const parent = await agentHost.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch long child" },
+    { manifest, prompts: codingPrompts, authorizedDirectories: [home] });
+  const child1Stream = await openStream("child-1");
+  const [child1Row] = await adapter.subagents!.list(parent.ref);
+  assert.ok(child1Row?.child_run);
+  for (let i = 0; i < 5; i += 1) {
+    t.mock.timers.tick(4 * minute);
+    await child1Stream.heartbeat();
+  }
+  child1Stream.res.end(await cogniaModelResponse("Child 1 survived 20m").text());
+  const child1View = await waitSubagent(parent.ref, child1Row.child_run.run_id);
+  assert.equal(child1View.state, "completed", "initial subagent must not be killed by 15m wall-clock timer");
+  await waitRun(parent.ref);
+
+  // 2. Subagent continuation also survives past 15 minutes with heartbeats.
+  const cont1 = await adapter.subagents!.command!(parent.ref, child1Row.subagent_id,
+    { kind: "continue", child_run: child1Row.child_run, text: "Continue slowly", request_id: "cont-1" },
+    { actor_id: owner.actor_id, original_text: "Continue slowly", execution: {} });
+  assert.equal(cont1.state, "applied", JSON.stringify(cont1));
+  const child2Stream = await openStream("child-2");
+  const [child2Row] = await adapter.subagents!.list(parent.ref);
+  assert.ok(child2Row?.child_run && child2Row.child_run.run_id !== child1Row.child_run.run_id);
+  for (let i = 0; i < 5; i += 1) {
+    t.mock.timers.tick(4 * minute);
+    await child2Stream.heartbeat();
+  }
+  child2Stream.res.end(await cogniaModelResponse("Continuation survived 20m").text());
+  const child2View = await waitSubagent(parent.ref, child2Row.child_run.run_id);
+  assert.equal(child2View.state, "completed", "continued subagent must not be killed by 15m wall-clock timer");
+
+  // 3. Subagent continuation honors modelIdleMinutes when silent.
+  minutes = 2;
+  const extended = await adapter.subagents!.command!(parent.ref, child2Row.subagent_id,
+    { kind: "extend-budget", child_run: child2Row.child_run, attempts: 1, request_id: "more-1" },
+    { actor_id: owner.actor_id, execution: {} });
+  assert.equal(extended.state, "applied", JSON.stringify(extended));
+  const cont2 = await adapter.subagents!.command!(parent.ref, child2Row.subagent_id,
+    { kind: "continue", child_run: child2Row.child_run, text: "Go silent", request_id: "cont-2" },
+    { actor_id: owner.actor_id, original_text: "Go silent", execution: {} });
+  assert.equal(cont2.state, "applied", JSON.stringify(cont2));
+  const child3Res = await streamFor("child-3").promise;
+  const [child3Row] = await adapter.subagents!.list(parent.ref);
+  assert.ok(child3Row?.child_run && child3Row.child_run.run_id !== child2Row.child_run.run_id);
+  const dropped = once(child3Res, "close");
+  t.mock.timers.tick(2 * minute + 1);
+  await dropped;
+  const child3View = await waitSubagent(parent.ref, child3Row.child_run.run_id);
+  assert.notEqual(child3View.state, "completed", "silent subagent continuation stops on idle watchdog");
+
+  // 4. On-demand material reading survives past 15 minutes with heartbeats.
+  minutes = 5;
+  const materialPromise = adapter.inference.completeTextResult({
+    protocol: "anthropic-compatible",
+    endpoint: `http://${host}/v1/messages`,
+    model: "fixture",
+    credential_ref: "fixture",
+    resolveCredential: () => "fixture-only",
+    timeout_ms: 2_147_483_647,
+    max_output_tokens: 1024,
+    prompt: "ON_DEMAND_LONG_READ",
+    text_materials: [{ material_id: "m1", title: "Long doc", delivery: "on-demand", text: "Material body" }],
+  });
+  const materialStream = await openStream("material");
+  for (let i = 0; i < 5; i += 1) {
+    t.mock.timers.tick(4 * minute);
+    await materialStream.heartbeat();
+  }
+  materialStream.res.end(await cogniaModelResponse("Material answer after 20m").text());
+  const materialResult = await materialPromise;
+  assert.equal(materialResult.state, "completed");
+  assert.equal(materialResult.value, "Material answer after 20m");
 });

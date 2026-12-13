@@ -365,6 +365,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     const message = typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
       ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
     if (error instanceof PrologueInferenceError && error.code.startsWith("agent.inference.image_")) throw error;
+    if (error instanceof PrologueInferenceError && error.code === "MODEL_OUTPUT_TRUNCATED") {
+      throw new PrologueInferenceError(error.code, "模型输出达到上限，材料已保留，可重试", error.status, error.execution);
+    }
     if (error instanceof PrologueInferenceError) throw new PrologueInferenceError(error.code, message, error.status, error.execution);
     throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
   }

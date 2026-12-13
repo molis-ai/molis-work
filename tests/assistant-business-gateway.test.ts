@@ -2160,12 +2160,12 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
   assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "report-round", "step-progress", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
-// Adoption §6.0f: the gateway's tools stay the same few (BL-145), and the capabilities a round found ride on their `input`:
-// one branch each, the directory's own input_schema under the capability's identity, beside the generic value.
-test("after find-capabilities the next request types each found capability's input on the tools that call it, with the directory's own schema", { timeout: 60_000 }, async t => {
+// P1-16 (KV-cache prefix stability): gateway `tools` schemas stay byte-identical across turns (no mid-round `anyOf`
+// schema mutation); discovered parameter shapes travel in `find-capabilities` tool results and refusal messages.
+test("P1-16: after find-capabilities, gateway tools stay byte-identical while the tool result carries each capability's input_schema", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),
-    // Not shaped like the branch (a string, not an object): the registration still takes it; the capability's contract refuses it (§6.0g).
+    // Invalid input shape (string instead of object): the contract refuses it with the exact schema without mutating `tools`.
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "" } }),
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } }),
     () => reply(undefined, "There are no notes yet."),
@@ -2173,74 +2173,73 @@ test("after find-capabilities the next request types each found capability's inp
   try {
     const sent = await f.service.send({ text: "How many notes are there?", request_id: "req-00000601", context: { source: { surface: builtinPluginUuid("pages"), title: "Pages" }, captured_at: new Date().toISOString() } }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "completion");
-    type Sent = { tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
-    const input = (body: Sent, tool: string) => body.tools.find(one => one.name === tool)?.input_schema?.properties?.input;
-    const generic = input(f.requests[0], "change-capability");
-    assert.equal(generic?.anyOf, undefined, "nothing found yet: the generic input only");
-    const titles = (body: Sent, tool: string) => (input(body, tool)?.anyOf ?? []).map(one => one.title ?? "generic");
-    assert.deepEqual(titles(f.requests[1], "read-capability"), ["fixture.notes.count", "generic"]);
-    assert.deepEqual(titles(f.requests[1], "change-capability"), ["fixture.notes.write", "generic"]);
-    assert.deepEqual(titles(f.requests[1], "suggest-action"), ["fixture.notes.count", "fixture.notes.write", "generic"], "a suggestion may name either, in the order find-capabilities listed them");
-    assert.deepEqual(input(f.requests[1], "change-capability")?.anyOf?.[0], { title: "fixture.notes.write", description: "Notes · Save a note", ...write.action.input_schema });
-    assert.deepEqual(input(f.requests[1], "change-capability")?.anyOf?.at(-1), generic, "the registered input stays one of the branches");
+    const firstTools = JSON.stringify(f.requests[0].tools);
+    for (let i = 1; i < f.requests.length; i += 1) {
+      assert.equal(JSON.stringify(f.requests[i].tools), firstTools, `request ${i} tools schema must stay byte-identical for KV-cache prefix stability`);
+    }
+    const toolResults = (body: { messages: Array<{ content?: unknown }> }) =>
+      body.messages.flatMap(m => Array.isArray(m.content) ? m.content : [])
+        .filter((block): block is { type: string; content?: string | Array<{ text?: string }> } => Boolean(block && typeof block === "object" && (block as { type?: string }).type === "tool_result"))
+        .map(block => typeof block.content === "string" ? block.content : (block.content ?? []).map(p => p.text ?? "").join(""));
+    const findPayloads = toolResults(f.requests[1]).map(raw => JSON.parse(raw) as { capabilities?: Array<{ capability_id: string; input_schema?: unknown }> });
+    const capabilities = findPayloads.flatMap(p => p.capabilities ?? []);
+    assert.ok(capabilities.some(c => c.capability_id === "fixture.notes.count"), "find-capabilities result names count capability");
+    const writeDesc = capabilities.find(c => c.capability_id === "fixture.notes.write");
+    assert.ok(writeDesc, "find-capabilities result names write capability");
+    assert.deepEqual(writeDesc.input_schema, write.action.input_schema, "find-capabilities result carries the directory's exact input_schema");
     const done = await f.service.read(sent.work.work_id);
     assert.deepEqual(done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`), ["lookup:completed", "read:failed", "read:completed"]);
     assert.match(done.rounds[0]!.activity[1]!.detail ?? "", /you sent string: ""/);
   } finally { await f.close(); }
 });
 
-test("a round declares at most 12 found capabilities per tool and 24 KiB in all, keeps the newest, leaves an oversized schema out yet callable, and a new round starts with none", async () => {
+test("P1-16: find-capabilities returns discovered schemas in tool results without mutating tool definitions, and oversized schemas stay callable", async () => {
   const reader = (name: string, size = 0): ActionView => ({ capability_id: `fixture.notes.${name}`, operation: "query", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: { ...count.action, title: `Read ${name}`, input_schema: { type: "object", properties: { pad: { type: "string", description: "x".repeat(size) } } } },
     availability: { available: true } });
-  // Each provider announces a capability during the round. Previously read schemas remain available.
   const small = Array.from({ length: 14 }, (_, i) => reader(`small-${String(i).padStart(2, "0")}`));
-  const wide = Array.from({ length: 12 }, (_, i) => reader(`wide-${String(i).padStart(2, "0")}`, 3_000));
   const huge = reader("huge", 9_000);
   const ran: string[] = [];
-  const catalog = [...small, ...wide, huge];
+  const catalog = [...small, huge];
   let available = catalog;
   const client = { discover: async () => available, invoke: async (ref: { capability_id: string }) => { ran.push(ref.capability_id); return 0; } };
   const round = prologueActionGateway({ client, operate: true } as never);
-  const find = (id: string) => {
+  const beforeTools = JSON.stringify(round.pack.tools);
+  const find = async (id: string) => {
     available = catalog.filter(item => item.capability_id === id);
-    return round.executors["find-capabilities"]!({ args: {} } as never);
+    return JSON.parse(String(await round.executors["find-capabilities"]!({ args: {} } as never))) as { capabilities: Array<{ capability_id: string; input_schema?: unknown }> };
   };
-  const declared = () => ((round.parameterBranches("read-capability")?.input ?? []) as Array<{ title: string }>).map(one => one.title);
-  assert.deepEqual(declared(), [], "nothing found yet");
-  for (const one of small) await find(one.capability_id);
-  assert.equal(declared().length, 12, "12 per tool");
-  assert.deepEqual(declared(), small.slice(2).map(one => `${one.capability_id}`), "the newest found, in the order they were found");
-  assert.equal(round.parameterBranches("change-capability"), undefined, "a read is not typed on the change tools");
-  for (const one of wide) await find(one.capability_id);
-  const bytes = JSON.stringify(round.parameterBranches("read-capability")?.input).length;
-  assert.ok(bytes <= 24 * 1024, `${bytes} bytes`);
-  assert.equal(declared().at(-1), "fixture.notes.wide-11", "the newest stays");
-  assert.ok(declared().length < 12 && declared().every(title => title.includes("wide")), "the oldest found go first");
-  // ASC-30: a re-read capability is current context even after later searches evicted its native schema.
-  await find(small[0]!.capability_id);
-  assert.equal(declared().at(-1), `${small[0]!.capability_id}`);
-  await find("fixture.notes.huge");
-  assert.ok(!declared().includes("fixture.notes.huge"), "a schema over 8 KiB is not declared");
+  for (const one of small) {
+    const page = await find(one.capability_id);
+    assert.deepEqual(page.capabilities[0]?.input_schema, one.action.input_schema);
+  }
+  const hugePage = await find("fixture.notes.huge");
+  assert.deepEqual(hugePage.capabilities[0]?.input_schema, huge.action.input_schema, "discovered schema travels in tool result");
+  assert.equal(JSON.stringify(round.pack.tools), beforeTools, "gateway tool definitions never mutate during a round");
   await round.executors["read-capability"]!({ args: { capability_id: "fixture.notes.huge", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } } as never);
-  assert.deepEqual(ran, ["fixture.notes.huge"], "and still runs");
-  const next = prologueActionGateway({ client, operate: true } as never);
-  assert.equal(next.parameterBranches("read-capability"), undefined, "a new round (or the Host after a restart) starts with none");
+  assert.deepEqual(ran, ["fixture.notes.huge"], "oversized capability remains callable");
 });
 
-test("ASC-30: a refused call restores its exact input schema in the next real SDK request without accepting the bad value", { timeout: 60_000 }, async t => {
-  type Request = { tools: Array<{ name: string; input_schema?: { properties?: { input?: { anyOf?: Array<{ title?: string }> } } } }> };
-  const titles = (body: Request) => body.tools.find(tool => tool.name === "read-capability")?.input_schema?.properties?.input?.anyOf?.map(branch => branch.title);
+test("ASC-30: a refused call returns its exact input schema in the tool result while keeping tools byte-identical without accepting the bad value", { timeout: 60_000 }, async t => {
+  let baselineTools = "";
   const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: {} }),
-    () => reply({ name: "find-capabilities", input: {} }),
-    () => reply({ name: "find-capabilities", input: {} }),
     body => {
-      assert.ok(!titles(body)?.includes("fixture.notes.count"), "later large lookups evicted the old native schema");
+      baselineTools = JSON.stringify(body.tools);
+      return reply({ name: "find-capabilities", input: {} });
+    },
+    body => {
+      assert.equal(JSON.stringify(body.tools), baselineTools);
       return reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "" } });
     },
     body => {
-      assert.ok(titles(body)?.includes("fixture.notes.count"), "the refusal restores the current capability's native schema");
+      assert.equal(JSON.stringify(body.tools), baselineTools, "refusal never mutates static tool schemas");
+      const results = (body.messages as Array<{ content?: unknown }>)
+        .flatMap(m => Array.isArray(m.content) ? m.content : [])
+        .filter((block): block is { type: string; content?: string | Array<{ text?: string }> } => Boolean(block && typeof block === "object" && (block as { type?: string }).type === "tool_result"))
+        .map(block => typeof block.content === "string" ? block.content : (block.content ?? []).map(p => p.text ?? "").join(""));
+      const refusalText = results.at(-1) ?? "";
+      assert.ok(refusalText.includes("actions.input_invalid"), `refusal carries platform code: ${refusalText}`);
+      assert.ok(refusalText.includes(JSON.stringify(count.action.input_schema)), `refusal returns exact input_schema: ${refusalText}`);
       return reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: {} } });
     },
     () => reply(undefined, "There are no notes yet."),
@@ -2339,31 +2338,25 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
 
 // Seen 2026-11-13: with input allowed to be any JSON value, models sent a positional array (["kb36be7e"]); the refusal then read as
 // "not authorized", and the confirmation card showed the retry key and raw field names.
-test("capability inputs keep their declared shape, refusals explain bad input, and the card leaves out only bookkeeping", async () => {
-  const { pack, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
+test("capability inputs keep their declared shape, refusals explain bad input with schema, and the card leaves out only bookkeeping", async () => {
+  const { pack } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
   for (const name of ["read-capability", "change-capability", "change-reversible", "suggest-action"]) {
     const registered = pack.tools!.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
     assert.deepEqual(registered.properties.input.type, ["object", "array", "string", "number", "boolean", "null"], `${name} supports the action's declared JSON type`);
   }
-  // An empty tuple can omit input. A nonempty tuple keeps its own branch and its argument values.
   const none = { capability_id: "fixture.settings.read", operation: "query", provider: { provider_id: "c34ddc83-ebbe-47c4-89ea-38c7baf49282", kind: "plugin", title: "Settings" },
     action: { ...count.action, input_schema: { type: "array", maxItems: 0 } }, availability: { available: true } } as ActionView;
   const tuple = { ...none, capability_id: "fixture.settings.by-id",
     action: { ...none.action, input_schema: { type: "array", minItems: 1, maxItems: 1, items: [{ type: "string" }], additionalItems: false } } } as ActionView;
   assert.deepEqual(capabilityInput(none, undefined), []);
   assert.deepEqual(capabilityInput(tuple, ["note-1"]), ["note-1"]);
-  declare(none);
-  declare(tuple);
-  assert.deepEqual((parameterBranches("read-capability") as { input: Array<{ title: string; type: string }> }).input.map(one => [one.title, one.type]),
-    [["fixture.settings.read", "array"], ["fixture.settings.by-id", "array"]]);
   const view = { ...write, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
-  declare(view);
-  assert.deepEqual((parameterBranches("change-capability") as { input: Array<{ title: string }> }).input.map(one => one.title), ["fixture.notes.write"]);
   const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type"); } };
-  assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }))?.why ?? "",
+  const refusal = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] });
+  assert.match(refusal?.why ?? "",
     /^actions\.input_invalid: Invalid input, not a permission problem; nothing ran\. .*you sent array/, "the refusal the model reads leads with its code");
-  assert.equal((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }))?.code,
-    "actions.input_invalid", "and the step records the same code as a field (decision 90)");
+  assert.ok(refusal?.why.includes(JSON.stringify(write.action.input_schema)), "the refusal embeds the exact expected schema");
+  assert.equal(refusal?.code, "actions.input_invalid", "and the step records the same code as a field (decision 90)");
   assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write" }))?.why ?? "", /^actions\.reference_invalid: Invalid input, not a permission problem/);
   // The card: the retry key and the confirmation flag stay in 完整参数 only; every other field is on the card, an unnamed one under its own key,
   // so what the person approves is never hidden (user 2026-11-13, for every plugin's actions).

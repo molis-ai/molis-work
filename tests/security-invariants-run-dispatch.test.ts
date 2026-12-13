@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { AgentReviewQueue, createCommandDispatchGuard, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isTerminalAgentPhase, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -594,4 +595,85 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
   assert.equal(sentMessages.length, 0, "denied session-send must deliver zero messages");
   const boardNodes = await adapter.collaboration!.boards!.read(targetBoard);
   assert.notEqual(boardNodes.find(n => n.node_id === "step-1")?.state, "succeeded", "denied board-report must not mark step succeeded");
+});
+
+test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and aborts immediately when an assistant grant is revoked", { timeout: 30_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-run-c09-assistant-")));
+  const permissionDb = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
+  const owner = { project_id: "project-assistant-c09", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant", actor_id: "person" };
+  const human = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: owner.project_id };
+  const assistantSubject = subjectKeyOf({ kind: "assistant" });
+  await permissions.patchToggle(human, {
+    scope: { kind: "partition", partitionId: owner.project_id },
+    subjectKey: assistantSubject,
+    capability: capability.operateComputer,
+    enabled: true,
+  });
+
+  const entered = deferred();
+  let aborted = false;
+  const modelEndpoint = await loopbackModel(t, async (_url, init) => {
+    entered.resolve();
+    await new Promise<void>((_resolve, reject) => {
+      const onAbort = () => { aborted = true; reject(init.signal?.reason ?? new DOMException("Aborted", "AbortError")); };
+      if (init.signal?.aborted) onAbort();
+      else init.signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    return cogniaScriptedResponse();
+  });
+  const adapter = await createPrologueNodeAdapter({
+    permissions,
+    boardPermission: sameProjectBoards,
+    app: { appId: "7a1d5cb4-9530-4bc8-b310-0f4f1db7c017", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"),
+    reviewQueue: new AgentReviewQueue({ permissions }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(async () => {
+    await adapter.close();
+    permissionDb.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: "Assistant C-09" });
+  const handle = await adapter.start({
+    ...owner,
+    session,
+    workspace: "business",
+    role_id: "assistant",
+    task: "Wait for revocation",
+    role: {
+      role_id: "assistant",
+      workspace: "business",
+      execution: "read-only",
+      prompts: [],
+      host_tools: [],
+      action_gateway: { operate: false, client: { discover: async () => [], invoke: async () => ({}) } },
+    },
+  });
+  await entered.promise;
+
+  // Per-action switch changes (assistant:disabled:*) remain handled by AssistantActionPolicies without aborting the live round.
+  await permissions.patchToggle(human, {
+    scope: { kind: "partition", partitionId: owner.project_id },
+    subjectKey: assistantSubject,
+    capability: "assistant:disabled:fixture:unrelated",
+    enabled: false,
+  });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(aborted, false, "per-action assistant:disabled:* toggle does not kill unrelated live round");
+  assert.equal(isTerminalAgentPhase((await adapter.read(handle.ref)).phase), false);
+
+  // Revoking an assistant capability on subjectKey 'assistant' immediately aborts the live Assistant round.
+  await permissions.patchToggle(human, {
+    scope: { kind: "partition", partitionId: owner.project_id },
+    subjectKey: assistantSubject,
+    capability: capability.operateComputer,
+    enabled: false,
+  });
+  const view = await until(async () => { const v = await adapter.read(handle.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "assistant run stopped on assistant UPS revocation");
+  assert.notEqual(view.phase, "completed", "revoked assistant run must not complete");
+  assert.equal(aborted, true, "in-flight model call must be aborted immediately on assistant revocation");
 });

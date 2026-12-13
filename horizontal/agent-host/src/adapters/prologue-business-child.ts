@@ -23,7 +23,7 @@ export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "stat
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
   const allowed = [...role.host_tools.map(prologueToolName), ...businessChildTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
   if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("子任务请求了当前未授权的业务工具");
-  const session = await deps.runtime.sessions.open(ref, { tools: [...packToDynamicTools(tools.pack, tools.executors, parts.parameterBranches), ...(promptReader ? [promptReader] : [])] });
+  const session = await deps.runtime.sessions.open(ref, { tools: [...packToDynamicTools(tools.pack, tools.executors), ...(promptReader ? [promptReader] : [])] });
   if (!session) throw agentErrors.session_unknown("业务子会话不存在");
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);

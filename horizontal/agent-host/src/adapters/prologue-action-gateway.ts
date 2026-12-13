@@ -18,7 +18,7 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
-import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
@@ -51,7 +51,7 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { declare?(view: ActionView): void };
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
 /** `beside`: any other fields written next to the identity, which are not the capability's input. */
 interface CapabilityArgs { capability_id: string; provider_id: string; input?: unknown; beside: string[] }
 
@@ -421,7 +421,6 @@ export function prologueActionGateway(
   const known = new Set<string>();
   // Exact identities this round has seen offered: one missing later was taken away, not guessed.
   const offered = new Set<string>();
-  const declared = declaredCapabilities(gateway);
   const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, undefined, refused);
   const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews, refused);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
@@ -430,7 +429,7 @@ export function prologueActionGateway(
       const views = await gateway.client.discover();
       throw notOffered(views, args, offered);
     }
-    known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
+    known.add(view.capability_id); offered.add(offeredKey(view));
     if (!view.availability.available) throw new ActionError(view.availability.code, view.availability.reason);
     const reads = actionReads(view);
     if (write && reads) throw new ActionError("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);
@@ -449,7 +448,7 @@ export function prologueActionGateway(
         capabilities: Array<{ capability_id: string; title: string; available: boolean }>;
       }>();
       for (const view of page.items) {
-        known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
+        known.add(view.capability_id); offered.add(offeredKey(view));
         const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
         capabilities.push(item);
         let group = candidates.get(view.provider.provider_id);
@@ -536,7 +535,9 @@ export function prologueActionGateway(
   const pack: ScenarioPack = { id: PACK_ID, source: { kind: "inline" }, needs: { hostCapabilities: [] },
     permissions: { tools: all, network: [], paths: [] }, memory: { scope: "session", write: "deny" },
     roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools };
-  return { pack, executors, names, known, offered, declare: declared.note, parameterBranches: declared.parameterBranches };
+  // Keep tool definitions byte-identical across turns (P1-16 / KV-Cache prefix stability): discovered capability
+  // input schemas travel in `find-capabilities` tool results and refusal messages rather than mutating tool schemas mid-round.
+  return { pack, executors, names, known, offered };
 }
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
@@ -688,7 +689,6 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   if (!view || !view.action.audiences.includes("agent")) { report?.("unavailable"); const gone = notOffered(views, parsed, offered ?? new Set()); return refusal(gone.code, gone.message); }
   known?.add(view.capability_id); offered?.add(offeredKey(view));
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${view.availability.reason}; nothing was done.`); }
-  gateway.declare?.(view);
   const reads = actionReads(view);
   if (isGatewayChange(toolName) && reads) return refusal("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);
   if (toolName === GATEWAY_TOOLS.direct && !mayRunDirect(view, gateway.client.direct?.(view))) return refusal("actions.gateway_mismatch", `This change is not one the person lets run without asking; call it with ${GATEWAY_TOOLS.change}, which asks them first.`);

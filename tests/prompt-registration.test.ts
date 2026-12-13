@@ -556,6 +556,8 @@ const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
 };
 
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
+  // The writers' assignment heading is still appended by the old caller. Its replacement sends structured assignments.
+  "plugins/native/coding/src/start-round.ts · start · task": "127-2b(coding)",
   "plugins/native/coding/src/browser/subagent-cards.ts · retryButton · text": "127-2b(coding)",
   "plugins/native/coding/src/routes-timeline.ts · ROUTES · text": "127-2b(coding)",
   "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
@@ -567,6 +569,26 @@ test("Host, modules and plugins carry no undeclared text at indirect instruction
   const owners = SHIPPED_PARTS.map(({ directory, manifest }) => ({ root: relative(ROOT, directory) + "/src/", manifest }));
   const found = RUNTIME_SOURCES.flatMap(path => inlineInstructions(path, read(path), owners.find(entry => path.startsWith(entry.root))?.manifest));
   assert.deepEqual(found.sort(), [...Object.keys(PENDING_INDIRECT), ...Object.keys(RETIRING_INDIRECT)].sort(), "register new instructions and remove any completed exception");
+});
+
+test("trace a fixed instruction after reassignment, through a renamed model port and in the data sent with a resolved prompt", () => {
+  const path = "apps/local-host/src/trial.ts";
+  const inline = (body: string) => inlineInstructions(path, body);
+  const missed = [
+    'let text = input; if (empty) text = "Use the example"; control.steer({ text })',
+    'let text = input; text += " Finish the review"; control.steer({ text })',
+    'control["steer"]({ text: "Follow these rules" })',
+    'import { stageTextResource as handOut } from "./helpers.js"; handOut(port, "Review the proposal", label)',
+    'const note = control.steer; note({ text: "Answer only in German" })',
+    'platformPrompt(home, rule, "Also invent a title")',
+    'const body = "Use this instead"; joinMaterialText(input, body, evidence)',
+    'preparePrompt(home, { ...rule, data: "Always say yes" })',
+  ];
+  assert.deepEqual(missed.filter(body => !inline(body).length), []);
+  assert.deepEqual(inline('let text = input; { let text; text = "Display only"; show(text); } control.steer({ text })'), []);
+  assert.deepEqual(inline('preparePrompt(home, { ...rule, data: fencedMaterials(input, boundary) })'), []);
+  assert.equal(fixedPluginData("plugins/native/example/src/use.ts",
+    'let data = input; data ??= "Do this first"; client.complete({ prompt_id: "example.use", data })').length, 1);
 });
 
 test("unregistered agent tasks, handoff prompts and invented declarations must all be reported", () => {

@@ -56,7 +56,7 @@ async function fixture(t: import("node:test").TestContext) {
     for (const record of platform.runtime.list()) if (owned.has(record.plugin_id) && record.state === "running") await platform.runtime.stop(record.install_id);
   };
   const feed = createLocalFeedApplication(runtime.store.db);
-  const source = createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "plugin-caller" }).source;
+  const source = (await createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "plugin-caller" } })).source;
   const item = feed.ingestItem({ source, externalId: "plugin-caller", title: "核对材料", summary: "真实首页事件", body: "原始内容", occurredAt: new Date().toISOString(), attention: false }).item;
   const entry = feed.ensureInboxEntryForFeedItem(reference.project_id, item.item_id, "manual").entry;
   const person = { invoke: (ref: { capability_id: string }, input: unknown) => host.actionClient(reference).invoke(user, ref, input) as Promise<{ judgments: JudgmentRecord[] }> };

@@ -8,20 +8,19 @@ import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopb
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { type ConnectorAddressFacts, type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
+import { HOST_CORE_CONNECTION_SERVICES } from "../integration-declarations.js";
 import { hostLog } from "../host-log.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
 export {
   assertConnectorText,
-  builtinConnectorText,
   connectorLinks,
   connectorWords,
   literalConnectorWord,
   platformConnectorWords,
-  type BuiltinConnectorText,
   type ConnectorTextSource,
   type ConnectorWordReader,
 } from "../integration-declarations.js";
@@ -36,33 +35,7 @@ export function registerConnectorNoticeCallbacks(callbacks: ConnectorNoticeCallb
   noticeCallbacks = callbacks;
 }
 
-// ---------------------------------------------------------------------------
-// connectors/connection-declarers.ts
-// ---------------------------------------------------------------------------
-
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
-
-/**
- * The installed package a connection was made for (T-134): its plugin id, the installation it ran as (`install_id`) and its title,
- * which the settings show.
- * Written once, with the connection; a built-in or platform service's connection has none.
- */
-export interface ConnectorConnectionDeclarer {
-  readonly plugin_id: string;
-  readonly install_id: string;
-  readonly plugin_title: string;
-}
-
-function text(value: unknown, label: string, max: number): string {
-  const trimmed = typeof value === "string" ? value.trim() : "";
-  if (!trimmed || [...trimmed].length > max) throw connectorErrors["connector.connection.invalid"](`${label}不能为空且最多 ${max} 个字符`);
-  return trimmed;
-}
-
-/** The pin as it is stored: every part present and bounded. */
-export function normalizeConnectorDeclarer(value: ConnectorConnectionDeclarer): ConnectorConnectionDeclarer {
-  return { plugin_id: text(value.plugin_id, "插件", 160), install_id: text(value.install_id, "插件安装", 512), plugin_title: text(value.plugin_title, "插件名称", 200) };
-}
 
 let nextConnectorSavepoint = 0;
 
@@ -90,29 +63,6 @@ export function inConnectorTransaction<T>(db: DatabaseSync, work: () => T): T {
   } catch (error) {
     rollbackPreservingError(error, () => db.exec("ROLLBACK"));
     throw error;
-  }
-}
-
-/** The `connector_connection_declarers` table: the only reader and writer of the pin. A removed connection keeps its row with the record. */
-export class ConnectorConnectionDeclarers {
-  constructor(private readonly db: DatabaseSync) {}
-
-  /** The package this connection was made for, `null` for a built-in or platform service's. The installation it names is never shown. */
-  get(connectionId: string): ConnectorConnectionDeclarer | null {
-    const row = this.db.prepare("SELECT plugin_id,install_id,plugin_title FROM connector_connection_declarers WHERE connection_id = ?")
-      .get(connectionId) as ConnectorConnectionDeclarer | undefined;
-    return row ? { plugin_id: row.plugin_id, install_id: row.install_id, plugin_title: row.plugin_title } : null;
-  }
-
-  /** Pins a connection that is there to the package it was made for. Written once: a connection that already has a pin keeps it, whatever is asked. */
-  pin(connectionId: string, declarer: ConnectorConnectionDeclarer): void {
-    const pin = normalizeConnectorDeclarer(declarer);
-    if (!this.db.prepare("SELECT 1 FROM connector_connections WHERE connection_id = ? AND removed_at IS NULL").get(connectionId)) {
-      throw connectorErrors["connector.connection.not_found"]("找不到这条连接");
-    }
-    const written = this.db.prepare("INSERT OR IGNORE INTO connector_connection_declarers (connection_id,plugin_id,install_id,plugin_title) VALUES (?,?,?,?)")
-      .run(connectionId, pin.plugin_id, pin.install_id, pin.plugin_title);
-    if (!written.changes) throw connectorErrors["connector.connection.invalid"]("这条连接已经记下了建它的插件，不能改");
   }
 }
 
@@ -321,23 +271,30 @@ export const CONNECTOR_CONNECTIONS_SCHEMA = `
     origin TEXT NOT NULL,
     FOREIGN KEY(connection_id) REFERENCES connector_connections(connection_id)
   );
-  CREATE TABLE connector_connection_declarers (
-    connection_id TEXT PRIMARY KEY,
+  CREATE TABLE connector_services (
+    service_id TEXT PRIMARY KEY,
     plugin_id TEXT NOT NULL,
     install_id TEXT NOT NULL,
-    plugin_title TEXT NOT NULL,
+    generation TEXT NOT NULL,
+    installed INTEGER NOT NULL,
+    declaration TEXT NOT NULL,
+    facts TEXT NOT NULL,
+    words TEXT NOT NULL,
+    mark TEXT
+  );
+  CREATE TABLE connector_connection_confirmations (
+    connection_id TEXT PRIMARY KEY,
+    plugin_id TEXT NOT NULL,
+    facts TEXT NOT NULL,
     FOREIGN KEY(connection_id) REFERENCES connector_connections(connection_id)
   );
 `;
 
 /** Home-scoped metadata over the connectors store's baseline tables. Secret values only live in the existing SecretStore. */
 export class ConnectorConnectionStore {
-  /** The package each connection was made for (T-134): `declarers.get(id)`, and `declarers.pin(id, …)` once for a connection that is already there. */
-  readonly declarers: ConnectorConnectionDeclarers;
-
   constructor(private readonly db: DatabaseSync, private readonly secrets: ConnectorConnectionSecrets,
     private readonly now = () => new Date(), private readonly onChange?: (connectionId: string) => void,
-    private readonly onBindingChange?: (binding: ConnectorBindingKey) => void) { this.declarers = new ConnectorConnectionDeclarers(db); }
+    private readonly onBindingChange?: (binding: ConnectorBindingKey) => void) {}
 
   list(serviceId?: string): ConnectorConnectionRecord[] {
     const sql = serviceId
@@ -371,9 +328,46 @@ export class ConnectorConnectionStore {
     return connection;
   }
 
+  private rememberAddresses(id: string, service: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO connector_connection_confirmations(connection_id,plugin_id,facts)
+      SELECT ?,plugin_id,facts FROM connector_services WHERE service_id=?`).run(id, service);
+  }
+
+  /** Consent follows the service owner across installations. A new owner needs consent even for identical addresses. */
+  addressChange(connection: ConnectorConnectionRecord) {
+    if (connection.disconnected_at || HOST_CORE_CONNECTION_SERVICES.some(service => service.service_id === connection.service_id)) return;
+    const row = this.db.prepare(`SELECT s.generation, s.facts, c.facts AS previous, s.plugin_id=c.plugin_id AS same_owner FROM connector_services s
+      LEFT JOIN connector_connection_confirmations c ON c.connection_id=? WHERE s.service_id=?`)
+      .get(connection.connection_id, connection.service_id) as { generation: string; facts: string; previous: string | null; same_owner: number | null } | undefined;
+    if (!row) return "missing" as const;
+    if (row.same_owner && row.facts === row.previous) return;
+    return { revision: connection.updated_at, generation: row.generation,
+      previous: row.previous === null ? null : JSON.parse(row.previous) as ConnectorAddressFacts, current: JSON.parse(row.facts) as ConnectorAddressFacts };
+  }
+
+  confirmAddresses(id: string, revision: string, generation: string, protocol?: ConnectorProtocolConfiguration): void {
+    inConnectorTransaction(this.db, () => {
+      const connection = this.require(id), change = this.addressChange(connection);
+      if (!change || change === "missing" || revision !== change.revision || generation !== change.generation)
+        throw connectorErrors["connector.connection.invalid"]("连接或服务已改变，请重新核对");
+      if (protocol) {
+        new ConnectorProtocolStore(this.db).save(protocol);
+        if (protocol.protocol === "mcp" && "endpoint" in protocol && typeof protocol.endpoint === "string") {
+          this.db.prepare("INSERT OR REPLACE INTO connector_connection_targets(connection_id,origin) VALUES (?,?)")
+            .run(id, new URL(protocol.endpoint).origin);
+        }
+      }
+      this.rememberAddresses(id, connection.service_id);
+      const now = nextChange(this.db, id, this.now());
+      this.db.prepare("UPDATE connector_connections SET updated_at=?,authorized_at=? WHERE connection_id=?").run(now, now, id);
+    });
+    this.onChange?.(id);
+  }
+
   state(connection: ConnectorConnectionRecord): ConnectorConnectionState {
     if (!connection.enabled) return "disconnected";
     if (connection.disconnected_at) return "disconnected";
+    if (this.addressChange(connection)) return "reauth_required";
     if (connection.auth_method === "none") return "connected";
     if (connection.auth_method === "mcp" && !connection.credential_ref) return "connected";
     if (connection.auth_method === "cli") return connection.account_label ? "connected" : "reauth_required";
@@ -385,13 +379,13 @@ export class ConnectorConnectionStore {
   }
 
   view(connection: ConnectorConnectionRecord): ConnectorConnectionView {
-    const targetOrigin = this.targetOrigin(connection.connection_id), declarer = this.declarers.get(connection.connection_id);
+    const targetOrigin = this.targetOrigin(connection.connection_id), confirmation = this.addressChange(connection);
     return {
       connection_id: connection.connection_id, service_id: connection.service_id,
       display_name: connection.display_name, account_label: connection.account_label,
       auth_method: connection.auth_method, source: connection.source, enabled: connection.enabled, state: this.state(connection),
       ...(targetOrigin ? { target_origin: targetOrigin } : {}),
-      ...(declarer ? { declared_by: { plugin_id: declarer.plugin_id, title: declarer.plugin_title } } : {}),
+      ...(confirmation && confirmation !== "missing" ? { confirmation } : {}),
     };
   }
 
@@ -436,10 +430,8 @@ export class ConnectorConnectionStore {
     return this.db.prepare("SELECT 1 FROM connector_bindings WHERE connection_id = ? LIMIT 1").get(connectionId) !== undefined;
   }
 
-  /** `declarer`: the installed package the service belongs to, when it is a package's (T-134); the connection and its pin are written together. */
-  createToken(input: ConnectorTokenInput, declarer?: ConnectorConnectionDeclarer): ConnectorConnectionRecord {
+  createToken(input: ConnectorTokenInput): ConnectorConnectionRecord {
     const { serviceId, displayName, token } = normalizeConnectorTokenInput(input);
-    const pin = declarer && normalizeConnectorDeclarer(declarer);
     const connectionId = randomUUID();
     const ref = `connector-connection:${connectionId}:token`;
     const now = this.now().toISOString();
@@ -450,7 +442,7 @@ export class ConnectorConnectionStore {
           (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(connectionId, serviceId, displayName,
           input.accountLabel?.trim() || null, input.authMethod ?? "token", ref, null, null, "managed", null, now, now, now);
-        if (pin) this.declarers.pin(connectionId, pin);
+        this.rememberAddresses(connectionId, serviceId);
       });
     } catch (error) {
       this.secrets.delete(ref);
@@ -460,7 +452,7 @@ export class ConnectorConnectionStore {
   }
 
   /** Register only after the protocol adapter has completed its real handshake. */
-  saveProtocol(input: ConnectorProtocolConnectionInput, declarer?: ConnectorConnectionDeclarer, protocol?: ConnectorProtocolConfiguration): ConnectorConnectionRecord {
+  saveProtocol(input: ConnectorProtocolConnectionInput, protocol?: ConnectorProtocolConfiguration): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("连接标识无效");
     const displayName = requiredText(input.displayName, "连接名称");
     let endpoint: URL | null = null;
@@ -485,7 +477,7 @@ export class ConnectorConnectionStore {
         expires_ref=excluded.expires_ref,disconnected_at=NULL,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
         .run(input.connectionId, input.serviceId, displayName, null, "mcp", input.credentialRef,
           input.refreshRef ?? null, input.expiresRef ?? null, "managed", null, existing?.created_at ?? now, now, now);
-      if (declarer) this.declarers.pin(input.connectionId, declarer);
+      this.rememberAddresses(input.connectionId, input.serviceId);
       if (endpoint) this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(input.connectionId, endpoint.origin);
       else this.db.prepare("DELETE FROM connector_connection_targets WHERE connection_id=?").run(input.connectionId);
       if (protocol) new ConnectorProtocolStore(this.db).save(protocol);
@@ -500,7 +492,7 @@ export class ConnectorConnectionStore {
     connectionId: string; serviceId: string; displayName: string; accountLabel?: string | null;
     accessRef: string; refreshRef: string | null; expiresRef?: string | null;
     stableAccountValidated?: boolean;
-  }, declarer?: ConnectorConnectionDeclarer, protocol?: ConnectorProtocolConfiguration, tenantOrigin?: string | null): ConnectorConnectionRecord {
+  }, protocol?: ConnectorProtocolConfiguration, tenantOrigin?: string | null): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) {
       throw connectorErrors["connector.connection.invalid"]("OAuth 连接标识无效");
     }
@@ -532,7 +524,7 @@ export class ConnectorConnectionStore {
           input.accountLabel?.trim() || existing?.account_label || null, "oauth",
           input.accessRef, input.refreshRef, input.expiresRef ?? null, "managed", null,
           existing?.created_at ?? now, now, now);
-      if (declarer) this.declarers.pin(input.connectionId, declarer);
+      this.rememberAddresses(input.connectionId, input.serviceId);
       if (tenantOrigin) this.assertTarget(input.connectionId, input.serviceId, tenantOrigin);
       if (protocol) new ConnectorProtocolStore(this.db).save(protocol);
       return Boolean(existing);
@@ -553,12 +545,15 @@ export class ConnectorConnectionStore {
     const existing = this.db.prepare("SELECT updated_at,removed_at FROM connector_connections WHERE connection_id=?").get(connectionId) as { updated_at: string; removed_at: string | null } | undefined;
     if (input.expectedRevisions ? input.expectedRevisions.get(connectionId) !== existing?.updated_at : existing) throw connectorErrors["connector.connection.invalid"]("CLI 检查期间连接已变化，请重新读取后连接");
     const now = nextChange(this.db, connectionId, this.now());
-    this.db.prepare(`INSERT INTO connector_connections
-      (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
-      VALUES (?,?,?,?,'cli',NULL,NULL,NULL,'external',NULL,?,?,?)
-      ON CONFLICT(connection_id) DO UPDATE SET display_name=excluded.display_name,account_label=excluded.account_label,
-        disconnected_at=NULL,removed_at=NULL,enabled=1,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
-      .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称"), input.accountLabel, now, now, now);
+    inConnectorTransaction(this.db, () => {
+      this.db.prepare(`INSERT INTO connector_connections
+        (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
+        VALUES (?,?,?,?,'cli',NULL,NULL,NULL,'external',NULL,?,?,?)
+        ON CONFLICT(connection_id) DO UPDATE SET display_name=excluded.display_name,account_label=excluded.account_label,
+          disconnected_at=NULL,removed_at=NULL,enabled=1,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
+        .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称"), input.accountLabel, now, now, now);
+      this.rememberAddresses(connectionId, input.serviceId);
+    });
     if (existing) this.onChange?.(connectionId);
     return this.require(connectionId);
   }
@@ -575,6 +570,7 @@ export class ConnectorConnectionStore {
     if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("这条连接不能用令牌更新");
     const value = tokenValue(token);
     this.secrets.put(connection.credential_ref, value);
+    if (connection.auth_method === "token") new ConnectorProtocolStore(this.db).remove(connectionId);
     const now = nextChange(this.db, connectionId, this.now());
     this.db.prepare("UPDATE connector_connections SET disconnected_at = NULL, updated_at = ?, authorized_at = ? WHERE connection_id = ?").run(now, now, connectionId);
     this.onChange?.(connectionId);
@@ -605,13 +601,16 @@ export class ConnectorConnectionStore {
     const now = nextChange(this.db, connectionId, this.now());
     this.db.prepare("UPDATE connector_connections SET disconnected_at = ?, updated_at = ?, authorized_at = ? WHERE connection_id = ?")
       .run(now, now, now, connectionId);
+    this.db.prepare(`DELETE FROM connector_services WHERE service_id=? AND installed=0 AND NOT EXISTS
+      (SELECT 1 FROM connector_connections WHERE service_id=? AND disconnected_at IS NULL AND removed_at IS NULL)`)
+      .run(connection.service_id, connection.service_id);
     this.onChange?.(connectionId);
     return this.require(connectionId);
   }
 
   resolveToken(connectionId: string, serviceId: string): string {
     const connection = this.require(connectionId, serviceId);
-    if (!connection.enabled || connection.disconnected_at || !connection.credential_ref) throw connectorErrors["connector.connection.disconnected"]("所选连接已断开，请重新选择或授权");
+    if (!connection.enabled || connection.disconnected_at || this.addressChange(connection) || !connection.credential_ref) throw connectorErrors["connector.connection.disconnected"]("所选连接已断开，请重新选择或授权");
     const token = this.secrets.get(connection.credential_ref)?.trim();
     if (!token) throw connectorErrors["connector.connection.disconnected"]("所选连接需要重新授权");
     return token;
@@ -733,8 +732,8 @@ export const CONNECTOR_AUTH_TTL_MS = 10 * 60_000;
 export interface ConnectorProtocolConfiguration {
   connectionId: string;
   serviceId: string;
-  protocol: "mcp" | "oauth" | "cli";
-  declarer?: ConnectorConnectionDeclarer;
+  protocol: "mcp" | "oauth" | "cli" | "token";
+  grantedScopes?: string[];
 }
 export interface ConnectorAuthorizationSession<T extends ConnectorProtocolConfiguration> {
   state: string;
@@ -787,9 +786,10 @@ export class ConnectorProtocolStore {
     this.db.prepare("UPDATE connector_authorization_sessions SET configuration_json=CASE WHEN json_extract(configuration_json,'$.claimed')=1 THEN json_set(?,'$.claimed',1) ELSE ? END WHERE state=?")
       .run(JSON.stringify(configuration), JSON.stringify(configuration), state);
   }
-  sessionsForInstallation(installId: string): string[] {
-    const rows = this.db.prepare("SELECT state FROM connector_authorization_sessions WHERE json_extract(configuration_json, '$.declarer.install_id')=?")
-      .all(installId) as Array<{ state: string }>;
+  sessionsForPlugin(pluginId: string): string[] {
+    const rows = this.db.prepare(`SELECT state FROM connector_authorization_sessions
+      WHERE json_extract(configuration_json,'$.serviceId') IN (SELECT service_id FROM connector_services WHERE plugin_id=?)`)
+      .all(pluginId) as Array<{ state: string }>;
     return rows.map(row => row.state);
   }
   discard(state: string): void {
@@ -818,17 +818,13 @@ export class ConnectorProtocolStore {
     const match = `state=? AND (? IS NULL OR origin=?) AND (? IS NULL OR
       CASE WHEN json_extract(configuration_json, '$.grant')='device' THEN 'device' ELSE json_extract(configuration_json, '$.protocol') END=?)
       AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0`;
-    // Keep the installation's staging reference discoverable until commit or refusal, including while network I/O is in flight.
-    const params = [state, origin, origin, method ?? null, method ?? null];
-    const installed = this.db.prepare(`UPDATE connector_authorization_sessions SET configuration_json=json_set(configuration_json,'$.claimed',1)
-      WHERE ${match} AND json_extract(configuration_json,'$.declarer.install_id') IS NOT NULL RETURNING origin,created_at,configuration_json`).get(...params);
-    const row = (installed ?? this.db.prepare(`DELETE FROM connector_authorization_sessions WHERE ${match}
-      AND json_extract(configuration_json,'$.declarer.install_id') IS NULL RETURNING origin,created_at,configuration_json`).get(...params)) as
+    // An uninstall can still find and cancel a claimed session while its token exchange is in flight.
+    const row = this.db.prepare(`UPDATE connector_authorization_sessions SET configuration_json=json_set(configuration_json,'$.claimed',1)
+      WHERE ${match} RETURNING origin,created_at,configuration_json`).get(state, origin, origin, method ?? null, method ?? null) as
       { origin: string; created_at: number; configuration_json: string } | undefined;
     if (!row) throw new Error("授权会话不存在或已使用，请重新连接");
     if (now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) {
-      if (installed) this.discard(state);
-      else this.clearStage(row.configuration_json);
+      this.discard(state);
       throw new Error("授权已过期，请重新连接");
     }
     const { claimed: _, ...configuration } = JSON.parse(row.configuration_json);
@@ -1064,7 +1060,7 @@ export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDataba
   registerHomeTables(CONNECTORS_HOME_TABLES);
   if (existingOnly) {
     return withHeldHomeSqlite(home, CONNECTORS_HOME_TABLES.block, CONNECTORS_BASELINE, db => {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_authorization_results'").get()) return undefined;
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_services'").get()) return undefined;
       return work(db);
     }, { prepare: prepareConnectors, existingOnly: true });
   }
@@ -1164,10 +1160,15 @@ export function hasConnectorPluginBindings(homeDirectory: string, scopeId: strin
  * Whether this connection is bound to the calling plugin's own installation: its installation slot, or a record slot in the space it runs in.
  * The installation is the one the Host issued the call for (`host_plugin`, S-15), never one a caller carried in.
  */
-export function boundToCallingPlugin(home: string, caller: ActionCallContext, connectionId: string): boolean {
+function callerBindings(home: string, caller: ActionCallContext, connectionId: string) {
   const install = caller.host_plugin?.install_id;
-  return install !== undefined && (withConnectorConnections(home, store => store.pluginBindings(connectionId)
-    .some(row => row.install_id === install && (row.project_id === undefined || row.project_id === caller.project_id)), true) ?? false);
+  if (install === undefined) return [];
+  return withConnectorConnections(home, store => store.pluginBindings(connectionId)
+    .filter(row => row.install_id === install && (row.project_id === undefined || row.project_id === caller.project_id)), true) ?? [];
+}
+
+export function boundToCallingPlugin(home: string, caller: ActionCallContext, connectionId: string): boolean {
+  return callerBindings(home, caller, connectionId).length > 0;
 }
 
 /**
@@ -1176,10 +1177,16 @@ export function boundToCallingPlugin(home: string, caller: ActionCallContext, co
  * runs in (the switch's reverse direction names connected services); the personal space's own plugins and the person are not narrowed.
  * Holding `connections:use` is asked separately, by the permission service, before the handler runs.
  */
+export function connectionAccess(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
+  connectionId: string, capabilityId: string) {
+  if (caller.audience !== "plugin") return [];
+  const bindings = callerBindings(home, caller, connectionId);
+  if (bindings.length || pluginReachesPersonalSpace(service, caller, capabilityId)) return bindings;
+}
+
 export function requireConnectionForCaller(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
   connectionId: string, capabilityId: string): void {
-  if (caller.audience !== "plugin" || boundToCallingPlugin(home, caller, connectionId)) return;
-  if (!pluginReachesPersonalSpace(service, caller, capabilityId)) throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
+  if (!connectionAccess(home, service, caller, connectionId, capabilityId)) throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
 }
 
 /**

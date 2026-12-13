@@ -82,7 +82,7 @@ export function credentialInputs(card: ConnectorSettingsCardView, p: ConnectorPr
 function tokenGuide(card: ConnectorSettingsCardView, option: ConnectorMethodOption, p: ConnectorPrimitives): string {
   const { escapeHtml: e } = p;
   const { fields, separator } = credentialInputs(card, p);
-  return `<form class="settings-connector-auth" data-connector-auth="${e(card.connector_id)}"${card.declared_by === null ? " data-platform-key" : ""}${separator ? ` data-credential-separator="${e(separator)}"` : ""}>
+  return `<form class="settings-connector-auth" data-connector-auth="${e(card.connector_id)}"${card.generation ? ` data-service-generation="${e(card.generation)}"` : ""}${card.declared_by === null ? " data-platform-key" : ""}${separator ? ` data-credential-separator="${e(separator)}"` : ""}>
     <ol class="settings-connector-steps"><li><strong>${uiText("workbench.settings-connector-guide.get-credentials-official-console")}</strong><p>${uiText("workbench.settings-connector-guide.open-official-page-below-sign-create-key-need")}</p>${officialLinks(option.links, p)}</li>
     <li><strong>${uiText("workbench.settings-connector-guide.come-back-here-enter-credentials")}</strong>${fields}</li></ol>
     ${card.auth_help || option.note ? `<details class="settings-connector-help"><summary>${uiText("workbench.settings-connector-guide.permission-requirements-help-filling")}</summary><p>${e((card.auth_help || option.note))}</p></details>` : ""}

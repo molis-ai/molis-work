@@ -84,6 +84,7 @@ export interface PluginInstanceRecord {
 export type PluginSource = (binding: IntegrationBinding) => BoundSource | Promise<BoundSource>;
 
 export interface BoundSource {
+  normalize?(values: Readonly<Record<string, string>>): Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>;
   connector_driver: ConnectorDriver;
   signal_adapter: RawEventAdapter;
   /**
@@ -93,12 +94,25 @@ export interface BoundSource {
   account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
 }
 
+export type AccountIdentity =
+  | { ok: true; login: string; account_id?: string; scopes?: readonly string[] }
+  | { ok: false; failure: string; message: string; http_status?: number; retryAfterAt?: string };
+
+export interface PluginAccountReader {
+  identity(control: import("../services/connector-host.js").ConnectorCallControl): Promise<AccountIdentity>;
+}
+
 /** Implementations delivered at start, checked against the Manifest before use. */
 export interface PluginContribution {
+  /** Keyed by the service this Manifest brings. Only the Host knows which credential backs a call. */
+  accounts?: Readonly<Record<string, PluginAccountReader>>;
   /** Binding a source may first load its worker. */
   sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
-  web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
+  web_search?: Readonly<Record<string, import("./plugin-readers.js").WebSearchReader>>;
+  documents?: Readonly<Record<string, import("./plugin-readers.js").DocumentReader>>;
+  recent_mail?: Readonly<Record<string, import("./plugin-readers.js").RecentMailReader>>;
+  site_readers?: Readonly<Record<string, import("./plugin-readers.js").SiteReader>>;
   presentSource?(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): import("./plugin-integrations.js").SourcePresentation | Promise<import("./plugin-integrations.js").SourcePresentation>;
   /** Resolved by the executor. Partition libraries always use the Host's declared adapter. */
   sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];
@@ -192,7 +206,7 @@ export interface PluginDefinition {
 
 export interface PluginExecutorHandle {
   contribution: PluginContribution;
-  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action bindings in the Host. */
+  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action declarations in the Host. */
   readonly actor_id?: string;
 }
 
@@ -268,6 +282,8 @@ export interface PluginRuntimeApi {
 }
 
 export interface IntegrationProviderItem {
+  material?: import("../services/connector-host.js").SourceMaterial;
+  version?: string;
   externalId: string;
   title: string;
   summary: string;
@@ -310,7 +326,7 @@ export function integrationLiveFailure(
   };
 }
 
-export type IntegrationProviderSyncResult =
+export type IntegrationProviderSyncResult = { details?: import("../services/connector-host.js").PollDetails } & (
   | {
       ok: true;
       mode: "live" | "fixture";
@@ -325,7 +341,8 @@ export type IntegrationProviderSyncResult =
       action?: string;
       httpStatus?: number;
       retryAfterAt?: string;
-    };
+      cursor?: unknown;
+    });
 
 export interface IntegrationProviderPort {
   readonly type: string;

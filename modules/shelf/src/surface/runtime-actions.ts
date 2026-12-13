@@ -19,7 +19,7 @@ const ACTION_TEXT = {
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED, scope: "home" | "project" = "project") => {
   const [titleKey, descriptionKey] = ACTION_TEXT[name];
-  return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
+  return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { owner_only: true, title, description,
     title_text: { key: titleKey }, description_text: { key: descriptionKey },
     scope, scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item", "artifact"], input_schema: input, output_schema: output });
 };

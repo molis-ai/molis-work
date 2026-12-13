@@ -1,3 +1,4 @@
+import { fixtureIntegrations, type FixtureProvider } from "./integration-plugins.js";
 import type { TestSourcePullClient } from "./source-pull.js";
 import { createDemoFeedApplication, createDemoFeedSourceService, feedDatabaseOf, type DemoFeedApplicationOptions } from "./feed-assembly.js";
 import { createHash } from "node:crypto";
@@ -5,15 +6,15 @@ import { realpathSync } from "node:fs";
 import { feedErrors } from "@molis-ai/molis-work-plugin-feed/contract";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeIntegrationRegistry, sourceAccountClientFor, withConnectorConnections, type IntegrationProviderFactory } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, sourceAccountClientFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { driverConnector } from "./connector-control.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
-  FEED_PLUGIN_ID, feedSourceCatalog, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
+  FEED_PLUGIN_ID, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
   type FeedApplication, type FeedSourceRecord, type FeedSourceSchedulerDispatch, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
-import { listRegisterableFeeds, feedCategoryLabel } from "@molis-ai/molis-work-integration-catalog";
+import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 
 // A Feed library arranged without the Plugin Runtime: the tests that need rows in a project library before (or beside) the Host starts the
@@ -70,10 +71,10 @@ export function seedLocalFeedSourceAccount(homeDirectory: string, source: FeedSo
   });
 }
 
-export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: string, homeDirectory: string, providerFactory?: IntegrationProviderFactory,
+export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: string, homeDirectory: string, providerFactory?: FixtureProvider,
   feed: FeedApplication = createLocalFeedApplication(db, undefined, projectId)): FeedConnectorSync {
   const feedDb = feedDatabaseOf(db, projectId);
-  const registry = homeIntegrationRegistry(homeDirectory, providerFactory);
+  const registry = providerFactory ? fixtureIntegrations(providerFactory) : homeIntegrationRegistry(homeDirectory);
   const journal = new LocalSqliteJournal(feedDb);
   const readAccount = ({ scopeId, pluginId, slotId, serviceId }: ReturnType<typeof accountTarget>) => withConnectorConnections(homeDirectory, store => {
     const account = store.binding(scopeId, pluginId, slotId);
@@ -133,8 +134,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
   }, projectId);
 }
 
-/** Public catalog fixture arranged through Feed's own projection, without the deleted Host business export. */
-export const listTestFeedSourceCatalog = () => feedSourceCatalog({ catalog: () => listRegisterableFeeds().map(source => ({
-  source_id: source.sourceId, name: source.name, feed_url: source.feedUrl, enabled: source.enabled, category: source.category,
-  category_label: feedCategoryLabel(source.category), limitations: [...(source.limitations ?? [])],
-})) });
+const rss = rssIntegrationManifest.integrations.find(entry => entry.integration_id === "custom-rss")!;
+export const listTestFeedSourceCatalog = () => rss.setup.presets.map(item => ({
+  id: item.id, name: item.label, feed_url: item.values.feed_url, limitations: item.limitations ?? [],
+}));

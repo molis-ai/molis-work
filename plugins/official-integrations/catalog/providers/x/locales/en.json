@@ -3,6 +3,15 @@
   "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
   "locale": "en",
   "messages": {
+    "x.post.search": "Search recent posts",
+    "x.post.search.description": "Search X posts from the past seven days.",
+    "x.post.read": "Read a post",
+    "x.post.read.description": "Read the full text of an X post by ID.",
+    "x.post.publish": "Post or reply on X",
+    "x.post.publish.description": "Publish text on X or reply to the specified post.",
+    "x.cli.note": "On first sign-in, enter your X developer app’s Client ID and Client Secret and register http://localhost:8080/callback. Leave blank if already configured. xurl stores and refreshes authorization locally.",
+    "x.cli.app-client-id": "App Client ID",
+    "x.cli.app-client-secret": "App Client Secret",
     "x.connection.auth-help": "Don’t paste an App-Only Bearer from the developer dashboard: /users/me returns 403. Use an OAuth 2.0 User Access Token (PKCE) or another user-context token with tweet.read and users.read. The public API charges by plan and your developer account needs the appropriate API access.",
     "x.connection.inbound": "Feed retrieves posts and accounts",
     "x.connection.summary": "Posts and accounts.",
@@ -13,7 +22,8 @@
     "x.guide.oauth-note": "User context and tweet.read and users.read permissions are required. Molis Work doesn’t handle the callback yet.",
     "x.guide.token-note": "Use an OAuth user access token. An app-only bearer token can’t access the current identity endpoint.",
     "x.setup.open-x-developer-portal": "Open X Developer Portal",
-    "x.permission.network.reason": "Read your X account info and latest updates",
+    "x.permission.network.reason": "Search and read posts on X and, with your confirmation, publish posts and replies",
+    "x.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "x.permission.secret.reason": "Use your securely stored X connection credentials"
   }
 }

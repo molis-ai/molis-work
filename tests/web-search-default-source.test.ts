@@ -1,3 +1,5 @@
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { serviceInstance, servicePlugin, startFixture } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +11,6 @@ import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQu
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PACKAGE_ACTIONS, packageManifest, payloadOf, withStage } from "./fixtures/code-package.js";
 import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -48,8 +49,11 @@ async function withHome(t: test.TestContext, run: (home: string, seen: Seen[], a
   });
 
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  try { await run(home, seen, fn => { reply = fn; }, searchActions(host)); }
-  finally {
+  host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  try {
+    await homeIntegrationRegistry(home);
+    await run(home, seen, fn => { reply = fn; }, searchActions(host));
+  } finally {
     await host.close();
     if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
     await rm(home, { recursive: true, force: true });
@@ -126,12 +130,14 @@ test("one-character queries and the provider's complete formatted excerpt surviv
   });
 });
 
-test("a selected registry contribution uses its own account and a detached provider cannot complete the search", async t => {
+test("a selected search provider uses another plugin's service and cannot complete the search after detaching", async t => {
   const h = await fixture(t);
   const { home } = h, search = searchActions(h.host, h.reference);
   const registry = await homeIntegrationRegistry(home);
   const service = "archive", integration = "archive-search";
-  const manifest = { ...integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest,
+  const { connection_services, ...base } = integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest;
+  registry.attach(serviceInstance({ ...base, connection_services, integrations: undefined }, "archive-service"));
+  const manifest = { ...base, plugin_uuid: "a95673b4-d6a3-4ae5-8431-7834e3907751",
     integrations: [{ integration_id: integration, service_id: service, kind: "web_search" as const }] };
   const contribution: PluginContribution = {
     web_search: { [integration]: { async search({ query }, control) {
@@ -141,19 +147,24 @@ test("a selected registry contribution uses its own account and a detached provi
     } } },
   };
   const ambiguous = { ...manifest, integrations: [...manifest.integrations, { ...manifest.integrations[0]!, integration_id: "other-search" }] };
-  await assert.rejects(registry.attach(ambiguous, "installed-archive", () => contribution, () => true, null, DEMO_PROJECT_ID),
+  assert.throws(() => registry.attach(serviceInstance(ambiguous, "installed-archive", { partitionId: DEMO_PROJECT_ID, contribution: () => contribution })),
     { code: "plugin.integration_declaration_conflict" });
-  const attach = (partition: string) => registry.attach(manifest, "installed-archive", () => contribution, () => true, null, partition, p => p === "connections:use");
-  await attach(DEMO_PROJECT_ID);
-  const id = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Archive", token: "archive-fixture" },
-    registry.connectionDeclarer(service)).connection_id);
+  const instance = (partition: string) => serviceInstance(manifest, "installed-archive", { partitionId: partition, contribution: () => contribution, granted: p => p === "connections:use" });
+  const project = instance(DEMO_PROJECT_ID);
+  registry.attach(project);
+  const other = serviceInstance({ ...manifest, plugin_uuid: "c63b51cb-bf9e-4ed6-93d7-8e8d395265d7",
+    integrations: [{ ...manifest.integrations[0]!, integration_id: "replacement" }] }, "replacement", {
+    partitionId: DEMO_PROJECT_ID, contribution: () => ({ web_search: { replacement: contribution.web_search![integration]! } }), granted: p => p === "connections:use",
+  });
+  assert.throws(() => registry.attach(other), { code: "plugin.integration_declaration_conflict" });
+  const id = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Archive", token: "archive-fixture" }).connection_id);
   assert.equal((await search.settings()).sources.find(row => row.source_id === id)?.state, "ready");
   await search.choose(id);
   const results = [{ title: "Archive", url: "https://archive.example/", snippet: "水" }];
   let detachOnSend = false;
   const sent = oauthNetwork(t, async (_url, init) => {
     assert.equal(init.headers.authorization, "Bearer archive-fixture");
-    if (detachOnSend) await registry.detach(manifest.plugin_uuid, DEMO_PROJECT_ID);
+    if (detachOnSend) registry.detach(manifest.plugin_uuid, project);
     return Response.json(results);
   });
   assert.deepEqual((await search.query({ query: " 水 " })).results, results);
@@ -165,7 +176,12 @@ test("a selected registry contribution uses its own account and a detached provi
   await assert.rejects(search.query({ query: "again" }), { code: "connector.web_search.source_unusable" });
   assert.equal(sent.length, 2);
   assert.deepEqual((await search.settings()).last_use, previous);
-  await attach(PERSONAL_SPACE_PROJECT_ID);
+  registry.attach(other);
+  assert.equal((await search.settings()).default_unusable, true);
+  await assert.rejects(search.query({ query: "again" }), { code: "connector.web_search.source_unusable" });
+  assert.equal(sent.length, 2, "a replacement provider does not inherit the person's choice");
+  registry.detach(other.definition.manifest.plugin_uuid);
+  registry.attach(instance(PERSONAL_SPACE_PROJECT_ID));
   detachOnSend = false;
   assert.deepEqual((await searchActions(h.host).query({ query: "水" })).results, results);
   await assert.rejects(search.query({ query: "水" }), { code: "connector.web_search.source_unusable" });
@@ -191,8 +207,7 @@ test("an installed search provider resolves in its partition and loads only for 
   loads.mock.resetCalls();
   await h.reopen();
   const registry = await homeIntegrationRegistry(h.home);
-  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "research-fixture" },
-    registry.connectionDeclarer(service)).connection_id);
+  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "research-fixture" }).connection_id);
   const expected = [{ title: "Research", url: "https://research.example/", snippet: "From the selected account" }];
   const sent = oauthNetwork(t, (url, init) => {
     assert.equal(new URL(url).searchParams.get("q"), "文");
@@ -214,13 +229,13 @@ test("an installed search provider resolves in its partition and loads only for 
   assert.equal(workerLoads(), 1);
   const used = (await search.settings()).last_use;
   await assert.rejects(searchActions(h.host).query({ query: "文" }), { code: "connector.web_search.source_unusable" });
-  await registry.detach(manifest.plugin_uuid, DEMO_PROJECT_ID);
+  registry.detach(manifest.plugin_uuid);
   await assert.rejects(search.query({ query: "文" }), { code: "connector.web_search.source_unusable" });
   assert.equal(sent.length, 1);
   assert.deepEqual((await search.settings()).last_use, used);
 });
 
-test("one installed package opens its service, source, search, action, page and setting together and disabling closes all six", async t => {
+test("disabling an installed package closes its source, search, action, page and setting and keeps the service", async t => {
   const h = await openTestHome(t), project = await h.createProject("Library");
   const client = h.host.actionClient(project.reference), caller = person(project.project_id);
   const service = "library", base = integrationPackage(undefined, { serviceId: service, integrationId: "updates", connectionsUse: true }).payload.manifest;
@@ -269,8 +284,7 @@ test("one installed package opens its service, source, search, action, page and 
   const registry = await homeIntegrationRegistry(h.home);
   const listed = () => registry.connectionServices().some(item => item.declaration.service_id === service);
   assert.ok(listed());
-  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "library-fixture" },
-    registry.connectionDeclarer(service)).connection_id);
+  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "library-fixture" }).connection_id);
   const bind = () => registry.bind("updates", "source", { source_id: "my-books", connection_id: account, credential_ref: null, config: {} }, undefined, project.project_id);
   assert.equal((await (await bind()).connector_driver.health(connectorControl())).message, "my-books");
   const search = searchActions(h.host, project.reference);
@@ -299,7 +313,7 @@ test("one installed package opens its service, source, search, action, page and 
   assert.equal((await setting()).value, "Travel");
 
   await h.web.post(prefix + "/api/plugin-trust/installed/disable", { plugin_id });
-  assert.equal(listed(), false);
+  assert.equal(listed(), true);
   await assert.rejects(bind(), { code: "plugin.integration_unavailable" });
   await assert.rejects(search.query({ query: "maps" }), { code: "connector.web_search.source_unusable" });
   assert.deepEqual(await actions(), []);
@@ -491,8 +505,8 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
 
 test("SLIM-09: the catalog search driver uses only the supplied account handle and preserves its provider's result", async () => {
   const registry = new IntegrationRegistry();
-  const definition = createCatalogIntegrationPlugin({ connectorId: "tavily", providerFor() { throw new Error("search does not bind a feed"); } });
-  await registry.enable(definition);
+  const definition = servicePlugin("tavily");
+  await startFixture(registry, definition);
   try {
     const driver = await registry.webSearchProviders().find(item => item.id === "tavily")!.resolve();
     const input = { query: " 水 ", count: 3 }, snippet = "  provider excerpt\n\n ";
@@ -508,7 +522,7 @@ test("SLIM-09: the catalog search driver uses only the supplied account handle a
       },
     } });
     assert.deepEqual(await driver.search(input, control), { ok: true, results: [{ title: "A", url: "https://a.example/", snippet }] });
-  } finally { await registry.disable(definition.manifest.plugin_uuid); }
+  } finally { registry.detach(definition.manifest.plugin_uuid); }
 });
 
 test("SLIM-09: a connected search the caller stops ends with the caller's reason, and records no last use", async t => {

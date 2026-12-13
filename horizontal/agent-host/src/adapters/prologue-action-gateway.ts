@@ -10,7 +10,7 @@ import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { type PackTool, createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -21,7 +21,7 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionClientFailure, modelActionFailure, runActionTool, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { accountPostQuery, actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 /** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
@@ -237,7 +237,7 @@ export type GatewayRefusalRecorder = (callId: string | undefined, code: string) 
 
 function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
   return async call => {
-    try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID()), feedback); }
+    try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID()), feedback, reviews); }
     catch (error) {
       if (error instanceof ActionError) {
         const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
@@ -378,6 +378,12 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
   };
 }
 
+export function changeTool(timeoutMs: number) {
+  const name = GATEWAY_TOOLS.change;
+  return { executor: name, registration: { name, timeoutMs, effectKind: "external_send" as const, parameters: CAPABILITY_PARAMETERS,
+    description: GATEWAY_GUIDES[name].description.body } };
+}
+
 function gatewayToolDefinitions(timeoutMs: number) {
   // No tool here is declared idempotent: the runtime replays an idempotent call with the same arguments for the rest of the run,
   // and what a capability, the catalog or the memories answer can change between two calls in one run.
@@ -389,7 +395,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(GATEWAY_TOOLS.find,
       { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
     tool(GATEWAY_TOOLS.read, CAPABILITY_PARAMETERS, "read"),
-    tool(GATEWAY_TOOLS.change, CAPABILITY_PARAMETERS, "external_send"),
+    changeTool(timeoutMs),
     tool(GATEWAY_TOOLS.direct, CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.suggest, SUGGEST_PARAMETERS, "external_send"),
     tool(DELEGATION_TOOLS.start,
@@ -434,6 +440,18 @@ function gatewayToolDefinitions(timeoutMs: number) {
   ];
 }
 
+export function changeExecutor(gateway: Gateway, feedback: GatewayFeedback, runSignal: AbortSignal | undefined,
+  authority: PrologueActionReviews | ((args: CapabilityArgs) => Promise<ActionView>), refused?: GatewayRefusalRecorder): ToolRunner {
+  return guardGatewayTool(async (args, execution) => {
+    if (!gateway.operate) throw new ActionError("actions.forbidden", feedback("readOnly"));
+    const parsed = parseCapability(feedback, args);
+    if (typeof authority === "function") return invokeGatewayAction(feedback, gateway.client, parsed, await authority(parsed), execution);
+    const held = authority.forCall(execution.callId, GATEWAY_TOOLS.change, args);
+    await held.control.beforeEffect(); held.control.assertCurrent();
+    return invokeGatewayAction(feedback, gateway.client, parsed, held.view, execution, held);
+  }, feedback, runSignal, typeof authority === "function" ? undefined : authority, refused);
+}
+
 /** One pack for the Host capability directory, re-read for each operation. Every change keeps its exact review. */
 export function prologueActionGateway(
   gateway: Gateway,
@@ -451,8 +469,7 @@ export function prologueActionGateway(
   const offered = new Set<string>();
   const declared = declaredCapabilities(gateway);
   const feedback = gateway.feedback ?? feedbackFor();
-  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, feedback, runSignal, undefined, refused);
-  const change = (run: GatewayToolRun) => guardGatewayTool(run, feedback, runSignal, reviews, refused);
+  const guarded = (run: GatewayToolRun) => guardGatewayTool(run, feedback, runSignal, reviews, refused);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
@@ -530,15 +547,9 @@ export function prologueActionGateway(
     ...delegationExecutors(gateway.client.delegate, guarded, feedback),
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),
     ...memoryExecutors(reader, gateway.client.memory, guarded, feedback),
-    [GATEWAY_TOOLS.change]: change(async (args, execution) => {
-      if (!gateway.operate) throw new ActionError("actions.forbidden", feedback("readOnly"));
-      const parsed = parseCapability(feedback, args);
-      const held = reviews?.forCall(execution.callId, GATEWAY_TOOLS.change, args);
-      await held?.control.beforeEffect(); held?.control.assertCurrent();
-      return invokeGatewayAction(feedback, gateway.client, parsed, held?.view ?? await current(parsed, true), execution, held);
-    }),
+    [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused),
     // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
-    [GATEWAY_TOOLS.direct]: change(async (args, execution) => {
+    [GATEWAY_TOOLS.direct]: guarded(async (args, execution) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", feedback("readOnly"));
       const parsed = parseCapability(feedback, args);
       const held = reviews?.forCall(execution.callId, GATEWAY_TOOLS.direct, args);
@@ -740,7 +751,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   gateway.declare?.(view);
   const reads = actionReads(view);
-  if (isGatewayChange(toolName) && reads) return refusal("actions.gateway_mismatch", feedback("readRequired"));
+  if (isGatewayChange(toolName) && reads && !(toolName === GATEWAY_TOOLS.change && review && accountPostQuery(view))) return refusal("actions.gateway_mismatch", feedback("readRequired"));
   if (toolName === GATEWAY_TOOLS.direct && !mayRunDirect(view, gateway.client.direct?.(view))) return refusal("actions.gateway_mismatch", feedback("directDenied"));
   if (toolName === GATEWAY_TOOLS.read && !reads) return refusal("actions.gateway_mismatch", feedback("changeRequired"));
   // The same validation dispatch will do, before anyone is asked to approve an input that cannot run.
@@ -860,23 +871,29 @@ function inputFields(schema: Record<string, unknown>, input: unknown): ToolRevie
 }
 
 /** The readable review for a requested change: which capability, from whom, what it does, with the exact input. */
-export function gatewayReview(input: string, view: ActionView, tool: string = GATEWAY_TOOLS.change) {
+export function gatewayReview(input: string, view: ActionView, tool: string = GATEWAY_TOOLS.change, accountSelection?: ServiceSelection) {
   const args = JSON.parse(input) as Record<string, unknown>;
   const parsed = parseCapability(feedbackFor(), args);
-  return actionToolReview(view, tool, gatewayInput(view, parsed));
+  return actionToolReview(view, tool, gatewayInput(view, parsed), accountSelection);
 }
 
 /** Both the round's fixed tools and its searchable gateway present the view held for the original proposal. */
-export function actionToolReview(view: ActionView, tool: string, sent: unknown) {
+export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountSelection?: ServiceSelection) {
   const effect = view.action.effect;
   const review = view.action.agent_scenario?.review;
   const proposal = sent && typeof sent === 'object' && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
   const pluginReview = review && { kind: review.kind, title: review.title, fields: review.fields.flatMap(({ field, label }) =>
     typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
-  return presentToolReview({ kind: "tool-operation", tool, summary: `${view.provider.title} · ${view.action.title}`, ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
-    reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
+  const delivery = accountSelection?.delivery;
+  return presentToolReview({ kind: "tool-operation", tool, summary: [view.provider.title, view.action.title, accountSelection?.label].filter(Boolean).join(" · "), ...(pluginReview ? { plugin_review: pluginReview } : {}) }, [
+    effect === "read" ? reviewField("效果", "使用已追加授权的账号查询", "effect",
+      { value: [reviewText("workbench.assistant-review.value.scoped-query")] }) : reviewField("效果", isIrreversible(effect) ? "修改数据，不可撤回" : "修改数据，可在原处修改或撤回", "effect",
       { value: [reviewText(isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
-    ...inputFields(view.action.input_schema, sent),
+    ...delivery ? [
+      reviewField("Site", [delivery.method + " " + delivery.url,
+        ...Object.entries(delivery.headers ?? {}).map(([key, value]) => key + ": " + value)].join("\n"), "site", { format: "exact" }),
+      reviewField("Content", typeof delivery.content === "string" ? delivery.content : JSON.stringify(delivery.content, null, 2), "content", { format: "exact" }),
+    ] : inputFields(view.action.input_schema, sent),
     reviewField("完整参数", JSON.stringify(sent, null, 2), "exact-arguments", { format: "exact" }),
     reviewField("能力", `${view.action.description}（${view.capability_id}，${view.provider.provider_id}）`, "capability", { format: "exact" }),
   ]);

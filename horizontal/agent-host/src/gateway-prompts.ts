@@ -67,7 +67,7 @@ export const GATEWAY_GUIDES = {
   },
   [GATEWAY_TOOLS.change]: {
     description: internalPrompt("system:agent-host", "tool.change",
-      "Request a change with the exact capability and input. The Host checks permissions and obtains any required review. Do not ask separately."),
+      "Request a change or retry a query refused with service.review_required. Supply the exact capability and input. The Host checks permissions and obtains any required review. Do not ask separately."),
     ...CAPABILITY_FIELDS,
   },
   [GATEWAY_TOOLS.direct]: {

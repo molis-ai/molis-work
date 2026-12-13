@@ -3,6 +3,14 @@
   "owner": "3fd46833-bbea-4274-a1c2-4c08bbb163c7",
   "locale": "zh",
   "messages": {
+    "salesforce.record.search": "搜索记录",
+    "salesforce.record.search.description": "在指定的 Salesforce 对象中搜索关键词，可按 API 名称选择返回字段。",
+    "salesforce.record.read": "读取记录",
+    "salesforce.record.read.description": "按对象 API 名称和记录 ID 读取一条 Salesforce 记录。",
+    "salesforce.record.create": "新建记录",
+    "salesforce.record.create.description": "在 Salesforce 中新建一条记录，填写指定的字段。",
+    "salesforce.record.update": "修改记录",
+    "salesforce.record.update.description": "按 ID 修改一条 Salesforce 记录中的指定字段。",
     "salesforce.connection.auth-help": "格式 instanceUrl|accessToken。instance 用 https://yourorg.my.salesforce.com；漏写 https:// 也会补上。",
     "salesforce.connection.inbound": "Feed 拉 CRM 记录",
     "salesforce.connection.summary": "CRM 对象与记录。",
@@ -18,7 +26,8 @@
     "salesforce.guide.token-note": "填写 Salesforce 实例地址与访问令牌。",
     "salesforce.oauth.login-origin": "Salesforce 登录地址",
     "salesforce.setup.view-salesforce-connected-app-guide": "查看 Salesforce Connected App 说明",
-    "salesforce.permission.network.reason": "读取 Salesforce 账号信息与最新动态",
+    "salesforce.permission.network.reason": "查询 Salesforce 记录，经你确认后创建和更新记录",
+    "salesforce.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "salesforce.permission.secret.reason": "使用已安全保存的 Salesforce 连接凭据"
   }
 }

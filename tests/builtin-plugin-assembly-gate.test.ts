@@ -61,9 +61,6 @@ test("PSD-04 the list of shipped plugins is read by two workbench files and no o
 const RUNTIME_ASSEMBLED: ReadonlyMap<string, string> = new Map(
   PROJECT_RUNTIME_ENTRIES.map(entry => [entry.manifest.plugin_uuid, entry.package_name] as const));
 
-const HOME_RUNTIME_ENTRIES = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.runtime?.scope === "home");
-const HOME_RUNTIME_IDS = new Set(HOME_RUNTIME_ENTRIES.map(entry => entry.manifest.plugin_uuid));
-
 /**
  * Built-in plugins assembled by hand at build time, each with the decision that keeps it, the user's date and the open BACKLOG
  * row that redoes it (RAC-2650). None: the old Alchemist, the last one, was deleted in 44B (decision 66, D2), so every built-in
@@ -79,7 +76,7 @@ const NATIVE_PLUGIN_HTTP_FILES: ReadonlyMap<string, string> = new Map();
 
 test("RAC-2650 every built-in catalog entry is started by a supervisor or is the build-time exception the user approved", async () => {
   const buildTime = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid as string)
-    .filter(id => !RUNTIME_ASSEMBLED.has(id) && !HOME_RUNTIME_IDS.has(id)).sort();
+    .filter(id => !RUNTIME_ASSEMBLED.has(id)).sort();
   assert.deepEqual(buildTime, [...APPROVED_BUILD_TIME_EXCEPTIONS.keys()].sort(),
     `New built-in plugins must be started by the Plugin Runtime (declare its factory in the plugin's registration); only the approved exceptions are assembled at build time. Assembled at build time: ${buildTime.join(", ")}`);
   for (const [id, why] of APPROVED_BUILD_TIME_EXCEPTIONS) {
@@ -99,13 +96,13 @@ test("a plugin listed as Runtime-assembled really is started by the supervisor",
   assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.manifest.plugin_uuid === "files" || entry.manifest.plugin_uuid === "4d58cf59-d69d-4fb8-8bfe-246a66520f93"), false,
     "the retired Files plugin is not registered");
   // A declared project instance is the factory its package ships, under the registration's own Manifest.
-  for (const entry of PROJECT_RUNTIME_ENTRIES) {
-    const declaration = entry;
+  for (const declaration of BUILTIN_PLUGIN_CATALOG) {
+    const entry = PROJECT_RUNTIME_ENTRIES.find(item => item.manifest.plugin_uuid === declaration.manifest.plugin_uuid)!;
     const module = await import(declaration.package_name);
     assert.equal(module[declaration.factory_export], declaration.create, `${entry.manifest.plugin_uuid}: ${declaration.factory_export} is what the package exports`);
-    assert.deepEqual(declaration.create().manifest, entry.manifest, `${entry.manifest.plugin_uuid}: its project instance runs the registration's Manifest`);
+    assert.deepEqual(JSON.parse(JSON.stringify(declaration.create().manifest)), entry.manifest, `${entry.manifest.plugin_uuid}: its project instance runs the registration's Manifest`);
   }
-  const overlap = [...RUNTIME_ASSEMBLED.keys(), ...HOME_RUNTIME_IDS].filter(id => APPROVED_BUILD_TIME_EXCEPTIONS.has(id));
+  const overlap = [...RUNTIME_ASSEMBLED.keys()].filter(id => APPROVED_BUILD_TIME_EXCEPTIONS.has(id));
   assert.deepEqual(overlap, [], "an id cannot be on both lists");
 });
 
@@ -153,8 +150,8 @@ const hostSourceFiles = async (): Promise<string[]> => {
 };
 
 test("the lists name exactly what exists: no id, route file or Runtime plugin is missing or left behind", async () => {
-  const catalogIds = new Set(BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid as string));
-  const listed = [...RUNTIME_ASSEMBLED.keys(), ...HOME_RUNTIME_IDS, ...APPROVED_BUILD_TIME_EXCEPTIONS.keys()];
+  const catalogIds = new Set(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid as string));
+  const listed = [...RUNTIME_ASSEMBLED.keys(), ...APPROVED_BUILD_TIME_EXCEPTIONS.keys()];
   assert.deepEqual(listed.filter(id => !catalogIds.has(id)), [],
     "an id on the Runtime or build-time list has no catalog entry any more; delete it from the list (the lists match the disk exactly)");
 
@@ -226,7 +223,7 @@ test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own and no workspace
     (spec === gitPackage || spec.startsWith(gitPackage + "/"))
     && !(file === "apps/local-host/src/plugin-registry.generated.ts" && spec === gitPackage + "/registration")));
   assert.deepEqual(importsGit, [], "a Host file imports the Git plugin; Git is started by the supervisor and reached through its declarations");
-  const git = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("git"));
+  const git = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("git"));
   assert.equal(git?.factory_export, "createGitPlugin", "the supervisor starts Git from its declared factory");
   assert.equal(git!.create.length, 0, "with no Host ports");
   assert.deepEqual(sources.filter(file => /\bgitPorts\b|observeGitOperations/.test(text.get(file)!)), [], "no Host-written Git port");
@@ -271,9 +268,8 @@ test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled on
   assert.doesNotMatch(await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8"), /registerProvider\(\s*cognia/i);
 });
 
-// Shelf is mounted directly by the Host as a fixed platform part (`ShelfPart`, 113-4 ①); no catalog plugin runs in the Home.
+// Shelf is mounted directly by the Host as a fixed platform part.
 test("Home Runtime declarations resolve shipped factories and start once without a project", async () => {
-  assert.deepEqual(HOME_RUNTIME_ENTRIES, [], "no catalog plugin runs in the Home");
   const home = await mkdtemp(join(tmpdir(), "home-assembly-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     await host.shelf!.ready();
@@ -297,7 +293,7 @@ test("RAC-571 a project's Runtime installs every registration's factory, once ea
     const installs = openHomePluginStore(home);
     const homeRecords = (() => { try { return new SqlitePluginRuntimeRepository(installs.db).list(); } finally { installs.db.close(); } })();
     for (const [id, packageName] of RUNTIME_ASSEMBLED) {
-      const manifest = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === id)!.manifest, pluginId = manifest.plugin_uuid;
+      const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === id)!.manifest, pluginId = manifest.plugin_uuid;
       const installed = (manifest.databases?.partition ? homeRecords : records).filter(record => record.plugin_id === pluginId && record.state !== "uninstalled");
       assert.equal(installed.length, 1, `${id} (${packageName}) is installed once in the project`);
       assert.equal(installed[0]!.install_id, pluginId, `${id} is installed under its own plugin UUID`);

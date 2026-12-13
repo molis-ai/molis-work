@@ -50,7 +50,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   workTitle?: import("./assistant-work-title.js").AssistantWorkTitler;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
-  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>): Promise<AgentStartAuthority>;
+  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, files?: readonly MaterialRef[]): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
   /** The personal space, where a personal work runs (spec R15); the catalog creates it when it opens. */

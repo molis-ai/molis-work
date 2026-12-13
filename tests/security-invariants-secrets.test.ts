@@ -7,6 +7,8 @@
 //     one, one turned away before its handler and a read that failed are produced on purpose, so the log has records to sweep)
 //   - every file of the Home, whatever its format (SQLite files and their journals, JSON, logs, the secret store itself)
 // The control token is not a secret in this sense: the host hands it to the page it serves (to loopback Hosts only, S-02).
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { tokenCard } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
@@ -88,9 +90,10 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   resetSecretStoreCache();
   const output = captureOutput(t);
   // The key is checked with GitHub before it is saved (§13.6 ④d): a stand-in GitHub accepts it, and nothing leaves the machine.
-  const realFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://api.github.com/user"
-    ? Response.json({ login: "fixture-octocat", id: 7 }) : realFetch(input, init));
+  oauthNetwork(t, url => {
+    assert.equal(url, "https://api.github.com/user");
+    return Response.json({ login: "fixture-octocat", id: 7 });
+  });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(() => host.close());
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: CONTROL, localHost: host });
@@ -108,7 +111,8 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   const ask = async (method: string, path: string, body?: unknown) => { const answer = await request(port, method, path, body); answers.push([`${method} ${path}`, answer]); return answer; };
 
   // 1. Plant. The answer to the request that carried the secret already must not repeat it.
-  const planted = await ask("POST", "/api/settings/connectors/connections", { service_id: "github", display_name: "Sweep account", token: SECRETS.connector });
+  const card = await tokenCard(home, "github");
+  const planted = await ask("POST", "/api/settings/connectors/connections", { ...card, display_name: "Sweep account", token: SECRETS.connector });
   assert.equal(planted.status, 201, planted.body);
   const connectionId = (JSON.parse(planted.body) as { connection: { connection_id: string } }).connection.connection_id;
   assert.equal((await ask("POST", "/api/settings/models/sweep-provider", { display_name: "Sweep provider", base_url: "https://models.sweep.example/v1", api_format: "openai-chat-completions",
@@ -117,7 +121,7 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   assert.notEqual((await ask("POST", "/api/settings/models/sweep-provider", { display_name: "x", base_url: "https://models.sweep.example/v1", api_format: "openai-chat-completions",
     enabled: true, prompt_cache: "off", models: [], api_key: SECRETS.provider.slice(0, 7) })).status, 200);
   assert.equal((await ask("PATCH", `/api/settings/connectors/connections/${connectionId}`, { token: SECRETS.rotated })).status, 200);
-  assert.notEqual((await ask("POST", "/api/settings/connectors/connections", { service_id: "github", display_name: "Bad", token: SECRETS.actionInput, account_label: 42 })).status, 500);
+  assert.notEqual((await ask("POST", "/api/settings/connectors/connections", { ...card, display_name: "Bad", token: SECRETS.actionInput, account_label: 42 })).status, 500);
 
   // 2. Read. Every surface answers (or refuses) without a value, with a person's credentials and with none.
   for (const path of READ_SURFACES) await ask("GET", path);

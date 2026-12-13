@@ -63,9 +63,15 @@ export function sentMaterial(material: ReadMaterial) {
   const { kind, explicit, draft, object, source, title, text, reading, capability } = material;
   if (capability) return { source: "person", kind: "capability", provider_id: capability.provider_id, capability_id: capability.capability_id };
   return { source: isExternalSessionMaterial(material) ? "external-session" : explicit ? "person" : "page",
-    kind: material.method?.kind ?? kind, draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
+    kind: material.method?.kind ?? kind, file: chosenFile(material), draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
     ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}), reading, title,
     pages: material.pages, chunks: material.chunks, total_chars: material.total_chars, truncated: material.truncated, text };
+}
+
+export function chosenFile(material: AssistantMaterial) {
+  if (!material.explicit) return;
+  const file = material.file_attachment ?? material.image?.attachment ?? (material.reference && "material" in material.reference ? material.reference.material : undefined);
+  return file && !file.range ? file : undefined;
 }
 
 export function formatSentMaterialBlock(material: AssistantMaterial): { title: string; text: string } {

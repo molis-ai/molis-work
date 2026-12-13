@@ -4,12 +4,15 @@
 
 本手册解释动作录取、MCP 和包格式。[插件开发 Skill](../../skills/molis-plugin-dev/SKILL.md)提供开发路径。[设计指南](../design/DESIGN.md)维护界面与交互决策。[插件视图](../../skills/molis-plugin-dev/ui.md)说明实现与输入恢复。
 
-新的内置插件按仓库 `AGENTS.md` 只走 Plugin Runtime 与统一分区模型：在插件自己 `src/registration.ts` 的 `registration` 上声明 `create`、`package_name`（本包包名）、`factory_export`（与 `manifest` 一起，就是 `PluginRegistration` 的全部四个字段），由 `PartitionPluginHost` 按启用分区（普通项目与个人空间 `projects/personal/` 同构）装配，不再存在旧 Home 级插件或 `runtime.scope: "home"`（写法见 `skills/molis-plugin-dev/host.md`）；不再手接 `ui-composition.ts` → `renderer.ts` → `shell-page-renderer.ts`，也不再新增构建期条目或 `<插件>-native-plugin-http.ts`。Runtime 装配仍有两处接线：一是目录里要有它的条目：写在插件包的 `src/registration.ts`（导出 `registration: PluginRegistration`，只有 Manifest 与工厂；同文件再导出 `workbench: PluginWorkbenchRegistration`，声明资源次序、贡献、只进自身 `srcdoc` 帧的样式表与页面客户端；其余旧字段的去向见规范「登记钩子去向表」；`package.json` 声明 `exports["./registration"]` 与 `"molis-work": { "registration": "./registration" }`），运行 `node scripts/generate-plugin-registry.mjs` 生成 `apps/workbench/src/builtin-plugins.ts`（不手改，`pnpm health:check` 跑它的 `--check`），它在登记表里的那一条是自己 `package.json` 的 `molis-work` 块，两个应用与根 `package.json` 里对它的依赖也由生成器写，再跑 `pnpm install`（包外不手改一个文件，`tests/builtin-plugin-assembly-gate.test.ts` 从生成的登记读 Runtime 装配的 id，不用改）；二是主区由 Host 经 `plugin_stages` 按插件 Manifest 的 `views` 与 `stage_data` 通用渲染（`apps/local-host/src/project-plugin-stages.ts` 与 `installedPluginStages`）。
+内置插件和另行安装的插件都由 Plugin Runtime 按分区启动。项目与个人空间使用同一套分区规则。声明能力不会自动授予权限。
+
+**构建登记。** 每个内置插件包在 `src/registration.ts` 导出 `registration`，由包的 `./registration` 暴露。每项登记包含 `manifest`、`create`、`package_name` 和 `factory_export`。工厂从 `src/plugin.ts` 导出。一个包提供多个插件时，按顺序导出登记数组，构建把每项的 Manifest 传给工厂。各插件有各自的语言文件时，登记项用 `readLocale` 读取，见[服务插件目录](../../plugins/official-integrations/catalog/src/registration.ts)。
+
+`scripts/build-builtin-plugins.mjs` 从工作区插件包读取登记，为每个 UUID 写入隔离入口和静态资料。宿主的 [plugin-registry.ts](../../apps/local-host/src/plugin-registry.ts) 读取 `dist/builtin-plugins/catalog.json`，检查重复 UUID、平台保留标识和指向构建外插件的 `enable_with` 依赖。读取目录无需执行插件代码。
+
+**工作台页面。** `plugins/native` 下的包在 `package.json` 的 `molis-work` 块声明 `"registration": "./registration"`，在登记文件同时导出 `workbench: PluginWorkbenchRegistration`，提供界面贡献、帧内样式和页面客户端。`workbench.order` 只控制资源顺序。运行 `node scripts/generate-plugin-registry.mjs` 生成工作台和宿主的页面插件登记及依赖，再运行 `pnpm install`。`pnpm health:check` 检查生成结果。主区由宿主根据 Manifest 的 `views` 和 `stage_data` 渲染，工作台读取宿主提供的 `shown_plugins`，详见[宿主接入](../../skills/molis-plugin-dev/host.md)。
 
 平台合同变了（Manifest 字段、actions / action_scenes、MCP、事件、Slot、plugin-stage、来源和服务声明），同一任务内更新该 Skill 与本页，不要只改代码。
-
-内置插件的共同目录是 `apps/workbench/src/builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG`，由 `node scripts/generate-plugin-registry.mjs` 从各包的 `src/registration.ts` 按包名顺序生成，不手改；同一批登记另生成宿主那份 `apps/local-host/src/plugin-registry.generated.ts`，平台事实（启动名单、连带、项目显示哪些插件）只在 `apps/local-host/src/plugin-registry.ts` 由它派生，工作台读宿主写在页面上的 `shown_plugins` 与目录标记，不另算（W5-02 B1）。宿主加载时自检（`plugin-registry.ts` 的 `catalogProblems`）：重复的 id、Manifest `dependencies` 里指向构建外插件的 `enable_with` 都让它起不来。每个条目绑定包导出的 Manifest、目录信息、Agent 正文及可选 `workbench` 资源。构建期装配第 44B 批起已没有（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空，插件创作台是平台能力）；Runtime 装配的插件在同一目录里也有条目，目录会随之增长。目录、Workbench UI 注册/样式/客户端从同一份 `registration` 派生；`workbench.order` 只控制原静态资源顺序，不覆盖导航声明。能力直接注册公共 actions。业务实现、真实 I/O 端口装配与权限仍由原 owner 负责，声明和可发现都不等于已授权。
-
 
 自动记忆形成的来源主人协议是 `memory.learning.enqueue/run/form`（定义经 contracts 的 services/memory 导出）。它仅面向 plugin，JSON 只传引用，不开放模型工具或 MCP。当前 Host executor 通过真实 session.context.services.actions.invoke 重新进入当前安装；不直调 handler，不自动 enable。owner 在尚未返回的嵌套 form 内提供 `assert_memory_sources_current` 同步收紧检查，Memory 选定实际来源并集后绑定。旧、新检查求交，Promise/thenable 拒绝；不把它放入 payload、后台作业或插件 callback view。原 beforeEffect、grant、issued 身份和最终 Storage/ledger 围栏仍全部成立。queued 重启用当前正常装配，running 未知结果不自动重放。
 
@@ -165,7 +168,7 @@ host.openItem(host.pluginId, article.id, article.title)
 
 ## 作者 API 与公共测试入口
 
-安装、升级、启用、重启和创作台试运行都会立即执行 `start(context)`，启动错误会当场报告。打开或后台唤醒分区时，声明了 `ui.views`、`events.subscribes`、`background.jobs`、`ports.inputs`、`action_scenes`、`databases.partition`、`sync` 或 `overview_projection` 的插件立即执行 `start`，其他插件先登记声明，首次调用动作、路由、来源绑定、来源展示或网页搜索时再加载，并发调用共用一次加载。允许按需加载的 worker 空闲 10 分钟后可被回收，再次调用会重新执行 `start`，需要保留的数据请写入存储。
+安装、升级、启用、重启和创作台试运行都会立即执行 `start(context)`，启动错误会当场报告。打开或后台唤醒分区时，声明了 `ui.views`、`events.subscribes`、`background.jobs`、`ports.inputs`、`action_scenes`、`databases.partition`、`sync` 或 `overview_projection` 的插件立即执行 `start`，其他插件先登记声明，首次调用动作、路由、来源绑定、来源展示或网页搜索时再加载，并发调用共用一次加载。允许按需加载的 worker 空闲 10 分钟后可被回收，回收前执行 `stop(context)`，再次调用会重新执行 `start`，需要保留的数据请写入存储。`start` 和回收时的 `stop` 不能等待本插件自己的动作，这样的调用会收到 `actions.plugin_unavailable`。
 
 作者从 `@molis-ai/molis-work-plugin-sdk` 导入 `definePlugin` / `pollingSource` 及公开类型，在 `start(context)` 中使用 `context.services`：
 
@@ -180,6 +183,18 @@ host.openItem(host.pluginId, article.id, article.title)
 **物理隔离单测默认入口（决定 85）**：仓库内新增插件与模块单元测试，默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（与 `IsolatedHostBoundaryError` / `ISOLATED_HOST_CROSS_PLUGIN_DENIED`），`<5 ms` 在内存中启动、**挂载零个无关内置插件**，支持显式 `stubs` 模拟单个跨边界调用，防「改 A 崩 B」；改到存量插件时按童子军法则顺手将其重型整机单测迁移至 `createIsolatedPluginHarness` 并清重复（详见 [`skills/molis-plugin-dev/authoring.md`](../../skills/molis-plugin-dev/authoring.md) 与 [`packages/test-kit/README.md`](../../packages/test-kit/README.md)）。不要在单插件单测里启动整机 `local-host` + 20 个无关内置插件。
 
 只有在需要验证完整真实安装/运行/卸载链路时，嵌入式集成测试才使用 `@molis-ai/molis-work-app-local-host` 的公共 `runPluginDevelopment(input, options)`：输入是已授权的源码目录、项目、grants（`PluginDevelopmentInput` 没有操作者字段）；options 注入操作者 `actor_id`（嵌入的调用方自己传：这个函数既不固定它，也不读 `input` 里的身份）、真实 Artifact owner、UiHost、Plugin Runtime repository、私有存储工厂，以及 `actions: { registry, client, project_id }`。registry/client 必须来自同一 Host：分别使用 `host.actionRegistry(reference)` 和 `host.syncActionClient(reference)`；项目已打开后才可同步调用。独立测试可显式共享一个 ActionService，不在生产创建临时注册表兜底。它与应用命令使用同一安装/运行/卸载实现，返回 `PluginDevelopmentResult`，不要求导入仓库测试文件。数据库装配属于应用 Host，不属于 SDK 或 CLI。CLI 的 `PluginCliHost.runDevelopment` 是具名的注入接口，不是任意方法总线。命令行的开发入口（`runLocalPluginDevelopment`）复用 Host 函数 `developInPrivateHost`，在本次私有 Host 打开的 reference 中运行。操作者固定为 `local-plugin-developer`，输入中的 `actor_id`、`actor_kind` 或 `audit_actor_id` 在加载代码前拒绝；项目必须匹配 reference。旧开发 typed ID 已删除，插件的 consumes 声明、身份参数或复制的描述符均不能恢复入口。开发状态仍必须带当前 marker，普通非空目录拒绝，只有本次创建的 Host 由本次调用关闭。
+
+## 提供无需账号的来源
+
+在 `connection_services` 声明自己的服务，写 `auth_kind: "none"` 和 `auth: { methods: [] }`。在 `integrations` 的 `kind: "source"` 条目上引用它的 `service_id`。只读本地结果的来源不需要 `setup`，见[样例插件](../../examples/plugin-sample/manifest.json)。
+
+需要宿主代发 HTTPS 请求或读取 Git 仓库时，必须声明 `setup`。用 `setup.fields` 声明输入，可用 `setup.presets` 提供预设。Feed 从 `services.sourcePull.connector.catalog()` 取得文字与表单，保存用户原文和 `configure` 返回的规范值。提供方用 `pollingSource({ manifest, normalize, createProvider })` 实现读取，`normalize` 只处理输入格式。
+
+- HTTPS 来源声明 `sources:pull_public_feed`。`setup.target` 的 `transport` 为 `https`，手填地址用 `url_field`，固定地址用 `url_template`。预设与模板的源站必须列在服务的 `origins`。在 `sync` 里调用一次 `control.request(validators?)`，只能传 `etag` 与 `last_modified`。把下次请求需要的状态放进游标。返回 `304` 时保留游标，成功返回空列表。
+- Git 来源声明 `sources:read_repository`。`target` 写 `transport: "git"`、`origin` 和 `repository_field`。安装页告知用户插件能读取其输入的仓库，含本机 Git 有权访问的私有仓库。`await control.snapshot()` 返回当前提交号 `revision` 与 `readText(path)`。Host 运行本机 Git，插件只读这个提交内的普通文件。
+- 消费方调用 `connector.pull` 要有 `sources:pull_connector` 和对应的传输权限，用 `integration_id`、`values`、可选 `preset_id` 标识配置，传入 `record_key`、`operation_id` 和 `cursor`。账号来源仍需 `connections:use` 与本人绑定的记录槽。`limits.source_pull` 的默认值可被请求逐项覆盖，提供方和传输层的上限始终有效。
+
+完整示例见 [probe 的笔记来源](../../examples/probe-plugin/src/service.ts) 与 [集成开发说明](../../skills/molis-plugin-dev/integrations.md)。
 
 ## 项目后台调度与投递
 
@@ -248,7 +263,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 ## 双实例插件（第 109-3 批已退役）
 
-一个插件在它被添加到的每个分区（个人分区与每个项目）各跑一份完整实例，由每个分区的装配按登记起停（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md)）。Home 一半与项目一半的分法、Manifest 的 `runtime.dual_instance` 与登记上的 `runtime` 都已删除：内置目录插件在登记中写 `runtime` 或在 Manifest 中写 `runtime.scope: "home"` 会在启动前被拒（`catalogProblems`），Home 里只跑宿主平台入口（`HOSTED_SURFACES`，如置物架）。原规则见 [specs/archive/dual-instance-plugins](../../specs/archive/dual-instance-plugins/spec.md)。
+一个插件在它被添加到的每个分区（个人分区与每个项目）各跑一份完整实例，由每个分区的装配按登记起停（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md)）。Home 一半与项目一半的分法、Manifest 的 `runtime.dual_instance` 与登记上的 `runtime` 都已删除：Manifest 的 `runtime.scope: "home"` 指定个人空间安装范围，每个分区仍各自运行。Home 里只跑宿主平台入口（`HOSTED_SURFACES`，如置物架）。原规则见 [specs/archive/dual-instance-plugins](../../specs/archive/dual-instance-plugins/spec.md)。
 
 ## 统一工作分区与 Manifest 扩展声明
 
@@ -618,6 +633,13 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 
 ### 在同一插件中提供服务、来源和动作
 
+`connection_services` 声明插件带来哪些服务，平台据此在「设置 › 服务连接」展示登录方式。
+`connections.slots` 声明插件需要哪个服务的账号，具体账号由本人选择。只需要已有服务的账号时，槽里引用它的 `service_id`，不要再登记同名服务。插件自带服务又通过槽使用它时，两处都要写。登记服务本身不授予账号访问权。
+
+来源和网页搜索也可以在 `integrations` 里引用其他插件登记的服务。请求地址和凭据规则取自 Home 的服务登记，读取方法由使用方声明。每个服务只能登记一个网页搜索实现。更换搜索插件后，本人要重新选择默认搜索来源。文档导入仍需在本插件里声明服务和支持的连接方式。
+
+Home 保存服务声明、各语言文案和登记插件。停用插件或关闭分区不影响其他使用方。卸载会取消进行中的授权，已有账号、凭据和服务保留到最后一个账号断开。期间原插件可重新接手，其他插件不能登记同名服务。本人为每个使用方分别选账号，Agent 沿用已有授权。服务的请求来源、账号来源、租户、凭据形式、刷新方式、OAuth 或 MCP 地址变更时，已有账号暂停使用。本人在「设置 › 服务连接」核对原值和新值并确认后即可继续使用。缺少确认记录的账号也在这里确认，无需重新登录。
+
 以[本地样例](../../examples/plugin-sample/)为例。在 `connection_services` 声明服务及其认证方式，在 `integrations` 写 `{ integration_id: "sample-results", kind: "source", service_id: "sample-notes" }`。前一个 ID 用来找实现，后一个 ID 指向服务。把查询写进同一份 Manifest 的 `actions`，把处理器和来源放进同一次启动的返回值。
 
 ```js
@@ -633,9 +655,159 @@ export default definePlugin({
 });
 ```
 
-示意中的 `readAction` 来自 Manifest，`makeProvider` 为每个绑定创建提供 `health` 和 `sync` 的对象。来源绑定可以直接返回结果，也可以返回 Promise，调用方用 `await` 取得驱动和适配器。也可以同时声明页面、路由和设置。网页搜索在 `integrations` 写 `kind: "web_search"`，在 `web_search[integration_id]` 交付带 `search` 的对象。只有网页搜索可以在该声明中写 `max_query_characters`（正整数，按 Unicode 码点计），宿主在调用前按声明拒绝超长查询。列出或解析搜索提供方不会加载按需运行的插件。声明了 `source_presentations` 就交付 `presentSource`。加载代码时会核对全部声明，漏交实现或多交未声明的键会让启动或触发加载的调用失败，并指出不匹配的项。
+示意中的 `readAction` 来自 Manifest，`makeProvider` 为每个绑定创建提供 `health` 和 `sync` 的对象。来源绑定可以直接返回结果，也可以返回 Promise，调用方用 `await` 取得来源绑定。也可以同时声明页面、路由和设置。网页搜索在 `integrations` 写 `kind: "web_search"`，在 `web_search[integration_id]` 交付带 `search` 的对象。只有网页搜索可以在该声明中写 `max_query_characters`（正整数，按 Unicode 码点计），宿主在调用前按声明拒绝超长查询。列出或解析搜索提供方不会加载按需运行的插件。声明了 `source_presentations` 就交付 `presentSource`。加载代码时会核对全部声明，漏交实现或多交未声明的键会让启动或触发加载的调用失败，并指出不匹配的项。
 
-需要账号的来源声明 `connections:use` 和服务允许访问的精确公开 HTTPS 来源 `origins`，拉取时用 `control.account`。凭据由宿主在请求时附加。安装包不能占用随应用提供的插件或服务 ID，连接固定到原声明方。停用插件会关闭这些入口，已保存的连接与 Feed 来源保留。
+需要账号的来源声明 `connections:use` 和服务允许访问的精确公开 HTTPS 来源 `origins`，拉取时用 `control.account`。凭据由宿主在请求时附加。安装包不能占用随应用提供的插件或服务 ID。停用或撤权后该使用方下一次请求即被拒绝，已保存的连接与 Feed 来源保留。
+
+新增服务时，声明和实现都放在插件包里。构建读取工作区每个插件包的 `./registration`，为每个 UUID 写入目录、语言文件和隔离入口。宿主运行时按声明和当前分区查找实现。测试可用隔离 Home 和模拟网络响应验证授权、绑定与读取。
+
+### 文档、最近邮件和特定网站
+
+在 `integrations[]` 声明下表的读取方式，在 `start` 的返回值中按 `integration_id` 交付对应实现。漏交或多交都会导致加载失败。随应用提供和另行安装的插件都在隔离进程里执行。读取接口从 [`@molis-ai/molis-work-contracts/platform/plugin-readers`](../../packages/contracts/src/platform/plugin-readers.ts) 导入，包括 `DocumentReader`、`RecentMailReader`、`SiteReader`、`WebSearchReader` 和搜索结果 `WebSearchReaderResult`。可运行的声明与实现见 [probe](../../examples/probe-plugin/src/service.ts)。
+
+| kind | 声明 | 交付 |
+| --- | --- | --- |
+| `document_import` | 本插件的 `service_id`、唯一的 `document_source` 和支持的 `connection_methods` | `documents[id].read({ url }, control)` 返回 `{ title, content, format, warnings, source_id, source_url }`。格式为 `markdown` 或 `text`，来源链接去掉分享参数。 |
+| `recent_mail` | 本插件的 `service_id`，每个服务一份 | `recent_mail[id].read({ days }, control)` 返回 `{ path, text }` 或 `{ path, reason }` 组成的数组。引导按声明顺序使用服务的 `title` 和 `card.provider`。 |
+| `site_reader` | `hosts` 写精确域名或 `*.example.com`，不写服务。通配符只匹配子域。安装时拒绝重叠域名。 | `site_readers[id].read(source, response, ports)` 接收宿主取得的公开页，返回 `MaterialSourceContent`。普通文章路径返回 `null`。 |
+
+文档和邮件声明 `connections:use`。用户未指定账号时，宿主只在有唯一合适的已连接账号时自动选择。调用 `control.account.request({ url })` 时只用服务允许的地址。邮件可从 `await control.account.describe()` 取得显示名称。只有服务确实拒绝凭据时，文档读取器才抛出带 `details.credential_refused: true` 的 `ActionError`，宿主对 OAuth 最多刷新并重读一次。不要保存或转交账号句柄。
+
+网站读取声明 `materials:fetch`，需要提取图片文字时再声明 `materials:read`。用 `ports.fetch(url, { headers, maxBytes })` 取字幕或图片，沿用调用方允许的域名、公开地址检查和大小限制。粘贴私有链接的许可不传给插件。停用或读取器故障时，宿主把已取得的公开页按普通文章处理。宿主拒绝、取消或中途撤权会终止整个读取。
+
+### 账号检查和预览
+
+在 `connection_services[]` 声明自己带来的服务。需要检查粘贴的密钥时，声明 `account_reader: {}` 和 `connections:use`，在启动时按服务 ID 交出 `accounts`。OAuth 方法已声明 `identity` 的，宿主按声明读取授权身份。仅有身份接口的服务可把固定的 HTTPS 源站写进 `account_reader.origin`，该地址不开放给连接槽或来源。普通服务复用 `origins` 或 `tenant`，默认只读 GET、HEAD。只读查询确需 POST 时，在相应的 `read_methods` 里声明。
+
+```ts
+const accounts = {
+  example: {
+    async identity(control) {
+      const reply = await control.account!.request({ url: "https://api.example.org/me" });
+      if (reply.status !== 200) return { ok: false, failure: "provider", http_status: reply.status, message: "Identity unavailable" };
+      const user = JSON.parse(reply.body);
+      return { ok: true, login: user.name, account_id: String(user.id) };
+    },
+  },
+} satisfies Record<string, PluginAccountReader>;
+```
+
+每次调用只用这一次的 `control.account`。本人刚填的密钥、已存连接和预览各有独立的调用期限，插件不能选连接、填凭据头或留用句柄。需要知道站点时调用 `describe()`。宿主核对用户确认的地址和凭据格式，在发出前挂上凭据。拒绝、取消或授权变化后丢弃本次结果。设置预览和 `connectors.records.read` 取本插件对应服务的 `source` 第一页，传入空游标，逐条返回事件的 `payload`。不提供来源时没有记录预览。
+
+有多项输入的密钥在 `card.credential` 声明分隔符 `separator` 和每一项的 `role`。站点是 `site`，用户名是 `username`，最后的 `secret` 保留其中的分隔符。额外的客户端键使用 `{ header: "x-api-key", query: "client_id" }`。应用凭据的 `exchange` 用 `url`、`username`、`secret` 和 `result` 指明交换地址、两个参数名和令牌字段名。`expires_in` 写返回剩余秒数的字段名。宿主按连接在内存中复用临时令牌，未报告有效期时不复用。指定 `as_query` 时，宿主用临时令牌做一次查询。插件只收到核实的应用标识。声明的地址和凭据格式变化后，已有账号需本人重新确认。
+
+命令行登录只运行应用随版提供的方式。和本机 stdio MCP 一样，宿主读取 Manifest 时逐项比对整份 `kind: "cli"` 声明。程序、全部命令和参数、环境、身份字段、只读 API 桥或 PowerShell 模块有一处不同就拒绝安装。外装插件可使用密钥、OAuth 或远程 MCP。安装确认单列出本机程序和参数、每一对 `environment`、`login_environment` 的变量名、`api.origin` 和 `api.paths`、`powershell_module` 及账号请求的 `account_reader.read_methods`。声明环境不接受 `*_PROXY`、`SSL_CERT_*`、`*_CA_BUNDLE` 或 `NODE_EXTRA_CA_CERTS`。
+
+登录和身份命令的输出只留在宿主。宿主选取 `account` 中首个符合 `when` 的声明，用 JSON 指针或 `line:字段名` 读取 `label` 和 `stable`，按需执行声明的 `follow_up`，只保留显示名和账号指纹。身份字段最长 256 个 UTF-16 码元，拒绝空白、控制字符、换行和疑似密钥的值。插件的 `identity` 返回的账号名和账号编号也受此限制。宿主在只读 API 请求和预览的 `read` 前后核对账号，检查响应没有回显凭据后才交出数据。
+
+### 给服务写动作
+
+本人连接账号后，提供这个服务的插件就能在声明的动作里使用它。跨插件调用还需有调用该动作的权限，且只能用本人为调用方选进槽里的账号。只允许本人使用的动作在 Manifest 的 `action.owner_only` 写 `true`，目录在加载插件前就能判断。
+
+下面从 [Probe](../../examples/probe-plugin) 取一个服务、一个动作和一个页面。按本文开头的步骤装好 SDK 和合同包，把三个文件放在同一目录。导航和舞台共用一个页面，打开时显示插件名。动作单独从选定账号读取两条笔记。开发自己的服务时换用自己的 UUID、服务 ID 和源站，示例地址不提供真实数据。
+
+`index.mjs`
+
+```js
+import { definePlugin, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+
+const note = objectSchema({ title: { type: "string" } });
+const readNotes = serviceAction("probe.account.read", {
+  title: "Read notes", description: "Read the first two notes in the selected account.",
+  title_text: { key: "probe.read" }, description_text: { key: "probe.service" },
+  account: { service_id: "probe", methods: ["token"] }, effect: "read",
+  input: objectSchema({}), output: objectSchema({ first: note, second: note }),
+}, async (_, { request }) => {
+  const first = await request("/first", { response: note });
+  const second = await request("/second", { response: note });
+  return { first: first.data, second: second.data };
+});
+
+const plugin_uuid = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const pageId = plugin_uuid + ".notes";
+const manifest = {
+  plugin_uuid, name: "Probe", name_text: { key: "probe.name" },
+  publisher: { publisher_id: "example" },
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  permissions: [{ permission: "connections:use", reason: "Read notes", reason_text: { key: "probe.read" } }],
+  connection_services: [{
+    service_id: "probe", title: { key: "probe.name" }, group_id: "work", summary: { key: "probe.service" },
+    auth_kind: "token", auth: { methods: [{ kind: "token", label: { key: "probe.token" } }] },
+    capabilities: [{ label: { key: "probe.service" }, fulfillment: "live" }], origins: ["https://probe.example.org"],
+  }],
+  capabilities: { provides: [] },
+  artifacts: { produces: [], consumes: [] },
+  actions: [readNotes.definition],
+  ui: {
+    contributions: [pageId],
+    locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" },
+    views: [
+      { view_id: "directory", slot: "navigator", contribution_id: pageId, title: "Probe", icon: "book" },
+      { view_id: "notes", slot: "stage", contribution_id: pageId, title: "Probe" },
+    ],
+  },
+};
+const page = {
+  descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
+  render: () => '<section class="probe-notes">Probe</section>',
+};
+export default definePlugin({
+  manifest,
+  async start() { return { actions: [readNotes.handler], views: [page] }; },
+});
+```
+
+`client.mjs`
+
+```js
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export default function showNotes(host) {
+  host.root.textContent = t("probe.name");
+}
+```
+
+`prepare.mjs`
+
+```js
+import { mkdirSync, writeFileSync } from "node:fs";
+import plugin from "./index.mjs";
+
+writeFileSync("manifest.json", JSON.stringify(plugin.manifest));
+mkdirSync("locales", { recursive: true });
+for (const [locale, read, service, token] of [
+  ["zh", "读取笔记", "读取所选账号的前两条笔记", "令牌"],
+  ["en", "Read notes", "Read the first two notes in the selected account", "Token"],
+  ["ja", "ノートを読む", "選択したアカウントの最初の2件のノートを読む", "トークン"],
+]) {
+  const messages = { "probe.name": "Probe", "probe.read": read, "probe.service": service, "probe.token": token };
+  writeFileSync("locales/" + locale + ".json", JSON.stringify({
+    format_version: 1, owner: plugin.manifest.plugin_uuid, locale, messages,
+  }));
+}
+```
+
+在该目录运行 `node prepare.mjs` 生成 `manifest.json` 和三份词典，再运行 `molis-work plugin pack . ../probe.json`。声明和处理器共用同一个 `readNotes`，修改声明后重新生成清单再打包。
+
+要装到个人空间，在 Manifest 顶层加 `runtime: { scope: "home" }`。预装插件也可以这样声明。外部包须经本人确认。插件默认在所有项目生效，每个分区有自己的实例，可单独关闭。安装范围不授予账号使用权。
+
+- 调用 `connectors.accounts.list`，传入 `{ service_id: "probe", methods: ["token"] }`。用返回的 `label` 显示选项，把选中的 `account` 原样传给动作。省略时只有一个可用账号才自动选择。遇到 `service.account_choice`，页面展示 `details.accounts` 和各选项的 `missing_scopes`，Agent 请本人选择。只有一个账号已补权限时也要让本人选。指定的账号不可用时保留原选择，按错误提示修复。
+- Host 在调用前拿走 `account`。处理器只用相对路径。普通读取用 GET 或 HEAD。POST 读取仍声明 `effect: "read"`，在 `account.post` 写 `{ path: "/search", fixed: { kind: "note" }, parameters: ["term"] }`。处理器调用 `request("/search", { parameters: { term }, response })`。搜索参数叫 `query` 时，输入 schema 必须有同名的必填字符串或对象，原样传给 `parameters`。分开翻页的接口可在 `post.cursor_path` 声明固定路径，只传 `{ cursor: cursor.read() }`。见 [Dropbox 搜索](../../plugins/official-integrations/catalog/src/services/dropbox/actions.ts)。GraphQL 把 `fixed` 换成常量 `graphql: "query ..."`，参数只进入 `variables`。Host 核对方法、路径、固定字段和参数名，拒绝改写文档或夹带其他操作。见 [Linear 读取](../../plugins/official-integrations/catalog/src/services/linear/actions.ts)。
+- 账号已有服务声明的任一 `additional_scopes`，或服务未报告粘贴密钥的权限时，代为执行普通 JSON POST 查询须逐次确认。按 `parameters` 顺序传同名输入字段，翻页参数用 `cursor_parameter` 声明位置，例如 `start_cursor` 或 `pagination.starting_after`。宿主在运行处理器前生成预期正文，实际请求须与确认内容逐字节一致。GET 和声明了固定查询的 GraphQL 读取不受影响。
+- 遇到 `service.review_required` 时，`read-capability` 和固定动作工具都还没发出请求。Agent 用原来的 `provider_id`、`capability_id` 和 `input` 调用 `change-capability`。本人核对账号、完整地址、请求头和正文后，这次确认只允许发送一次。
+- `post.path` 和 `send.path` 共用下述路径模板规则，处理器传模板原文。用 `post.origin` 或 `send.origin` 指定服务 `origins` 中的精确源站，不能用 `account_origins`。多个源站时 OAuth 身份查询写完整网址。GET 和 HEAD 的每次跳转都要通过同一账号的源站检查，跨源时移除凭据。POST 和发送动作不跟随跳转。
+- 默认解析 JSON。对其他响应，在 `account.response` 用 `"text"` 读取原文，用 `{ material: "report.pdf" }` 把字节存为资料并取得引用，用 `"empty"` 将成功的空响应读成 `null`。解压后上限 1 MiB。处理器的 `response` schema 分别校验字符串、资料引用对象和 `{ type: "null" }`。见 [README](../../plugins/official-integrations/catalog/src/services/huggingface/actions.ts)。
+- 在 `account.headers` 声明固定协议头，例如 `{ "LinkedIn-Version": "202601", "X-Restli-Protocol-Version": "2.0.0" }`。确认卡将固定头和参数头列在目标地址下。凭据、连接、重写地址、转发、编码和方法覆盖头由 Host 保留。`response_header: "x-restli-id"` 让处理器从返回的 `header` 取编号。`cursor: { link: "after" }` 只取下一页链接的 `after` 值，`cursor: { header: "X-Next" }` 从头中取值。用 `cursor.next(nextCursor)` 保存非空值，下次从 `cursor.read()` 读出，自己构造相对路径。Host 不跟随或交出下页链接。
+- 发送用 `effect: "external_send"`。在 `account` 声明 `scopes` 和 `send: { method: "PATCH", path: "/notes/{id}?teamId={teamId}&notify=true" }`。只有 `send.path` 可带查询串，参数名固定。占位符必须占满一个路径段或一个查询值，来自必填字符串或整数。Host 对每个值单独编码，拒绝空值、正反斜杠、点路径和控制字符。确认卡显示代入这些值后的完整地址。`request` 传声明的模板和方法，正文用 `JSON.stringify` 序列化去掉地址字段的原输入，头为 `{ "content-type": "application/json" }`。见 [Vercel 重新部署](../../plugins/official-integrations/catalog/src/services/vercel/actions.ts)。
+- 上传加 `send.upload: { field: "file", content_type: "application/octet-stream" }`。输入只给本人选定的完整文件资料或固定成果引用。处理器不传正文或文件头。Host 取原件，复核文件与权限。Agent 每次都请本人确认账号、解析后的完整业务地址、正文或文件名和字节数，确认只用一次。其他插件和自动工作流不能发送。见 [Drive 上传](../../plugins/official-integrations/catalog/src/services/google-drive/actions.ts)。
+- 有上传参数时，Host 从原输入里去掉地址和文件字段，把其余字段作为 JSON 显示并发送。`send.upload.json_header` 指定协议头，下载原件用 `post.json_header` 将读取参数放入协议头，头名须列入服务的 `parameter_headers`，不得覆盖保留头或与固定头混用。分段表单用 `send.upload.metadata_part` 指定 JSON 部分的名字，紧接着用 `field` 传原件。`multipart/related` 用 `metadata_part: { filename: "name" }` 把选中原件的文件名写入第一部分的 JSON。见 [Box 上传](../../plugins/official-integrations/catalog/src/services/box/actions.ts)。
+- 纯文本邮件用 `send.encoding: "rfc5322"`，输入为 `to`、可选的 `cc`、`subject`、`text`。回复另传原邮件的 `in_reply_to`（Message-ID 头）和服务的会话编号。处理器只传路径、方法和响应 schema。Host 核对邮件头无换行，按确认卡中的原文组装邮件，在 JSON 的 `raw` 中发送 base64url，保留会话编号。见 [Gmail 回复](../../plugins/official-integrations/catalog/src/services/gmail/actions.ts)。
+- 只有服务和所有登录方式都没有声明授权范围时，发送动作才可以写 `scopes: []`。服务将可补的权限列在 `additional_scopes`，`scope_upgrade` 选 `incremental` 或 `reconnect`。已知缺权时先补权。粘贴的令牌若未报告权限，允许尝试一次发送，服务明确拒绝所需权限时返回 `service.scope_required`。在 `send.definite_failures` 只列保证未发出的错误码，例如 `{ missing_scope: "scope_required" }`，收到后调用 `refuse(code)`。其他发送后错误和撤权均按 `actions.outcome_unknown` 处理，先核实结果，禁止自动重发。补权后也须重新确认。[Slack 消息搜索](https://docs.slack.dev/reference/methods/search.messages/) 需要用户令牌，动作只接受 `methods: ["token"]`。
+- 需要换取短期令牌的服务在 `origins` 声明请求源站，用 `card.credential.exchange` 声明同源换取方式。Host 保管应用密钥和短期令牌，只有已确认的源站能收到对应凭据。见 [飞书发送](../../plugins/official-integrations/catalog/src/services/feishu/actions.ts)。
+- 目录包按 `src/services/<service_id>/actions.ts` 发现动作。动作引用的账号必须属于目录所指的服务。文件默认导出 `{ actions: [read] }`，额外权限也在同一对象声明。独立安装的插件直接按上例注册，见[探针插件](../../examples/probe-plugin/src/service.ts)。
+
+### 服务标识和接入方式
 
 服务标识和接入方式都写在同一个 `connection_services[]` 条目里，由宿主读取。
 
@@ -791,7 +963,7 @@ Projects 的同步生命周期只在可信 Host 预留许可 `authorizeLifecycle
 "connections": { "slots": [{ "slot_id": "github", "service_id": "github", "reason": "读取本人的 GitHub 通知" }] }
 ```
 
-`service_id` 对应已安装插件在 Manifest `connection_services[]` 中声明的服务。随应用提供的服务 ID 已保留，外部插件须用自己的 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
+`service_id` 对应 Home 已登记的服务。每个服务 ID 只由一个插件登记，多个插件可以在槽里引用同一个 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
 
 一条记录一个账号（例如每个订阅来源各用一个账号）时，槽写 `"binding": "per_record"`：人在某个项目里为插件的一条记录选账号（`connectors.plugin_slot.record.bind`，只对 `user`，项目取调用上下文），插件发请求时写 `record_key`（至多 128 个字符，不含 `/`、`:` 和控制字符），只在本项目的调用里有效；`describe(slot_id, record_key)` 读有没有绑、账号显示名和状态，看不到是哪条连接；插件删记录时用 `release(slot_id, record_key)` 解除，之后这条记录的请求不带凭据。插件不能绑账号。不写 `binding` 就是按安装（`installation`）：一个安装一个账号，各项目共用。绑了 OAuth 账号的请求得到 401 时，宿主刷新一次令牌、把同一个请求重发一次；第二次还是 401 就原样交回，插件看到的只有 `status`，看不到令牌。
 

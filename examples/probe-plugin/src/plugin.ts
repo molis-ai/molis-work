@@ -4,6 +4,7 @@ import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, 
 import { PROBE_KEEP_JOB, PROBE_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
 import { CREATED, NOTE_TYPE, PAGE, attention, probeManifest } from "./manifest.js";
 import { probeMethods, probePromptBodies } from "./methods.js";
+import { readNotes, serviceCalls } from "./service.js";
 import { notebookSettings } from "./settings.js";
 
 export const page: UiContribution = {
@@ -38,7 +39,7 @@ export function createProbePlugin(): PluginDefinition {
         updated_at: note.updated_at, open: { surface: PROBE_PLUGIN_ID, id: note.id } });
       let delivered: string | null = null, received: string | null = null;
       const notebook = notebookSettings(storage, context.install_id);
-      return { views: [page],
+      return { views: [page], ...serviceCalls(probeManifest),
         onEvent(event) { delivered = String(event.payload); },
         onUpstreamReady(inputs) { received = inputs.received.version_uuid; },
         onDue() { return { reminder: null }; },
@@ -47,6 +48,7 @@ export function createProbePlugin(): PluginDefinition {
           bindPluginActionRoute(context, probeActions.create, request => request.body as { title: string }),
         ],
         actions: [
+          readNotes.handler,
           notebook.read, notebook.write,
           bindActionHandler(probeActions.list, () => ({ notes: read(), delivered, received, due: due.list().items.map(item => item.entry_key) })),
           bindActionHandler(probeActions.create, async ({ title }, caller) => {

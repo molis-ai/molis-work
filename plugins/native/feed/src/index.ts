@@ -15,7 +15,7 @@ export { createFeedRuntimePorts, type FeedRuntimePorts, type FeedRuntimeServices
 export type { FeedApplicationPorts } from "./application-ports.js";
 export { createConnectionWatch, FEED_HOLD_RETRY_DELAYS_MS, holdKeptBodies, keepFeedReconcile, type FeedReconcileHoldGroup, type FeedReconcilePorts } from "./runtime-reconcile.js";
 export { FEED_UNASSIGNED_BODY_HOLDER } from "./store/history-reads.js";
-export { receiptContentRefs, releaseHeldHistory, FEED_FORGET_BATCH, FEED_RECEIPT_CONTENT_REFS, type FeedHistoryReleasePorts, type FeedSourceHistory, type FeedSourceHistoryHolding, type FeedSourceHistoryRelease } from "./source-history.js";
+export { receiptContentRefs, releaseHeldHistory, FEED_RECEIPT_CONTENT_REFS, type FeedHistoryReleasePorts, type FeedSourceHistory, type FeedSourceHistoryHolding, type FeedSourceHistoryRelease } from "./source-history.js";
 export * from "./application-errors.js";
 export { feedErrors } from "./contract/index.js";
 
@@ -33,7 +33,6 @@ export type { AddFeedAccountSourceInput, FeedOutRuleWrite, FeedSourceRegistratio
 
 
 export { FeedSourceService } from "./source-service.js";
-export { syncResearchLibrary, type ResearchLibraryEntry, type ResearchLibrarySyncPorts } from "./research-library-sync.js";
 export type * from "./source-ports.js";
 export { createFeedSourceSyncGuard, type FeedSourceSyncAuthority, type FeedSourceSyncGuard } from "./source-sync-guard.js";
 

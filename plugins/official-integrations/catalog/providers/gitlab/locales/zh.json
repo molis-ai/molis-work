@@ -3,6 +3,22 @@
   "owner": "8ec73dcc-695e-4f2b-a589-a873223a5ecd",
   "locale": "zh",
   "messages": {
+    "gitlab.issue.search": "GitLab · 搜索议题",
+    "gitlab.issue.search.help": "按 GitLab 项目 ID 和关键词搜索议题。",
+    "gitlab.merge.search": "GitLab · 搜索合并请求",
+    "gitlab.merge.search.help": "按 GitLab 项目 ID 和关键词搜索合并请求。",
+    "gitlab.issue.read": "GitLab · 读取议题或合并请求",
+    "gitlab.issue.read.help": "按项目 ID 和项目内编号读取说明和评论。",
+    "gitlab.file.read": "GitLab · 读取仓库文件",
+    "gitlab.file.read.help": "读取指定版本的 GitLab 文件，返回 Base64 内容。",
+    "gitlab.issue.create": "GitLab · 新建议题",
+    "gitlab.issue.create.help": "在指定的 GitLab 项目中新建议题。",
+    "gitlab.issue.comment": "GitLab · 添加评论",
+    "gitlab.issue.comment.help": "按全局 ID 在 GitLab 议题或合并请求下发表评论。",
+    "gitlab.issue.state": "GitLab · 关闭或重开议题",
+    "gitlab.issue.state.help": "按项目路径和项目内编号关闭或重开 GitLab 议题。",
+    "gitlab.merge.state": "GitLab · 关闭或重开合并请求",
+    "gitlab.merge.state.help": "按项目路径和项目内编号关闭或重开 GitLab 合并请求。",
     "gitlab.connection.auth-help": "GitLab PAT，需要 read_api 或 read_user。默认 gitlab.com。",
     "gitlab.connection.inbound": "Feed 拉 Issue 与 MR",
     "gitlab.connection.summary": "仓库、Issue 与 MR。",
@@ -14,7 +30,8 @@
     "gitlab.guide.oauth-link": "查看 GitLab OAuth 应用",
     "gitlab.guide.token-note": "创建具备 read_api 或 read_user 权限的 PAT。",
     "gitlab.setup.create-gitlab-personal-access-token": "创建 GitLab Personal Access Token",
-    "gitlab.permission.network.reason": "读取 GitLab 账号信息与最新动态",
+    "gitlab.permission.network.reason": "读取 GitLab 账号数据，并执行你确认的外部操作",
+    "gitlab.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "gitlab.permission.secret.reason": "使用已安全保存的 GitLab 连接凭据"
   }
 }

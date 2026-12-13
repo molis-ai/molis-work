@@ -26,7 +26,7 @@ import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { WorkExecutor, executorProviders, offerExecutors, type ExecutorRunControl, type ExecutorControl } from "./assistant-executor.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
-import { carriesExternalSessionInput, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
+import { carriesExternalSessionInput, chosenFile, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { ownerOf, roundStartInput } from "./assistant-round-start.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { recoveryAction } from "./assistant-parked-answer.js";
@@ -322,7 +322,11 @@ export class AssistantDispatch {
     const namedSkills = [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
       ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
     const autoSkills = intent?.auto_skills !== false;
-    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
+    const files = intent?.byHost || writtenBy ? [] : materials.flatMap(item => {
+      const file = chosenFile(item);
+      return file ? [structuredClone(file)] : [];
+    });
+    const roundAuthority = async () => { const authority = await this.ports.authority(work, intent?.byHost ? { source: "host" } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, files); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
     let base = await roundAuthority();
     const original_input = !intent?.byHost ? intent?.original_input : undefined;
 

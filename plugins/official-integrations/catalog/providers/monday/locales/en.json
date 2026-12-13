@@ -3,6 +3,12 @@
   "owner": "6fb37d2d-b903-4e2d-aa83-c9140b2c4500",
   "locale": "en",
   "messages": {
+    "monday.task.create": "monday · Create an item",
+    "monday.task.create.help": "Add an item to the specified monday board.",
+    "monday.task.update": "monday · Edit an item",
+    "monday.task.update.help": "Set the name, status, person or date column on a monday item using its text value.",
+    "monday.task.comment": "monday · Comment on an item",
+    "monday.task.comment.help": "Post an update on the specified monday item.",
     "monday.connection.auth-help": "Use a monday.com personal API token. Send it directly in the Authorization header without the Bearer prefix.",
     "monday.connection.inbound": "Feed retrieves boards and workflows",
     "monday.connection.summary": "Boards and workflows.",
@@ -12,7 +18,12 @@
     "monday.oauth.note": "Enable the new OAuth 2.1 flow for this app version first.",
     "monday.setup.open-monday-developer-dashboard": "Open monday developer dashboard",
     "monday.setup.view-monday-com-authentication-guide": "View monday.com authentication guide",
-    "monday.permission.network.reason": "Read your monday.com account info and latest updates",
-    "monday.permission.secret.reason": "Use your securely stored monday.com connection credentials"
+    "monday.permission.network.reason": "Read monday account data and perform the external actions you approve",
+    "monday.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "monday.permission.secret.reason": "Use your securely stored monday.com connection credentials",
+    "monday.task.search": "monday · Search items",
+    "monday.task.search.help": "Find items by name on a monday board.",
+    "monday.task.read": "monday · Read an item",
+    "monday.task.read.help": "Read a monday item and its updates by item ID."
   }
 }

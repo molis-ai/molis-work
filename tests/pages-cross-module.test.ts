@@ -35,9 +35,9 @@ async function fixture(t: any, completeText: HostCompleteText | null = async () 
   return { home, project, host, ref, caller, client, bound };
 }
 async function material(f: Awaited<ReturnType<typeof fixture>>) {
-  return f.host.withProject(f.ref, runtime => {
+  return f.host.withProject(f.ref, async runtime => {
     const feed = createLocalFeedApplication(runtime.store.db);
-    const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "research_library", repository: "fixture/research", research_source: "material" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "material" } })).source;
     const item = feed.ingestItem({ source, externalId: "material-1", title: "Original", summary: "Original material boundary", occurredAt: new Date().toISOString(), attention: false }).item;
     const entry = feed.ensureInboxEntryForFeedItem(runtime.project_id, item.item_id, "manual").entry;
     return { item, entry };

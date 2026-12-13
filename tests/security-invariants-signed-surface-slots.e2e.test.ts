@@ -28,7 +28,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const prefix = "/projects/" + projectId, client = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath: b.databasePath }));
   const caller = person(projectId);
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, projectId);
-  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "signed-mount" }).source;
+  const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "signed-mount" } })).source;
   const request = (path: string, body?: unknown, page?: string, contextual = false) => fetch(b.origin + path, { method: body === undefined ? "GET" : "POST",
     headers: { origin: b.origin, "content-type": "application/json", "x-molis-work-control-token": b.controlToken, "x-molis-work-idempotency-key": randomUUID(),
       ...(page ? { [contextual ? "x-molis-context-page" : "x-molis-plugin-page"]: page } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });

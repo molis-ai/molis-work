@@ -216,7 +216,6 @@ export const WORKSPACE_PACKAGES = [
       esbuild: "^0.28.2",
       ws: "^8.23.1",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
-      "@adeptify/intelligence-client": "file:../../vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
       // Implicitly resolved via createRequire in stdio-mcp-launch.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
       "@larksuiteoapi/lark-mcp": "0.5.1"
     }
@@ -503,10 +502,7 @@ export const WORKSPACE_PACKAGES = [
       "search.query.v1",
       "search.index.v1"
     ],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
-    extraDependencies: {
-      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
-    }
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"]
   }),
   entry("horizontal/appearance", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",

@@ -531,7 +531,7 @@ async function startAuthority(
           memorySelection?.assert_current();
           const authorized = await current(signal, action, memorySelection);
           const { context } = authorized;
-          return authorized.service.invoke({ ...context,
+          return authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
             ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),
             assert_authority_current: (ref, required) => {
               review?.assertCurrent(); context.assert_authority_current?.(ref, required);

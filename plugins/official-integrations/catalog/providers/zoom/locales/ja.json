@@ -3,6 +3,12 @@
   "owner": "86b6be7a-3a16-4fa8-8acb-534015d67351",
   "locale": "ja",
   "messages": {
+    "zoom.meeting.list": "Zoom ミーティングを確認",
+    "zoom.meeting.list.description": "選択した Zoom アカウントで予約したミーティングを確認します。",
+    "zoom.recording.list": "Zoom の録画と字幕の一覧を表示",
+    "zoom.recording.list.description": "Zoom ミーティングの録画、文字起こし、字幕ファイルの状態をダウンロードせずに確認します。",
+    "zoom.meeting.create": "Zoom ミーティングを予約",
+    "zoom.meeting.create.description": "UTC の開始日時と所要時間（分）を指定して Zoom ミーティングを予約します。",
     "zoom.connection.auth-help": "Zoom の OAuth ユーザーアクセストークンを入力してください。アカウント確認には /v2/users/me を使います。Server-to-Server トークンは /users/me にアクセスできず接続確認に失敗するため、ユーザーコンテキストのトークンを使ってください。",
     "zoom.connection.inbound": "Feed でミーティングと録画を取得",
     "zoom.connection.summary": "ミーティングと録画。",
@@ -10,9 +16,10 @@
     "zoom.guide.mcp-link": "Zoom 公式 MCP を見る",
     "zoom.guide.oauth-link": "Zoom OAuth アプリを見る",
     "zoom.guide.token-note": "Zoom OAuth ユーザーアクセストークンを使ってください。期限切れ後は再取得が必要です。",
-    "zoom.oauth.note": "Zoom アプリでユーザー・ミーティング・録画の読み取り権限を有効にしてください。",
+    "zoom.oauth.note": "Zoom アプリでユーザー、ミーティング、録画の読み取りを許可してください。予約するにはミーティングの作成を許可して再接続してください。",
     "zoom.setup.open-zoom-app-marketplace": "Zoom App Marketplace を開く",
-    "zoom.permission.network.reason": "Zoom のアカウント情報と最新の更新を読み取ります",
+    "zoom.permission.network.reason": "Zoom のミーティングと録画情報を読み取り、許可を得てミーティングを予約します",
+    "zoom.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "zoom.permission.secret.reason": "安全に保存された Zoom の接続資格情報を使用します"
   }
 }

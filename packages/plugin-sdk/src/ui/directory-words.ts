@@ -161,7 +161,10 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
       fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
     }];
   });
-  const documents = (manifest.integrations ?? []).map(item => [`集成 ${item.integration_id} 的 title`, item.title] as const);
+  const documents = (manifest.integrations ?? []).flatMap(item => [
+    item.title, ...item.setup?.fields.map(field => field.label) ?? [],
+    ...item.setup?.presets?.flatMap(preset => [preset.label, preset.group, ...preset.limitations ?? []]) ?? [],
+  ].map(ref => ["集成 " + item.integration_id, ref] as const));
   const connector = [...(manifest.connection_services ?? []).flatMap(connectionFields), ...documents].flatMap(([field, ref]) => {
     if (!ref || typeof ref !== "object" || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");

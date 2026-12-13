@@ -1,6 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRetainedKind, PluginRetainedReason } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { t as uiText, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { connectorMarkFallback } from "./service-connection-parts.js";
 import { PERMISSION_WORDS_SOURCE } from "./permission-words.js";
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
@@ -51,7 +52,9 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
       <div class="plugin-trust-preview" data-plugin-trust-preview hidden></div>`,
       renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.settings-plugins.choose-package"), attrs: { "data-plugin-trust-choose": true } }))}
     ${section("list", "workbench.settings-plugins.installed-plugins", `<p class="mw-settings-section__note" data-plugin-trust-unknown hidden>${uiText("workbench.settings-plugins.personal-space-unknown")}</p>${list("list")}`)}
-    ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared")}</p>${list("home")}`)}
+    ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.personal-space-scope")}</p>${list("home")}`)}
+    <template data-plugin-trust-network>${icon("network")}</template>
+    <template data-plugin-trust-sparkles>${icon("sparkles")}</template>
     <template data-plugin-trust-chevron>${chevron}</template>
     ${Object.entries(kinds).map(([kind, mark]) => `<template data-plugin-trust-kind="${kind}">${mark}</template>`).join("")}
   </section>`;
@@ -71,7 +74,8 @@ if (!root || root.dataset.pluginTrustBound === "1") return;
 root.dataset.pluginTrustBound = "1";
 const readText = globalThis.t.text;
 const focusedInstall = new URLSearchParams(location.search).get("installation");
-const base = "/projects/" + encodeURIComponent(root.dataset.project || "") + "/api/plugin-trust";
+const projectApi = "/projects/" + encodeURIComponent(root.dataset.project || "") + "/api";
+const base = projectApi + "/plugin-trust";
 const $ = (name) => root.querySelector("[data-plugin-trust-" + name + "]");
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined && text !== null) node.textContent = text; return node; };
 const button = (text, variant) => { const node = el("button", "mw-btn " + variant + " mw-btn--sm", text); node.type = "button"; return node; };
@@ -120,7 +124,30 @@ return row(words.label(readText), said, words.describe(readText, item.permission
 }));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
 row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: globalThis.listArg([...new Set(item.permissions.map(permissionName))]) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
-const draw = (target, empty, nodes) => { target.replaceChildren(...(nodes.length ? nodes : [el("li", "settings-muted", empty)])); };
+const connectorMark = ${connectorMarkFallback.toString()};
+const serviceOnly = (plugin) => plugin.manifest_available && plugin.has_views === false;
+const SERVICE_STATE = { failed: "workbench.unavailable-plugin-stage.failed-start", disabled: "workbench.settings-plugins.switched-off" };
+const serviceStatus = (plugin) => plugin.recovery_error || plugin.state === "crashed" || plugin.state === "quarantined"
+  ? "failed" : plugin.state === "disabled" ? "disabled" : null;
+const draw = (target, empty, plugins, render) => {
+const rows = [], services = [];
+for (const plugin of plugins) {
+if (serviceOnly(plugin)) services.push(plugin); else rows.push(render(plugin));
+}
+if (services.length) {
+const item = el("li"), group = el("details", "settings-advanced"), summary = el("summary");
+item.dataset.serviceGroup = "";
+services.sort((a, b) => Number(!!serviceStatus(b)) - Number(!!serviceStatus(a)) || a.name.localeCompare(b.name, document.documentElement.lang));
+const label = el("span");
+label.append(el("strong", "", readText("workbench.settings-plugins.services-and-actions")), " ", el("span", "plugin-trust-count", services.length));
+summary.append(label);
+const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
+const list = el("ul", "plugin-trust-list"); list.append(...services.map(render));
+group.open = Boolean(target.querySelector("details[open] > .plugin-trust-list") || list.querySelector("details[open]"));
+group.append(summary, list); item.append(group); rows.push(item);
+}
+target.replaceChildren(...(rows.length ? rows : [el("li", "settings-muted", empty)]));
+};
 // A bundled plugin's default that now reads the platform's materials is the person's to agree to; the Host never does it on an upgrade (BSH-06).
 const pending = (plugin, wait) => {
 const what = { plugin: plugin.name, port: wait.port, source: SYSTEM_SOURCES[wait.source_plugin_id] ? readText(SYSTEM_SOURCES[wait.source_plugin_id]) : wait.source_name, source_port: wait.source_port };
@@ -147,6 +174,8 @@ item.append(revoke);
 return item;
 })));
 // An installed package is switched off and on and taken off here (BL-623), in the partition it is installed in.
+const START_REFUSAL = { "plugin.integration_declaration_conflict": "workbench.settings-plugins.integration-id-taken",
+  "plugin.declaration_invalid": "workbench.settings-plugins.invalid-declaration" };
 const controls = (plugin) => {
 const act = (name, payload) => api("/installed/" + name, payload);
 // The personal partition's installations also appear in the Home list. Invalidate both reads without waiting on Home.
@@ -160,7 +189,7 @@ const node = button(text, variant);
 node.addEventListener("click", async () => {
 if (title && !await ask(title, detail, text)) return;
 error.hidden = true; node.disabled = true; node.setAttribute("aria-busy", "true");
-const row = node.closest(".plugin-trust-list > li");
+const row = node.closest("[data-plugin-trust-list] > li");
 try {
 const answer = await act(name, { plugin_id: plugin.plugin_id, ...payload });
 broken = null;
@@ -169,7 +198,10 @@ if (answer && answer.retained && answer.retained.length) outcome = { index: row 
 else toast(done, undo);
 await refresh();
 } catch (failure) {
-if (name !== "uninstall") { node.disabled = false; node.removeAttribute("aria-busy"); fail(failure); return; }
+if (name !== "uninstall") {
+node.disabled = false; node.removeAttribute("aria-busy");
+fail(name === "enable" && Object.hasOwn(START_REFUSAL, failure?.code) ? new Error(readText(START_REFUSAL[failure.code])) : failure); return;
+}
 // An uninstall that stopped part way is said and retried in its own row; anything else is the page's error.
 broken = { install_id: plugin.install_id, message: failure && failure.message, fresh: true };
 const refreshed = await refresh();
@@ -208,11 +240,25 @@ const artifactReads = (types) => types?.length ? el("p", "settings-muted", readT
 })) : document.createDocumentFragment();
 const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
-const status = el("span");
-// Where it came from is the platform's word: code that ships with Molis Work runs in the Host, every other plugin was installed from a package.
+const compact = serviceOnly(plugin), status = el("span", compact ? "settings-muted" : "");
+const state = serviceStatus(plugin);
 status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.package-install-card.installed-from-package" : "workbench.package-install-card.ships-with-molis-work"), " · ");
-status.append(pluginWord(el("span"), STATE[plugin.state] ? STATE[plugin.state] : "common.text.unavailable"));
-copy.append(el("strong", "", plugin.name), status);
+status.append(pluginWord(el("span"), STATE[plugin.state] ? STATE[plugin.state] : state ? SERVICE_STATE[state] : "common.text.unavailable"));
+if (compact) {
+copy.classList.add("plugin-trust-service");
+const mark = el("span", "settings-connector-mark");
+mark.setAttribute("aria-hidden", "true");
+if (plugin.mark_uri) {
+const image = el("img"); image.alt = ""; image.src = plugin.mark_uri; mark.append(image);
+} else {
+const { symbol, letters } = connectorMark(plugin.service_id || plugin.name, plugin.ui_kind);
+if (symbol) { mark.dataset.on = "light"; mark.append($(symbol).content.cloneNode(true)); }
+else { mark.classList.add("settings-connector-mark--fallback"); mark.textContent = letters; }
+}
+copy.append(mark);
+}
+copy.append(el("strong", "", plugin.name));
+if (!compact) copy.append(status); else if (state) copy.append(pluginWord(el("span"), SERVICE_STATE[state]));
 if (!act) copy.dataset.projectPlugin = plugin.plugin_id;
 copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
 summary.setAttribute("aria-label", readText("workbench.settings-plugins.plugin-details", { plugin: plugin.name }));
@@ -220,15 +266,30 @@ summary.setAttribute("aria-describedby", copy.id);
 summary.append(copy); const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
 if (plugin.install_id === focusedInstall) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
 const body = el("div", "plugin-trust-body");
+if (compact) body.append(status);
 body.append(el("span", "settings-muted", plugin.plugin_id));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
-else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
+else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : Object.hasOwn(START_REFUSAL, plugin.recovery_error) ? START_REFUSAL[plugin.recovery_error] : "workbench.settings-plugins.retry-start") })));
 if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
+if (!pending && act !== homeApi && plugin.manifest_available && (plugin.state === "crashed" || plugin.state === "quarantined")) {
+const quarantined = plugin.state === "quarantined";
+const retry = button(readText(quarantined ? "workbench.unavailable-plugin-stage.release-quarantine-restart" : "workbench.home-plugin-page.retry-startup"), "mw-btn--secondary");
+retry.addEventListener("click", async () => {
+error.hidden = true; retry.disabled = true; retry.setAttribute("aria-busy", "true");
+try { await molisWorkRequest(projectApi + "/plugins/" + encodeURIComponent(plugin.plugin_id) + (quarantined ? "/release-quarantine" : "/restart"), { body: {} }); }
+catch (failure) { fail(failure); }
+await readList("list");
+retry.disabled = false; retry.removeAttribute("aria-busy");
+});
+body.append(retry);
+}
 // A sandboxed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
 if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin)); box.append(summary, body);
-const item = el("li"); item.append(box); return item;
+const item = el("li");
+if (compact && act === homeApi) item.dataset.homeService = plugin.plugin_id;
+item.append(box); return item;
 };
 const notice = (tone, title, role) => { const box = el("div", "mw-alert mw-alert--" + tone + " mw-alert--rise"); box.dataset.slot = "alert"; box.setAttribute("role", role); box.append(el("strong", "", title)); return box; };
 let outcome = null, broken = null;
@@ -253,10 +314,21 @@ const target = $("list"), empty = target.children.length === 1 && target.firstEl
 if (empty) target.replaceChildren(item); else target.insertBefore(item, target.children[outcome.index] || null);
 if (outcome.fresh) { outcome.fresh = false; item.focus(); }
 };
-// F-20: only update the cross-list note. A late Home answer must not replace an open or focused project row.
+// Late answers update the note and service visibility in place so the other list keeps its focus and open rows.
 let homeIds = null;
 const syncPersonal = () => {
 const copies = $("list").querySelectorAll("[data-project-plugin]");
+const group = $("home").querySelector("[data-service-group]");
+if (group) {
+const projectIds = new Set([...copies].map(copy => copy.dataset.projectPlugin));
+let count = 0;
+for (const item of group.querySelectorAll("[data-home-service]")) {
+item.hidden = projectIds.has(item.dataset.homeService);
+if (!item.hidden) count++;
+}
+group.querySelector(".plugin-trust-count").textContent = count;
+group.hidden = !count;
+}
 $("unknown").hidden = homeIds !== null || !copies.length;
 for (const copy of copies) {
 const note = copy.querySelector("[data-personal-copy]");
@@ -277,10 +349,10 @@ let plugins = null;
 try {
 const data = await (home ? homeApi("list") : api("/overview"));
 if (revision !== loading[name]) return;
-draw(target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"),
-data.plugins.map(plugin => installed(plugin, home ? homeApi : undefined)));
 plugins = data.plugins;
-if (home) homeIds = new Set(plugins.map(plugin => plugin.plugin_id));
+draw(target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"),
+plugins, plugin => installed(plugin, home ? homeApi : undefined));
+if (home) homeIds = new Set(plugins.filter(plugin => !serviceOnly(plugin)).map(plugin => plugin.plugin_id));
 } catch (failure) {
 if (revision !== loading[name]) return;
 const item = el("li"), message = el("p", "settings-form-error"), retry = button(readText("common.control.retry"), "mw-btn--secondary");

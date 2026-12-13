@@ -3,6 +3,12 @@
   "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
   "locale": "ja",
   "messages": {
+    "huggingface.readme.read.help": "モデルまたはデータセットの main ブランチの README を読みます。",
+    "huggingface.readme.read": "Hugging Face の README を読む",
+    "huggingface.model.search": "Hugging Face · モデルを検索",
+    "huggingface.model.search.help": "Hugging Face で検索語に一致するモデルを探します。",
+    "huggingface.dataset.search": "Hugging Face · データセットを検索",
+    "huggingface.dataset.search.help": "Hugging Face で検索語に一致するデータセットを探します。",
     "huggingface.connection.auth-help": "Hugging Face アクセストークンを入力してください。whoami でアカウントを確認した後、モデル一覧を取得します。",
     "huggingface.connection.inbound": "Feed でアカウントのモデル一覧を取得",
     "huggingface.connection.summary": "モデル、データセット、Spaces。",
@@ -12,6 +18,7 @@
     "huggingface.guide.oauth-link": "Hugging Face OAuth を見る",
     "huggingface.setup.create-hugging-face-access-token": "Hugging Face Access Token を作成",
     "huggingface.permission.network.reason": "Hugging Face のアカウント情報と最新の更新を読み取ります",
+    "huggingface.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "huggingface.permission.secret.reason": "安全に保存された Hugging Face の接続資格情報を使用します"
   }
 }

@@ -9,6 +9,7 @@ import type { PluginConnectionResponse } from "@molis-ai/molis-work-contracts/pl
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { startService } from "./fixtures/integration-plugins.js";
 import { code, codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
 // S-60 for `services.connections` (PG-017 P2; S-57 is the service itself): an installed code package sends requests through the account the
@@ -61,6 +62,7 @@ async function rig(t: TestContext, reply: (dispatch: PluginConnectionDispatch) =
 async function recordRig(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "code-connection-records-")); t.after(() => rm(home, { recursive: true, force: true }));
   const scopeId = pluginBindingScope({ install_id: INSTALL, project_id: PROJECT, record_key: "src-1" });
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Sandbox GitHub", token: BEARER }));
   withConnectorConnections(home, store => store.bind({ scopeId, pluginId: SERVICES_PLUGIN_ID, slotId: "github", serviceId: "github", connectionId: connection.connection_id }));
   const hostPort = createPluginConnectionsPort(home), calls = { describe: 0, release: 0 };

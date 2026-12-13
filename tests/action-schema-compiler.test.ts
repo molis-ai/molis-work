@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler, freezeActionDeclaration } from "../packages/kernel/dist/action-schema.js";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, checkCatalogActionSchemas, freezeCatalogActions } from "@molis-ai/molis-work-kernel";
 
 const dialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 const rootId = "https://schema.test/record";
@@ -50,6 +50,24 @@ function recordSchema($schema: string, minimum: number): ActionSchema {
     $defs: { value: { $id: valueId, type: "integer", minimum } },
     type: "object", properties: { value: { $ref: valueId } }, required: ["value"] };
 }
+
+test("a catalog check covers only its exact schemas and still validates values on first use", () => {
+  const definitions = [{ action: { input_schema: recordSchema(dialects[0]!, 2), output_schema: { type: "string" } } }];
+  const digest = checkCatalogActionSchemas(definitions);
+  const shipped = structuredClone(definitions);
+  freezeCatalogActions(shipped, digest);
+  const compile = createActionSchemaCompiler();
+  const { input_schema, output_schema } = shipped[0]!.action;
+  assert.equal(compile(input_schema)({ value: 1 }), false);
+  assert.equal(compile(input_schema)({ value: 2 }), true);
+  assert.equal(compile(output_schema)(2), false);
+  assert.equal(compile(output_schema)("ok"), true);
+
+  const changed = [{ action: { input_schema, output_schema: { $ref: "https://schema.test/missing" } } }];
+  freezeCatalogActions(changed, digest);
+  assert.throws(() => compile(changed[0]!.action.output_schema), invalidSchema);
+  assert.throws(() => checkCatalogActionSchemas(changed), invalidSchema);
+});
 
 for (const dialect of dialects) {
   test(`${dialect}: independent schemas may reuse ids without lending references or changing old validators`, () => {
@@ -164,6 +182,35 @@ test("provider compilation isolates same-id input and output contracts and retai
       assert.deepEqual(await service.invoke(caller, definition, { value: 5 }), { value: 15 });
     }
   } finally { dispose(); }
+});
+
+test("two projects share a frozen contract but stop, replace and validate their handlers independently", async () => {
+  const service = new ActionService();
+  const caller = (project_id: string): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id, permissions: [] });
+  const capability_id = "schema.partition";
+  const declarations = (minimum: number) => freezeActionDeclaration<ActionDefinition[]>([{
+    capability_id, operation: "query", action: {
+      title: "Read", description: "Read in this project", kind: "query", effect: "read", scope: "project",
+      audiences: ["user"], permissions: [], subject_kinds: [], input_schema: recordSchema(dialects[0]!, minimum),
+    },
+  }]);
+  const register = (project_id: string, definitions: ActionDefinition[]) => service.registerProvider({
+    provider: { provider_id: "probe", title: "Probe", kind: "system", project_id },
+    definitions, handlers: [{ capability_id, handle: () => project_id }],
+  });
+  const first = declarations(1);
+  let stopA = register("a", first);
+  const stopB = register("b", first);
+  try {
+    const read = (project: string, value: number) => service.invoke(caller(project), { capability_id }, { value });
+    assert.equal(await read("a", 2), "a");
+    assert.equal(await read("b", 2), "b");
+    stopA();
+    stopA = register("a", declarations(5));
+    await assert.rejects(read("a", 2), { code: "actions.input_invalid" });
+    assert.equal(await read("b", 2), "b");
+    assert.equal(await read("a", 5), "a");
+  } finally { stopA(); stopB(); }
 });
 
 test("a registration check refuses exactly what a full compile refuses, with the same message", () => {

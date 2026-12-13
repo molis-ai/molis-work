@@ -48,7 +48,7 @@ const define = <O>() => <const S extends ActionSchema>(
     capability_id,
     kind === "query" ? "query" : "local_write",
     {
-      title,
+      title, owner_only: true,
       title_text: { key: ACTION_TEXT[capability_id][0] },
       description,
       description_text: { key: ACTION_TEXT[capability_id][1] },

@@ -11,7 +11,8 @@ import { captureHostLog, PluginHostExecutor, type HostLogEntry } from "@molis-ai
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { declarationManifest } from "./fixtures/declaration-manifest.js";
+import { parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -19,20 +20,18 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 
 import { hostOwnClient } from "./fixtures/principals.js";
-/** Reuse the real polling lifecycle with this fixture's own literal connection declaration. */
-function githubFixture(): PluginDefinition {
-  const base = createGithubIntegrationPlugin({ providerFor: () => ({
+
+function localSourceFixture(): PluginDefinition {
+  const manifest = parsePluginManifest(declarationManifest({
+    connection_services: [{ service_id: "notes", title: "Notes", group_id: "work", summary: "Local notes",
+      auth_kind: "none", auth: { methods: [] }, capabilities: [{ label: "Read notes", fulfillment: "live" }] }],
+    integrations: [{ integration_id: "notes", service_id: "notes", kind: "source" }],
+  }));
+  const notes = pollingSource({ manifest, createProvider: () => ({
     type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   }) });
-  // The card and guides reference locale keys owned by the real plugin. This fixture only declares its own literal connection setup.
-  const { card: _card, guides: _guides, ...service } = base.manifest.connection_services![0]!;
-  const { connectionText: _connectionText, ...plugin } = base;
-  return { ...plugin, manifest: { ...base.manifest, ui: { contributions: base.manifest.ui.contributions },
-    permissions: base.manifest.permissions.map(({ reason_text: _reasonText, ...permission }) => permission),
-    connection_services: [{ ...service, summary: "Fixture GitHub connection",
-      capabilities: [{ label: "Read notifications", fulfillment: "live" }, { label: "Read the current account", fulfillment: "live" }],
-      outbound_note: "No GitHub writes", setup_links: service.setup_links?.map(({ url }) => ({ label: "GitHub setup", url })) }] } };
+  return { manifest, async start() { return { sources: { notes } }; } };
 }
 
 test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer protocol", async () => {
@@ -49,10 +48,8 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   }), { owners: ISOLATED_OWNERS });
-  const base = githubFixture();
+  const base = localSourceFixture();
   const definition: PluginDefinition = { ...base,
-    manifest: { ...base.manifest, plugin_uuid: "cafb89b9-7b5f-42e8-81ee-15821225cec7",
-      capabilities: { ...base.manifest.capabilities } },
     async start(context) {
       const sdk = context.services!.actions!;
       const availability = sdk.availability(protectedEntry);
@@ -90,11 +87,11 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   let failStop = false;
   const contexts: PluginStartContext[] = [];
   let firstVersion: string;
-  const base = githubFixture();
-  const id = "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22";
+  const base = localSourceFixture();
+  const id = base.manifest.plugin_uuid;
   // The 成果 type the plugin pins is named and has a preview of its own (specs/artifact-positioning A1/A7).
   const preview = artifactPreview(id);
-  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: id,
+  const definition: PluginDefinition = { manifest: { ...base.manifest,
     permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
       .map(permission => ({ permission, reason: "Hosted sample" }))],
     actions: [...(base.manifest.actions ?? []), preview.definition],
@@ -186,7 +183,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
   const contexts: PluginStartContext[] = [];
   let firstVersion: string;
   let failStart = false;
-  const base = githubFixture();
+  const base = localSourceFixture();
   const preview = artifactPreview(base.manifest.plugin_uuid);
   const make = (version: string): PluginDefinition => ({
     ...base,
@@ -262,7 +259,6 @@ test("a confirmed replacement keeps the installation's private data and Artifact
 test("MEM-V0-C2 current owner invocation discovers its plugin-only command, retains source narrowing, and never revives a stopped activation", async () => {
   const directory = mkdtempSync(join(tmpdir(), "memory-owned-action-")), file = join(directory, "project.db");
   seedDemoBoard(file); const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
-  const base = createGithubIntegrationPlugin({ providerFor: () => ({ type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; }, async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; } }) });
   const ownerAction = { capability_id: "memory.learning.owner-fixture", operation: "command" as const,
     action: { title: "Owner", description: "Current owner", kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], scheduling: "concurrent" as const,
       input_schema: { type: "object" }, output_schema: { type: "integer" } } };
@@ -276,8 +272,8 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
   runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
-  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", integrations: undefined, connection_services: undefined, permissions: [],
-    actions: [ownerAction], capabilities: { provides: [] } }, async start(context) {
+  const definition: PluginDefinition = { manifest: parsePluginManifest(declarationManifest({
+    plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", actions: [ownerAction] })), async start(context) {
     const { bindOwnerPluginAction } = await import("@molis-ai/molis-work-plugin-sdk");
     return { actions: [bindOwnerPluginAction(context, ownerAction, async (_input, beforeWrite) => {
       const current = await context.services!.actions!.discover();

@@ -70,6 +70,7 @@ export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
+export { serviceAction, type ServiceCall } from "./service-action.js";
 export { callerProject, createActionDefinition, defineAction, hostBoundSession, type ActionShape } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
@@ -117,7 +118,7 @@ export type { ActionSubject, ActionSubjectContext } from "@molis-ai/molis-work-c
 export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, ActionResultPresentation, ActionDefinition, ActionCallContext, ActionHandlerBinding, ActionSceneDefinition, ActionSceneHandlerBinding,
   ActionSceneReference, ActionSceneBinding, ActionSceneTargetDefinition, ActionSceneTarget, ActionSceneConfigureOptions, ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
-  PluginManifest, PluginContribution, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
+  PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
@@ -145,8 +146,9 @@ export function definePlugin(definition: PluginDefinition): PluginDefinition {
 }
 
 /** Create a provider for each binding so a change of account or settings needs no restart. */
-export function pollingSource({ manifest, createProvider, presentAccount, now }: {
+export function pollingSource({ manifest, createProvider, presentAccount, normalize, now }: {
   manifest: PluginManifest;
+  normalize?: import("@molis-ai/molis-work-contracts/platform/plugin").BoundSource["normalize"];
   createProvider(binding: IntegrationBinding): IntegrationProviderPort;
   presentAccount?(cursor: unknown, currentAccountLabel: string | null, binding: IntegrationBinding): IntegrationAccountPresentation | null;
   now?: () => Date;
@@ -154,6 +156,7 @@ export function pollingSource({ manifest, createProvider, presentAccount, now }:
   return binding => {
     const provider = createProvider(binding);
     return {
+      ...(normalize ? { normalize } : {}),
       connector_driver: {
         driver_id: `${manifest.plugin_uuid}:connector`,
         async health(control) {
@@ -176,6 +179,8 @@ export function pollingSource({ manifest, createProvider, presentAccount, now }:
             return {
               ok: false,
               mode: "live",
+              ...(result.details ? { details: result.details } : {}),
+              ...(result.cursor === undefined ? {} : { cursor_after: result.cursor }),
               failure: result.failure,
               message: result.message,
               ...(result.action ? { action: result.action } : {}),
@@ -187,8 +192,10 @@ export function pollingSource({ manifest, createProvider, presentAccount, now }:
           return {
             ok: true,
             mode: result.mode,
+            ...(result.details ? { details: result.details } : {}),
             cursor_after: structuredClone(result.cursor),
-            events: result.items.map((item, index) => ({
+            events: result.items.map(({ material, version, ...item }, index) => ({
+              ...(material ? { material } : {}), ...(version ? { version } : {}),
               raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
               provider_dedupe_id: item.externalId,
               occurred_at: normalizeDate(item.occurredAt) ?? normalizeDate(item.sourceUpdatedAt) ?? normalizeDate(item.sourceCreatedAt),
@@ -328,3 +335,4 @@ export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFil
 export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";
 export { isSafePackagedSvgPath, sanitizeSvgIcon, svgIconToDataUri, sanitizeSvgDataUri, renderPluginIconImg } from "./ui/svg-sanitize.js";
 export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./chunked-json-route.js";
+export { decodeMaterialHTMLEntities } from "./html-entities.js";

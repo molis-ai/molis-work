@@ -13,7 +13,7 @@ import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { actionReads } from "./prologue-gateway-declared.js";
+import { accountPostQuery, actionReads } from "./prologue-gateway-declared.js";
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
 export interface ActionToolExecution {
@@ -49,7 +49,7 @@ export function modelActionFailure(error: Pick<ActionError, "code" | "message" |
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
-  run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback): Promise<string> {
+  run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback, reviews?: PrologueActionReviews): Promise<string> {
   const controller = new AbortController();
   const stop = () => controller.abort(new ActionError("actions.cancelled", "actions.cancelled"));
   const unsubscribe = call.abort?.subscribe(stop);
@@ -84,6 +84,10 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       return { value, assertReadCurrent };
     } catch (error) {
       if (signal.aborted) throw error;
+      if (error instanceof ActionError && error.code === "service.review_required" && !review && accountPostQuery(view)) {
+        await reviews?.noteRefusedQuery(call.callId, reference, input, error);
+        throw createPrologueError("HOST_RESPONSE_INVALID", feedback("accountReview", { reference: JSON.stringify(reference) }));
+      }
       throw actionClientFailure(view, error, true);
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.

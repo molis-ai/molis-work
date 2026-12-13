@@ -23,7 +23,7 @@ import { readGroupDeclarationProblems } from "./read-group-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
 import { connectionDeclarationProblems } from "./connection-declarations.js";
 import { databaseDeclarationProblems } from "./database-declarations.js";
-import { integrationDeclarationProblems } from "./integration-declarations.js";
+import { integrationDeclarationProblems, validServiceAction } from "./integration-declarations.js";
 import { ownerFilesDeclarationProblems } from "./owner-files-declaration.js";
 import { imageGenerationDeclarationProblems, limitsDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
 import { inspectContextDeclarations } from "./context-declarations.js";
@@ -224,6 +224,8 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {
+    if (action?.action?.account !== undefined && !validServiceAction(action, parsed.connection_services))
+      problems.push(`Invalid service account declaration for ${action.capability_id}`);
     for (const permission of Array.isArray(action?.action?.permissions) ? action.action.permissions : []) {
       if (!declaredPermissions.has(permission)) problems.push(`能力 ${action.capability_id} 使用未声明权限 ${permission}`);
     }

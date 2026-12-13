@@ -1,4 +1,5 @@
 import { readStagedNote } from "../apps/local-host/dist/context-onboarding-staging.js";
+import { startService } from "./fixtures/integration-plugins.js";
 import { goalApplicationFor } from "./fixtures/goal-application.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -269,6 +270,7 @@ test('the person\'s versions of both onboarding instructions are what the model 
 test('local scope → grounded summary → one real project and editable source documents; retries preserve edits', async t => {
   const dir=await home(t), folder=join(dir,'selected');
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  await startService(dir, "gmail");
   await mkdir(folder);await writeFile(join(folder,'brief.md'),'# Brief\nLaunch October 8');await writeFile(join(folder,'.secret.txt'),'private hidden');await symlink(join(folder,'brief.md'),join(folder,'link.md'));
   const id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'directory',selected:true,files:[await staged(dir,id,'brief.md','# Brief\nLaunch October 8')]},{kind:'mail',service_id:'gmail',selected:true,days:7}]});
@@ -433,14 +435,16 @@ test('failed source read retains input and retry stages exactly one immutable sn
 
 test('Gmail reads only chosen account/time with real MIME body parsing; network requests stay on Gmail',async t=>{
   const dir=await home(t);
+  await startService(dir, "gmail");
   await runWithMolisWorkHome(dir,async()=>{
     const connection=withConnectorConnections(dir,s=>s.createToken({serviceId:'gmail',displayName:'Fixture account',token:'fixture-token',accountLabel:'fixture@example.com'}));
     const calls:string[]=[];
-    const result=await readOnboardingMail(dir,{kind:'mail',service_id:'gmail',selected:true,connection_id:connection.connection_id,days:7},async(input,init)=>{
-      const url=new URL(String(input));calls.push(url.href);assert.equal(url.origin,'https://gmail.googleapis.com');assert.equal((init!.headers as Record<string,string>).Authorization,'Bearer fixture-token');
+    oauthNetwork(t,async(input,init)=>{
+      const url=new URL(String(input));calls.push(url.href);assert.equal(url.origin,'https://gmail.googleapis.com');assert.equal(new Headers(init.headers).get('authorization'),'Bearer fixture-token');
       if(url.pathname.endsWith('/messages')){assert.equal(url.searchParams.get('q'),'newer_than:7d -in:spam -in:trash');assert.equal(url.searchParams.get('maxResults'),'20');return Response.json({messages:[{id:'abc123'}]});}
       assert.equal(url.searchParams.get('format'),'full');return Response.json({payload:{mimeType:'multipart/mixed',headers:[{name:'Subject',value:'Launch details'}],parts:[{mimeType:'text/plain',body:{data:Buffer.from('Real full body content').toString('base64url')}},{mimeType:'text/plain',filename:'secret.txt',body:{data:Buffer.from('Attachment excluded').toString('base64url')}}]}});
     });
+    const result=await readOnboardingMail(dir,{kind:'mail',service_id:'gmail',selected:true,connection_id:connection.connection_id,days:7});
     assert.equal(calls.length,2);const body=result.files[0]!.bytes!.toString();assert.match(body,/Real full body content/);assert.doesNotMatch(body,/Attachment excluded/);
   });
 });
@@ -480,8 +484,6 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
       if (mode === "disconnect") { entered.resolve(); await release.promise; }
       return Response.json({ payload: { mimeType: "text/plain", body: { data: Buffer.from("Selected account mail").toString("base64url") } } });
     };
-    t.mock.method(globalThis, "fetch", transport);
-    // The generic flow's authorization and renewal leave by `sendPublicHttps` (W5-11 slice 4); the Gmail reads use `transport`.
     oauthNetwork(t, asOAuthAnswer(transport));
     const authorize = async (account: string) => {
       const begun = await served.web.post<{ authorization_url: string; connection_id: string }>("/api/settings/connectors/methods/oauth/start",
@@ -495,20 +497,20 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
     if (mode === "expired") runWithMolisWorkHome(dir, () => createFileSecretStore().put(b.expires_ref!, "1"));
     const source = { kind: "mail" as const, service_id: "gmail", selected: true, connection_id: b.connection_id, days: 7 as const };
     if (mode === "disconnect") {
-      const pending = readOnboardingMail(dir, source, transport);
+      const pending = readOnboardingMail(dir, source);
       await entered.promise;
       withConnectorConnections(dir, store => store.disconnect(b.connection_id));
       release.resolve();
       await assert.rejects(pending, /连接已改变|断开/);
       assert.equal(gmail.length, 2, "the second message was never requested");
-      await assert.rejects(readOnboardingMail(dir, source, transport), /连接|断开/);
+      await assert.rejects(readOnboardingMail(dir, source), /连接|断开/);
       assert.equal(gmail.length, 2);
     } else if (mode === "401-repeated") {
-      await assert.rejects(readOnboardingMail(dir, source, transport), /无读取权限/);
+      await assert.rejects(readOnboardingMail(dir, source), /无读取权限/);
       assert.deepEqual(refreshes, ["b"]);
       assert.equal(gmail.length, 2, "a second 401 is surfaced rather than refreshed again");
     } else {
-      const read = await readOnboardingMail(dir, source, transport);
+      const read = await readOnboardingMail(dir, source);
       assert.equal(read.name, "Gmail · b@example.test");
       assert.match(read.files[0]!.bytes!.toString(), /Selected account mail/);
       assert.deepEqual(refreshes, ["b"]);
@@ -642,6 +644,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
 
 test('HTTP control gate, persisted selection, Google PKCE start, cancellation and callback resume correct journey',async t=>{
   const dir=await home(t),id=randomUUID(),token='onboarding-control-test';/* Each write is the person's action through the page's door (B9), so the router answers with a Host. */const host=new MolisWorkLocalHost({homeDirectory:dir,completeText:null});hosts.set(dir,host);const handle=createContextOnboardingHttp({...pagesPorts(dir),model:async()=>({})},host);
+  await startService(dir, "gmail");
   const keys=new Map<string,LocalMutationState>();
   const server=createServer((req,res)=>{const url=new URL(req.url!,'http://127.0.0.1');if(!authorizeLocalWebRequest(req,res,url,token,keys))return;void runWithMolisWorkHome(dir,async()=>{if(await handle(req,res,url,dir))return;if(await handleConnectorApiMethodsHttp(req,res,url,dir,()=>{},async()=>{}))return;if(await handleLocalConnectorsSettingsHttp(req,res,url,dir))return;res.writeHead(404);res.end();}).catch(error=>{res.writeHead(500);res.end(JSON.stringify({error:error.message}));});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));const address=server.address() as {port:number};const origin='http://127.0.0.1:'+address.port;

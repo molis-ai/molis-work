@@ -21,8 +21,8 @@ test("B9 Feed information plans use the Host's structured model output", async t
     return answer;
   } } });
   const { project_id, reference } = await home.createProject("Feed plan", ["feed", "inbox"].map(builtinPluginUuid));
-  const action = await home.host.withProject(reference, ({ store }) => {
-    const source = createLocalFeedSourceService(store.db, project_id).register({ kind: "web_query", query: "release notes" }).source;
+  const action = await home.host.withProject(reference, async ({ store }) => {
+    const source = (await createLocalFeedSourceService(store.db, project_id).register({ kind: "web_query", query: "release notes" })).source;
     const { item } = createLocalFeedApplication(store.db).ingestItem({ source, externalId: "release", title: "Release notes", summary: "Changes for maintainers", occurredAt: new Date().toISOString() });
     return { kind: "configure_filter", source_id: source.source_id, sample_item_id: item.item_id, name: "Releases", instructions: "Send release notes to Inbox." };
   });

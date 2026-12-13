@@ -6,7 +6,7 @@ import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView,
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
+import { changeExecutor, changeTool, assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
 import { actionClientFailure, currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
@@ -73,6 +73,7 @@ export function prologueActionTools(
   pinnedRevisions?: ReadonlyMap<string, string>,
   results?: RoundReadResults,
   feedback: GatewayFeedback = feedbackFor(),
+  queryGateway?: AgentFrozenRole["action_gateway"],
 ) {
   const tools = [...(actions?.tools ?? [])].sort((a, b) => compareCodeUnits(JSON.stringify([a.capability_id, a.provider.provider_id]),
     JSON.stringify([b.capability_id, b.provider.provider_id])));
@@ -88,7 +89,7 @@ export function prologueActionTools(
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
     };
   });
-  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
+  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, ...(queryGateway && { retry: true }), definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
   const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {
@@ -105,10 +106,14 @@ export function prologueActionTools(
       const { value: result, assertReadCurrent } = await execution.invoke(actions!.client, view, preparedInput, held);
       assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions, feedback);
       return results && actionReads(view) ? results.encode(result, actions!.client, view, preparedInput, { callId: call.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
-    }, feedback).finally(() => reviews?.release(call.callId));
+    }, feedback, reviews).finally(() => reviews?.release(call.callId));
     return { executor: name, registration: { name, ...definitions[index]! } };
   });
   if (suggests) contributions.push(suggestTool(actions!, new Map(contributions.map((row, index) => [row.registration.name, tools[index]!])), scope, executors, feedback, runSignal));
+  if (queryGateway && reviews) {
+    contributions.push(changeTool(timeoutMs));
+    executors[GATEWAY_TOOLS.change] = changeExecutor(queryGateway, feedback, runSignal, reviews);
+  }
   const names = contributions.map(item => item.registration.name);
   const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
   // Every round's pack also carries its after-write check, answered only where the round provides the executor; never offered to the model.

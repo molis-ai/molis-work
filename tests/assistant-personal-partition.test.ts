@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, installHostUiText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, homeConnectorDirectory, installHostUiText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillCatalogActions, SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -111,12 +111,14 @@ test("a plugin in the personal space finds the result of a Home work, while the 
 
 test("Home accepts a personal work's account choice after another project is refused", async t => {
   const f = await serveHomeRuntime(t), other = await f.project("Atlas");
+  await homeConnectorDirectory(f.home);
   const selected = withConnectorConnections(f.home, store => {
     store.createToken({ serviceId: "linear", displayName: "Team A", token: "fixture-a" });
     return store.createToken({ serviceId: "linear", displayName: "Team B", token: "fixture-b" }).connection_id;
   });
   const category = "project-tracker";
   const choice = accountQuestion(category, (await homeCategoryAccounts(f.home)).get(category)!);
+  assert.ok(choice.choices.some(row => row.connection_id === selected));
   await connectorAssistantModel(t, f.home, (_body, turn) => turn === 1
     ? { name: "ask-user", input: { why: "Select an account", questions: [{ id: choice.id, type: "choice", prompt: "Which account?",
       options: choice.choices.map(({ label }) => ({ label })) }] } }

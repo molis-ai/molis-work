@@ -56,10 +56,10 @@ export class FeedRecords {
       itemId, ...(cursor === null ? [] : [cursor]), limit) as Row[]).map(row => mapFeedMaterial(row, projectId));
   }
 
-  hasPackage(sourceId: string, externalId: string, hash: string): boolean {
+  hasVersion(sourceId: string, externalId: string, hash: string): boolean {
     return Boolean(this.db.get(`SELECT 1 FROM feed_materials WHERE item_id IN
       (SELECT item_id FROM feed_items WHERE source_id = ? AND external_id = ?)
-      AND json_extract(provenance_json, '$.manifest_sha256') = ? LIMIT 1`, sourceId, externalId, hash));
+      AND json_extract(provenance_json, '$.version') = ? LIMIT 1`, sourceId, externalId, hash));
   }
 
   facets(): { source_id: string; label: string; count: number }[] {

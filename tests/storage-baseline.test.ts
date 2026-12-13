@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, heldHomeSqlite, onHeldHomeSqliteReleased, readHomeSqliteSnapshot, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { openOverviewIndex, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -117,6 +117,34 @@ test("D0276 existing-only reads neither create a store nor initialize an empty f
   const reader = openExistingBaselineHomeSqlite(home, "notes", baseline)!;
   try { assert.equal(reader.prepare("SELECT id FROM notes").get()?.id, "kept"); assert.throws(() => reader.prepare("INSERT INTO notes VALUES (?)").run("refused"), { code: "ERR_SQLITE_ERROR", errcode: 8 }); }
   finally { reader.close(); }
+});
+
+test("a stamped reader observes committed replacements, rollbacks and deletions without reopening for each row", t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-snapshot-read-"));
+  const baseline = { version: 1, schema: "CREATE TABLE notes(id TEXT PRIMARY KEY, body TEXT)" };
+  const writer = openBaselineHomeSqlite(home, "notes", baseline);
+  t.after(() => { writer.close(); releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  const read = () => readHomeSqliteSnapshot(home, "notes", baseline, (db, stamp) => ({
+    db, stamp, body: db.prepare("SELECT body FROM notes WHERE id = ?").get("one")?.body,
+  }), { allowUnbound: false })!;
+  writer.prepare("INSERT INTO notes VALUES (?, ?)").run("one", "first");
+  const first = read();
+  assert.equal(first.body, "first");
+  writer.exec("BEGIN");
+  writer.prepare("UPDATE notes SET body = ?").run("uncommitted");
+  assert.equal(read().body, "first");
+  writer.exec("ROLLBACK");
+  assert.equal(read().body, "first");
+  writer.prepare("UPDATE notes SET body = ?").run("second");
+  const next = read();
+  assert.equal(next.db, first.db);
+  assert.notEqual(next.stamp, first.stamp);
+  assert.equal(next.body, "second");
+  writer.prepare("DELETE FROM notes WHERE id = ?").run("one");
+  assert.equal(read().body, undefined);
+  writer.exec("ALTER TABLE notes ADD COLUMN extra TEXT");
+  assert.notEqual(read().db, first.db);
+  assert.equal(first.db.isOpen, false);
 });
 
 test("B103-02 a Home store holds separate RO and RW connections keyed by canonical path; replaced files, nested writes and releases stay clean", t => {

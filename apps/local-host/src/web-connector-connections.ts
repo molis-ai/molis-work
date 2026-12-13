@@ -12,8 +12,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { controlConnectorConnection } from "./connectors/actions.js";
-import { connectorDirectory } from "./connectors/directory.js";
-import { homeIntegrationRegistry } from "./integration-registry.js";
+import { connectorMethodsOf } from "./host-connector-methods.js";
+import { declaredMethod, mcpEndpointFor, mcpServerFor, oauthEndpointFingerprint, type OAuthConfiguration } from "./connectors/oauth.js";
+import { mcpSourcePin, type StoredMcpConfiguration } from "./connectors/mcp-transport.js";
+import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { withConnectorProtocols } from "./connectors/store.js";
 import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./connectors/oauth.js";
 import { activateConnectorConnection, type ConnectorActivation } from "./connectors/oauth.js";
@@ -36,6 +38,31 @@ function passedCheck(home: string, connectionId: string, checked: CandidateCheck
   return checked ? rememberCandidateCheck(home, connectionId, checked) : undefined;
 }
 
+/** The card returns only versions. Endpoints, protocol bindings and credential schemes always come from the Home. */
+function confirmAddresses(home: string, id: string, revision: string, generation: string) {
+  const registry = integrationRegistryFor(home);
+  return withConnectorConnections(home, (store, read) => {
+    const row = store.require(id);
+    const config = read<OAuthConfiguration | StoredMcpConfiguration>(id);
+    if (config?.protocol === "oauth") {
+      const owner = registry.oauthOwner(row.service_id, config.grant);
+      const method = declaredMethod(owner, row.service_id);
+      config.binding = { plugin_id: owner!.plugin_id, endpoint: oauthEndpointFingerprint(method) };
+    }
+    if (config?.protocol === "mcp" && config.transport !== "stdio") {
+      const owner = registry.mcpOwner(row.service_id);
+      const server = mcpServerFor(owner?.method, config.endpoint);
+      if (!owner || !server) throw connectorErrors["connector.connection.invalid"]("服务未声明这个连接方式");
+      const endpoint = mcpEndpointFor({ [row.service_id]: server }, row.service_id, server.endpointPattern ? config.endpoint : undefined);
+      config.endpoint = endpoint;
+      config.tokenScheme = server.tokenScheme;
+      config.source = mcpSourcePin(owner, endpoint, config.mode);
+      delete config.discovery;
+    }
+    store.confirmAddresses(id, revision, generation, config ?? undefined);
+    return store.view(store.require(id));
+  });
+}
 
 export async function handleConnectorConnectionsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory?: string,
@@ -77,23 +104,27 @@ export async function handleConnectorConnectionsHttp(
     }
     if (request.method === "POST" && collection) {
       const body = await readLocalWebBody(request);
-      // The card and the package behind it are read from one registry with nothing awaited between them: a package detached in between
-      // would leave a card with no declarer, and a connection made unpinned that a different plugin could then use (T-134).
       const registry = await homeIntegrationRegistry(homeDirectory);
-      const service = connectorDirectory(registry).find(entry => entry.connector_id === body.service_id);
-      if (!service?.method_options?.some(method => method.kind === "token" && method.support === "paste")) throw connectorErrors["connector.connection.invalid"]("此服务不提供可粘贴的 API 凭据，请使用列出的连接方式");
-      // A package's service: the new connection is pinned to the package that declares it now, read from the Home's registry, never from the body (T-134).
-      const declarer = registry.connectionDeclarer(service.connector_id);
-      const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined, plan = { service_id: body.service_id as string, method: "token" as const };
+      const currentService = () => {
+        const service = typeof body.service_id === "string" ? registry.connectionService(body.service_id) : undefined;
+        if (service?.generation !== body.generation) throw connectorErrors["connector.connection.invalid"]("服务地址已变化，请重新核对");
+        return service;
+      };
+      const service = currentService();
+      if (!service || !connectorMethodsOf(service, registry.mcpOwner(service.declaration.service_id)).some(method => method.kind === "token" && method.support === "paste")) {
+        throw connectorErrors["connector.connection.invalid"]("此服务不提供可粘贴的 API 凭据，请使用列出的连接方式");
+      }
+      const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined, plan = { service_id: service.declaration.service_id, method: "token" as const };
       // The key is checked before anything is written (§13.6 ④d): a key the service refuses leaves no connection, and a prepared request
       // stays open for another try. The request is begun only after the check, so a refusal does not end it.
       checkConnectorSetupSubmission(homeDirectory, setupId, plan);
       const completion: ConnectorActivation = { kind: "token", input: normalizeConnectorTokenInput({
-        serviceId: body.service_id as string, displayName: body.display_name as string,
+        serviceId: plan.service_id, displayName: body.display_name as string,
         token: body.token as string, accountLabel: typeof body.account_label === "string" ? body.account_label : null,
-      }), ...(declarer ? { declarer } : {}) };
+      }) };
       const checked = await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId, token: completion.input.token }, { signal: controller.signal });
       controller.signal.throwIfAborted();
+      currentService();
       const setup = startConnectorSetupSubmission(homeDirectory, setupId, plan);
       try {
         setup?.assertCurrent();
@@ -106,8 +137,14 @@ export async function handleConnectorConnectionsHttp(
     }
     if (item && request.method === "PATCH") {
       const body = await readLocalWebBody(request);
+      if (typeof body.confirm_addresses === "string" && typeof body.revision === "string") {
+        const connection = confirmAddresses(homeDirectory, item[1]!, body.revision, body.confirm_addresses);
+        sendJson(response, 200, { connection });
+        return true;
+      }
       const completion: ConnectorActivation | undefined = typeof body.token === "string" ? withConnectorConnections(homeDirectory, store => {
         const current = store.require(item[1]!);
+        if (store.addressChange(current)) throw connectorErrors["connector.connection.invalid"]("请先确认服务地址");
         return { kind: "token", input: normalizeConnectorTokenInput({ serviceId: current.service_id, displayName: typeof body.display_name === "string" ? body.display_name : current.display_name, token: body.token as string }),
           target: { connectionId: current.connection_id, expectedRevision: current.updated_at } };
       }, "required") : undefined;

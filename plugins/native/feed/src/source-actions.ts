@@ -33,7 +33,7 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
 export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean }
 /** Source management: the Feed page and every other caller change sources through these, never the store directly. */
 export const feedSourceActions = {
-  register: define<FeedSourceRegistered>()("register", "添加来源", "Add a research library, RSS feed, web query, YouTube channel or custom RSS source. Return the existing source for the same subscription.", "local_write",
+  register: define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source from the catalog or a web query. Return the existing source if already subscribed.", "local_write",
     registerInput,
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<FeedSourceRegistered>()("add_account", "添加账号来源", "Add a source for an account-based service. Use its integration catalog ID for service. Reuse a source with the same service and name. Fetching requires the person to choose an account in source settings.", "local_write",
@@ -91,9 +91,6 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
   const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, idempotencyKey: string = crypto.randomUUID()) => {
     const current = ports.feed().sources.get(board, input.source_id);
     if (current.sync_kind === "public_source") {
-      // Feed sets no wall clock of its own: the platform's pull ends a request that never answers. A public feed or web query ends at the
-      // search layer's per-pull deadline, and the caller's signal (the person leaving, the plugin turned off) stops its request too. A
-      // research library ends by git's own timeout on each command; the caller's signal is checked only before and after its snapshot.
       return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal });
     }
     if (isAccountConnectorSyncKind(current.sync_kind)) {
@@ -106,17 +103,17 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     (source, key, authority) => sync({ source_id: source.source_id }, { ...caller, beforeEffect: authority.beforeEffect }, key), undefined, scheduledSources)
     .tick(at, caller);
   return [
-    bindSource(a.register, (input, caller) => ports.sources(caller).register(input)),
+    bindWaiting(a.register, (input, caller) => ports.sources(caller).register(input)),
     bindWaiting(a.add_account, async (input, caller) => {
-      const sources = (await ports.accountSources?.catalog())?.filter(entry => entry.service_id === input.service);
+      const sources = (await ports.accountSources?.catalog())?.filter(entry => !entry.setup && entry.service_id === input.service);
       const entry = input.integration_id === undefined && sources?.length === 1 ? sources[0]
         : sources?.find(entry => entry.integration_id === (input.integration_id ?? input.service));
       if (!entry) throw feedErrors.source_invalid_configuration("请选择该服务在目录中登记的账号来源");
       return ports.sources(caller).addAccount({ ...input, integration_id: entry.integration_id });
     }),
-    bindSource(a.update, (input, caller) => {
+    bindWaiting(a.update, async (input, caller) => {
       const { source_id, ...patch } = input;
-      return { source: ports.sources(caller).update(source_id, patch) };
+      return { source: await ports.sources(caller).update(source_id, patch) };
     }),
     bindWaiting(a.delete, async (input, caller) => ({ source: await removeFeedSource(ports.sources(caller), input.source_id, input.history_decision, ports.retire), history_decision: input.history_decision })),
     bindSource(a.schedule, (input, caller) => ({ source: ports.sources(caller).configureSchedule(input.source_id, input) })),

@@ -2,7 +2,7 @@
 // bare `@ts-expect-error` here would prove nothing unless something compiles it, and would accept any error at all. Each rejection instead
 // ends with a "rejects" comment naming its words: the test asserts that exact line is refused with those words, and that no other line has an error.
 import { bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionSchema, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema, createActionDefinition, defineAction, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, createActionDefinition, defineAction, nullableSchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 const same = <_T extends true>(): void => undefined;
@@ -258,3 +258,15 @@ const typed = defineAction(definition, (_context, input) => {
 });
 same<Equal<typeof typed.definition, ActionDefinition<{ readonly id: string }, { readonly ok: boolean }>>>();
 defineAction(definition, (_context, input) => input.missing); // rejects: Property 'missing' does not exist
+
+/* ---------- serviceAction ---------- */
+
+// The caller may select an account. Only the service's fields reach the worker.
+const service = serviceAction("fixture.search", {
+  title: "Search", description: "Search notes", account: { service_id: "notes", methods: ["token"] }, effect: "read",
+  input: objectSchema({ query: text, cursor: text }, ["query"]), output: text,
+}, async input => {
+  same<Equal<typeof input, { readonly query: string; readonly cursor?: string }>>();
+  return input.query;
+});
+same<Equal<typeof service.definition, ActionDefinition<{ readonly query: string; readonly cursor?: string; readonly account?: string }, string>>>();

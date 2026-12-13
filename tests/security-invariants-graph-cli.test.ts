@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, integrationDriverDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "graph-connector", audience: "agent", principal: { kind: "assistant" }, project_id: null,
@@ -23,6 +26,7 @@ if(command.includes('Get-Module'))process.stdout.write('2.41.2');
 else if(command.includes('-Scopes'))fs.writeFileSync(path.join(own,'identity'),'graph-account');
 else if(command.includes('Invoke-MgGraphRequest')){if(!fs.existsSync(path.join(own,'identity')))process.exit(3);process.stdout.write(JSON.stringify(command.includes('me/messages')?{value:[{subject:'owned Graph message'}]}:{id:'graph-account',name:'Graph account'}));}
 else process.exit(4);`);
+  const downloads = oauthNetwork(t, () => { throw new Error("unexpected CLI download"); });
   const fetch = globalThis.fetch; t.after(() => { globalThis.fetch = fetch; });
   globalThis.fetch = async (input, init) => { assert.ok(String(input).startsWith(home.origin), "checking or connecting downloads nothing"); return fetch(input, init); };
   const status = (service_id = "outlook") => home.web.post<Availability>("/api/settings/connectors/methods/cli/status", { service_id });
@@ -58,13 +62,17 @@ else process.exit(4);`);
   assert.match(JSON.stringify(await actions.invoke(caller, connectorRecordActions.read, { connection_id: connection })), /owned Graph message/);
   await actions.invoke(caller, connectorManagementActions.remove, { connection_id: connection });
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
+  assert.deepEqual(downloads, [], "checking or connecting downloads nothing");
   assert.equal(existsSync(client.program), true); assert.deepEqual(readdirSync(modules), ["Microsoft.Graph.Authentication"], "removing the connection leaves the person's tools alone");
 });
 
-test("S-36 a PowerShell module that is not a plain module name is refused when its driver registers", () => {
-  const driver = (powershell_module: string) => integrationDriverDirectory([{ cli: { "service-a": { binary: "pwsh", install: "https://example.com/install", powershell_module,
-    connect: { identity: ["-Command", "x"], records: () => ({ args: ["-Command", "x"], parse: () => [] }) } } as never } }]);
+test("S-36 a PowerShell module that is not a plain module name is refused when the Manifest is parsed", () => {
+  const manifest = catalogIntegrationManifest("outlook");
+  const service = manifest.connection_services![0]!;
+  const declare = (powershell_module: string) => parsePluginManifest({ ...manifest, connection_services: [{
+    ...service, auth: { ...service.auth, methods: service.auth.methods.map(method => method.kind === "cli" ? { ...method, powershell_module } : method) },
+  }] });
   for (const name of ["X; Remove-Item ~", "X' ; exit 0 #", "$(whoami)", "Mod`ule", "-Force", "", "a b", "x".repeat(129)])
-    assert.throws(() => driver(name), /declares a PowerShell module that is not a plain module name/u, JSON.stringify(name));
-  assert.doesNotThrow(() => driver("Microsoft.Graph.Authentication"));
+    assert.throws(() => declare(name), /declares a PowerShell module that is not a plain module name/u, JSON.stringify(name));
+  assert.doesNotThrow(() => declare("Microsoft.Graph.Authentication"));
 });

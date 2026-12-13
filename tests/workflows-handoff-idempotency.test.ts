@@ -27,7 +27,7 @@ test("a handoff is delivered once: a lost race delivers nothing but keeps its mo
   seedDemoBoard(dbPath, PROJECT);
   const db = new LocalProjectDatabase(dbPath);
   const feed = createLocalFeedApplication(db.db);
-  const source = createLocalFeedSourceService(db.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(db.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   for (const id of ["a", "b"]) feed.ingestItem({ source, externalId: id, title: `消息 ${id}`, summary: "摘要", body: `消息 ${id} 的正文`, occurredAt: new Date().toISOString(), attention: false });
   let prompts = 0;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => { const n = ++prompts; await new Promise(resolve => setTimeout(resolve, 30)); return JSON.stringify({ title: `整理稿 ${n}`, body: "只交一次。" }); } });
@@ -96,7 +96,7 @@ for (const stage of ["preparation", "response"] as const) test(`workflow AI revo
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(dbPath, PROJECT);
   const db = new LocalProjectDatabase(dbPath);
-  const source = createLocalFeedSourceService(db.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(db.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   const item = createLocalFeedApplication(db.db).ingestItem({ source, externalId: "ai-authority", title: "原材料", summary: "摘要", body: "只能在仍有权限时生成与保存。", occurredAt: new Date().toISOString(), attention: false }).item;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let allowed = true, dispatched = 0;
@@ -137,7 +137,7 @@ test("an AI handoff whose run changed while the model wrote is written over the 
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(dbPath, PROJECT);
   const db = new LocalProjectDatabase(dbPath);
-  const source = createLocalFeedSourceService(db.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(db.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   const item = createLocalFeedApplication(db.db).ingestItem({ source, externalId: "ai-kept", title: "原材料", summary: "摘要", body: "回来的整理稿要留下。", occurredAt: new Date().toISOString(), attention: false }).item;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => {
@@ -181,7 +181,7 @@ test("QEA-64 · a real generated pending handoff can finish after its model is d
   const project = proj.project_id;
   const path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const item = await f.host.withProject(proj.reference, async ({ store }) => {
-    const source = createLocalFeedSourceService(store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "pending-generated-content" }).source;
+    const source = (await createLocalFeedSourceService(store.db, project).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "pending-generated-content" } })).source;
     const feed = createLocalFeedApplication(store.db);
     const ingested = feed.ingestItem({ source, externalId: "original", title: "原始材料", summary: "待整理", body: "本次原始材料的正文", occurredAt: new Date().toISOString(), attention: false }).item;
     await feed.flushPendingJudgments();

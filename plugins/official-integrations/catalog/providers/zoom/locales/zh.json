@@ -3,6 +3,12 @@
   "owner": "86b6be7a-3a16-4fa8-8acb-534015d67351",
   "locale": "zh",
   "messages": {
+    "zoom.meeting.list": "查看 Zoom 会议",
+    "zoom.meeting.list.description": "查看所选 Zoom 账号安排的会议。",
+    "zoom.recording.list": "查看 Zoom 录制和字幕文件",
+    "zoom.recording.list.description": "查看 Zoom 会议的录制、转写和字幕文件及其状态，不下载文件。",
+    "zoom.meeting.create": "预约 Zoom 会议",
+    "zoom.meeting.create.description": "指定 UTC 开始时间和会议时长（分钟），预约 Zoom 会议。",
     "zoom.connection.auth-help": "Zoom OAuth 用户访问令牌，identity 打 /v2/users/me。Server-to-Server 账号令牌没有 /users/me，会 live 失败；请改用用户上下文令牌。",
     "zoom.connection.inbound": "Feed 拉会议与录制",
     "zoom.connection.summary": "会议与录制。",
@@ -10,9 +16,10 @@
     "zoom.guide.mcp-link": "查看 Zoom 官方 MCP",
     "zoom.guide.oauth-link": "查看 Zoom OAuth 应用",
     "zoom.guide.token-note": "使用 Zoom OAuth 用户访问令牌；到期后需更新。",
-    "zoom.oauth.note": "在 Zoom 应用中启用用户、会议与录制的读取权限。",
+    "zoom.oauth.note": "在 Zoom 应用中开启用户、会议和录制读取权限。如需预约会议，请开启创建会议权限并重新连接。",
     "zoom.setup.open-zoom-app-marketplace": "打开 Zoom App Marketplace",
-    "zoom.permission.network.reason": "读取 Zoom 账号信息与最新动态",
+    "zoom.permission.network.reason": "读取 Zoom 会议和录制信息，经授权预约会议",
+    "zoom.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "zoom.permission.secret.reason": "使用已安全保存的 Zoom 连接凭据"
   }
 }

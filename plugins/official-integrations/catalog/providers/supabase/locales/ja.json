@@ -3,6 +3,11 @@
   "owner": "74a19c1b-b3ed-4089-870a-762768491521",
   "locale": "ja",
   "messages": {
+    "supabase.project.list": "Supabase · プロジェクト一覧",
+    "supabase.project.list.help": "組織のスラッグを指定して Supabase プロジェクトのリージョンと状態を一覧表示します。",
+    "supabase.table.schema": "Supabase · テーブル構造を読む",
+    "supabase.table.schema.help": "Supabase プロジェクトのデータ API が公開するテーブル定義を読みます。",
+    "supabase.cli.note": "Supabase CLI 2.118.0以降が必要です。",
     "supabase.connection.auth-help": "Supabase Management API アクセストークンを入力してください。プロジェクト一覧を取得します。",
     "supabase.connection.inbound": "Feed でプロジェクト一覧を取得",
     "supabase.connection.summary": "データベース、認証、ストレージ。",
@@ -13,6 +18,7 @@
     "supabase.oauth.note": "読み取り権限は Supabase OAuth アプリ側で設定してください。",
     "supabase.setup.create-supabase-access-token": "Supabase Access Token を作成",
     "supabase.permission.network.reason": "Supabase のアカウント情報と最新の更新を読み取ります",
+    "supabase.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "supabase.permission.secret.reason": "安全に保存された Supabase の接続資格情報を使用します"
   }
 }

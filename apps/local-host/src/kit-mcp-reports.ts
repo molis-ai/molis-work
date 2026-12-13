@@ -3,6 +3,7 @@ import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-t
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KIT_AGENT_MCP_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
+import { integrationRegistryFor } from "./integration-registry.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { readConnectorMcpSeen, type ConnectorMcpListingChange } from "./connectors/outbound-mcp.js";
 import { PRODUCT_VERSION } from "./product-version.js";
@@ -79,11 +80,11 @@ export const connectorsKitReport = defineKitReportAction("connectors.kit.report"
  */
 export async function connectorsKitEntries(home: string, source: ProjectPluginHost, caller: ActionCallContext): Promise<KitReport> {
   const say = words(caller.locale), seen = readConnectorMcpSeen(home);
-  const connections = withConnectorConnections(home, store => store.list().filter(row => row.auth_method === "mcp").map(row => ({ row, state: store.state(row), declarer: store.view(row).declared_by })));
+  const connections = withConnectorConnections(home, store => store.list().filter(row => row.auth_method === "mcp").map(row => ({ row, state: store.state(row), owner: integrationRegistryFor(home).connectionService(row.service_id)?.owner })));
   if (!connections.length) return { entries: [] };
   const { installations } = await scopeInstallations(source, caller);
-  return { entries: connections.flatMap(({ row, state, declarer: by }) => {
-    const declarer = by && installations.find(install => install.record.plugin_id === by.plugin_id);
+  return { entries: connections.flatMap(({ row, state, owner }) => {
+    const declarer = owner && installations.find(install => install.record.plugin_id === owner);
     const health: Health = state === "connected" ? "connected" : state === "disconnected" ? "disconnected" : "unavailable";
     // A connection's configuration has no number of its own: its version is when it last changed.
     const changed = Date.parse(row.updated_at);

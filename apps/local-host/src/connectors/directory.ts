@@ -4,10 +4,9 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { accountDriver } from "../builtin-drivers.js";
 import { connectorMethodsOf } from "../host-connector-methods.js";
-import { PLATFORM_OWNER } from "../integration-declarations.js";
-import { type IntegrationDeclarationsView, type IntegrationRegistry, homeIntegrationRegistry } from "../integration-registry.js";
+import { acceptsAccounts, PLATFORM_OWNER } from "../integration-declarations.js";
+import { type IntegrationDeclarationsView, type IntegrationRegistry, homeIntegrationRegistry, integrationRegistryFor } from "../integration-registry.js";
 import { runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import { activeLocale } from "../web-locale.js";
@@ -25,14 +24,9 @@ import { type ConnectorWordReader, connectorLinks, projectConnectorStatus, withC
 export const CONNECTOR_RECORDS_READ_CAPABILITY_ID = "connectors.records.read";
 
 /** Capability projection and execution use the same existing read adapter declaration. */
-export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">): boolean =>
-  connection.auth_method === "cli" ? Boolean(connectorCli(connection.service_id)?.read)
-    : ["token", "oauth"].includes(connection.auth_method) && accountDriver(connection.service_id)?.source !== undefined;
-
-/** Whether some account of the service can be read by `connectors.records.read@1`: the same readers `supportsConnectorRecords` takes. */
-export const serviceHasRecordReader = (serviceId: string): boolean =>
-  Boolean(connectorCli(serviceId)?.read)
-    || supportsConnectorRecords({ auth_method: "token", service_id: serviceId }) || supportsConnectorRecords({ auth_method: "oauth", service_id: serviceId });
+export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">, registry: IntegrationRegistry): boolean =>
+  connection.auth_method === "cli" ? Boolean(connectorCli(registry.connectionService(connection.service_id))?.read)
+    : ["token", "oauth"].includes(connection.auth_method) && Boolean(registry.accountSource(connection.service_id));
 
 /** Where a card comes from: the plugin that declared the service and the name its Manifest gives it; null for the platform's own. */
 export interface ConnectorDeclaredBy {
@@ -42,6 +36,7 @@ export interface ConnectorDeclaredBy {
 
 export interface ConnectorDirectoryEntryWithSource extends ConnectorDirectoryEntry {
   readonly declared_by: ConnectorDeclaredBy | null;
+  readonly generation?: string;
 }
 
 /** The card for one declared service. A plugin's `source_available` reports its source declaration. */
@@ -80,29 +75,29 @@ function connectorUses(kinds: ReadonlySet<IntegrationKind> | undefined, declarat
   const has: Record<ConnectorUse, boolean> = {
     source_pull: kinds?.has("source") === true && Boolean(connectorRequestServiceFrom(declaration)),
     document_import: kinds?.has("document_import") === true,
-    assistant_read: serviceHasRecordReader(declaration.service_id),
+    assistant_read: kinds?.has("source") === true || declaration.auth.methods.some(method => method.kind === "cli" && method.read),
     web_search: kinds?.has("web_search") === true,
     category: Boolean(declaration.categories?.length),
   };
   return { uses: CONNECTOR_USES.filter(use => has[use]), ...(declaration.categories?.length ? { categories: [...declaration.categories] } : {}) };
 }
 
-/** The directory of services, in the order they were declared: built only from declarations, never from a list of names. */
+/** Only services with an account have a connection card. */
 export function connectorDirectory(declarations: IntegrationDeclarationsView & Partial<Pick<IntegrationRegistry, "mcpOwner">>): readonly ConnectorDirectoryEntryWithSource[] {
   installHostUiText();
   const byService = new Map<string, Set<IntegrationKind>>();
   const declaredSources = new Set<string>();
-  for (const { declaration: { service_id, kind, integration_id } } of declarations.listIntegrations()) {
-    if (service_id === undefined) continue;
+  for (const { plugin_id, declaration: { service_id, kind, setup } } of declarations.listIntegrations()) {
+    if (service_id === undefined || setup) continue;
     if (kind === "source") {
       declaredSources.add(service_id);
-      if (integration_id !== service_id) continue;
+      if (declarations.connectionService(service_id)?.owner !== plugin_id) continue;
     }
     const kinds = byService.get(service_id) ?? new Set<IntegrationKind>();
     kinds.add(kind);
     byService.set(service_id, kinds);
   }
-  return declarations.connectionServices().map(service => {
+  return declarations.connectionServices().filter(acceptsAccounts).map(service => {
     const { declaration, owner, word } = service;
     const uses = owner === PLATFORM_OWNER ? {} : connectorUses(byService.get(declaration.service_id), declaration);
     const entry = directoryEntry(declaration, word, owner === PLATFORM_OWNER ? undefined : declaredSources.has(declaration.service_id));
@@ -110,17 +105,17 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
     return {
       ...entry,
       ...uses,
+      generation: service.generation,
       method_options,
       setup_links: entry.setup_links?.length ? entry.setup_links : method_options.flatMap((method) => method.links),
       // The card says which package declared it: the name its Manifest gives it, the id only when there is no name.
-      declared_by: owner === PLATFORM_OWNER ? null : { plugin_id: owner, title: declarations.pluginName(owner) || owner },
+      declared_by: owner === PLATFORM_OWNER ? null : { plugin_id: owner, title: service.pluginName || declarations.pluginName(owner) || owner },
     };
   });
 }
 
 /**
- * The services a connection can be made to in this Home: what the Home's registry declares now, a built-in plugin's and an installed
- * integration package's alike. It is built on each call, so a package attached or detached is seen at once.
+ * The Home keeps its services available in settings even while no partition runs their plugins.
  */
 export async function homeConnectorDirectory(home: string): Promise<readonly ConnectorDirectoryEntryWithSource[]> {
   const list = async () => connectorDirectory(await homeIntegrationRegistry(home));
@@ -164,7 +159,7 @@ export function describeConnectorStatus(home: string, id: string, actions: reado
     observations: withConnectorObservations(home, store => store.read(id), true) ?? {}, caller,
     noAuthentication: row.auth_method === "none" || protocol?.protocol === "mcp" && protocol.mode === "none",
     actions: actions.filter(view => view.provider.provider_id === connectorMcpProviderId(id)
-      || supportsConnectorRecords(row) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),
+      || supportsConnectorRecords(row, integrationRegistryFor(home)) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),
   });
 }
 

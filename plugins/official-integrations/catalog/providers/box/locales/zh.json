@@ -3,6 +3,12 @@
   "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
   "locale": "zh",
   "messages": {
+    "box.file.search": "搜索 Box 文件",
+    "box.file.search.description": "搜索所选 Box 账号能查看的文件。",
+    "box.cli.app-client-id": "应用 Client ID",
+    "box.cli.app-client-secret": "应用 Client Secret",
+    "box.file.rename": "重命名 Box 文件",
+    "box.file.rename.description": "在原文件夹内修改 Box 文件名。",
     "box.connection.auth-help": "Box 开发者令牌或 OAuth access token。",
     "box.connection.inbound": "项目资料可读 Box 文件",
     "box.connection.summary": "云盘文件。",
@@ -15,7 +21,12 @@
     "box.guide.token-note": "Box Developer Console 可创建应用和临时开发者令牌；开发者令牌会过期。",
     "box.oauth.note": "读权限在 Box 应用后台配置。",
     "box.setup.open-box-developer-console": "打开 Box 开发者控制台",
-    "box.permission.network.reason": "读取 Box 账号信息与最新动态",
-    "box.permission.secret.reason": "使用已安全保存的 Box 连接凭据"
+    "box.permission.network.reason": "搜索和下载 Box 文件，经授权后上传和改名",
+    "box.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
+    "box.permission.secret.reason": "使用已安全保存的 Box 连接凭据",
+    "box.file.read": "读取 Box 文件",
+    "box.file.read.description": "下载指定的 Box 文件并保存为资料。",
+    "box.file.upload": "上传到 Box",
+    "box.file.upload.description": "按指定名称将选中的原件上传到 Box 文件夹。"
   }
 }

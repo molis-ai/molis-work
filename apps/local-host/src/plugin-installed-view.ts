@@ -4,13 +4,17 @@ import { type PluginArtifactReadView, type PluginConsentRecord, type PluginInsta
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { consentSubject, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { hasStoredPackage, isPendingUninstall } from './installed-release.js';
+import type { PluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { builtinPluginByManifestId } from './plugin-registry.js';
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** One installation of a project or of the Home, the Manifest it was installed with (undefined when that cannot be read), and why it is not running when its plugin host knows. */
 export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: PluginManifest | undefined;
   /** Why it is not running, as a code of ours (`RecoveryErrors.code`); none while it runs or when its plugin host does not know. */
-  recoveryCode?: string }
+  recoveryCode?: string;
+  localePacks?: PluginTextReader | null;
+  iconDataUris?: Readonly<Record<string, string>>;
+}
 
 /** A sandbox row's uninstall target, and the first data choice of an uninstall whose clean-up has not finished (BL-915). */
 function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView, 'uninstall_target' | 'pending_keep_data'> {
@@ -62,10 +66,15 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
     const { record, manifest, recoveryCode } = entry;
     const consents = ledger.consents(record.plugin_id);
     const resolve = resolveFor?.(entry);
+    const services = manifest?.connection_services;
+    const service = services?.find(item => item.mark) ?? services?.[0];
+    const mark_uri = service?.mark && entry.iconDataUris?.[service.mark.svg_path];
     return {
       install_id: record.install_id, plugin_id: record.plugin_id,
       name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, state: record.state,
-      manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, resolve) : [], artifact_reads: manifest ? artifactReadViews(manifest) : [], jobs: manifest ? jobViews(manifest) : [],
+      manifest_available: manifest !== undefined, has_views: !!manifest?.ui.views?.length,
+      ...(mark_uri ? { mark_uri } : service ? { service_id: service.service_id, ui_kind: service.ui_kind } : {}),
+      permissions: manifest ? permissionViews(manifest, resolve) : [], artifact_reads: manifest ? artifactReadViews(manifest) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,
       ...uninstallFields(record),
     };

@@ -17,7 +17,6 @@
 | [src/index.ts](src/index.ts) | `SearchService` 保留实例状态、生命周期与授权查询；同文件函数负责索引同步、正文读取、来源与状态投影 |
 | [src/text-index-store.ts](src/text-index-store.ts) | 系统搜索的本地全文索引（写入、查询、重建） |
 | [src/overview-index.ts](src/overview-index.ts) | 总览索引（`overview_libraries`、`overview_rows`） |
-| [src/sel-storage.ts](src/sel-storage.ts) | SEL 的密封记录、AEAD 与密钥存储 |
 | [src/references.ts](src/references.ts) | 可引用的对象：`findReferenceCandidates`（`search.references` 动作，按种类在调用者的项目里找、每个都向对象主人重读）与 `confirmReferences`（宿主在带引用的回答交给运行之前逐个再读，安全不变量 S-26）。上下文条的落点取候选也走这一对 |
 
 合同在 `@molis-ai/molis-work-contracts/services/search`（消费合同与索引端口）和 `@molis-ai/molis-work-contracts/platform/actions`（插件实现的搜索来源协议）。索引持久化由本包的 `openTextSearchIndex`（[src/text-index-store.ts](src/text-index-store.ts)）实现，切分与开库用 `@molis-ai/molis-work-storage` 的公共部分，Host 装配在 [apps/local-host/src/search-actions.ts](../../apps/local-host/src/search-actions.ts)。
@@ -26,7 +25,7 @@
 
 插件只声明搜索来源动作与对象读取器即可接入，Host 与本服务都不改。索引是派生缓存：可删除重建，不作为任何业务事实。
 
-工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`；外部依赖 `@adeptify/search-evidence-layer`（SEL 持久化，[src/sel-storage.ts](src/sel-storage.ts)）。
+工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
 
 `SearchService.indexedCatalog` 为可信消费者提供同项目索引目录快照：同一 source/reader 规则过滤当前可用且同步成功的来源，缺 reader 时不交正文；返回的同步原授权检查须跨消费者的异步等待保留。提供方变化后旧快照拒绝，不由重新登记恢复；`unsettled()` 列出主人现在登记、但索引里还没有完整一遍的来源（Home 恢复或重建后的空索引、首遍未完、同步失败），目录里缺它们的条目不说明主人删了什么；知识目录仍归 Knowledge。
 

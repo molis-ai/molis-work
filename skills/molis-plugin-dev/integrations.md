@@ -1,6 +1,10 @@
 # Integrations, OAuth & MCP
 
-- Declare the service in `connection_services`, reference its `service_id` from a `source` entry in `integrations`, and declare actions in the same Manifest. Return `{ sources: { [integration_id]: pollingSource({ manifest, createProvider }) }, actions }` from `definePlugin`’s `start`. Capture the start context there if a provider needs it. See [the sample](../../examples/plugin-sample/index.mjs).
+## Services and accounts
+
+- Use `connection_services` for services you bring to the platform. A connection lets the service owner use that account in its declared service actions. The Home keeps one registration per service ID, including its translations. Uninstall cancels pending authorizations. Connected accounts keep the service registered until the last one disconnects. Only the original plugin can resume that registration.
+- Use `connections.slots` with `connections:use` to request an account by `service_id`. The person chooses the account. Reference an existing service by ID without declaring it again. If you bring the service and use it through a slot, declare both.
+- For a feed, reference the service's `service_id` from a `source` entry in `integrations` and declare actions in the same Manifest. Return `{ sources: { [integration_id]: pollingSource({ manifest, createProvider }) }, actions }` from `definePlugin`’s `start`. Capture the start context there if a provider needs it. See [the sample](../../examples/plugin-sample/index.mjs).
 - Supply a matching `web_search[integration_id].search` for each declared web search. Declare `source_presentations` and supply `presentSource` together. Extra source and search keys fail startup.
 - On a `connection_services` entry, `category` describes whose work arrives (`organization` or `personal`, with `personal` implied when omitted). The separate `categories` list matches skills to services.
 - Use the optional `ui_kind` for connection-card presentation. It follows the same identifier syntax as `service_id`. The catalog uses `models` for model connections and `mcp` for MCP endpoint connections. Consumers can use an ordinary card for omitted or unfamiliar kinds. Connection methods and permissions come from their own declarations.
@@ -8,9 +12,141 @@
 - An OAuth authorization-code method with a registered return path can declare `callback: { path: "/api/settings/connectors/example-feed/oauth/callback" }`. Substitute your own service ID. An installed package cannot claim another path or a project prefix. Add `host: "localhost"` only when the provider requires that hostname. The Host checks the exact return URI saved for the attempt.
 - For a desktop app use `{ kind: "mcp", loopback: "http://127.0.0.1:3827/mcp" }`. It must be a fixed local HTTP address without credentials, query or fragment. A method with both `loopback` and a remote endpoint defaults to the desktop app unless HTTPS is requested.
 - A local program uses `{ kind: "mcp", endpoint, stdio: { package, entry, args, environment } }`. Templates interpolate `{client_id}`, `{client_secret}`, `{origin}` and `{access_token}`. A value can select `{ with_token, without_token }`. Without a token the Host omits variables that reference it. Installed plugins can only reuse a complete [Host-pinned launch](../../plugins/official-integrations/catalog/src/mcp-methods.ts), including the destination. The install sheet lists the program separately for consent. The Host never fetches a package.
-- Declare a capability in `integrations` with its `service_id` and `kind`. A `source` supplies a feed. A `document_import` names its `document_source` and supported `connection_methods`. Read these declarations from the Home's registry.
-- **Services, accounts & plugins (decision 95)**: Services belong to the platform, accounts belong to the user, and plugins only declare services and required account access. While `129-1` Stage 2.1 is landing, current `main` still pins installed-service connections to that installation (`S-104`) and withdraws installed OAuth credentials on uninstall (`S-101`); after Stage 2.1, uninstalling a plugin preserves user accounts and keeps a service while any account still uses it.
-- **Credentials & pinned installed flows (`C-02`, decision 92)**: Installed code receives neither credentials nor their references. Installed plugins may declare OAuth or remote MCP flows whose method, public HTTPS origins and callback are pinned at install confirmation (re-confirmed on change). Declare `connections:use` for account access and use the call’s `control.account`; credentials stay in the Host keychain vault and are sent strictly to the origin pinned when the connection was created (`S-104`).
+- Declare a capability in `integrations` with its `service_id` and `kind`. A `source` or `web_search` may reference a service another plugin registered. Only one web search provider may register per service. The person chooses the account again if the provider changes. A `document_import` uses a service declared in the same Manifest and names its `document_source` and supported `connection_methods`. Read these declarations from the Home's registry.
+- Implement each reader under its declared `integration_id` in the worker. Import `DocumentReader`, `RecentMailReader`, `SiteReader`, `WebSearchReader` and `WebSearchReaderResult` from [`@molis-ai/molis-work-contracts/platform/plugin-readers`](../../packages/contracts/src/platform/plugin-readers.ts). Missing and extra implementations fail startup. See [the probe](../../examples/probe-plugin/src/service.ts).
+  - For `document_import`, declare `connections:use`. Return `documents[id].read({ url }, control)` producing `{ title, content, format, warnings, source_id, source_url }`. Report credential rejection with `ActionError` details `{ credential_refused: true }` so the Host can refresh OAuth once and repeat the read.
+  - For `recent_mail`, declare your own service and `connections:use`. Return `recent_mail[id].read({ days }, control)` producing files with a path and either text or a reason. Use the service’s `title` and `card.provider` for the labels. Both readers call `control.account.request` for the selected account. Mail can obtain the label from `(await control.account.describe()).display_name`.
+  - For `site_reader`, omit `service_id` and declare `materials:fetch` and `hosts` such as `["example.com", "*.example.com"]`. Wildcards cover subdomains only. Overlapping claims fail installation. Return `site_readers[id].read(source, response, ports)` producing material or `null` for an ordinary article. Use `ports.fetch` for follow-ups and declare `materials:read` for `ports.extract`. Follow-ups retain the public address, domain and size checks. No private paste authorization crosses the boundary. Host refusals end the read even if caught.
+- To check a pasted key, declare `account_reader: {}` and `connections:use`. Return `accounts[service_id].identity(control)` for your own service. Use `control.account.request` and return an `AccountIdentity`. OAuth uses its declared identity request. Only an identity-only service needs `account_reader.origin`. Keep the handle inside that call. An unsaved key and a saved account have separate handles. The Host attaches credentials and checks the approved origins and form on each use.
+- In a composite `card.credential`, give each field its role (`site`, `username`, the extra API header or the final `secret`). The Host performs the declared `exchange` and keeps its result private. Settings and the assistant preview your own service’s first source page with a null cursor.
+- Command-line sign-in follows the stdio MCP launch rule. The entire `cli` method must exactly match a declaration shipped with this build. The Host rejects a mismatch at Manifest load. Installed plugins can use keys, OAuth or remote MCP. The installation sheet lists commands, environment pairs, login variable names, the PowerShell module, API origin and paths, and account read methods. Proxy and certificate overrides are forbidden. Only the Host reads login and identity output. It extracts bounded public fields using declared JSON pointers or labelled lines. The API bridge and preview return service data after checking for echoed credentials. See [account checks](../../docs/platform/PLUGIN-DEVELOPMENT.md#账号检查和预览).
+- **Credentials (`C-02`)**: Installed code receives neither credentials nor their references. Declare `connections:use` for account access and use the call’s `control.account`. The Host checks the person’s choice for each consumer and sends credentials only to confirmed destinations, including on redirects. Changes to request or account origins, tenant, credential format, refresh policy, OAuth or MCP endpoints pause the account. The person can review and confirm the addresses on the account card in Settings without signing in again. This also applies to accounts with no recorded confirmation (`S-104`).
 - **Host network forwarder (`C-04`, decision 94)**: Plugins granted `local:network` cannot open direct sockets (blocked by macOS Seatbelt / Linux `bwrap --unshare-net`). All outbound HTTP/HTTPS exits through the Host network forwarder with a per-worker credential that blocks private, loopback, intranet, and cloud-metadata targets and prevents DNS rebinding.
 - **MCP annotations**: Honor server-declared `readOnlyHint` and `destructiveHint` directly — never guess side effects from tool names.
 - **Shared accounts & Feed privacy (`U-01`)**: Reuse existing matching connections without silently switching accounts. Same-partition `scope_default` does **not** grant access to external private-account Feed items: Feed marks those read actions with `action.explicit_plugin_permissions: ["feed:read"]`, so calling plugins must declare `"feed:read"` in their Manifest `permissions` and hold an active grant (otherwise refused with `actions.plugin_permission`).
+
+## Sources without an account
+
+Declare your own service with `auth_kind: "none"` and `auth: { methods: [] }`. Reference it from a `source` integration. A source that only reads local results needs no `setup`. For Host HTTPS requests and Git reads, declare `setup` and list the origins of fixed destinations on the service. For example, [the probe](../../examples/probe-plugin/src/service.ts) accepts a typed URL and offers a ready-made list.
+
+```ts
+setup: {
+  fields: [{ key: "address", label: { key: "probe.address" }, editable: true }],
+  presets: [{ id: "notes", label: { key: "probe.public" }, values: { address: "https://probe.example.org/notes" } }],
+  target: { transport: "https", url_field: "address" },
+}
+```
+
+Use `pollingSource({ manifest, normalize, createProvider })`. The optional `normalize(values)` derives canonical field values. Feed keeps the typed input separately. A field can supply a `default` for the form and a safe `pattern` for the normalized value. A fixed `url_template` can place `{field}` in a path segment or query value. The Host encodes each value and checks the service's confirmed origins. A normalizer cannot change a typed destination.
+
+Request `sources:pull_public_feed` and call `control.request({ etag, last_modified })` once during sync. Omit validators on the first request. Parse `body` in the worker and return `items` plus a cursor. A 304 is a successful empty pull. To keep a body, include `material: { text, content_type, provenance }` and supply the item's title, summary and URL. The Host holds each evidence reference before writing. Use `limits.source_pull` for `max_items`, `max_bytes` and `deadline_ms`.
+
+For a repository use `target: { transport: "git", origin: "https://example.org", repository_field: "repository" }` with `sources:read_repository`. Explain that files in the repository the person enters may include private files accessible to Git on this computer. Call `const { revision, readText } = await control.snapshot()`. Read regular files by relative path at that revision. The Host fixes the remote, branch and executable and keeps credentials. Validate the publication format and hashes in the worker.
+
+A consumer uses `services.sourcePull.connector.catalog()`, `configure` and `pull`. Pulling needs `sources:pull_connector` and the matching transport permission. An account source requires a bound slot and `connections:use`. An anonymous source receives no account handle.
+
+## Service actions
+
+Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#给服务写动作) for the plugin's own service. Declare `connections:use`, add `definition` to Manifest actions and return `handler` on start. Put `owner_only: true` in action metadata for a person-only operation. In the catalog, export the actions and optional scope declarations from `src/services/<service_id>/actions.ts`. The build discovers that file.
+
+This minimal [Probe](../../examples/probe-plugin) package registers one service and one action. The navigator opens a stage showing the plugin name. The action reads two notes independently. Put these files together in a project with the SDK and contracts installed. Use your own UUID, service ID and API origin for a real service. The example host serves no data.
+
+`index.mjs`
+
+```js
+import { definePlugin, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+
+const note = objectSchema({ title: { type: "string" } });
+const readNotes = serviceAction("probe.account.read", {
+  title: "Read notes", description: "Read the first two notes in the selected account.",
+  title_text: { key: "probe.read" }, description_text: { key: "probe.service" },
+  account: { service_id: "probe", methods: ["token"] }, effect: "read",
+  input: objectSchema({}), output: objectSchema({ first: note, second: note }),
+}, async (_, { request }) => {
+  const first = await request("/first", { response: note });
+  const second = await request("/second", { response: note });
+  return { first: first.data, second: second.data };
+});
+
+const plugin_uuid = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const pageId = plugin_uuid + ".notes";
+const manifest = {
+  plugin_uuid, name: "Probe", name_text: { key: "probe.name" },
+  publisher: { publisher_id: "example" },
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  permissions: [{ permission: "connections:use", reason: "Read notes", reason_text: { key: "probe.read" } }],
+  connection_services: [{
+    service_id: "probe", title: { key: "probe.name" }, group_id: "work", summary: { key: "probe.service" },
+    auth_kind: "token", auth: { methods: [{ kind: "token", label: { key: "probe.token" } }] },
+    capabilities: [{ label: { key: "probe.service" }, fulfillment: "live" }], origins: ["https://probe.example.org"],
+  }],
+  capabilities: { provides: [] },
+  artifacts: { produces: [], consumes: [] },
+  actions: [readNotes.definition],
+  ui: {
+    contributions: [pageId],
+    locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" },
+    views: [
+      { view_id: "directory", slot: "navigator", contribution_id: pageId, title: "Probe", icon: "book" },
+      { view_id: "notes", slot: "stage", contribution_id: pageId, title: "Probe" },
+    ],
+  },
+};
+const page = {
+  descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
+  render: () => '<section class="probe-notes">Probe</section>',
+};
+export default definePlugin({
+  manifest,
+  async start() { return { actions: [readNotes.handler], views: [page] }; },
+});
+```
+
+`client.mjs`
+
+```js
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export default function showNotes(host) {
+  host.root.textContent = t("probe.name");
+}
+```
+
+`prepare.mjs`
+
+```js
+import { mkdirSync, writeFileSync } from "node:fs";
+import plugin from "./index.mjs";
+
+writeFileSync("manifest.json", JSON.stringify(plugin.manifest));
+mkdirSync("locales", { recursive: true });
+for (const [locale, read, service, token] of [
+  ["zh", "读取笔记", "读取所选账号的前两条笔记", "令牌"],
+  ["en", "Read notes", "Read the first two notes in the selected account", "Token"],
+  ["ja", "ノートを読む", "選択したアカウントの最初の2件のノートを読む", "トークン"],
+]) {
+  const messages = { "probe.name": "Probe", "probe.read": read, "probe.service": service, "probe.token": token };
+  writeFileSync("locales/" + locale + ".json", JSON.stringify({
+    format_version: 1, owner: plugin.manifest.plugin_uuid, locale, messages,
+  }));
+}
+```
+
+From that directory, run `node prepare.mjs` to write `manifest.json` and the dictionaries, then `molis-work plugin pack . ../probe.json`. Regenerate the Manifest whenever the definitions change.
+
+Add `runtime: { scope: "home" }` at the top of the Manifest for personal-space installation. Preinstalled plugins can declare it too. External packages need the person's confirmation. Each partition gets its own instance, enabled by default and individually switchable. Account access requires separate consent.
+
+- Pass the service ID and supported methods to `connectors.accounts.list`. Show the returned labels. Only pass back an opaque `account` chosen by the person. Lookup and reads follow `connectors.records.read` visibility. A plugin needs action permission and either a matching binding or personal-space access. Show `missing_scopes` on each choice when present.
+- The Host removes the selector. Use relative paths and a response schema. For a POST read declare `account.post` with a path template, `parameters` and either a constant GraphQL query or a `fixed` JSON object. Pass only named parameters to `request`. A JSON search parameter named `query` must match a required string or object input. A declared `cursor_path` takes only the current cursor. See [Linear](../../plugins/official-integrations/catalog/src/services/linear/actions.ts).
+- An Agent needs one approval per JSON POST if the account has any `additional_scopes` grant or the service reports no scope information for a pasted token. Supply the same-named inputs in `parameters` order. Declare the cursor position as `cursor_parameter`, for example `pagination.starting_after`. The Host compares the request with the exact bytes shown for review. GET and fixed GraphQL reads do not ask.
+- If `read-capability` or a fixed action tool returns `service.review_required`, nothing has been sent. The Agent calls `change-capability` with the same `provider_id`, `capability_id` and `input`. The person reviews the account, full URL, declared headers and body for one request.
+- Pass the path template unchanged for both `post` and `send`. Only `send.path` accepts a query string, with fixed parameter names. Each placeholder fills one whole path segment or query value from a required string or integer input. The Host encodes each value separately and shows the complete URL for review. See [Vercel](../../plugins/official-integrations/catalog/src/services/vercel/actions.ts). Use `origin` on either declaration to select an exact service request origin. Only GET and HEAD actions follow redirects within confirmed origins. A change of origin strips credentials.
+- Declare fixed protocol headers in `account.headers`. Keep credentials and transport headers with the Host. Use `account.response` for text, a material name or an empty answer. For `response_header` read `header`. For a Link parameter or a cursor header seal `nextCursor` using `cursor.next`. Build the next path using `cursor.read()`. Never follow a provider URL.
+- Declare optional grants in `additional_scopes` with `scope_upgrade` set to `incremental` or `reconnect`. Require the exact grants on the action. A write can declare `scopes: []` only on a service with no scopes. Use `origins` and `card.credential.exchange` for app credentials. The Host exchanges and holds the temporary token.
+- For `external_send` declare the method and path. Send the remaining fields unchanged as JSON. For `send.upload` declare the file field and content type. Supply a reference to the selected file and omit the body. Each Agent send requires approval of the account, resolved destination and content or file.
+- List JSON argument headers in the service’s `parameter_headers` before using `post.json_header` or `send.upload.json_header`. The review shows these and static headers next to the destination. Routing, encoding, method override and credential headers are reserved.
+- For multipart uploads declare `send.upload.metadata_part`. Use a part name for form-data or `{ filename: "name" }` for multipart/related with the selected file’s name. The Host sends metadata first and original bytes second.
+- Set `card.credential.exchange.expires_in` to the response field reporting the token lifetime in seconds. The Host keeps the temporary token in memory for that connection only.
+- For `send.encoding: "rfc5322"` supply `to`, optional `cc`, `subject` and `text`. For a reply include the original Message-ID as `in_reply_to` and the service thread identifier. Omit headers and body from the request. The Host builds the plain-text message from the reviewed fields. See [Gmail](../../plugins/official-integrations/catalog/src/services/gmail/actions.ts).
+- Map only codes guaranteeing no delivery in `send.definite_failures`. Call `refuse(code)` for a negative receipt. Other failures after dispatch mean `actions.outcome_unknown`. Never replay a send after authorization, a timeout or an unknown outcome.

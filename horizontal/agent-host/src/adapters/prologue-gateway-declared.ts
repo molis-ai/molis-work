@@ -29,6 +29,11 @@ export function actionReads(view: ActionView): boolean {
   return view.operation === "query" && view.action.effect === "read";
 }
 
+export function accountPostQuery(view: ActionView): boolean {
+  const post = view.action.account?.post;
+  return actionReads(view) && !!post && post.graphql === undefined;
+}
+
 /**
  * What read-capability, change-capability and change-reversible take: the exact identity find-capabilities returned, and the input.
  * Open on purpose: the runtime drops keys a closed schema does not list, so a field written beside the identity would vanish and the

@@ -3,7 +3,13 @@
   "owner": "0662db99-b6a7-4465-82d1-ed746055e453",
   "locale": "zh",
   "messages": {
-    "vercel.connection.auth-help": "Vercel 账户 Token。只读部署列表。",
+    "vercel.deployment.list": "Vercel · 查询部署",
+    "vercel.deployment.list.help": "按项目 ID 查看 Vercel 部署列表。",
+    "vercel.deployment.read": "Vercel · 读取部署和构建日志",
+    "vercel.deployment.read.help": "读取一次 Vercel 部署及其构建日志。",
+    "vercel.deployment.redeploy": "Vercel · 重新部署",
+    "vercel.deployment.redeploy.help": "使用现有设置重新部署指定的 Vercel 版本。",
+    "vercel.connection.auth-help": "使用 Vercel 账户令牌连接账号。",
     "vercel.connection.inbound": "Feed 拉部署与预览",
     "vercel.connection.summary": "部署与预览。",
     "vercel.connection.token-label": "Vercel Token",
@@ -12,9 +18,10 @@
     "vercel.guide.mcp-link": "查看 Vercel 官方 MCP",
     "vercel.guide.mcp-note": "官方 MCP 处于 Beta，客户端可能需获准；Molis Work 暂未接入。",
     "vercel.guide.oauth-link": "查看 Vercel OAuth 集成",
-    "vercel.oauth.note": "使用 Vercel REST Integration；在后台配置固定回调和读取权限。",
+    "vercel.oauth.note": "在 Vercel REST Integration 后台设置固定回调。重新部署需要部署读写权限。",
     "vercel.setup.create-vercel-token": "创建 Vercel Token",
-    "vercel.permission.network.reason": "读取 Vercel 账号信息与最新动态",
+    "vercel.permission.network.reason": "读取 Vercel 账号数据，并执行你确认的外部操作",
+    "vercel.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "vercel.permission.secret.reason": "使用已安全保存的 Vercel 连接凭据"
   }
 }

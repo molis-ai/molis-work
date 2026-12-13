@@ -527,7 +527,11 @@ export interface AgentMemoryTools {
 }
 
 /** Original proposal authority; it never carries the later approver's transport lifetime. */
-export interface AgentActionReviewControl { beforeEffect(): void | Promise<void>; assertCurrent(): void }
+export interface AgentActionReviewControl {
+  readonly accountSelection?: import("../platform/actions.js").ServiceSelection;
+  readonly reviewedAccount?: import("../platform/actions.js").ActionCallContext["reviewed_account"];
+  beforeEffect(): void | Promise<void>; assertCurrent(): void;
+}
 
 /** The Host's original installed provider and actual target owners, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {

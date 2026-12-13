@@ -1,7 +1,14 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:https";
+import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, resolveApiConnection, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey } from "../apps/local-host/dist/connectors/access.js";
+import { connectionTenantOrigin } from "../apps/local-host/dist/connectors/oauth.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { DEMO_PROJECT_ID, homeIntegrationRegistry, resolveApiConnection, sourceAccountClientFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { catalogWhoami, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { bindLocalFeedSourceAccount } from "./fixtures/feed-library.js";
@@ -13,9 +20,11 @@ const json = (value: unknown, init?: ResponseInit) => new Response(JSON.stringif
 /** The service's provider over the credential its saved connection resolves to. */
 const connected = (home: string, connectorId: string, connection: string, ports: Pick<Parameters<typeof createCatalogProvider>[0], "fetchImpl" | "now">) => createCatalogProvider({ connectorId, ...ports,
   resolveToken: async (forceRefresh, control) => (await resolveApiConnection(home, connection, control, connectorId, forceRefresh)).token });
+const cloudAccount = (site: string) => ({ token: "host-account", authExtras: { site, instance: site } });
 const tokenFor = (service: string, origin: string) => service === "salesforce" ? `${origin}|${FIXTURE}` : `${origin}|person@example.com|${FIXTURE}`;
 
-test("W2-18-CATALOG-01 + W2-18-CATALOG-02: Host-managed token connections reject non-Cloud destinations before health, whoami or sync can dispatch", async () => {
+test("W2-18-CATALOG-01 + W2-18-CATALOG-02: Host-managed token connections reject non-Cloud destinations before health, whoami or sync can dispatch", async t => {
+  const sent = oauthNetwork(t, () => { throw new Error("invalid site reached the network"); });
   await withIntegrationHome(async home => {
     for (const service of ["jira", "confluence", "salesforce"]) {
       const suffix = service === "salesforce" ? "my.salesforce.com" : "atlassian.net";
@@ -24,15 +33,73 @@ test("W2-18-CATALOG-01 + W2-18-CATALOG-02: Host-managed token connections reject
         `https://cloud.${suffix}:443`, `https://cloud.${suffix}/api`, `https://cloud.${suffix}?token=${FIXTURE}`, `https://cloud.${suffix}#x`,
         `https://cloud.${suffix}\\@evil.example`, `https://cloud.${suffix}.`, `https://-cloud.${suffix}`]) {
         let dispatched = 0;
-        const value = tokenFor(service, origin);
-        const connection = withConnectorConnections(home.directory, store => store.createToken({ serviceId: service, displayName: "Fixture", token: value }));
+        await assert.rejects(checkCandidateKey(home.directory, { serviceId: service, token: tokenFor(service, origin) }),
+          error => error.code === "connector.connection.invalid" && !JSON.stringify([error.message, error.details]).includes(FIXTURE), `${service}: ${origin}`);
+        assert.deepEqual(sent, []);
+        // The worker also refuses a malformed site, even if a handle describes one.
         const fetchImpl = async () => { dispatched++; return json({ displayName: "Should not dispatch", preferred_username: "fixture" }); };
-        const port = connected(home.directory, service, connection.connection_id, { fetchImpl });
+        const account = { connectorId: service, ...cloudAccount(origin), fetchImpl };
+        const port = createCatalogProvider(account);
         assert.equal((await port.health(connectorControl())).ok, false, `${service}: ${origin}`);
         const sync = await port.sync({ cursor: {} }, connectorControl()); assert.equal(sync.ok, false, `${service}: ${origin}`);
-        const whoami = await catalogWhoami({ connectorId: service, token: value, fetchImpl }); assert.equal(whoami.ok, false);
+        const whoami = await catalogWhoami(account); assert.equal(whoami.ok, false);
         assert.equal(dispatched, 0, `${service}: rejected destination must receive neither a request nor its credential`);
-        for (const result of [sync, whoami]) assert.equal(JSON.stringify(result).includes(FIXTURE), false);
+      }
+    }
+  });
+});
+
+test("W2-18-CATALOG-02: the saved connection sends its credential only to the pinned Cloud site", async t => {
+  await withIntegrationHome(async ({ directory }) => {
+    const registry = await homeIntegrationRegistry(directory);
+    const sites = { jira: "fixture.atlassian.net", confluence: "fixture.atlassian.net", salesforce: "fixture--dev.sandbox.my.salesforce.com" };
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${sites.jira}`,
+      "-addext", `subjectAltName=DNS:${sites.jira},DNS:${sites.salesforce}`, "-keyout", "key.pem", "-out", "cert.pem"], { cwd: directory, stdio: "ignore" });
+    const cert = readFileSync(join(directory, "cert.pem"));
+    const seen: Array<{ host?: string; authorization?: string }> = [];
+    const server = createServer({ key: readFileSync(join(directory, "key.pem")), cert }, (request, response) => {
+      seen.push({ host: request.headers.host?.split(":")[0], authorization: request.headers.authorization });
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ displayName: "Fixture", preferred_username: "fixture" }));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
+    const address = server.address(); assert.ok(address && typeof address !== "string");
+    for (const [service, host] of Object.entries(sites)) {
+      const token = tokenFor(service, host);
+      const origin = connectionTenantOrigin(service, { token }, directory);
+      assert.equal(origin, `https://${host}`);
+      const connection = withConnectorConnections(directory, store => {
+        const row = store.createToken({ serviceId: service, displayName: "Fixture", token });
+        store.assertTarget(row.connection_id, service, origin);
+        return row;
+      });
+      const control = connectorControl();
+      const account = sourceAccountClientFor(directory, registry, service, connection.connection_id, control, { requests: {
+        lookup: (_name, done) => done(null, [{ address: "127.0.0.1", family: 4 }]),
+        allowAddress: ip => ip === "127.0.0.1", testServer: { port: address.port, ca: cert },
+      } });
+      const bound = await registry.bind(service, "source", { source_id: service, connection_id: connection.connection_id, credential_ref: null, config: {} });
+      const received: unknown[] = [];
+      const health = await bound.connector_driver.health({ ...control, account: {
+        async describe() {
+          const description = await account.describe();
+          received.push(description);
+          return description;
+        },
+        async request(input) {
+          const response = await account.request(input);
+          received.push(response);
+          return response;
+        },
+      } });
+      assert.equal(health.ok, true, service);
+      const authorization = service === "salesforce" ? `Bearer ${FIXTURE}` : "Basic " + Buffer.from(`person@example.com:${FIXTURE}`).toString("base64");
+      assert.deepEqual(seen.splice(0), [{ host, authorization }]);
+      const visible = JSON.stringify(received);
+      assert.ok(visible.includes(origin) && visible.includes("Fixture"), "the worker received the site and the account response");
+      for (const value of [FIXTURE, encodeURIComponent(FIXTURE), authorization.split(" ")[1]!]) {
+        assert.equal(visible.includes(value), false, "the worker cannot read the credential attached by the Host");
       }
     }
   });
@@ -43,7 +110,7 @@ test("W2-18-CATALOG-02: valid Cloud sites and the Host's current Atlassian OAuth
     const origin = service === "salesforce" ? "https://fixture--dev.sandbox.my.salesforce.com" : "https://fixture.atlassian.net";
     for (const supplied of [origin, origin.slice(8), origin + "/"]) {
       const urls: string[] = [];
-      const result = await createCatalogProvider({ connectorId: service, token: tokenFor(service, supplied), now: () => new Date(AT), fetchImpl: async (url, init) => {
+      const result = await createCatalogProvider({ connectorId: service, ...cloudAccount(supplied), now: () => new Date(AT), fetchImpl: async (url, init) => {
         urls.push(url); assert.equal(new URL(url).origin, origin); assert.equal(init?.redirect, "error");
         return json(url.includes("userinfo") ? { preferred_username: "fixture" } : url.includes("myself") || url.includes("user/current") ? { displayName: "Fixture" }
           : service === "jira" ? { issues: [{ id: "one", key: "F-1", fields: { summary: "Literal issue", updated: AT } }] }

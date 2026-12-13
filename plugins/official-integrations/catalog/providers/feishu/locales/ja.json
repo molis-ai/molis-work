@@ -3,6 +3,9 @@
   "owner": "072ad8de-ad8e-47cc-aed1-c498d7817487",
   "locale": "ja",
   "messages": {
+    "feishu.message.send.help": "Feishu のグループにテキストを送信します。content に text フィールドを含む JSON 文字列を指定します。",
+    "feishu.message.send": "Feishu にメッセージを送信",
+    "feishu.cli.note": "先にlark-cli config initを実行してFeishuアプリを設定してください。アプリのリージョンが一致している必要があります。",
     "feishu.connection.auth-help": "組織のカスタムアプリ認証情報を app_id:app_secret 形式で入力してください。本文の取り込みにはドキュメントの読み取り権限とアプリへの共有が必要です。Wiki リンクには Wiki 読み取り権限、Feed のチャット取得には im 権限も必要です。",
     "feishu.connection.inbound": "Feed でチャット取得・成果物へドキュメント取込",
     "feishu.connection.summary": "メッセージ、ドキュメント、カレンダー。",
@@ -19,7 +22,18 @@
     "feishu.guide.token-note": "カスタムアプリは app_id:app_secret 形式で入力し、テナントアプリとして認証します。",
     "feishu.setup.install-and-configure-the-official-feishu-cli": "Feishu 公式 CLI をインストール・設定",
     "feishu.setup.open-feishu-open-platform": "Feishu オープンプラットフォームを開く",
-    "feishu.permission.network.reason": "Feishu のアカウント情報と最新の更新を読み取ります",
-    "feishu.permission.secret.reason": "安全に保存された Feishu の接続資格情報を使用します"
+    "feishu.permission.network.reason": "Feishu のグループメッセージとドキュメントを読み取り、確認を得てメッセージの送信・返信やドキュメントの作成を行います",
+    "feishu.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
+    "feishu.permission.secret.reason": "安全に保存された Feishu の接続資格情報を使用します",
+    "feishu.chat.list": "Feishu のグループを一覧表示",
+    "feishu.chat.list.help": "im:chat:readonly 権限で Feishu ボットが参加中のグループを取得します。",
+    "feishu.chat.messages": "Feishu のグループメッセージを読む",
+    "feishu.chat.messages.help": "im:message.history:readonly 権限で Feishu ボットが閲覧できるメッセージを取得します。",
+    "feishu.document.read": "Feishu のドキュメントを読む",
+    "feishu.document.read.help": "docx:document:readonly 権限で共有された Feishu ドキュメントの本文を取得します。",
+    "feishu.message.reply": "Feishu のメッセージに返信",
+    "feishu.message.reply.help": "Feishu のメッセージに返信します。content に text フィールドを含む JSON 文字列を指定します。",
+    "feishu.document.create": "Feishu のドキュメントを作成",
+    "feishu.document.create.help": "タイトルを指定して空の Feishu ドキュメントを作成します。保存先のフォルダも指定できます。"
   }
 }

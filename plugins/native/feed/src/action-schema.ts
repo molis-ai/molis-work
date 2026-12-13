@@ -6,13 +6,11 @@ export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1 } as const;
 export const sourceId = { type: "string", minLength: 1, maxLength: 200 } as const;
 
-/** Each kind names the one thing it pulls; `name` is the person's own, and without it the source gets one. */
+const values = { type: "object", additionalProperties: text } as const;
+/** A configured source's setup declares the fields inside values. */
 export const registerInput = { type: "object", oneOf: [
-  object({ kind: { const: "research_library" }, repository: text, research_source: text, name: text }, ["kind", "repository", "research_source"]),
-  object({ kind: { const: "rss" }, definition_id: text, name: text }, ["kind", "definition_id"]),
   object({ kind: { const: "web_query" }, query: text, name: text }, ["kind", "query"]),
-  object({ kind: { const: "youtube_channel" }, channel_id: text, name: text }, ["kind", "channel_id"]),
-  object({ kind: { const: "custom_rss" }, feed_url: text, name: text }, ["kind", "feed_url"]),
+  object({ kind: { const: "configured" }, integration_id: id, values, preset_id: id, name: text }, ["kind", "integration_id", "values"]),
 ] } as const;
 export type FeedSourceRegistration = InferActionInput<typeof registerInput>;
 const manual = { mode: { const: "manual" } } as const;
@@ -22,7 +20,7 @@ const schedule = { oneOf: [object(manual), object(interval)] } as const;
 export type ConfigureFeedSourceScheduleInput = InferActionInput<typeof schedule>;
 export const addAccountInput = object({ service: { type: "string", minLength: 1 }, integration_id: { type: "string", minLength: 1 }, name: { type: "string", minLength: 1 } }, ["service", "name"]);
 export type AddFeedAccountSourceInput = InferActionInput<typeof addAccountInput>;
-export const updateSourceInput = object({ source_id: sourceId, name: text, description: text, scope: text, feed_url: text }, ["source_id"]);
+export const updateSourceInput = object({ source_id: sourceId, name: text, description: text, scope: text, values }, ["source_id"]);
 export type UpdateFeedSourceInput = Omit<InferActionInput<typeof updateSourceInput>, "source_id">;
 
 export const reference = { type: "object", properties: { capability_id: id, provider_id: id }, required: ["capability_id", "provider_id"] } as const;

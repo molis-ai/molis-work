@@ -1,6 +1,6 @@
 # Sources
 
-> 物理位置：这一部分的存取代码在 `plugins/native/feed/src/store/`，表由 Feed 的独立 WAL 分区库（`databases.partition`，位于 `<partition>/libraries/<plugin_uuid>.db`）声明；这里描述的合同与行为不变。合同的类型在 Feed 自己的公开入口 `@molis-ai/molis-work-plugin-feed/contract`（`plugins/native/feed/src/contract/`），不再在平台合同包里；集成插件交出的 `RawEventAdapter` 与公开订阅源拉取的回执 `RssFetchReceipt` 是平台的，在 `@molis-ai/molis-work-contracts/platform/plugin-source-pull`。
+> 物理位置：这一部分的存取代码在 `plugins/native/feed/src/store/`，表由 Feed 的独立 WAL 分区库（`databases.partition`，位于 `<partition>/libraries/<plugin_uuid>.db`）声明；这里描述的合同与行为不变。合同的类型在 Feed 自己的公开入口 `@molis-ai/molis-work-plugin-feed/contract`（`plugins/native/feed/src/contract/`），不再在平台合同包里；提供来源的插件交出的 `RawEventAdapter` 与公开订阅源拉取的回执 `RssFetchReceipt` 是平台的，在 `@molis-ai/molis-work-contracts/platform/plugin-source-pull`。
 
 **白话：** “我在听哪里”。
 
@@ -10,6 +10,6 @@
 
 **不负责：** Secret 只保存安全引用；cursor、poll lease、retry 是 Listener 技术状态；外部事件、Feed 处置和 Goal 分别归 Signals、Feed、Goals。
 
-**当前实现与 Goal：** Sources Module 拥有来源配置，Native Feed 管理来源用例，Integration Plugin 解释 Provider；FD1/FD3/Cutover 已退出旧 src/feed。
+**当前实现与 Goal：** Sources Module 拥有来源配置，Feed 管理来源用例，提供来源的插件解释外部服务的响应。
 
-**FD1 当前实现：** `SourcesModule`（`plugins/native/feed/src/store/sources.ts`）已提供 Source Query / Command 和独立 Repository。Source record 不含 cursor、lease、retry；Provider 编排归 Native Feed 与 Integration Plugin。
+**FD1 当前实现：** `SourcesModule`（`plugins/native/feed/src/store/sources.ts`）已提供 Source Query / Command 和独立 Repository。Source record 不含 cursor、lease、retry；Feed 通过宿主调用提供来源的插件。

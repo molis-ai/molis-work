@@ -233,6 +233,14 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly original_file?: HostOfferedOriginalFile;
   /** Protected HTTP provenance only; never copied from Action/model arguments or carried into background work. */
   readonly original_input?: HostOfferedOriginalInput;
+  /** The Agent's held review, issued only by the Host for this exact delivery. */
+  readonly reviewed_account?: (reference: ExactActionReference, input: unknown, selection: ServiceSelection) => void;
+  /** Only files explicitly attached to this turn by the person. Never populated from tool arguments. */
+  readonly selected_files?: {
+    readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
+    readonly refs: readonly import("./material-ref.js").MaterialRef[];
+  };
+  readonly account_visible?: (id: string) => boolean;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
   /** Host-bound plugin report. After dispatch, calls from its handler are read-only except for writes to its own private storage. */
@@ -279,7 +287,35 @@ export interface RetainedActionAuthority {
   readonly dispose?: () => void;
 }
 
+export interface ServiceSelection {
+  readonly account: string;
+  readonly label: string;
+  readonly delivery?: {
+    readonly method: string;
+    readonly url: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly content: string | { name: string; bytes: number; content_type: string; sha256: string; metadata?: Record<string, unknown> };
+  };
+}
+
+export interface ActionInputAuthority {
+  assertCurrent(): void;
+  readonly selection?: ServiceSelection;
+  open?(caller: ActionExecutionContext): ActionAccountClient;
+  /** A sent operation can lose its reply at any point, including during the last authority check. */
+  rethrow?(error: unknown): never;
+  dispose?(): void;
+}
+
+export interface ActionAccountClient {
+  request(path: string, init?: Pick<import("./plugin-connections.js").PluginConnectionRequest, "method" | "headers" | "body">): Promise<import("./plugin-connections.js").PluginConnectionResponse & {
+    hasNext: boolean; nextCursor?: string; header?: string;
+  }>;
+  readonly cursor: { read(): string | null; next(value: string): string };
+}
+
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
+  readonly account?: ActionAccountClient;
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
@@ -309,7 +345,51 @@ export interface AgentActionScenario {
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
 }
 
+export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "mcp"] as const;
+export const SERVICE_SEND_FAILURES = ["reauth_required", "scope_required", "forbidden", "not_found", "rate_limited", "invalid"] as const;
+
+export interface ActionAccount {
+  readonly service_id: string;
+  readonly methods: readonly ("token" | "oauth")[];
+  readonly scopes?: readonly string[];
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly response?: "text" | "empty" | { readonly material: string };
+  readonly response_header?: string;
+  readonly cursor?: { readonly link: string } | { readonly header: string };
+  /** Each path field is a required input encoded as one segment. Only named parameters may vary. */
+  readonly post?: { readonly path: string; readonly origin?: string; readonly parameters: readonly string[] } & (
+    { readonly graphql: string; readonly fixed?: never } |
+    { readonly fixed: Readonly<Record<string, unknown>>; readonly graphql?: never;
+      /** A separate continuation endpoint accepts only the bound cursor. */
+      readonly cursor_path?: string;
+      /** Position of the decoded cursor in the JSON body, e.g. "pagination.starting_after". */
+      readonly cursor_parameter?: string;
+      /** Carry the JSON arguments in a protocol header instead of the request body. */
+      readonly json_header?: string }
+  );
+  /** Each placeholder fills one path segment or query value. These fields are omitted from the body. */
+  readonly send?: {
+    readonly method: "POST" | "PUT" | "PATCH";
+    readonly path: string;
+    readonly origin?: string;
+    readonly encoding?: "rfc5322";
+    readonly upload?: {
+      readonly field: string;
+      readonly content_type: string;
+      /** Reviewed non-file fields travel as JSON in a header or before the file in a multipart form. */
+      readonly json_header?: string;
+      /** A named form part, or a multipart/related JSON part carrying the selected file name. */
+      readonly metadata_part?: string | { readonly filename: string };
+    };
+    /** Provider codes that guarantee no delivery, mapped to the refusal the caller can act on. */
+    readonly definite_failures?: Readonly<Record<string, typeof SERVICE_SEND_FAILURES[number]>>;
+  };
+}
+
 export interface ActionMetadata {
+  /** The activation owner is known before code is loaded. */
+  readonly owner_only?: true;
+  readonly account?: ActionAccount;
   /**
    * Topics the host invalidates after a command succeeds. Omitted defaults to ["self"].
    * An explicit [] suppresses refresh and replaces view_changed: false. Queries do not invalidate on success.
@@ -574,12 +654,6 @@ export interface ActionHandlerBinding {
    * by the registration; a plugin provider's value is ignored.
    */
   readonly observation_source?: "trial";
-  /**
-   * Declarative owner-only availability: the Host evaluates `caller.actor_id === ownerActorId` synchronously using the
-   * Host-trusted activation owner (never plugin-supplied identity), avoiding cross-process worker roundtrips during discovery.
-   * When `availability` is also supplied, both must allow; `owner_only` runs first.
-   */
-  readonly owner_only?: true;
   handle(context: ActionExecutionContext, input: unknown): unknown | Promise<unknown>;
   availability?(context: ActionCallContext): ActionAvailability;
 }
@@ -710,7 +784,21 @@ export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT
  * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
  * another owner's sentences.
  */
+export const SERVICE_REFUSAL_KEYS = {
+  account_required: "common.service.account-required", account_choice: "common.service.account-choice",
+  account_unavailable: "common.service.account-unavailable", reauth_required: "common.service.reauth-required",
+  method_unsupported: "common.service.method-unsupported", scope_required: "common.service.scope-required",
+  review_required: "common.service.review-required",
+  forbidden: "common.service.forbidden", not_found: "common.service.not-found", rate_limited: "common.service.rate-limited",
+  upstream: "common.service.upstream", invalid: "common.service.invalid", unknown: "common.service.unknown",
+} as const;
+
+export function serviceOutcomeUnknown(): ActionError {
+  return new ActionError("actions.outcome_unknown", "Delivery could not be confirmed", { text_key: SERVICE_REFUSAL_KEYS.unknown });
+}
+
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+  ...Object.values(SERVICE_REFUSAL_KEYS),
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),

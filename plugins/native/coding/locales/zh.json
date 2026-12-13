@@ -1115,7 +1115,7 @@
     "coding.recovery.end-failed": "未能结束中断轮次：{reason}",
     "coding.recovery.ended": "中断轮次已结束，原任务和核实结果已保留。请输入下一轮要求继续。",
     "coding.recovery.failed": "执行失败（可能部分生效）",
-    "coding.recovery.inputs": "下一轮开始时带上 {count} 条排着的补充：{inputs}",
+    "coding.recovery.inputs": "下一轮开始时带上 {count} 条排着的补充：",
     "coding.recovery.loading": "正在读取执行记录与回执…",
     "coding.recovery.no-operations": "未发现持久记录的副作用操作；这不代表原任务已完成。",
     "coding.recovery.none": "没有可关闭的中断轮次。如仍显示待核对，请检查下方审查或运行记录。",

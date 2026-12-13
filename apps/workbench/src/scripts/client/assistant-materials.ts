@@ -103,7 +103,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     }
     files.forEach((file) => {
       const extRef = isExternalSessionObj(file.object);
-      items.push({ key: "file:" + file.material_id, label: (file.reference ? readText("workbench.assistant-materials.quote-named", { title: file.title }) : file.title), auto: false, put: true,
+      items.push({ key: "file:" + file.material_id, label: (file.reference ? readText("workbench.assistant-materials.quote-named", { title: file.title }) : materialTitle(file)), auto: false, put: true,
         ...(extRef ? { inlineNote: live ? runningWhy : summaryOnce, note: live ? runningWhy : summaryHint } : {}) });
     });
     externalMentions().forEach((mention) => {

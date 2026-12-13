@@ -11,6 +11,7 @@ import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-s
 import { SHELF_ADMIT_ACTION } from "../contract.js";
 import { hashBytes, isHttpUrl, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
+import { isDirectShelfHuman } from "./direct-human.js";
 import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
 
 const text = { type: "string" } as const;
@@ -157,13 +158,6 @@ export interface ShelfActionPorts {
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
   extract?: ShelfMaterialPorts["extract"];
-}
-
-function isDirectShelfHuman(caller: ActionCallContext): boolean {
-  return caller.audience === "user"
-    && isDirectHuman(caller)
-    && !("parent_action" in caller && caller.parent_action)
-    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
 }
 
 function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {

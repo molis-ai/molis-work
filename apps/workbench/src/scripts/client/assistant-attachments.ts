@@ -1,5 +1,13 @@
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 
+export const ASSISTANT_MATERIAL_TITLE = String.raw`(material) => {
+  const notes = [];
+  if (material.pages) notes.push(readText("workbench.assistant-attachments.pages", { count: material.pages }));
+  if (material.chunks) notes.push(readText("workbench.assistant-attachments.chunks", { count: material.chunks }));
+  if (material.truncated) notes.push(readText("workbench.assistant-attachments.partial"));
+  return notes.length ? readText("workbench.assistant-attachments.title", { name: material.title, notes: globalThis.listArg(notes) }) : material.title;
+}`;
+
 /**
  * The composer's upload for the Assistant (unified-input K3; specs/visual-ui-experience §composer-mentions, VUX-16, VUX-18): a
  * file picked, pasted or dropped on the composer comes here, and the composer's own strip says how it went (读取中, then its name,
@@ -21,6 +29,7 @@ import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/s
  * the same limits again, for files attached at the same moment, and the ones over say so on their own rows.
  */
 export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api }) => {
+  const materialTitle = ${ASSISTANT_MATERIAL_TITLE};
   const held = new Map(), limits = ${JSON.stringify(CONVERSATION_ATTACHMENT_LIMITS)};
   // A file the system names no type for (common for a dragged or synced file) is known by its name, as the Host knows it by its bytes.
   const NAMED_TYPES = { __proto__: null, png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf" };
@@ -95,8 +104,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     }
     if (isDocument(file)) {
       const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file) });
-      return { material_id: material.material_id, kind: "file", title: material.title, text: material.text,
-        ...(material.file_attachment ? { file_attachment: material.file_attachment } : {}), explicit: true };
+      return material;
     }
     try {
       return { material_id: "file-" + crypto.randomUUID(), kind: "file", title: file.name, text: await file.text(), explicit: true };
@@ -116,7 +124,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
       }
       const material = await read(one);
       held.set(material.material_id, material);
-      return { state: "attached", ref: material.material_id, title: material.title };
+      return { state: "attached", ref: material.material_id, title: materialTitle(material) };
     },
     /** The material read for an attachment's ref, or null: what the side pane's 待发送 names it as (a picture, a file). */
     material: (ref) => held.get(ref) || null,

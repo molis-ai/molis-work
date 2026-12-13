@@ -1,4 +1,3 @@
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { WORKSPACE_REWIND_KIND, type Effect, type ExactRef, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
@@ -127,7 +126,7 @@ async function sessionCheckpoints(runtime: Runtime, queue: AgentReviewQueue, ind
       if (item.sessionId !== sessionId || !item.paths.every(safePath)) continue;
       result.push({ checkpoint_id: item.checkpointId, session_id: sessionId,
         ...(item.runId ? { origin_run_id: item.runId } : {}), paths: [...item.paths], directory: { canonical_path: directory.canonical_path, realpath_verified: directory.realpath_verified },
-        label: format.list.text(item.paths), created_at: new Date(item.takenAtMs).toISOString(),
+        label: item.paths.join("\n"), created_at: new Date(item.takenAtMs).toISOString(),
         ...(rewound.has(item.checkpointId) ? { rewound_at: rewound.get(item.checkpointId)! } : {}) });
     }
   }

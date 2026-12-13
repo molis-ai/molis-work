@@ -1,3 +1,4 @@
+import { inputSchemaFor } from "./action-input.js";
 import type { ActionSchema } from "./actions.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import { objectSchema as closed } from "./object-schema.js";
@@ -32,6 +33,7 @@ export const ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA = closed({
   code_root: closed({ workspace_id: text }),
   materials: { type: "array", items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" } }) },
 } as const);
+inputSchemaFor<OnboardingCodeRootTake>()(ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA);
 /** The take action's output, exactly. */
 export const ONBOARDING_TAKE_RESULT_SCHEMA: ActionSchema = closed({
   open: { anyOf: [closed({ item_id: text, title: { type: "string" } }), { type: "null" }] },
@@ -67,6 +69,7 @@ export interface OnboardingDocumentsResult {
 export const ONBOARDING_DOCUMENTS_INPUT_SCHEMA = closed({
   request_id: text, request_hash: text, title: text, markdown: { type: "string", maxLength: ONBOARDING_DOCUMENT_TEXT_MAX },
 } as const);
+inputSchemaFor<OnboardingDocumentsInput>()(ONBOARDING_DOCUMENTS_INPUT_SCHEMA);
 export const ONBOARDING_DOCUMENTS_RESULT_SCHEMA = closed({
   parts: { type: "array", minItems: 1, items: closed({ subject: ACTION_SUBJECT_SCHEMA, open: closed({ surface: text, id: text, title: { type: "string" } }) }) },
 } as const);
@@ -129,10 +132,13 @@ export const ONBOARDING_DRAFT_INPUT_SCHEMA = closed({
   origin: { type: "string", enum: ["onboarding"] }, title: text, request_id: text,
   materials: { type: "array", minItems: 1, items: closed({ title: text, text: { type: "string", minLength: 1 } }) },
 } as const);
+inputSchemaFor<OnboardingDraftInput>()(ONBOARDING_DRAFT_INPUT_SCHEMA);
 export const ONBOARDING_DRAFT_RESULT_SCHEMA = closed({ batch: ONBOARDING_DRAFT_BATCH_SCHEMA });
 export const ONBOARDING_DRAFT_GET_INPUT_SCHEMA = closed({ ids: { type: "array", minItems: 1, items: batchId } } as const);
+inputSchemaFor<OnboardingDraftGetInput>()(ONBOARDING_DRAFT_GET_INPUT_SCHEMA);
 export const ONBOARDING_DRAFT_GET_RESULT_SCHEMA = closed({ batches: { type: "array", items: ONBOARDING_DRAFT_BATCH_SCHEMA } });
 export const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA = closed({
   id: batchId, keep: { type: "array", items: text },
 } as const);
+inputSchemaFor<OnboardingDraftKeepInput>()(ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA);
 export const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA = closed({ batch: ONBOARDING_DRAFT_BATCH_SCHEMA });

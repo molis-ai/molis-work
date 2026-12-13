@@ -9,7 +9,7 @@ import { handleConnectionActionsHttp } from "./web-connection-actions.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connectors/oauth.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { controlConnectorConnection } from "./connectors/actions.js";
 import { connectorDirectory } from "./connectors/directory.js";
@@ -158,11 +158,8 @@ export async function handleConnectorConnectionsHttp(
       sendJson(response, actionHttpStatus(unchecked), { error: CANDIDATE_FAILURES[unchecked.code], code: unchecked.code, saved: false, ...(retry_at ? { details: { retry_at } } : {}) });
       return true;
     }
-    const known = (error instanceof ActionError && ["connector.connection.invalid","connector.connection.not_found","connector.connection.service_mismatch","connector.connection.disconnected"].includes(error.code));
-    sendJson(response, known && error.code === "connector.connection.not_found" ? 404 : 400, {
-      error: known ? error.message : "连接操作失败，请检查本机凭据存储和输入",
-      ...(known ? { code: error.code } : {}),
-    });
+    respondLocalWebRefusal({ respond: (status, body) =>
+      writeLocalJson(response, body.code === "connector.connection.not_found" ? 404 : status, body) }, error);
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }
   return true;
 }

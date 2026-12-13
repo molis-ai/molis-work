@@ -2,7 +2,7 @@ import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type A
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegatedAcceptance, AgentDelivery, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { assistantErrors } from "./assistant-errors.js";
+import { delegationError } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -38,7 +38,7 @@ export interface ListedRequirement { id: string; statement: string; expected?: s
 /** Written as the sub-task itself, before its first round: what it is measured against stands before it starts. */
 export async function hangRequirements(ports: DeliveryPorts, child: StoredWork, listed: readonly ListedRequirement[], assertCurrent: () => void, signal?: AbortSignal): Promise<void> {
   const port = await ports.acceptance?.(child, signal);
-  if (!port) throw assistantErrors.scope("逐项要求现在记不了（这项工作读不到要求与认可的能力）：子任务没有开始。去掉 requirements、把它们写进 acceptance 再委托");
+  if (!port) throw delegationError("scope", "delegateRequirements", "逐项要求现在记不了（这项工作读不到要求与认可的能力）：子任务没有开始。去掉 requirements、把它们写进 acceptance 再委托");
   assertCurrent();
   await port.invoke(acceptanceActions.set, { subject: acceptanceSubjectOf(child), requirements: [...listed] });
 }
@@ -60,16 +60,16 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
   if (!work.delegated_by?.requirements || !ports.acceptance) return undefined;
   return { report: async (input, signal) => {
     const now = ports.store.get(ports.actorId, work.work_id), port = await ports.acceptance!(now, signal);
-    if (!port) throw assistantErrors.scope("这项工作现在记不了交付：什么都没有记。在答复里照实说明做了什么");
+    if (!port) throw delegationError("scope", "deliveryUnavailable", "这项工作现在记不了交付：什么都没有记。在答复里照实说明做了什么");
     const subject = acceptanceSubjectOf(now), before = (await port.invoke(acceptanceActions.read, { subjects: [subject] })).views[0]!;
     const ids = new Set(before.requirements.map(item => item.id));
     const unknown = [...input.checks.map(check => check.requirement_id), ...(input.touched ?? [])].find(id => !ids.has(id));
-    if (unknown !== undefined) throw assistantErrors.invalid(`清单里没有「${unknown}」这一项：什么都没有记。要求的编号是 ${[...ids].join(", ")}`);
-    if (before.round && !input.touched) throw assistantErrors.invalid("这不是第一次交付：用 touched 写明这一轮动了哪几项要求；什么都没有记");
+    if (unknown !== undefined) throw delegationError("invalid", "deliveryRequirement", `清单里没有「${unknown}」这一项：什么都没有记。要求的编号是 ${[...ids].join(", ")}`);
+    if (before.round && !input.touched) throw delegationError("invalid", "deliveryTouched", "这不是第一次交付：用 touched 写明这一轮动了哪几项要求；什么都没有记");
     // A requirement this round did not touch keeps what was found and decided on the version it stands on: a check of it against
     // the new version would only read as out of date.
     const touched = before.round ? new Set(input.touched) : ids, checks = input.checks.filter(check => touched.has(check.requirement_id));
-    if (!checks.length) throw assistantErrors.invalid("报告的各项都不在这一轮动到的要求里：什么都没有记。touched 写这一轮动到的项，checks 逐项报告它们");
+    if (!checks.length) throw delegationError("invalid", "deliveryChecks", "报告的各项都不在这一轮动到的要求里：什么都没有记。touched 写这一轮动到的项，checks 逐项报告它们");
     const latest = await ports.latestRun(await ports.host(), now), version = `v${before.round + 1}`;
     const made = ports.store.relations.forWork(identity(now)).filter(row => row.relation === "result").map(row => `${row.object.kind} ${row.object.id}${row.object.revision ? `@${row.object.revision}` : ""}`);
     await port.invoke(acceptanceActions.deliver, { subject, version, summary: [input.summary, made.length ? `产出的对象：${made.join(", ")}` : ""].filter(Boolean).join("\n"),
@@ -80,8 +80,7 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
       return { requirement_id: check.requirement_id, verdict: check.verdict, kind: check.hands_on ? "hands_on" as const : "engineering" as const, checked: { version }, method: check.method, observed: check.observed,
         ...(evidence.length ? { evidence } : {}) };
     }) });
-    const skipped = input.checks.length - checks.length;
-    return { ...standing(view), note: `已记下交付版本 ${version} 和 ${checks.length} 项核对${skipped ? `；另外 ${skipped} 项这一轮没动到，沿用上一版的结论，没有重复记` : ""}。报告方、核对方法与结果已如实保存，用户会逐项看：现在用一两句话答复交回，不要自己宣布通过` };
+    return [standing(view), checks.length];
   } };
 }
 

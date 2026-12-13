@@ -221,7 +221,17 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
     // its steps named with the plan's prefix.
     const board=system.match(/Confirmed plan on conversation board (\S+):/)?.[1],prefix=system.match(/cells (plan-\d+)\./)?.[1];
-    if(stage==='ordinary'){assert.equal(board,undefined);assert.ok(!body.tools.some((tool:any)=>['board-read','board-report','step-progress'].includes(tool.name)));return response('Ordinary task has no graph.');}
+    if (stage === "ordinary") {
+      assert.equal(board, undefined);
+      const tools = body.tools.map((tool: { name: string }) => tool.name);
+      assert.ok(!tools.includes("step-progress"), "no confirmed-plan progress tool");
+      assert.ok(tools.includes("board-read") && tools.includes("board-report"), "the conversation still owns its board");
+      if (turn === 1) return response("", { name: "board-report", input: {
+        board: firstBoard, node: `${firstPrefix}.step-1`, version: 1, state: "running", note: "must not change another conversation",
+      } });
+      assert.match(JSON.stringify(body.messages.at(-1)), /TASKBOARD_NOT_BOUND/);
+      return response("Ordinary task has no confirmed plan.");
+    }
     assert.ok(board&&prefix,system);currentBoard=board;
     const version=Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1]||1);
     const report=(step:string,state:string,note:string,v=version)=>response('',{name:'board-report',input:{board,node:`${prefix}.${step}`,state,note,version:v}});
@@ -241,11 +251,10 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
       return response('Both steps reported. User acceptance pending.');
     }
     if(stage==='guards'){
-      // Another conversation's board may be read, and a report on its plan is refused (here because the step
-      // has ended; a live step of another session is refused as not this session's: tests/prologue-project-board.test.ts).
+      // A report against another conversation's board is refused before any step can change.
       if(turn===1)return response('',{name:'board-read',input:{board}});
       if(turn===2)return response('',{name:'board-report',input:{board:firstBoard,node:`${firstPrefix}.step-1`,state:'failed',note:'not mine',version}});
-      if(turn===3){assert.match(messages,/is already succeeded; it takes no further progress/);return open('step-2');}
+      if(turn===3){assert.match(JSON.stringify(body.messages.at(-1)),/TASKBOARD_NOT_BOUND/);return open('step-2');}
       if(turn===4)return response('',{name:'board-read',input:{board}});
       if(turn===5)return open('step-1');
       if(turn===6)return report('step-1','succeeded','过期版本不能保存',1);
@@ -256,7 +265,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     if(stage==='same-session'){
       // The session's earlier plan is the person's to take up again: a later round cannot report on it.
       if(turn===1)return response('',{name:'board-report',input:{board:firstBoard,node:`${firstPrefix}.step-1`,version,state:'running',note:'old run must not change'}});
-      assert.match(messages,/之前那一轮计划的步骤；要接着做，请用户点「继续计划」/);return response('Old run graph denied.');
+      assert.match(JSON.stringify(body.messages.at(-1)),/TASKBOARD_NOT_BOUND/);return response('Old run graph denied.');
     }
     if(stage==='interrupted'){
       const own=++asked;
@@ -298,7 +307,12 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     assert.deepEqual((await adapter.read(first.ref)).step_board,done.step_board,'foreign read or writes never change the old graph');
     stage='same-session';turn=0;const third=await host.start('prologue',request(),authority);await finish(third.ref);
     assert.deepEqual((await adapter.read(first.ref)).step_board,done.step_board);
-    stage='ordinary';turn=0;const ordinary=await host.start('prologue',{...request(other),execution_plan:undefined,text_materials:[]},authority);assert.equal((await finish(ordinary.ref)).step_board,undefined);
+    stage='ordinary';turn=0;const ordinary=await host.start('prologue',{...request(other),execution_plan:undefined,text_materials:[]},authority);const ordinaryDone = await finish(ordinary.ref);
+    assert.equal(ordinaryDone.phase, "completed");
+    assert.equal(ordinaryDone.step_board, undefined);
+    assert.equal(turn, 2);
+    assert.deepEqual((await adapter.read(first.ref)).step_board, done.step_board);
+    assert.deepEqual((await adapter.read(second.ref)).step_board, failedSteps.step_board);
     await assert.rejects(adapter.read({...first.ref,session_id:other.session_id}),/不属于/);
     stage='interrupted';turn=0;const interrupted=await host.start('prologue',request(other),authority);
     // Stop once the step is really running and the provider is inside the unfinished request.

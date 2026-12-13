@@ -48,6 +48,7 @@ test('T6 team-memory requires an explicit publication, revalidates moderation, a
   }
   await ok(call('alice','/unpublish',aliceEntry));
   await ok(call('alice','/edit',{id,text:'Updated team decision'}));
+  await refusal(call('bob','/publish',publish),409,'TEAM_PUBLICATION_CHANGED');
   await ok(call('alice','/review',{id}));
   const reviewed = await ok(call('alice','?after=' + before.cursor));
   assert.equal(reviewed.entries[0].reviewedBy,'alice');

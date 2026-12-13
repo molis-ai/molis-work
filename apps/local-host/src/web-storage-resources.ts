@@ -37,6 +37,7 @@ function homeShelf(localHost: MolisWorkLocalHost): () => ComputerShelf {
 
 /** Actual Web owners, registered as soon as each exists so partial initialization has the same shutdown path. */
 export function createWebStorageResources(options: {
+  onTeamRevoked?: () => void;
   cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
   teamReadOnly?: () => boolean;
   home: string; localHost: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; fixture: ResolvedWebBoardOptions | null;
@@ -51,7 +52,7 @@ export function createWebStorageResources(options: {
   const endpoint=options.cloudImLease && cloudServiceEndpoint()?.endpoint;
   const teamId=readStorageSpace(home)?.teamId ?? undefined;
   const cloud=endpoint && options.cloudImLease
-    ? new CloudImClient(home,endpoint,options.cloudImLease,teamId,options.teamReadOnly) : undefined;
+    ? new CloudImClient(home,endpoint,options.cloudImLease,teamId,options.teamReadOnly,options.onTeamRevoked) : undefined;
   const im = createLocalImServer(home, async id => {
     if (fixture && id === fixture.projectId) return { id, title: fixture.project?.display_name ?? "Molis Work",
       reference: molisWorkHostProjectReference({ projectId: id, databasePath: fixture.databasePath }) };

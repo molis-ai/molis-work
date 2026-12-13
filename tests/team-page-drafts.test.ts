@@ -71,3 +71,46 @@ test('recovered text keeps a mid-sentence edit whole, in any language, never a f
   }
   assert.equal(insertedText('same', 'same'), '');
 });
+
+test('draft recovery uses whole words in the final text, including internal and edge insertions', () => {
+  for (const [base, next, expected] of [
+    ['Ship Monday at noon', 'Ship Tuesday at noon', 'Tuesday'],
+    ['Meet Monday', 'Meet Wednesday', 'Wednesday'],
+    ['color', 'colour', 'colour'],
+    ['book', 'books', 'books'],
+    ['work', 'rework', 'rework'],
+    ['🌿 Color pending', '🌿 Colour pending', 'Colour'],
+    ['Ship Monday at noon in color.', 'Ship Tuesday at noon in colour.', 'Tuesdaycolour'],
+    ['plan a workshop', 'work a shift', 'workshift'],
+    ['🌿book', '🌱book', '🌱'],
+    ['Shared words', '+Shared words!', '+!'],
+    ['Shared words', 'Shared', ''],
+    ['shared', 'shared', ''],
+  ] as const) assert.equal(insertedText(next, base), expected, next);
+});
+
+test('room drafts isolate opaque operations, update only surviving author spans and acknowledge one id',t=>{
+  const home=mkdtempSync(join(tmpdir(),'team-room-drafts-'));
+  t.after(()=>{releaseHeldHomeSqlite(home);rmSync(home,{recursive:true,force:true});});
+  ensureStorageSpace(home,teamStorageSpace('https://auth.test','work','t'));
+  const owner={actor_id:LOCAL_PERSON_ACTOR_ID,plugin_id:'external',install_id:'v1',project_id:'p',realtime:true};
+  const read={key:'document',room:true};
+  const save=(update:unknown)=>teamPageDraft(home,owner,{...read,value:JSON.stringify(update)});
+  const operation=(id:string)=>({id,type:'op',ai:false,value:{private:'shared quote'}});
+  const first=crypto.randomUUID(), second=crypto.randomUUID();
+  const edits=(id:string,from:number,text:string)=>({id,spans:[{field:'body',from,text}]});
+  const recovery=()=>readSqliteStore(homeSqlitePath(home,'home'), db=>recoverPageDrafts(db).map(draft=>draft.text));
+  assert.throws(()=>teamPageDraft(home,{...owner,realtime:false},read), {code:"actions.input_invalid"});
+  save({append:operation(first),edits:[edits(first,3,'甲撤销')]});
+  save({append:operation(second),edits:[edits(first,3,'甲'),edits(second,4,'乙')]});
+  assert.deepEqual(recovery(),['甲乙']);
+  assert.deepEqual(JSON.parse(String(teamPageDraft(home,{...owner,install_id:'v2'},read).value)),[]);
+  save({ack:first});
+  save({ack:first});
+  assert.deepEqual(recovery(),['乙']);
+  assert.deepEqual(JSON.parse(String(teamPageDraft(home,owner,read).value)).map((row:{op:{id:string}})=>row.op.id),[second]);
+  const bot=crypto.randomUUID();
+  assert.throws(()=>save({append:{...operation(bot),ai:true},edits:[edits(bot,3,'AI')]}), {code:'actions.input_invalid'});
+  save({ack:second});
+  assert.deepEqual(recovery(),[]);
+});

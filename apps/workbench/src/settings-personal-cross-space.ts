@@ -5,30 +5,29 @@ import { escapeHtml, icon, renderButton, renderSettingRow, renderSettingsSection
  * Replaces the old 22-field `overview_grants` matrix in Assistant settings.
  */
 export function renderPersonalCrossSpaceSection(): string {
-  const text = (key: string) => uiText.text("workbench.cross-space." + key);
   const ways = `<div class="up-ways" data-cross-space-ways data-off>
-    <div class="up-way"><span class="up-way-icon">${icon("eye")}</span><div><strong>${escapeHtml(text("way-in"))}</strong><span>${escapeHtml(text("way-in-body"))}</span></div></div>
+    <div class="up-way"><span class="up-way-icon">${icon("eye")}</span><div><strong>${escapeHtml(uiText.text("workbench.cross-space.way-in"))}</strong><span>${escapeHtml(uiText.text("workbench.cross-space.way-in-body"))}</span></div></div>
     <div class="up-ways-mid" aria-hidden="true">${icon("switch")}</div>
-    <div class="up-way"><span class="up-way-icon">${icon("sparkles")}</span><div><strong>${escapeHtml(text("way-out"))}</strong><span>${escapeHtml(text("way-out-body"))}</span></div></div>
+    <div class="up-way"><span class="up-way-icon">${icon("sparkles")}</span><div><strong>${escapeHtml(uiText.text("workbench.cross-space.way-out"))}</strong><span>${escapeHtml(uiText.text("workbench.cross-space.way-out-body"))}</span></div></div>
   </div>
-  <div class="up-ways-safe">${icon("shield")}<span>${escapeHtml(text("way-safe"))}</span></div>`;
+  <div class="up-ways-safe">${icon("shield")}<span>${escapeHtml(uiText.text("workbench.cross-space.way-safe"))}</span></div>`;
 
   const listBody = `<div data-cross-space-list-wrap>
     <div class="up-list-head" data-cross-space-toolbar>
-      <input class="mw-input" type="search" data-cross-space-search placeholder="${escapeHtml(text("search-spaces"))}" aria-label="${escapeHtml(text("search-spaces"))}" disabled>
-      ${renderButton({ label: text("select-all"), variant: "ghost", size: "sm", attrs: { "data-cross-space-select-all": true, disabled: true } })}
+      <input class="mw-input" type="search" data-cross-space-search placeholder="${escapeHtml(uiText.text("workbench.cross-space.search-spaces"))}" aria-label="${escapeHtml(uiText.text("workbench.cross-space.search-spaces"))}" disabled>
+      ${renderButton({ label: uiText.text("workbench.cross-space.select-all"), variant: "ghost", size: "sm", attrs: { "data-cross-space-select-all": true, disabled: true } })}
       <span class="up-count" data-cross-space-count></span>
     </div>
     <div class="up-pick-list" data-cross-space-projects aria-live="polite"><p class="mw-settings-section__note mw-loading">${uiText("workbench.settings-assistant.loading")}</p></div>
     <div class="mw-empty up-empty-dashed" data-cross-space-empty hidden>
-      <strong class="mw-empty__title">${escapeHtml(text("empty-title"))}</strong>
-      <p class="mw-empty__body">${escapeHtml(text("empty-body"))}</p>
-      ${renderButton({ label: text("new-project"), variant: "secondary", size: "sm", icon: "plus", href: "/onboarding?mode=new-project" })}
+      <strong class="mw-empty__title">${escapeHtml(uiText.text("workbench.cross-space.empty-title"))}</strong>
+      <p class="mw-empty__body">${escapeHtml(uiText.text("workbench.cross-space.empty-body"))}</p>
+      ${renderButton({ label: uiText.text("workbench.cross-space.new-project"), variant: "secondary", size: "sm", icon: "plus", href: "/onboarding?mode=new-project" })}
     </div>
     <div data-cross-space-auto-wrap>
       ${renderSettingRow({
-        name: text("auto-new"),
-        hint: text("auto-new-hint"),
+        name: uiText.text("workbench.cross-space.auto-new"),
+        hint: uiText.text("workbench.cross-space.auto-new-hint"),
         label: true,
         control: renderSwitch({ disabled: true, attrs: { "data-cross-space-all-projects": true } }),
       })}
@@ -37,25 +36,25 @@ export function renderPersonalCrossSpaceSection(): string {
 
   return `<section class="settings-document up-cross-space" data-personal-cross-space aria-labelledby="personal-cross-space-title">
     <header class="settings-heading">
-      <h2 id="personal-cross-space-title">${escapeHtml(text("title"))}</h2>
-      <p>${escapeHtml(text("lead"))}</p>
+      <h2 id="personal-cross-space-title">${escapeHtml(uiText.text("workbench.cross-space.title"))}</h2>
+      <p>${escapeHtml(uiText.text("workbench.cross-space.lead"))}</p>
     </header>
     <p class="settings-form-error" data-cross-space-error role="alert" hidden></p>
     ${renderSettingsSection({
       body: renderSettingRow({
-        name: text("switch"),
-        hint: text("off-hint"),
+        name: uiText.text("workbench.cross-space.switch"),
+        hint: uiText.text("workbench.cross-space.off-hint"),
         hintAttrs: { "data-cross-space-switch-hint": true },
         label: true,
         control: renderSwitch({ disabled: true, attrs: { "data-cross-space-master": true } }),
       }),
     })}
-    ${renderSettingsSection({ title: text("ways-title"), body: ways })}
-    ${renderSettingsSection({ title: text("list-title"), body: listBody })}
-    <p class="up-foot-note">${icon("link")}<span>${escapeHtml(text("refs-note"))}</span></p>
+    ${renderSettingsSection({ title: uiText.text("workbench.cross-space.ways-title"), body: ways })}
+    ${renderSettingsSection({ title: uiText.text("workbench.cross-space.list-title"), body: listBody })}
+    <p class="up-foot-note">${icon("link")}<span>${escapeHtml(uiText.text("workbench.cross-space.refs-note"))}</span></p>
     <div class="mw-toast up-toast" data-cross-space-toast role="status" aria-live="polite" hidden>
       <span data-cross-space-toast-text></span>
-      <button type="button" class="mw-toast__action" data-cross-space-toast-undo>${escapeHtml(text("restore"))}</button>
+      <button type="button" class="mw-toast__action" data-cross-space-toast-undo>${escapeHtml(uiText.text("workbench.cross-space.restore"))}</button>
     </div>
   </section>`;
 }
@@ -96,7 +95,6 @@ globalThis.molisWorkBindPersonalCrossSpace = (container = document) => {
   const root = container.matches?.("[data-personal-cross-space]") ? container : container.querySelector?.("[data-personal-cross-space]");
   if (!root || root.dataset.bound === "1") return;
   root.dataset.bound = "1";
-  const text = (key, args) => globalThis.t.text("workbench.cross-space." + key, args);
   const master = root.querySelector("[data-cross-space-master]");
   const masterHint = root.querySelector("[data-cross-space-switch-hint]");
   const ways = root.querySelector("[data-cross-space-ways]");
@@ -141,7 +139,7 @@ globalThis.molisWorkBindPersonalCrossSpace = (container = document) => {
     const empty = projects.length === 0;
     master.checked = on;
     master.disabled = busy;
-    masterHint.textContent = text(on ? "on-hint" : "off-hint");
+    masterHint.textContent = globalThis.t.text(on ? "workbench.cross-space.on-hint" : "workbench.cross-space.off-hint");
     if (on) ways.removeAttribute("data-off"); else ways.setAttribute("data-off", "");
     emptyEl.hidden = !empty;
     toolbar.hidden = empty;
@@ -153,7 +151,7 @@ globalThis.molisWorkBindPersonalCrossSpace = (container = document) => {
     autoToggle.checked = Boolean(state.all_projects);
     autoToggle.disabled = !on || busy;
     const checkedCount = on ? projects.filter((p) => p.enabled || state.all_projects).length : 0;
-    countEl.textContent = text("count", { n: checkedCount, t: projects.length });
+    countEl.textContent = globalThis.t.text("workbench.cross-space.count", { n: checkedCount, t: projects.length });
     const needle = String(search.value || "").trim().toLocaleLowerCase();
     const visible = projects.filter((p) => !needle || String(p.display_name || p.project_id).toLocaleLowerCase().includes(needle));
     listEl.replaceChildren(...visible.map((project) => {
@@ -171,9 +169,9 @@ globalThis.molisWorkBindPersonalCrossSpace = (container = document) => {
           if (nextChecked) {
             toastEl.hidden = true;
           } else {
-            const message = state.enabled && state.all_projects ? "still-allowed-space" : "revoked-space";
+            const message = globalThis.t.text(state.enabled && state.all_projects ? "workbench.cross-space.still-allowed-space" : "workbench.cross-space.revoked-space", { name: project.display_name });
             const undo = project.enabled ? () => save({ project_id: project.project_id, project_enabled: true }) : null;
-            showToast(text(message, { name: project.display_name }), undo);
+            showToast(message, undo);
           }
         });
       });
@@ -189,7 +187,7 @@ globalThis.molisWorkBindPersonalCrossSpace = (container = document) => {
       if (on && (project.enabled || state.all_projects)) {
         const badge = document.createElement("span");
         badge.className = "up-pick-state";
-        badge.textContent = text("allowed");
+        badge.textContent = globalThis.t.text("workbench.cross-space.allowed");
         label.append(badge);
       }
       return label;

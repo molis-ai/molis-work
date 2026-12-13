@@ -124,6 +124,13 @@ export function createLocalWebAssets(ports: {
     return true;
   }
 
+  function arrivalSheet() {
+    // Desktop distribution precompiles this fixed sheet. Development uses the live renderer.
+    const file = new URL("./arrival.css", import.meta.url);
+    if (fs.existsSync(file)) return { body: fs.readFileSync(file), contentType: "text/css; charset=utf-8", compact: true };
+    return { body: renderMolisWorkArrivalStylesheet(), contentType: "text/css; charset=utf-8" };
+  }
+
   function serveWorkbenchAsset(
     request: IncomingMessage,
     response: ServerResponse,
@@ -191,13 +198,14 @@ export function createLocalWebAssets(ports: {
         : isSurfaceClientPath(pathname)
         ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-arrival.css"
-          ? { body: renderMolisWorkArrivalStylesheet(), contentType: "text/css; charset=utf-8" }
+          ? arrivalSheet()
         : pathname === "/assets/molis-work-settings.css"
           ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
           : bundledAppearanceFile(pathname);
       if (!loaded) return false;
       const compacting = (async (): Promise<Asset> => {
-        const body = loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
+        const body = "compact" in loaded && loaded.compact ? loaded.body
+          : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
           : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
         return { body, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
       })();

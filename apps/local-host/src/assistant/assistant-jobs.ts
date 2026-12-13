@@ -15,6 +15,13 @@ const RUNTIME = "prologue";
 const JOB_LOOKS = { first_ms: 15_000, max_ms: 300_000 };
 type JobStep = AgentBoardCell & { job: NonNullable<AgentBoardCell["job"]> };
 type Ended = NonNullable<JobStep["job"]["ended"]>;
+const JOB_KEYS = {
+  done: "workbench.assistant-job.done",
+  expired: "workbench.assistant-job.expired",
+  failed: "workbench.assistant-job.failed",
+  unchecked: "workbench.assistant-job.unchecked",
+} as const;
+
 const STATE: Record<Ended, AssistantBackgroundJob["state"]> = { done: "completed", failed: "failed", expired: "unknown", unchecked: "unknown" };
 
 /** An object with one value placed at a dot path. */
@@ -161,14 +168,15 @@ export class AssistantJobs {
       this.#settleCards(work.work_id, step);
       return;
     }
-    const text = assistantWords(`workbench.assistant-job.${step.job.ended}`, { title: step.title });
+    const text = assistantWords(JOB_KEYS[step.job.ended], { title: step.title });
     this.ports.store.raiseNotice(this.ports.actorId, { kind: step.job.ended === "done" ? "result" : "failed", work_id: work.work_id, work_title: work.title, text }, told);
     this.#settleCards(work.work_id, step);
   }
 
   /** The running cards that started the job on `step` say how it ended, in the notice's own words. */
   #settleCards(workId: string, step: JobStep): void {
-    const text = assistantWords(step.ended_by_person ? "workbench.assistant-job.stopped" : `workbench.assistant-job.${step.job.ended}`, { title: step.title });
+    if (!step.job.ended) return;
+    const text = assistantWords(step.ended_by_person ? "workbench.assistant-job.stopped" : JOB_KEYS[step.job.ended], { title: step.title });
     for (const card of this.ports.store.cards(workId).filter(one => one.status === "running" && one.job_step?.node_id === step.node_id)) {
       try {
         this.ports.store.updateCard(card, card.revision, step.job.ended === "done" ? { status: "done", outcome: text }

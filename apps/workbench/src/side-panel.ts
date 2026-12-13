@@ -49,15 +49,26 @@ export interface SideViews {
 }
 
 /** 「这件事的东西」: what belongs to the current work item (specs/work-mainline §4.3, Batch 37-2); right-sidebar IM (`discussion`) stays alongside it (Decision 66 R21). */
-const ITEM_CONTENTS_TAB = ["item-contents", "workbench.side-panel-tab.item-contents", "folder-tree", 52] as const;
+const ITEM_CONTENTS_TAB = ["item-contents", "folder-tree", 52] as const;
 /** The panel's own tabs, in the places they take among the plugins' (side-shelf §3.1: Shelf · 灵光 · 资料 · 浏览器 · 电脑 · 讨论; 资料 was 文件, specs/project-knowledge §8.1). */
-const OWN_TABS = [["files", "workbench.side-panel-tab.materials", "file", 20], ["browser", "workbench.side-panel-tab.browser", "globe", 30], ["computer", "workbench.side-panel-tab.computer", "system", 40], ["discussion", "workbench.side-panel-tab.discussion", "message", 50]] as const;
+const OWN_TABS = [["files", "file", 20], ["browser", "globe", 30], ["computer", "system", 40], ["discussion", "message", 50]] as const;
 /** 「对话」: the event cards parked beside the work (specs/work-line §4.4, WLN-14). Offered only while one is parked there. */
-const PARKED_TAB = ["conversation", "workbench.side-panel-tab.conversation", "panel", 55] as const;
+const PARKED_TAB = ["conversation", "panel", 55] as const;
 /** 「帮助」: on-demand help moved to the side pane ("在右栏继续看", Batch 03/40 VUX-55). Hidden until requested. */
-const HELP_TAB = ["help", "workbench.side-panel-tab.help", "question", 58] as const;
+const HELP_TAB = ["help", "question", 58] as const;
 /** The background tasks, after them: what was the title bar's button (workbench-navigation「三个方案共用的部分」3). */
-const TASKS_TAB = ["tasks", "workbench.side-panel-tab.background-tasks", "activity", 60] as const;
+const TASKS_TAB = ["tasks", "activity", 60] as const;
+
+const TAB_LABEL = {
+  "item-contents": "workbench.side-panel-tab.item-contents",
+  files: "workbench.side-panel-tab.materials",
+  browser: "workbench.side-panel-tab.browser",
+  computer: "workbench.side-panel-tab.computer",
+  discussion: "workbench.side-panel-tab.discussion",
+  conversation: "workbench.side-panel-tab.conversation",
+  help: "workbench.side-panel-tab.help",
+  tasks: "workbench.side-panel-tab.background-tasks",
+} as const;
 
 interface SideEntry { id: string; order: number; label: string; glyph: PluginIconName; attrs: string; plugin?: SidePanelPluginTab }
 
@@ -67,7 +78,7 @@ function sideEntries(primitives: SidePanelPrimitives, pluginTabs: readonly SideP
   const plugins = pluginTabs.map(entry => ({ id: `plugin:${entry.key}`, order: entry.order ?? 100, label: entry.title, glyph: entry.icon, plugin: entry,
     attrs: ` data-side-plugin="${escapeHtml(entry.key)}"${entry.contextOwner ? ` data-side-context-owner="${escapeHtml(entry.contextOwner)}" data-side-context-surface="${escapeHtml(entry.contextSurface)}" hidden` : ""}${entry.keys ? ` data-side-keys="${escapeHtml(entry.keys)}"` : ""}` }));
   const own = [...views.projectTools === false ? [] : [ITEM_CONTENTS_TAB, ...OWN_TABS, PARKED_TAB, HELP_TAB], ...views.tasks ? [TASKS_TAB] : []]
-    .map(([id, label, glyph, order]) => ({ id, order, label: uiText.text(label), glyph, attrs: id === "tasks" ? " data-side-tasks" : id === "conversation" || id === "help" || id === "item-contents" ? " hidden" : "" }));
+    .map(([id, glyph, order]) => ({ id, order, label: uiText.text(TAB_LABEL[id]), glyph, attrs: id === "tasks" ? " data-side-tasks" : id === "conversation" || id === "help" || id === "item-contents" ? " hidden" : "" }));
   return [...own, ...plugins].sort((a, b) => a.order - b.order);
 }
 

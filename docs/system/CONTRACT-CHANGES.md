@@ -61,6 +61,8 @@
 
 ### 阶段一合同改动记录（2026-12-09 起）
 
+- **目录引用与资料交接（BL-docs-code-divergence-1211 D8）**。移除 `modules/workspace-artifacts` 无生产者和调用方的 `WorkspaceRef`、独立目录引用类型标识、解析函数、作用域键与专用错误。现用目录来自 `ProjectDirectories`，文件快照和变更集的目录字段、路径校验保持不变。宿主写入 `files.collection.v1` 时用现有 `FilesCollection` 核对载荷，运行时格式不变。
+
 更早的记录在第 8 节的归档里。开发前阶段原地改，不留兼容、不写迁移。
 
 - **第 111 批（111-1）发布与引用。** `services/placement` 新增 `publishingActions`（发布、去向、撤回、引用列表与各版、打开、换版、另存）和对象种类 `push_reference`，Goal 等按引用编号关联，换版不断。`platform/push-publication` 的 `PushPublication`、`PushReference` 改为带 `AssetRef`，新增 `PushReferenceVersion`、`PushTarget`；`AssetSnapshot` 可带 `schema_version`、`media_type`、`size`。`UnifiedPermissionService` 新增 `assetPublishing`（只写、只收 `asset:read:<版本编号>`，以个人空间的去向记录为准）和能力 `space:push:<项目>`（助理代推的开关）。`services.fixedVersions.open`、`readJson` 还能读本插件发布到当前项目的版本。`ArtifactContinueInput` 可带 `request_id`，同一请求只新建一份。新增同步集合 `system.publishing/publications`，跟随「成果及固定版本」这一个选择。

@@ -7,7 +7,7 @@ import { bindActionHandler, type ActionCallContext, type ActionDefinition, type 
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_SEARCH_PATH_SYNTAX, type NodePty, hostSearchPath, hostSearchPathNow, loadNodePty, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { type CliDriver, builtinCliDrivers } from "../builtin-drivers.js";
 import { hostLog } from "../host-log.js";
@@ -62,7 +62,7 @@ function cliEnvironment(service: string): NodeJS.ProcessEnv {
 }
 /** The client's program on the Host's search path: waiting for the login environment's read before running it, not for a status read. */
 const program = async (spec: CliDriver) => resolveLocalExecutable(spec.binary, await hostSearchPath());
-const fields = (spec: CliDriver) => ({ setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: t.text(field.label) })), note: spec.note === undefined ? undefined : t.text(spec.note) });
+const fields = (spec: CliDriver) => ({ setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: say.text({ owner: "workbench", key: field.label }) })), note: spec.note === undefined ? undefined : say.text({ owner: "workbench", key: spec.note }) });
 /**
  * What this machine has for the service's client, without running it: the program on the Host's search path or not. Pages and status calls read only
  * this; a client that needs a PowerShell module stays `unchecked` until the person asks for {@link checkCli}. The Host never installs

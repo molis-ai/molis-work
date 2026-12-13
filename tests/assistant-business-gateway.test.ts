@@ -70,7 +70,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
       { ...count, handle(context) { calls.push(context.call_id); return Number(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
   const requests: any[] = [];
   let turn = 0;
-  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = options.model === false ? null : await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
     const review = options.review ? undefined : endingReviewAnswer(body, () => []);
@@ -81,7 +81,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
   host.register(adapter);
@@ -453,14 +453,11 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
     await assert.rejects(inAssistantPage("en", () => f.service.send({ text, request_id: "req-00000011" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "assistant.model_missing");
-      assert.equal(error.message, "No usable model is configured yet, so the assistant can’t start");
-      // What the page shows: the reason, then its kept-text note from the English catalog, and the action's label.
-      const shown = error.message + pageText("en")("workbench.assistant-send.text-kept");
-      assert.equal(shown, "No usable model is configured yet, so the assistant can’t start. Your text is kept");
-      assert.doesNotMatch(shown, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
-      assert.equal(error.details?.action, "Open model settings", "the action label localizes to the active page language while action_kind drives client routing");
-      assert.equal(error.details?.action_kind, "open_model_settings", "client routes the model-settings link by structured action_kind, not Chinese text");
-      assert.equal(pageText("en")("workbench.settings-connectors.open-model-settings"), "Open model settings");
+      const en = pageText("en");
+      assert.equal(error.message, en("workbench.assistant-error.no-usable-model-configured-yet-so-assistant-can"));
+      assert.doesNotMatch(error.message, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
+      assert.equal(error.details?.action, en("workbench.assistant-error.open-model-settings"));
+      assert.equal(error.details?.action_kind, "open_model_settings", "client routes the model-settings link by structured action_kind");
       const kept = error.details?.work as { draft?: string } | undefined;
       assert.equal(kept?.draft, text, "the text is kept word for word");
       return true;

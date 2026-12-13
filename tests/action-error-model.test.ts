@@ -17,7 +17,7 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
-import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -742,6 +742,18 @@ test("a round's stop category comes from the event that ended it, not from the w
   assert.equal(ended({ type: "cancelled" } as Parameters<typeof applyRunEvent>[1]), "cancelled");
 });
 
+test("review fields preserve machine ids and keep localized captions separate from the original values", () => {
+  const original = "field.さ / 输入";
+  const document = presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: original }, [
+    reviewField("Site", original, "site"),
+    reviewField("Warning", original, "warning", { value: [reviewText("workbench.assistant-review.surface.site-upload-warning")] }),
+  ]);
+  assert.deepEqual(document.fields.map(field => [field.key, field.value]), [["site", original], ["warning", original]]);
+  const fields = reviewPresentation(document)?.fields;
+  assert.deepEqual(fields?.[0]?.label, [{ owner: "workbench", key: "workbench.assistant-review.field.site" }]);
+  assert.deepEqual(fields?.[1]?.value, [{ owner: "workbench", key: "workbench.assistant-review.surface.site-upload-warning" }]);
+});
+
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {
   installHostUiText();
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
@@ -753,7 +765,7 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
       reviewField("网站", "https://example.com", "site"),
       reviewField("动作", "向网站上传本机文件", "action"),
       reviewField("详情", "file.txt", "detail"),
-      reviewField("注意", "上传会把这个文件发送给该网站", "warning", { value: [reviewText("surface.site-upload-warning")] }),
+      reviewField("注意", "上传会把这个文件发送给该网站", "warning", { value: [reviewText("workbench.assistant-review.surface.site-upload-warning")] }),
     ],
   );
   queue.request({

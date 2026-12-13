@@ -1,6 +1,6 @@
 import type { TodoItem, TodoView } from "./contract.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { addDays } from "./dates.js";
+import { addDays, localDate } from "./dates.js";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
 
 /** Marks beside the status; none of them changes it. */
@@ -21,7 +21,7 @@ export function todoFlags(item: TodoItem, today: string): TodoFlag[] {
   if (item.due_date === today) flags.push("due_today");
   if (item.planned_date !== null && item.planned_date < today) flags.push("planned_past");
   if (item.planned_date === today) flags.push("planned_today");
-  if (item.updated_at.slice(0, 10) < addDays(today, -STALE_DAYS)) flags.push("stale");
+  if (localDate(new Date(item.updated_at)) < addDays(today, -STALE_DAYS)) flags.push("stale");
   return flags;
 }
 

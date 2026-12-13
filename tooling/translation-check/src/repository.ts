@@ -1,6 +1,9 @@
 import path from "node:path";
 import ts from "typescript";
-import { parseLocalePack, parseUiLanguageCatalog, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { skillDeclarationFromFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { roleDisplayKeys, SKILL_DISPLAY_FIELDS, skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { parseLocalePack, parseUiLanguageCatalog, textRefProblems, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { literalText, nameOf, sourceOf, title, unwrap } from "./scan.js";
 import type { TranslationSnapshot } from "./types.js";
 
@@ -53,10 +56,12 @@ function declaredText(snapshot: TranslationSnapshot, file: string, source: ts.So
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier) || !statement.moduleSpecifier.text.startsWith(".")) continue;
     const bindings = statement.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings) || !bindings.elements.some(element => element.name.text === node.text)) continue;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const binding = bindings.elements.find(element => element.name.text === node.text);
+    if (!binding) continue;
     const imported = path.posix.join(path.posix.dirname(file), statement.moduleSpecifier.text).replace(/\.js$/u, ".ts");
     const text = snapshot.read(imported);
-    return text === null ? null : literalText(constantIn(sourceOf(imported, text), node.text));
+    return text === null ? null : literalText(constantIn(sourceOf(imported, text), binding.propertyName?.text ?? node.text));
   }
   return null;
 }
@@ -65,7 +70,55 @@ const OFFICIAL_PLUGINS = "plugins/official-integrations/";
 const CATALOG_PLUGIN = OFFICIAL_PLUGINS + "catalog/";
 const WORKBENCH_SUBPACKS = ["catalog"];
 
-function addContentPackOwners(snapshot: TranslationSnapshot, owners: Owners, problems: string[]) {
+// Only declarations supplied by a Manifest or a registered resource reach this walk. Never scan locale values.
+function mentionReferences(value: unknown, mentions: Set<string>) {
+  if (!value || typeof value !== "object") return;
+  if ("key" in value && typeof value.key === "string" && !textRefProblems(value).length) mentions.add(value.key);
+  for (const child of Object.values(value)) mentionReferences(child, mentions);
+}
+
+// skillDisplayWords and agentDisplayModel project optional fields by the declared id. An absent field
+// (for instance when_not_to_use) has no lookup, even when the owner's dictionary happens to contain it.
+function mentionSkill(prefix: string, id: string, has: (field: typeof SKILL_DISPLAY_FIELDS[number]) => boolean, mentions: Set<string>) {
+  for (const field of SKILL_DISPLAY_FIELDS) if (has(field)) mentions.add(skillDisplayKey(prefix, id, field));
+}
+
+function mentionRole(prefix: string, id: string, mentions: Set<string>) {
+  for (const key of Object.values(roleDisplayKeys(prefix, id))) mentions.add(key);
+}
+
+export function mentionManifest(manifest: Pick<PluginManifest, "plugin_uuid" | "methods" | "agent">, prefix: string, mentions: Set<string>) {
+  mentionReferences(manifest, mentions);
+  for (const skill of [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])])
+    mentionSkill(prefix, skill.skill_id, field => skill[field] !== undefined, mentions);
+  for (const role of [...(manifest.agent?.roles ?? []), ...(manifest.agent?.subagents?.roles ?? [])])
+    mentionRole(prefix, role.role_id, mentions);
+}
+
+// Built-ins often declare the methods and roles in a separate module, then import them in their Manifest.
+// Explicit TextRefs (including *_text on actions and permissions) are already literals in scanFile.
+export function declarationReader(snapshot: TranslationSnapshot, owners: Owners, mentions: Set<string>) {
+  const roots = new Map([...owners.values()].map(pack => [path.posix.dirname(pack.directory), pack.prefix]));
+  return (source: ts.SourceFile, node: ts.ObjectLiteralExpression) => {
+    const parts = source.fileName.split("/");
+    const prefix = roots.get(parts.slice(0, parts[0] === "plugins" ? 3 : 2).join("/"));
+    if (!prefix || !byKey(node, "name")) return;
+    const skill = byKey(node, "skill_id");
+    if (skill && byKey(node, "tools")) {
+      const id = declaredText(snapshot, source.fileName, source, skill);
+      if (id) mentionSkill(prefix, id, field => !!byKey(node, field), mentions);
+    }
+    const role = byKey(node, "role_id");
+    const list = ts.isArrayLiteralExpression(node.parent) ? node.parent.parent : undefined;
+    const inRoles = list && ts.isPropertyAssignment(list) && nameOf(list.name) === "roles";
+    if (role && (inRoles || byKey(node, "execution"))) {
+      const id = declaredText(snapshot, source.fileName, source, role);
+      if (id) mentionRole(prefix, id, mentions);
+    }
+  };
+}
+
+function addContentPackOwners(snapshot: TranslationSnapshot, owners: Owners, problems: string[], mentions: Set<string>) {
   for (const file of snapshot.files.filter(file => /^plugins\/content\/[^/]+\/pack-content\.json$/u.test(file))) {
     const manifest = readJson<{ locales?: Locales }>(snapshot, file, problems);
     if (!manifest?.locales) continue;
@@ -80,6 +133,21 @@ function addContentPackOwners(snapshot: TranslationSnapshot, owners: Owners, pro
     const prefix = manifest.locales.text_prefix;
     if (typeof prefix !== "string") { problems.push(file + ": declare locales.text_prefix, the first segment of the pack's keys"); continue; }
     owners.set(directory, { directory, languages: available as string[], default: fallback!, contentPack: true, prefix });
+    mentionReferences(manifest, mentions);
+    const folder = path.posix.dirname(file) + "/skills/";
+    for (const body of snapshot.files) {
+      if (!body.startsWith(folder) || !body.endsWith("/SKILL.md")) continue;
+      const parts = body.slice(folder.length).split("/");
+      if (parts.length !== 2) continue;
+      const [id] = parts;
+      try {
+        const skill = skillDeclarationFromFrontmatter(snapshot.read(body) ?? "");
+        if (skill.skill_id !== id) problems.push(body + ": skill id does not match its directory");
+        else mentionSkill(prefix, id, field => skill[field] !== undefined, mentions);
+      } catch {
+        problems.push(body + ": invalid skill declaration");
+      }
+    }
   }
 }
 
@@ -156,7 +224,7 @@ function addOfficialConnectorOwners(snapshot: TranslationSnapshot, owners: Owner
   }
 }
 
-export function declaredOwners(snapshot: TranslationSnapshot, problems: string[]): Owners {
+export function declaredOwners(snapshot: TranslationSnapshot, problems: string[], mentions: Set<string>): Owners {
   const owners: Owners = new Map(), known = new Set(snapshot.files), hasRegistry = known.has(PLATFORM_REGISTRY);
   if (hasRegistry) {
     const registry = readJson<Registry>(snapshot, PLATFORM_REGISTRY, problems);
@@ -169,8 +237,16 @@ export function declaredOwners(snapshot: TranslationSnapshot, problems: string[]
     if (checked && !checked.ok) for (const issue of checked.problems) problems.push(`${issue.file}:${issue.line ?? 1} ${issue.path}: ${issue.code}: ${issue.reason}`);
     if (descriptor && !checked) problems.push(descriptor + ": language catalog missing");
     for (const row of registry?.resources ?? []) {
-      if (row.kind !== "locale") continue;
+      mentionReferences(row, mentions);
       const root = packages.get(row.package);
+      if (row.kind !== "locale") {
+        if (root && row.path.endsWith(".json")) {
+          const file = root + "/" + row.path;
+          if (known.has(file)) mentionReferences(readJson(snapshot, file, problems), mentions);
+          else problems.push(file + ": declared file missing");
+        }
+        continue;
+      }
       if (!root || !checked?.ok || owners.has(row.owner)) { problems.push(`${PLATFORM_REGISTRY}: invalid locale owner ${row.owner}`); continue; }
       owners.set(row.owner, { owner: row.owner, directory: root + "/" + row.path, languages: checked.value.languages.map(row => row.tag), default: checked.value.default,
         prefix: row.owner.slice(row.owner.lastIndexOf(".") + 1) });
@@ -217,7 +293,7 @@ export function declaredOwners(snapshot: TranslationSnapshot, problems: string[]
     owners.set(owner, { directory: `${root}/locales`, languages: languages as string[], default: def, prefix });
   }
   addOfficialConnectorOwners(snapshot, owners, problems);
-  addContentPackOwners(snapshot, owners, problems);
+  addContentPackOwners(snapshot, owners, problems, mentions);
   return owners;
 }
 

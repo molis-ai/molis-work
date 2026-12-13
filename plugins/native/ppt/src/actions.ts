@@ -20,14 +20,15 @@ import { pptErrors } from "./error.js";
 const OUTLINE_OUTPUT: PluginModelSchemaOutput = { name: "ppt_outline", schema: {
   ...object({ title: text, slides: { ...array(outlineSlide), minItems: 1 } }), additionalProperties: false,
 } };
-const slide = object({ ...slideFields, added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(slideFields));
+const storedSlide = { ...slideFields, order: { type: "integer" } } as const;
+const slide = object({ ...storedSlide, added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(storedSlide));
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
   slides: array(slide), created_at: text, updated_at: text, version };
 const record = object(recordFields);
 const fixedOrdinal = { type: "integer", minimum: 0 } as const;
 const changed = object({ presentation: record });
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
-const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
+const outlineInput = { ...object({ ...identity, read_version: version, text: { ...text, minLength: 1 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]), oneOf: [{ required: ["text"] }, { required: ["page_id"] }] } as const;
 type OutlineDocument = { id: string; title: string; updated_at: string | null };
 /** Exactly one source: pasted text, or a Pages document read with the caller's own authority. */
 type OutlineInput = InferActionInput<typeof outlineInput>;
@@ -113,7 +114,6 @@ function applyOutline(store: PptStore, input: OutlineInput, asked: number, outli
 export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBinding[] {
   // The text an outline is made from: what was pasted, or a Pages document as Markdown with its title as the deck title.
   const outlineSource = async (input: OutlineInput, caller: ActionCallContext): Promise<string> => {
-    if ((input.text === undefined) === (input.page_id === undefined)) throw pptErrors.invalid("请给出一段文字，或选一篇文档");
     if (input.text !== undefined) return input.text;
     if (!ports.readPage) throw new ActionError("actions.connection_required", "当前项目没有可用的文档内容站，无法读取文档");
     const page = await ports.readPage(input.page_id!, caller);

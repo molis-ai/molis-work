@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { canEditMaterial } from "../types.js";
 import { button } from "./dom.js";
 import { ROLE_KEY } from "./labels.js";
 import { renderMarkdown, renderReferences } from "./markdown.js";
@@ -61,7 +62,6 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   page.fixedRevision = revision;
   const material = data.material;
   page.cur = material;
-  page.etag = data.etag;
   publishContext(page);
   const directory = q(page, "[data-cognia=directory]");
   if (page.root.dataset.expanded !== "true") {
@@ -73,7 +73,7 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   const heading = q(page, "[data-cognia-heading]");
   heading.textContent = material.title;
   q<HTMLAnchorElement>(page, "[data-cognia-download]").href = libraryUrl(page.host, `/materials/${encodeURIComponent(id)}/download?revision=${material.revision}`);
-  q(page, '[data-cognia-action="edit-material"]').hidden = !!revision || material.role === "attachment";
+  q(page, '[data-cognia-action="edit-material"]').hidden = !!revision || !canEditMaterial(material);
   q(page, '[data-cognia-action="delete-material"]').hidden = !!revision;
   const reading = q(page, "[data-cognia-reading]");
   reading.innerHTML = readingHtml(page, data);

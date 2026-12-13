@@ -40,7 +40,6 @@
     "issues.editor.leave-ok": "放弃修改",
     "issues.editor.leave-text": "修改还没有保存。",
     "issues.editor.leave-title": "放弃这次修改？",
-    "issues.editor.merged": "这条 Issue 刚在别处更新过，已合并你的修改，核对后再保存。",
     "issues.editor.need-title-type": "写个标题并选一个类型再保存。",
     "issues.editor.redo": "重新整理",
     "issues.editor.save": "保存",
@@ -159,8 +158,8 @@
     "issues.actions.create.title": "记录问题",
     "issues.actions.create.description": "新建一条个人问题记录，保留你的原话，类型分为 Bug、体验问题或功能需求。",
     "issues.actions.update.title": "修改问题",
-    "issues.actions.update.description": "按当前版本更新问题标题、描述、类型或截图；如果别处已先修改，不会覆盖。",
+    "issues.actions.update.description": "更新问题的标题、描述、类型或截图，只改给出的字段。",
     "issues.actions.delete.title": "删除问题",
-    "issues.actions.delete.description": "按当前版本删除一条个人问题记录，删除后无法恢复。"
+    "issues.actions.delete.description": "删除一条个人问题记录，删除后无法恢复。"
   }
 }

@@ -157,7 +157,6 @@ export class LingguangStore {
   update(id: string, patch: Omit<LingguangUpdate, "id">): LingguangSpark {
     return this.transaction(() => {
       const current = this.get(id);
-      // D6 non-interference: single-user local saves use LWW; `expected_updated_at` is an optional observation baseline.
       if (current.status !== "inbox") throw lingguangErrors.invalid("丢掉的灵光不能再改");
       const body = patch.body !== undefined ? patch.body : current.body;
       const title = patch.title !== undefined ? (normalizeTitle(patch.title, body) || "未命名灵光") : current.title;
@@ -245,7 +244,7 @@ export class LingguangStore {
   }
 
   /**
-   * Move sparks out of the list, keeping their data. `expected_updated_at` is the same guard `update` has, per spark: the copy
+   * Move sparks out of the list, keeping their data. `expected_updated_at` is, per spark, the copy
    * the caller decided on. A spark that has changed since (words written elsewhere) is not discarded, and nothing in the batch is.
    */
   discard(ids: readonly string[], expected?: Readonly<Record<string, string>>): void {

@@ -68,20 +68,20 @@ const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["s
   });
 
 export const pluginStudioActions = {
-  create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "local_write", "新建插件草稿",
+  create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "local_write", "Create a plugin draft",
     "Create a plugin draft in the person's own space outside any project. Assign its unique plugin ID at creation.",
     { type: "object", properties: { title: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
-  list: define<{ drafts: StudioDraft[] }>()("plugin_builder.drafts.list", "query", "列出插件草稿",
+  list: define<{ drafts: StudioDraft[] }>()("plugin_builder.drafts.list", "query", "List plugin drafts",
     "List the person's plugin drafts with the most recently changed first.",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }),
-  get: define<{ draft: StudioDraft }>()("plugin_builder.drafts.get", "query", "读取插件草稿",
+  get: define<{ draft: StudioDraft }>()("plugin_builder.drafts.get", "query", "Read a plugin draft",
     "Read the specified plugin draft by its draft ID.", buildUuid, { type: "object", properties: { draft }, required: ["draft"] }),
-  delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "destructive", "删除插件草稿",
-    "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
+  delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "destructive", "Delete a plugin draft",
+    "Permanently delete one of the person's plugin drafts. Return removed: false if it no longer exists.",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
   // Building waits on esbuild; it runs beside other calls and commits its output only after `beforeEffect` (cancel, revoke: nothing is swapped in).
-  build: define<StudioBuildResult>(EVERY_CALLER, "concurrent")("plugin_builder.build", "local_write", "构建插件草稿",
+  build: define<StudioBuildResult>(EVERY_CALLER, "concurrent")("plugin_builder.build", "local_write", "Build a plugin draft",
     "Bundle the draft with esbuild into its adjacent build directory and return outputs, errors and notices. Never execute scripts declared by the draft.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
@@ -89,33 +89,33 @@ export const pluginStudioActions = {
     }, required: ["ok", "outputs", "errors", "warnings"] }),
   // One-click install (3b): the latest build as the same package any other plugin installs from; the page hands it to the shell's install
   // sheet, where the person decides. Packaging writes nothing and installs nothing.
-  package: define<{ bundle: unknown; build_ok: boolean }>()("plugin_builder.package", "query", "把草稿打成安装包",
+  package: define<{ bundle: unknown; build_ok: boolean }>()("plugin_builder.package", "query", "Package a plugin draft",
     "Package the latest build as a standard installer under the draft's own plugin ID. Hand it to the installation sheet for the person's decision. If the build had errors, still package it and clearly mark the failed build. Packaging does not install or activate it.",
     buildUuid, { type: "object", properties: { bundle: { type: "object" }, build_ok: { type: "boolean" } }, required: ["bundle", "build_ok"] }),
   // Advanced Settings (pillar two): read with what they come to for a role and the prompt section they give, so nothing about the
   // guidance the Agent works by is hidden; saving takes any shape and takes effect on the next round, nothing is refused.
-  settingsGet: define<StudioSettingsView>()("plugin_builder.settings.get", "query", "读取创作台高级设置",
+  settingsGet: define<StudioSettingsView>()("plugin_builder.settings.get", "query", "View advanced studio settings",
     "Read the person's advanced studio settings, the development standards effective for a role and instruction sections supplied to the creation assistant.",
     { type: "object", properties: { role_id: { type: "string" } } }, settingsView),
   // Saving and resetting are the person's alone: what they hold is a prompt section every builder round follows, and the person's own rules
   // in it come after the standards (C-05). An Agent, a workflow or an external tool could otherwise leave lasting instructions there.
-  settingsSave: define<StudioSettingsView>(PERSON_ONLY)("plugin_builder.settings.save", "local_write", "保存创作台高级设置",
-    "整份保存本人的创作台高级设置（开关、档位、改写的标准与自己追加的规则），下一轮起生效；都是软指引，不拦任何构建或安装。",
+  settingsSave: define<StudioSettingsView>(PERSON_ONLY)("plugin_builder.settings.save", "local_write", "Save advanced studio settings",
+    "Replace the person's advanced studio settings, including toggles, levels, revised standards and additional rules. They guide the assistant from the next turn and never block a build or installation.",
     { type: "object", properties: { settings: { type: "object" } }, required: ["settings"] }, settingsView),
-  settingsReset: define<StudioSettingsView>(PERSON_ONLY)("plugin_builder.settings.reset", "local_write", "恢复默认创作标准",
-    "把本人的创作台高级设置恢复为内置的开发标准。", { type: "object", properties: {} }, settingsView),
+  settingsReset: define<StudioSettingsView>(PERSON_ONLY)("plugin_builder.settings.reset", "local_write", "Restore the default development standards",
+    "Reset the person's advanced studio settings to the built-in development standards.", { type: "object", properties: {} }, settingsView),
   // The draft's conversation with the Studio's builder (pillar one). Sending starts a round on the Home's Agent Host and returns at once;
   // the round's progress, questions and reviews are read from the conversation. The Assistant does not start Studio rounds from inside its
   // own (an Agent round starting another): the person, a workflow or an external tool does.
-  sessionSend: define<{ session_id: string; run_id: string }>(STARTERS, "concurrent")("plugin_builder.session.send", "local_write", "发给创作助理",
-    "把本人的一句话发给这份草稿的创作助理，开始新的一轮；第一轮同时建好这份草稿的对话。创作助理只在草稿自己的文件夹里写代码，并在隔离沙箱里检查。",
+  sessionSend: define<{ session_id: string; run_id: string }>(STARTERS, "concurrent")("plugin_builder.session.send", "local_write", "Send to the creation assistant",
+    "Start a turn with the person's message for this draft. The first turn creates the conversation. The creation assistant writes code only in this draft's folder and checks it in an isolated sandbox.",
     { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, text: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["build_uuid", "text"] },
     { type: "object", properties: { session_id: { type: "string" }, run_id: { type: "string" } }, required: ["session_id", "run_id"] }),
-  sessionGet: define<{ session: AgentSessionView | null }>()("plugin_builder.session.get", "query", "读取创作对话",
+  sessionGet: define<{ session: AgentSessionView | null }>()("plugin_builder.session.get", "query", "View the creation conversation",
     "Read the draft's conversation with the creation assistant, including progress, questions and pending changes by round. Return null if no conversation has started.",
     buildUuid, { type: "object", properties: { session: { type: ["object", "null"] } }, required: ["session"] }),
-  sessionControl: define<{ ok: true }>(STARTERS)("plugin_builder.session.control", "local_write", "控制创作助理这一轮",
-    "暂停、继续、停止或取消创作助理正在进行的一轮，让它之后换用另一个已配置的模型，或（只由本人）回答它停下来问的问题。",
+  sessionControl: define<{ ok: true }>(STARTERS)("plugin_builder.session.control", "local_write", "Control the creation assistant's turn",
+    "Pause, resume, stop or cancel the current turn, or switch to another configured model for subsequent work. Only the person may answer a pending question.",
     { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 }, control: { type: "object", properties: {
       kind: { enum: ["pause", "resume", "stop", "cancel", "switch-model", "answer"] }, provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 },
       pending_id: { type: "string", minLength: 1 }, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
@@ -123,24 +123,24 @@ export const pluginStudioActions = {
     { type: "object", properties: { ok: { const: true } }, required: ["ok"] }),
   // The Isolated Test Sandbox (pillar three): the builder's checks, and the person's too. The sandbox is the Studio's own temporary space:
   // nothing in it is the person's, and what it reports never stops a trial install or an install.
-  sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.test", "local_write", "在沙箱里启动插件",
+  sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.test", "local_write", "Test a build in the sandbox",
     "Clear this draft's isolated sandbox, install its latest build there and start it. Return startup status, registered actions and views and full errors with stacks. The sandbox uses an empty database and has no access to the person's data.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, problems: { type: "array", items: problem }, actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
     }, required: ["ok", "problems", "actions", "views"] }),
-  sandboxInvoke: define<StudioSandboxCall>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.invoke", "local_write", "在沙箱里调用插件动作",
+  sandboxInvoke: define<StudioSandboxCall>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.invoke", "local_write", "Run a sandbox action",
     "Run one of the draft's own actions in its isolated sandbox, starting it first if needed. Return the result or error and refresh targets emitted by this call. Only the sandbox database is used.",
     { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, capability_id: { type: "string", minLength: 1 }, input: {} },
       required: ["build_uuid", "capability_id"] },
     { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" } }, required: ["ok", "invalidated"] }),
-  sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.preview", "local_write", "在沙箱里预览插件界面",
+  sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.preview", "local_write", "Preview a sandbox interface",
     "Run the latest build in the draft's isolated sandbox and return the sandbox-only srcdoc preview URL and signed script URL. Route preview actions exclusively to the sandbox. Keep real data untouched.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" },
       instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
       actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
     }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
-  sandboxReset: define<{ ok: true }>()("plugin_builder.sandbox.reset", "local_write", "清空沙箱",
+  sandboxReset: define<{ ok: true }>()("plugin_builder.sandbox.reset", "local_write", "Reset the sandbox",
     "Stop this draft's sandbox and clear its database and files. The next start begins empty.", buildUuid,
     { type: "object", properties: { ok: { const: true } }, required: ["ok"] }),
 } as const;

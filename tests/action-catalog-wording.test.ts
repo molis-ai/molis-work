@@ -1,20 +1,47 @@
-import { agentDelegationActions, AGENT_DELEGATIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentDelegationActions, AGENT_DELEGATIONS_PROVIDER_ID, type AgentDelegationProposal, type AgentDelegationPreparation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { blueprintActions, BLUEPRINTS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { openTestHome } from "./fixtures/test-home.js";
+import { openTestHome, testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
+import { PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions } from "@molis-ai/molis-work-plugin-studio";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { todoActions, TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, MolisWorkLocalHost, molisWorkHostProjectReference, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * What the Assistant reads to pick an action (AI entry inventory §6, §7.4): a title that names the action, a description that
  * says more than the title (what it touches and what it needs), and no two actions answering to the same title.
  */
 const MIN_DESCRIPTION = 14;
+const displayScripts = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
-test("Assistant actions keep their SDK registration and access in every language, each with a distinct title and description", async () => {
+// The Studio's start and control actions are grantable to an external client, but absent from the Assistant.
+// Exercise both the list sent to that client and the entries that may become available later.
+function mcpRegistrations(actions: readonly ActionView[]) {
+  const input = { audience: "runtime", actions, actionToolName: molisWorkActionToolName } as const;
+  const withoutAccess = assembleMcpCatalog(input);
+  assert.ok(withoutAccess.entries.every(entry => entry.source === "platform"));
+  const authorized_actions = actions.map(({ provider, capability_id }) => ({ provider_id: provider.provider_id, capability_id }));
+  const { entries, tools } = assembleMcpCatalog({ ...input, authorized_actions });
+  const registrations = new Map(entries.map(({ definition, action }) => {
+    assert.doesNotMatch(JSON.stringify(definition), displayScripts, definition.name);
+    return [definition.name, { definition, effect: action?.action.effect, permissions: action?.action.permissions }] as const;
+  }));
+  const listed = new Set(tools.map(tool => tool.name));
+  for (const item of [pluginStudioActions.sessionSend, pluginStudioActions.sessionControl]) {
+    const name = molisWorkActionToolName({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: item.capability_id });
+    assert.ok(listed.has(name), name);
+    assert.equal(registrations.get(name)?.definition.description, item.action.description);
+  }
+  return { registrations, listed };
+}
+
+test("Assistant and MCP tool definitions and access are language-independent, with distinct Assistant action titles and descriptions", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-catalog-wording-"));
   const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
@@ -37,11 +64,15 @@ test("Assistant actions keep their SDK registration and access in every language
         const registrations = new Map(pack.tools!.map(({ registration }) => [registration.name, registration]));
         assert.equal(access.size, tools.length);
         assert.ok(registrations.size >= tools.length);
-        return { tools, access, registrations };
+        for (const [name, entry] of registrations) assert.doesNotMatch(JSON.stringify(entry), displayScripts, name);
+        const mcp = mcpRegistrations(await host.inspectActions({ actor_id: "local-mcp", project_id: project, locale,
+          audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference));
+        return { tools, access, registrations, mcp };
       });
       const first = await inspect("zh");
       for (const locale of ["en", "ja"] as const) {
         const current = await inspect(locale);
+        assert.deepEqual(current.mcp, first.mcp, "same MCP tools, schemas, permissions and effects");
         assert.deepEqual(current.access, first.access, "same actions, permissions and effects");
         assert.equal(current.registrations.size, first.registrations.size);
         for (const [name, entry] of first.registrations) {
@@ -80,7 +111,7 @@ test("published action contracts use English defaults even outside the model dir
       const { title, description, input_schema } = value.action as { title: string; description: string; input_schema: unknown };
       assert.match(title, /[a-zA-Z]/, value.capability_id);
       assert.match(description, /[a-zA-Z]/, value.capability_id);
-      assert.doesNotMatch(JSON.stringify([title, description, input_schema]), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, value.capability_id);
+      assert.doesNotMatch(JSON.stringify([title, description, input_schema]), displayScripts, value.capability_id);
       ids.add(value.capability_id);
       return;
     }
@@ -121,6 +152,59 @@ test("scenario adoption and work permissions keep human actions out of the model
     grants.set(locale, label);
   }
   assert.equal(new Set(grants.values()).size, grants.size);
+});
+
+test("grant previews keep object names and authority, with display text and exact inputs reserved for the person", async t => {
+  const { host, home, createProject } = await openTestHome(t);
+  const project = await createProject("Work permission language", [PAGES_PLUGIN_ID, TODO_PLUGIN_ID]);
+  const agent = ensureSystemAgentService(host, home);
+  const { store } = assistantServiceFor({ localHost: host, homeDirectory: home, projectReference: testProjectReference(host, home),
+    agentHost: agent.agentHost, agentReady: () => agent.ready, projectTitle: async () => project.display_name, pages: async () => [PAGES_PLUGIN_ID] });
+  await agent.ready;
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Review", origin: null, scope: project.project_id, project_ref: project.reference });
+  const runtime_session_id = "review-session";
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, work.revision, { session_id: runtime_session_id });
+  const client = host.actionClient(project.reference);
+  const shared = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id };
+  const person: ActionCallContext = { ...shared, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS],
+    user_action: { source: "web", conversation_ref: "web:project", message_ref: "web:grant" } };
+  const assistant: ActionCallContext = { ...shared, audience: "agent", principal: { kind: "assistant" }, runtime_session_id, audit_actor_id: "assistant:" + work.work_id, permissions: [] };
+  const { document } = await bindActionClient(client, () => person).invoke(pagesActions.create, { title: "会議记录", markdown: "Minutes" });
+  const privateTitle = "本人Bのタスク";
+  const proposal: AgentDelegationProposal = { work_id: work.work_id, lifetime: "work", choices: [
+    { kind: "objects", action: { provider_id: PAGES_PLUGIN_ID, capability_id: pagesActions.update.capability_id },
+      operations: [{ key: "edit", targets: [{ key: "document", ids: [document.id] }] }] },
+    { kind: "exact", action: { provider_id: AGENT_DELEGATIONS_PROVIDER_ID, capability_id: agentDelegationActions.grant.capability_id }, input: {} },
+    { kind: "exact", action: { provider_id: TODO_PLUGIN_ID, capability_id: todoActions.create.capability_id }, input: { title: privateTitle } },
+  ] };
+  const labels = new Set<string>(), reasons = new Set<string>();
+  let original: AgentDelegationPreparation | undefined;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const preview = (caller: ActionCallContext) => runWithLocale(locale, () =>
+      bindActionClient(client, () => ({ ...caller, locale })).invoke(agentDelegationActions.prepare, proposal));
+    const model = await preview(assistant);
+    const human = await preview(person);
+    if (original) assert.deepEqual(model, original);
+    original = model;
+    assert.equal(model.candidate_digest, human.candidate_digest);
+    assert.equal(model.selection, null);
+    assert.deepEqual(model.candidates.map(item => item.state), ["ready", "unavailable", "ready"]);
+    assert.deepEqual(human.candidates.map(item => item.state), model.candidates.map(item => item.state));
+    assert.equal(human.candidates[2]?.exact_parameters, JSON.stringify({ title: privateTitle }));
+    assert.ok(!JSON.stringify(model).includes(privateTitle));
+    const [edit, denied] = model.candidates;
+    const operation = edit!.operations![0]!, target = operation.targets[0]!;
+    assert.equal(target.values[0]?.label, document.title);
+    assert.equal(edit!.provider_title, PAGES_PLUGIN_ID);
+    assert.equal(edit!.title, pagesActions.update.action.description);
+    assert.equal(denied?.reason, "action-unavailable");
+    assert.doesNotMatch(JSON.stringify([edit!.title, operation.title, target.title, denied]), displayScripts);
+    labels.add(human.candidates[0]!.title);
+    reasons.add(human.candidates[1]!.reason!);
+  }
+  assert.equal(labels.size, 3);
+  assert.equal(reasons.size, 3);
+  assert.deepEqual((await bindActionClient(client, () => person).invoke(pagesActions.get, { id: document.id })).document, document);
 });
 
 test("the assistant policy and capability library localize the same system action without changing its grant or model contract", async t => {

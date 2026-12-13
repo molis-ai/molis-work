@@ -1,4 +1,5 @@
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { roundPointers } from "./fixtures/round-parts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -360,8 +361,12 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
 test("Long Goal and earlier words reach the directory reader in full, counting a notice only after its page is read", { timeout: 90_000 }, async t => {
   const pages: Array<{ id: string; offset: number }> = [];
   const f = await codingProductHost(t, request => {
-    const page = request.tools?.some(tool => tool.name === "read-round-text") && pages.shift();
-    return page ? cogniaScriptedResponse({ name: "read-round-text", input: { ...page, length: 1536 } }) : cogniaModelResponse("Done.");
+    // Several calls on this provider offer the same reader. Only the request holding this material may consume its page.
+    const page = pages[0];
+    if (!page || !request.tools?.some(tool => tool.name === "read-round-text")
+      || !roundPointers(JSON.stringify(request.messages)).has(page.id)) return cogniaModelResponse("Done.");
+    pages.shift();
+    return cogniaScriptedResponse({ name: "read-round-text", input: { ...page, length: 1536 } });
   }, { plugins: [CODING, builtinPluginUuid("goals")], memoryExtractAside: true });
   const characters = openCharacters(f.home, "web-user");
   try {
@@ -375,15 +380,21 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   const reader = () => calls(CODING + "/coding-reader");
   const open = async () => (await invoke<{ session_id: string }>("session.open", { title: "Long material", mode: "discuss" })).session_id;
   const path = (id: string) => `/api/plugins/${CODING}/sessions/${id}`;
-  const run = async (session_id: string, task: string, material_notice_offsets?: readonly number[]) => {
+  const run = async (session_id: string, task: string, options: { material_notice_offsets?: readonly number[]; read?: string } = {}) => {
+    const { material_notice_offsets, read: materialId } = options;
     const previous = new Set(reader()), mark = f.requests.length;
     const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, task, ...(material_notice_offsets ? { material_notice_offsets } : {}) });
     const read = await invoke<{ runtime_session_id: string }>("session.read", { session_id });
     const ended = await f.ended({ session_id: read.runtime_session_id, run_id });
     assert.equal(ended.phase, "completed", ended.stop_reason);
     assert.ok(!ended.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
-    assert.equal(pages.length, 0, "the SDK actually offered the range reader");
-    const messages = f.requests.slice(mark).filter(req => req.tools?.some(item => item.name === "read-round-text")).map(req => JSON.stringify(req.messages));
+    const messages = f.requests.slice(mark).filter(req => req.tools?.some(item => item.name === "read-round-text"))
+      .map(req => JSON.stringify(req.messages)).filter(text => !materialId || roundPointers(text).has(materialId));
+    assert.ok(messages.length, "the receiving turn was sent with its range reader");
+    if (materialId) {
+      assert.equal(pages.length, 0, "the SDK offered every requested page");
+      assert.ok(messages.length > 1, "the model received the result of reading this material");
+    }
     const ids = reader().filter(id => !previous.has(id));
     assert.equal(ids.length, 1);
     return { run_id, messages, material: ended.frozen.text_materials, used: notices().filter(id => id === ids[0]).length };
@@ -391,7 +402,7 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   const history = await open();
   const words = "甲".repeat(21_000) + "完整原件最后一句🌏";
   const prior = joinMaterialText(words, "\n\n", fencedMaterialText({ source: "supplement", selection: "historical-evidence-tail" }));
-  const first = await run(history, prior.text, prior.material_notice_offsets);
+  const first = await run(history, prior.text, { material_notice_offsets: prior.material_notice_offsets });
   assert.equal(first.used, 0, "the first request offered only a pointer");
   const opening = async () => {
     const screen = await f.call<{ runs: AgentRunView[] }>(project, path(history) + "?window=8");
@@ -407,7 +418,10 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   assert.equal(f.providerRequests.length, before, "no billable history summary on a rejected input");
   const earlier = "coding-earlier-words-" + first.run_id;
   pages.push({ id: earlier, offset: 20_900 });
-  const digest = await run(history, "继续");
+  const unrelated = await run(await open(), "Check a separate session");
+  assert.equal(unrelated.used, 0);
+  assert.deepEqual(pages, [{ id: earlier, offset: 20_900 }], "an unrelated reader cannot take the history request");
+  const digest = await run(history, "继续", { read: earlier });
   assert.equal(digest.material.find(item => item.material_id === earlier)?.delivery, "on-demand");
   assert.ok(!digest.messages[0]!.includes("完整原件最后一句"));
   assert.ok(digest.messages.at(-1)!.includes("完整原件最后一句🌏") && digest.messages.at(-1)!.includes("historical-evidence-tail"));
@@ -430,7 +444,7 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   const end = pick.body.selected.material.text.lastIndexOf("目标最后一句🌲");
   assert.ok(end > 21_000);
   pages.push({ id, offset: 0 }, { id, offset: end - 60 });
-  const selected = await run(goal, "核对目标最后一句");
+  const selected = await run(goal, "核对目标最后一句", { read: id });
   assert.ok(!selected.messages[0]!.includes("目标最后一句🌲") && !selected.messages[0]!.includes(MATERIALS_NOTICE.body));
   assert.ok(selected.messages[1]!.includes(MATERIALS_NOTICE.body));
   assert.ok(selected.messages.at(-1)!.includes("目标最后一句🌲"));

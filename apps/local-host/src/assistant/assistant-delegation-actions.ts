@@ -72,8 +72,7 @@ async function proposal(ports: Ports, input: AgentDelegationProposal, caller: Ac
 
 async function prepare(ports: Ports, input: AgentDelegationProposal, caller: ActionExecutionContext) {
   const held = await proposal(ports, structuredClone(input), caller, true);
-  const candidates = caller.audience === "user" ? held.resolved.displayCandidates()
-    : held.resolved.candidates.map(({ exact_parameters: _parameters, ...candidate }) => candidate);
+  const candidates = caller.audience === "user" ? await held.resolved.displayCandidates() : held.resolved.modelCandidates();
   held.assertCurrent();
   return { ...projection(held.store, held.subject, held.state), candidate_digest: held.candidate_digest, candidates };
 }

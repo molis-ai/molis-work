@@ -69,6 +69,12 @@
 - 恢复、角色、压缩、图片和失败记账测试改用真实声明与材料结构。Coding 的 HTTP 测试从四份方法文件核对重启后的节选，夹具关闭本次扩展进程和数据库。PPT 的排序键留在内部，收件箱使用公共输入框自适应。`workbench-language`、`visual-compare`、`inbox-pages-recovery` 和 `ppt-outline` 在隔离测试浏览器合计 19 项通过。
 - 修正后 `pnpm t1` 构建通过。受影响测试 1,458 份预计 403 分钟，在本地启动前由时长限制拒绝。健康、依赖边界、lint、敏感信息检查另跑通过。未在本地启动 Full，未改变验证规则。
 
+### 外部工具和工作权限预览
+
+- 外部客户端有独立的动作目录。`mcp-server.ts` 取得当前客户端的可见动作和授权，`assembleMcpCatalog` 再按提供者与动作过滤，`actionMcpToolDefinition` 编码模型可读的说明和参数。插件创作台的发送和控制可以出现在获准的外部客户端，普通助理自身无权发起这两项操作。删除草稿、修改标准和代答问题的限制保留。复验 `action-catalog-wording`、`mcp-action-catalog` 和 `security-invariants-plugin-studio-sandbox`。目录测试用内存中的逐项授权覆盖所有候选，也验证未授权清单不包含动作。
+- `agent.delegations.prepare` 经宿主原有权限服务、当前执行会话和目标主人核对。`assistant-delegation-candidates.ts` 先生成同一份权限候选和摘要依据，再分别输出。助理收到动作说明、稳定的提供者身份、可选操作、对象原名和不可用原因。本人看到对应语言的标题、原因和通过检查的完整参数。候选只是预览。`action-catalog-wording` 用三语和同一份 Pages 文档、Todo 参数核验摘要一致、模型拿不到完整参数、权限与原文不变。`authorization-settings.e2e` 另验实际确认、收窄和撤销。
+- `coding-work-executor` 在历史摘要前插入另一个会话，要求回环模型只能对当前请求实际提供的资料编号发起读取。其他会话即使也有同名工具也不能消耗读页请求。复验原始长文、围栏内材料和目标的末句，核对读取前后记账、未通过校验不计费与重启后原文。
+
 ## 2b 按插件交接
 
 每个插件先独立复查、提交，最后统一送测。下表在原有登记和工具权限上验消费端。除 Agent 角色及场景规则外，插件以 Manifest 和包内正文向宿主声明。宿主通过 `plugin-instructions.ts` 校验当前实例，按 UUID 与提示词键取生效改写。插件通过 `PluginModelClient.complete` 或已登记的 Agent 动作发送。模型接收的资料不决定执行权限。

@@ -12,15 +12,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
-import { promptRequest } from "./instructions.js";
+import { materialPrompt, promptRequest } from "./instructions.js";
 import { skillEntriesOf, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { skillErrors,
+import { SKILLS_PROVIDER_ID, skillErrors,
   type SkillAuthoredFields, type SkillWorkshopFields, type SkillFieldsProposal, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
   type SkillReviseRequest, type SkillScope, type SkillSourceFields, type SkillSourceReadRequest, type SkillSourceRef, type SkillTrial, type SkillTrialCell,
   type SkillTrialConsumer, type SkillTrialRunRequest, type SkillTrialVerdict } from "@molis-ai/molis-work-contracts/services/skills";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import { textModelAvailability, textModelRequired, type HostTextCommitResult, type HostTextForCommit, type HostTextRequestOptions } from "../host-complete-text.js";
+import { textModelAvailability, textModelRequired, type HostTextCommitResult, hostTextForCommit, type HostCompleteText, type HostTextRequestOptions } from "../host-complete-text.js";
 import { observeHostTextUsage } from "../host-text-observation.js";
 import { hostLog } from "../host-log.js";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE, TRIAL_ASSISTANT } from "./system-prompts.js";
@@ -28,13 +27,24 @@ import { isOwnSkill, skillFields, type CatalogSkill, type SkillCatalogPorts } fr
 import { skillCases, type SkillCaseStore } from "./skill-cases.js";
 import { SKILL_REVISE_OUTPUT, type SkillFieldReply } from "./skill-field-reply.js";
 
+export type SkillModel = (prompt: OwnedPrompt, data: Readonly<Record<string, unknown>>, options: HostTextRequestOptions, duty?: OwnedPrompt) => Promise<HostTextCommitResult>;
+
+/** Drafts, revisions, trials and their judge always use this Home's registered text. Only the transport can be injected. */
+export function skillModel(home: string, completion?: HostCompleteText | null): SkillModel | undefined {
+  const complete = hostTextForCommit(home, completion);
+  if (!complete) return;
+  return (prompt, data, options, duty) => {
+    const sent = materialPrompt(home, prompt, fencedMaterials(data, randomBytes(8).toString("hex")), SKILLS_PROVIDER_ID);
+    if (duty) sent.selectInternal(duty);
+    return complete(sent.user, promptRequest(sent, options));
+  };
+}
+
 export interface SkillWorkshopPorts {
   cases: SkillCaseStore;
   withSkills: SkillCatalogPorts["withSkills"];
   /** The configured text model; absent when there is none. */
-  model(): HostTextForCommit | undefined;
-  /** The registered instructions as the person may have changed them, with their data. */
-  resolve(prompt: OwnedPrompt, data: string): PreparedPrompt;
+  model(): SkillModel | undefined;
 }
 
 /** The entries a Skill is tried in: the Assistant and the active plugin scenes `applies_to` names. */
@@ -145,7 +155,7 @@ export class SkillWorkshop {
   /** Trying and 「告诉助理怎么改」 are offered only while a text model is set up; otherwise they say where to set one up. */
   modelAvailability(purpose: string) { return textModelAvailability(() => this.ports.model(), purpose); }
 
-  private model(purpose: string): HostTextForCommit {
+  private model(purpose: string): SkillModel {
     const model = this.ports.model();
     if (!model) throw textModelRequired(purpose);
     return model;
@@ -168,9 +178,7 @@ export class SkillWorkshop {
       beforeDispatch: async () => { await caller.beforeEffect(); saved?.assertCurrent(); },
       onReceipt: observeHostTextUsage(this.home, caller, SKILL_REVISE.prompt_id) };
     await authority.beforeDispatch();
-    const data = fencedMaterials({ skill: fields, instruction: asked }, randomBytes(8).toString("hex"));
-    const prompt = this.ports.resolve(SKILL_REVISE, data);
-    const answer = await complete(prompt.user, promptRequest(prompt, { ...authority, structured: SKILL_REVISE_OUTPUT }));
+    const answer = await complete(SKILL_REVISE, { skill: fields, instruction: asked }, { ...authority, structured: SKILL_REVISE_OUTPUT });
     // Package identity protects the read at dispatch. The answer is for that snapshot,
     // even when another method in the same package was saved in the meantime.
     await caller.beforeEffect();
@@ -201,19 +209,15 @@ export class SkillWorkshop {
     const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...live ? [{ side: "live" as const, fields: { ...skillFields(live), name: live.declaration.name } }] : [], { side: "editing", fields }];
     const runs = consumersOf(fields.applies_to, scopeScenes).flatMap(consumer => sides.map(side => ({ consumer, ...side })));
     // Each request owns its trial scope, even if another cell fails first.
-    const tryOne = (prompt: OwnedPrompt, data: string, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">, duty?: OwnedPrompt) => withObservationSource("trial", () => {
-      const sent = this.ports.resolve(prompt, data);
-      if (duty) sent.selectInternal(duty);
-      return complete(sent.user, promptRequest(sent, { ...authority, ...options, onReceipt: observeHostTextUsage(this.home, caller, prompt.prompt_id) }));
-    });
+    const tryOne = (prompt: OwnedPrompt, data: Readonly<Record<string, unknown>>, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">, duty?: OwnedPrompt) =>
+      withObservationSource("trial", () => complete(prompt, data, { ...authority, ...options, onReceipt: observeHostTextUsage(this.home, caller, prompt.prompt_id) }, duty));
     await authority.beforeDispatch();
     // Every cell is waited for on its own: one that fails or runs out of time does not lose the others' results, which are paid for.
     const settled = await Promise.allSettled(runs.map(run => {
       // A scene may supply a duty in its Manifest. Its translated name and its id have no instructional meaning.
       const duty = run.consumer === "assistant" ? TRIAL_ASSISTANT : undefined;
       const role = duty?.body ?? scopeScenes.get(run.consumer)?.summary;
-      const data = fencedMaterials({ ...(role ? { role } : {}), skill: { name: run.fields.name, body: run.fields.body }, task: known.task, ...(known.material ? { material: known.material } : {}) },
-        randomBytes(8).toString("hex"));
+      const data = { ...(role ? { role } : {}), skill: { name: run.fields.name, body: run.fields.body }, task: known.task, ...(known.material ? { material: known.material } : {}) };
       return tryOne(SKILL_TRIAL, data, undefined, duty);
     }));
     const outputs = settled.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
@@ -231,7 +235,7 @@ export class SkillWorkshop {
     // The judge sees only the results that arrived, numbered in that order.
     const arrived = settled.flatMap((result, index) => result.status === "fulfilled"
       ? [{ index, output: result.value.value.trim(), truncated: result.value.kept === "truncated" }] : []);
-    const data = fencedMaterials({ expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) }, randomBytes(8).toString("hex"));
+    const data = { expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) };
     let judged: Array<Pick<SkillTrialCell, "verdict" | "differences">>, answer: HostTextCommitResult | undefined;
     try {
       answer = await tryOne(SKILL_TRIAL_JUDGE, data, { beforeDispatch: stillCurrent, structured: { name: "skill_trial_judge", schema: TRIAL_JUDGEMENT_SCHEMA } });

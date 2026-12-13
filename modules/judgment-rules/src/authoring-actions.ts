@@ -113,7 +113,7 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
       { availability: () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" } }),
     bindActionHandler(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
     bindActionHandler(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
-      return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }) })); }),
-    bindActionHandler(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.removeSample(args.id, args.sample_id) })); }),
+      return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }, caller.project_id ?? undefined) })); }),
+    bindActionHandler(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.removeSample(args.id, args.sample_id, caller.project_id ?? undefined) })); }),
   ];
 }

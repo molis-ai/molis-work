@@ -121,9 +121,9 @@ export const resolveJoinedRule = (home: string, declaration: DeclaredSceneRule):
 export const isJoinedHomeDock = (record: JudgmentRuleRecord) => record.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY && record.declared_by === HOME_PROVIDER_ID;
 
 /** The first declaration owns samples and action targets. The running installation supplies the question and its choices. */
-function sceneOf(record: JudgmentRuleRecord, manifests: readonly PluginManifest[]) {
-  return manifests.find(manifest => manifest.plugin_uuid === record.declared_by)?.action_scenes
-    ?.find(scene => scene.scene_id === record.scene_id && scene.default_rule?.function_key === record.function_key)?.default_rule;
+function sceneOf(record: JudgmentRuleRecord, manifest?: PluginManifest) {
+  return manifest?.action_scenes
+    ?.find(scene => scene.scene_id === record.scene_id && scene.default_rule?.function_key === record.function_key);
 }
 
 /** One manifest read for a whole directory. A call takes a fresh view, independently of directory caching. */
@@ -132,17 +132,18 @@ export function projectRules(home: string, projectId: string, offers: readonly S
   return (record: JudgmentRuleRecord): JudgmentRuleRecord | null => {
     if (!record.declared_by || record.primitive !== "choice") return record;
     const manifests = snapshot ??= effectivePluginManifests(projectId, home);
-    if (isJoinedHomeDock(record)) {
-      const rule = homeDockDefaultRule(manifests);
-      const scene_map = declaredRuleTargets({ function_key: rule.function_key, scene_id: HOME_DOCK_SCENE_ID, recommendation_source: "subject-offers",
-        subject_kinds: rule.subject_kinds, option_keys: rule.options.map(option => option.key) }, offers.filter(offer => !offer.project_id || offer.project_id === projectId), record.scene_map);
-      return { ...record, instructions: rule.instructions, criteria: rule.options, subject_kinds: rule.subject_kinds, scene_map,
-        config_hash: hashChoiceConfig({ model: record.model, instructions: rule.instructions, criteria: rule.options }) };
-    }
-    const rule = sceneOf(record, manifests);
+    const joined = isJoinedHomeDock(record);
+    const scene = joined ? undefined : sceneOf(record, manifests.find(manifest => manifest.plugin_uuid === record.declared_by));
+    const rule = joined ? homeDockDefaultRule(manifests) : scene?.default_rule;
+    if (!rule || !record.scene_id) return null;
     const keys = new Set(record.criteria.map(item => item.key));
-    if (!rule || rule.options.length !== keys.size || rule.options.some(item => !keys.has(item.key))) return null;
-    return { ...record, name: rule.name, instructions: rule.instructions, criteria: rule.options,
+    if (!joined && (rule.options.length !== keys.size || rule.options.some(item => !keys.has(item.key)))) return null;
+    // A pinned offer is usable only when this project's current provider still offers it for this kind of subject.
+    const scene_map = declaredRuleTargets({ function_key: rule.function_key, scene_id: record.scene_id,
+      recommendation_source: joined ? "subject-offers" : scene?.recommendation_source,
+      subject_kinds: rule.subject_kinds, option_keys: rule.options.map(option => option.key) },
+      offers.filter(offer => !offer.project_id || offer.project_id === projectId), record.scene_map);
+    return { ...record, name: rule.name, instructions: rule.instructions, criteria: rule.options, subject_kinds: rule.subject_kinds, scene_map,
       config_hash: hashChoiceConfig({ model: record.model, instructions: rule.instructions, criteria: rule.options }) };
   };
 }
@@ -192,7 +193,8 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
         if (isJoinedHomeDock(record)) {
           const prepared = preparePrompt(homeDirectory, { ...HOME_DOCK_INSTRUCTIONS,
             declared: [HOME_DOCK_INSTRUCTIONS], caller: "judgment.evaluate", data: "" });
-          return { system: prepared.system, recordUse: prepared.recordUse, assertCurrent() {
+          // A native question has a single body. Keep its exact spelling, including terminal newlines.
+          return { system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
             if (projectId && projectRules(homeDirectory, projectId, offers())(record)?.config_hash !== record.config_hash) {
               throw new Error("The project's judgment choices changed.");
             }
@@ -200,13 +202,19 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
         }
         if (!record.declared_by || record.primitive !== "choice") return;
         const owner_id = record.declared_by;
-        const activeRule = () => sceneOf(record, effectivePluginManifests(projectId, homeDirectory));
+        const matches = (manifest: PluginManifest) => {
+          if (manifest.plugin_uuid !== owner_id) return false;
+          const rule = sceneOf(record, manifest)?.default_rule;
+          return rule?.instructions === record.instructions && isDeepStrictEqual(rule.options, record.criteria)
+            && isDeepStrictEqual(rule.subject_kinds, record.subject_kinds);
+        };
+        const activeRule = () => sceneOf(record, effectivePluginManifests(projectId, homeDirectory, matches)[0])?.default_rule;
         const rule = activeRule();
-        if (!rule || rule.instructions !== record.instructions || !isDeepStrictEqual(rule.options, record.criteria)) return;
+        if (!rule) return;
         const prompt = sceneRulePrompt(rule.function_key, rule.instructions);
         const prepared = preparePrompt(homeDirectory, { owner_id, prompt_id: prompt.prompt_id,
           declared: [prompt], caller: "judgment.evaluate", data: "" });
-        return { system: prepared.system, recordUse: prepared.recordUse, assertCurrent() {
+        return { system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
           if (!isDeepStrictEqual(activeRule(), rule)) throw new Error("The calling installation's judgment rule changed.");
           homePrompts(homeDirectory).inForce(owner_id, prompt.prompt_id, prompt);
         } };

@@ -153,12 +153,12 @@ export class FunctionsService {
     return this.store.update(id, patch, check);
   }
 
-  addSample(id: string, input: SampleInput): JudgmentRuleRecord {
-    return this.store.addSample(id, input);
+  addSample(id: string, input: SampleInput, projectId?: string): JudgmentRuleRecord {
+    return this.store.addSample(id, input, row => this.active(row, projectId));
   }
 
-  removeSample(id: string, sampleId: string): JudgmentRuleRecord {
-    return this.store.removeSample(id, sampleId);
+  removeSample(id: string, sampleId: string, projectId?: string): JudgmentRuleRecord {
+    return this.store.removeSample(id, sampleId, row => this.active(row, projectId));
   }
 
   delete(id: string): JudgmentRuleRecord {

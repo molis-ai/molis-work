@@ -21,6 +21,12 @@ function rejected(value: unknown): void {
   assert.throws(() => assertActionInput(schema, value), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid");
 }
 
+function checkedUnchanged(input: Record<string, unknown>) {
+  const checked = assertActionInput(schema, structuredClone(input));
+  assert.deepEqual(checked, input);
+  return checked;
+}
+
 // ADOPT-CONTROL-V2-01, RC-01, RCPT-321: the current control input and owner restriction survive the version reset.
 test("coding.runs.control uses version 1 and remains exclusive to the person at this computer", () => {
   assert.equal(control.definition.capability_id, "coding.runs.control");
@@ -127,7 +133,7 @@ test("AC-27-4 AC-28-5: the route reads the card's fields into values the publish
   // A value is words, a number or nothing, and never beside picks; the rest is the Runtime's to judge against the question.
   rejected({ ...base, ...asked, answers: [{ question: 0, value: { at: "now" } }] });
   const longAnswers = [{ question: 0, value: "x".repeat(2001) + "尾" }, { question: 1, indexes: [], other: "y".repeat(501) }];
-  const longInput = assertActionInput(schema, { ...base, ...asked, answers: longAnswers });
+  const longInput = checkedUnchanged({ ...base, ...asked, answers: longAnswers });
   assert.deepEqual((await runControl(longInput, async () => []) as { answers: unknown }).answers, longAnswers);
   rejected({ ...base, ...asked, answers: [{ question: 0, indexes: [1], value: 1 }] });
   withPageText("zh", ["coding"], () => {
@@ -160,7 +166,7 @@ test("AC-05: picks keep long fields intact and reject more than 20 objects or mi
   await assert.rejects(with_(many), { message: word("coding.server.pick-limit", { count: 20 }) });
   const long = { kind: "k".repeat(201), id: "i".repeat(201), label: "x".repeat(200) + "尾" };
   const atLimit = [long, ...many.slice(2)];
-  const checked = assertActionInput(schema, { ...base, ...answer(atLimit) });
+  const checked = checkedUnchanged({ ...base, ...answer(atLimit) });
   assert.deepEqual(await runControl(checked, async () => []), answer(atLimit));
   for (const pick of [{ kind: "goal", id: "g1" }, { ...goal, id: 1 }, "goal g1", { ...goal, kind: "" }, { ...goal, id: "" }, { ...goal, label: "" }]) {
     rejected({ ...base, ...answer([pick]) });

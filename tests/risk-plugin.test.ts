@@ -349,8 +349,17 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.deepEqual(await call(riskReviewActions.get, target), { state: "unavailable", review: null });
   assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: scheduled.review });
   assert.equal(await code(call(riskReviewActions.cancel, target)), "risk.review_unavailable");
+  await call(riskActions.setStatus, { ...target, status: "closed" });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: scheduled.review }, "closing again cannot gain access");
   assert.deepEqual(await as(riskReviewActions.cancel, target), { ...target, cancelled: true });
   assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: null });
+  await as(riskActions.setStatus, { ...target, status: "open" });
+  const retry = await as<{ review: RiskReview }>(riskReviewActions.schedule, { ...target, at });
+  await call(riskActions.setStatus, { ...target, status: "closed" });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: retry.review });
+  await as(riskActions.setStatus, { ...target, status: "closed" });
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: retry.review.task_id })), "schedule.task_not_found",
+    "the authorized repeat cleans up the review left by the earlier caller");
 });
 
 test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeout: 60_000 }, async t => {
@@ -376,11 +385,16 @@ test("RISK-08 a review that found nothing new, one that failed, and one paused b
   assert.equal(quiet.state, "done");
   assert.deepEqual(quiet.result, { text: "没有变化。", important: false, at: "y" });
   assert.equal(quiet.failure, null);
-  const failed = toRiskReview({ ...base, enabled: false, last_run_at: null, last_error: "模型没接上",
-    turns: [{ kind: "user", text: "看", important: false, created_at: "x" }, { kind: "system", text: "模型没接上", important: false, created_at: "y" }] }, now);
+  const attempt = { ...base, enabled: false, last_run_at: null, last_error: "模型没接上",
+    turns: [{ kind: "user" as const, text: "看", important: false, created_at: base.run_at },
+      { kind: "system" as const, text: "模型没接上", important: false, created_at: "2026-11-01T01:00:05.000Z" }] };
+  const failed = toRiskReview(attempt, now);
   assert.equal(failed.state, "done");
   assert.equal(failed.result, null);
   assert.equal(failed.failure, "模型没接上");
+  const postponed = toRiskReview({ ...attempt, run_at: "2026-11-01T15:00:00.000Z" }, now);
+  assert.equal(postponed.state, "paused", "an earlier failure cannot complete a later review");
+  assert.equal(postponed.failure, failed.failure);
   const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
   assert.equal(paused.state, "paused");
   const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);

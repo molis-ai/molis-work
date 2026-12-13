@@ -94,6 +94,54 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **Refresh advisories.** The SDK’s `manifestAdvisories` inspects the JSON as authored, including topics skipped by the runtime reader. Author validation, packing and Studio builds can report the same field-level notes. Package code is inspected as text when available. These notes are informational throughout development, preview and installation. [Manifest blocks and refresh](../../skills/molis-plugin-dev/elements.md)
 
+<a id="workbench-directory"></a>
+## 主页面和可选目录
+
+先关掉目录，确认人能在主页面找到内容、打开对象、继续工作。画布、编辑器和列表各用适合自己的布局。列表按需选用 SDK 的 [`renderListDetailStage`、`renderSelectionBar`](../../packages/plugin-sdk/src/ui/list-stage.ts) 和 [`renderDirectoryRow`](../../packages/plugin-sdk/src/ui/directory.ts)。`focus` 和 `split` 是容器的 `mode` 参数。无需声明布局、固定返回键或为切换器预留右上角。
+
+### 只用列表组件
+
+以文章阅读为例。列表和正文沿用页面自己的渲染结果。这里的两个 HTML 片段由现有渲染器安全生成，标签用当前语言的文案。
+
+```ts
+import { renderListDetailStage } from "@molis-ai/molis-work-plugin-sdk/ui"
+
+function renderReader(label: string, list: string, detail: string, reading: boolean) {
+  return renderListDetailStage({ label, list, detail, view: reading ? "detail" : "list" })
+}
+```
+
+用到列表容器或多选条时，在 Manifest 的 `ui` 中加 `style_features: ["list-stage"]`，页面框才会加载这两个组件的样式。这个页面不需要目录贡献。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
+
+### 按需提供导航
+
+需要从别处直达「草稿」时，在已注册的 [UI 贡献](../../plugins/native/pages/src/ui.ts) 中加一个目录表面。保留主表面 `workbench`。目录的 `index` 和集合的 `drafts` 是示例名，换成插件自己的稳定标识。
+
+```ts
+surfaces: [
+  { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+  { surface_id: "index", target_slot_id: "workbench.directory", format: "declarative-html" },
+]
+```
+
+渲染 `index` 时复用已有查询，只取导航行所需的数据。如果声明了 [`stage_surfaces`](../../packages/contracts/src/platform/ui-views.ts)，只列主区表面，其中 `workbench` 恰好一次。宿主会从贡献中找到目录。
+
+内置插件用同一客户端处理多个表面时，按 [Feed 的注册方式](../../plugins/native/feed/src/registration.ts) 在 `clientFactory` 旁设置 `clientMounts: "surfaces"`。外装包沿用 `client.mjs`。在[页面客户端](../../packages/contracts/src/platform/ui.ts)用 `host.mount?.surface` 区分目录和正文，只在当前根节点内绑定点击。下面两行调用分别放在对应的点击处理函数里。
+
+```ts
+// 点「草稿」。主页面需要能定位 drafts。
+host.openView({ surface: "workbench", id: "drafts", intent: "open" })
+
+// 点本插件中能独立打开的文章。第一个参数是本插件 ID。
+host.openItem(host.pluginId, article.id, article.title)
+```
+
+`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 Feed [打开集合](../../plugins/native/feed/src/browser/sources.ts)和[从目录打开文章](../../plugins/native/feed/src/browser/stage.ts)的调用。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
+
+**走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
+
+[全局目录与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)由 `91B-1`、`111-3a` 后续交付。插件只提供本组内容，不需要自建全局侧栏或操作父页面。
+
 ## 成果类型声明
 
 写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（成果库只收人要留存、引用的固定版本，见 [Artifacts 模块](../modules/artifacts.md)）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `pack` 与 `create`、Runtime 的安装与内容替换、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。
@@ -178,7 +226,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。尚未换写法的插件仍经 `services.artifacts` 写进成果库（第 111 批过渡，`111-2` 逐个换完后删）。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。[发布与引用第 5、6 步](../../specs/unified-partition-plugins/publish-and-reference.md)要等 Coding 执行报告和本人导入文件都切换后，才删除旧的正文写入接口。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 

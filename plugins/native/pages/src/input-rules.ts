@@ -66,7 +66,8 @@ export function pagesInputRules() {
     rule(/^```[A-Za-z0-9_+#-]* $/u, codeFence),
     rule(/\*\*([^*]+)\*\*$/u, (state, start, end) => markdownWrapMark(state, start, end, "**", "**", "strong")),
     rule(/(?:^|[^*])\*([^*]+)\*$/u, (state, start, end) => {
-      const lead = state.doc.textBetween(start, start + 1) === "*" ? 0 : 1;
+      const lead = state.doc.textBetween(start, end).indexOf("*");
+      if (lead < 0) return null;
       return markdownWrapMark(state, start + lead, end, "*", "*", "em");
     }),
     rule(/~~([^~]+)~~$/u, (state, start, end) => markdownWrapMark(state, start, end, "~~", "~~", "strike")),

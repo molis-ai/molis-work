@@ -144,5 +144,5 @@ try {
   assert.equal(removed.status, 'uninstalled');
   await assert.rejects(readFile(installed.launchers.cli), { code: 'ENOENT' });
   assert.deepEqual(await readFile(createdProject.project.database_path), databaseBefore);
-  console.log('PASS: npm CLI/native modules/planning, Home install/repeat/upgrade/failure rollback/version restore, source-independent MCP, uninstall preview and confirmation');
+  console.log('PASS: npm CLI, dependency declarations, SQLite reopen and PTY output, Home install/repeat/upgrade/failure rollback/version restore, source-independent MCP, uninstall preview and confirmation');
 } finally { await rm(temporary, { recursive: true, force: true }); }

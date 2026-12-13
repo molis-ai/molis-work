@@ -3,7 +3,7 @@ import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentErrors } from "../errors.js";
 import { hostSupplement, supplementContext, supplementIdentity, type SupplementContext } from "../supplement-context.js";
-import type { SelectPrompt } from "../model-dispatch.js";
+import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
 /** A key can reach this run now, or a later run after a restart. Keep its Host facts before the SDK takes it.
@@ -35,7 +35,7 @@ type SupplementEvent = { type: string; role?: string; source?: string; key?: str
 /** The SDK replays a carried input with its original key and steer id. Bind by those facts and the exact content digest.
  * A prompt event alone means accepted, not included. A withdrawn input can therefore never alter the receiving round. */
 export function appliedSupplements(store: SessionIndexStore, session: string, select: SelectPrompt | undefined, reject: () => void,
-  clients: readonly (AgentActionClient | undefined)[] = []) {
+  clients: readonly (AgentActionClient | undefined)[] = [], replay?: MaterialDispatch["replay"]) {
   const pending = new Map<string, SupplementContext>();
   return (event: SupplementEvent) => {
     if (!event.steerId) return;
@@ -50,7 +50,8 @@ export function appliedSupplements(store: SessionIndexStore, session: string, se
     if (!facts) return;
     pending.delete(event.steerId);
     try {
-      if (!select && facts.clauses.length) return reject();
+      if ((!select && facts.clauses.length) || (!replay && facts.roles?.length)) return reject();
+      for (const use of facts.roles ?? []) replay!(use);
       for (const clause of facts.clauses) select!(clause);
       if (facts.named.length || facts.categories.length) {
         const targets = new Set(clients.filter(client => client?.includeSkills));

@@ -1,4 +1,4 @@
-// Computed-style snapshots from tests/visual-surfaces.e2e.test.ts (W5-05): read one, and diff two element by element.
+// Computed-style snapshots from tests/fixtures/visual-capture.mts (W5-05): read one, and diff two element by element.
 // A snapshot keeps, per element, only the values that differ from its parent's (a pseudo-element's parent is its element);
 // a value is resolved by walking up until an element sets it.
 import { readFileSync } from "node:fs";

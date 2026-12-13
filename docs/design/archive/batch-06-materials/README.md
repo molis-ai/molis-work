@@ -1,6 +1,6 @@
 # 06 批 · 项目资料与文件阅读
 
-状态为可交互定样；一骏于 2026-11-09 选定 A「就地预览」。本稿承接第 06 批 M2，沿用已定的来源分组、最近用过最多五份和 Coding 文件区抬头。本机文件、导入文件和项目内容共用搜索、打开和加入任务的交互。[第 06 批](../../../specs/post-anticorruption-roadmap/reference/batches/06.md) · [资料统一设计 §8](../../../specs/product-flow-governance/workspace-and-materials-design.md#8-决策记录) · [Coding 目录 C](../coding-execution-states/README.md#目录)
+状态为可交互定样；一骏于 2026-11-09 选定 A「就地预览」。本稿承接第 06 批 M2，沿用已定的来源分组、最近用过最多五份和 Coding 文件区抬头。本机文件、导入文件和项目内容共用搜索、打开和加入任务的交互。[第 06 批](../../../../specs/post-anticorruption-roadmap/reference/batches/06.md) · [资料统一设计 §8](../../../../specs/product-flow-governance/workspace-and-materials-design.md#8-决策记录) · [Coding 目录 C](../coding-execution-states/README.md#目录)
 
 ## 打开样张
 
@@ -33,11 +33,11 @@ A 作为样张的默认入口。它把查看几行代码或摘一句文案的操
 
 ## 共用组件与样张边界
 
-样张直接加载 [组件板实件](../kit/README.md) 和图标表。按钮用 `renderButton`，目录角色与异常用 `renderBadge` 和 `renderAlert`，资料菜单用 `renderMenu`、`renderMenuItem` 和 `renderPopover`，工作区标签用 `renderTabs`，导入文件类型用 `renderFileKind`。键盘可用 Tab、方向键、Enter 和 Esc，关闭时焦点回到触发位置。系统开启减少动态效果时取消位移。
+样张直接加载 [组件板实件](../../kit/README.md) 和图标表。按钮用 `renderButton`，目录角色与异常用 `renderBadge` 和 `renderAlert`，资料菜单用 `renderMenu`、`renderMenuItem` 和 `renderPopover`，工作区标签用 `renderTabs`，导入文件类型用 `renderFileKind`。键盘可用 Tab、方向键、Enter 和 Esc，关闭时焦点回到触发位置。系统开启减少动态效果时取消位移。
 
 **组件板新增组合**为可展开文件树、带来源和取用栏的阅读器、树与阅读器组成的选择器。树沿用 `mw-dir-row`，取用和恢复用现有按钮与提示。新增的是这些控件的组合、滚动与返回方式。定样后将采用的共用组合补为组件板标本。
 
-文件内容、路径、任务、恢复和固定版本都是示例。PDF 样本展示两页的解析文本，代码用示例着色。原型在同一标签页的会话存储里演示重开。恢复访问只更新样本；固定引用可读性按其独立授权仍有效来展示。产品侧的实际授权、读写、迁移和重启验证在隔离 Home 中进行，验收见 [WMD-01、WMD-04～06、WMD-10](../../../specs/product-flow-governance/workspace-and-materials-design.md#7-验收与当前进展)。
+文件内容、路径、任务、恢复和固定版本都是示例。PDF 样本展示两页的解析文本，代码用示例着色。原型在同一标签页的会话存储里演示重开。恢复访问只更新样本；固定引用可读性按其独立授权仍有效来展示。产品侧的实际授权、读写、迁移和重启验证在隔离 Home 中进行，验收见 [WMD-01、WMD-04～06、WMD-10](../../../../specs/product-flow-governance/workspace-and-materials-design.md#7-验收与当前进展)。
 
 ## 走查结果
 

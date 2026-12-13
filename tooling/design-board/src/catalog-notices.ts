@@ -33,7 +33,7 @@ export function notificationsSection(say: CatalogSay): string {
   ] as const).map(([key, label, description], at) =>
     renderMenuItem({ label, description, checked: at === 0, id: `board-notice-level-${key}` })).join("") });
   const quiet = `<div class="mw-notice-demo__quiet">${renderSwitch({ label: say("workbench.catalog-board.nt.quiet-hours"), checked: true })}${renderNote({ text: say("workbench.catalog-board.nt.quiet-note") })}</div>`;
-  return section("notifications", escapeHtml(say("workbench.catalog-board.nt.title")), `<div class="mw-catalog__specimens">
+  return section("notifications", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.nt.bells-caption")), bells)}
       <div class="mw-stage-pair">
         ${specimen(escapeHtml(say("workbench.catalog-board.nt.list-caption")), list)}
@@ -82,7 +82,7 @@ export function chartsSection(say: CatalogSay): string {
   const sum = stat(say("workbench.catalog-board.ch.sum-label"), "2,480", say("workbench.catalog-board.ch.sum-unit"), `<span class="mw-figure__change">${escapeHtml(say("workbench.catalog-board.ch.sum-budget"))}</span>`);
   const none = `<figure class="mw-chart"><figcaption>${escapeHtml(say("workbench.catalog-board.ch.none-caption"))}</figcaption>${renderEmpty({ icon: "activity", title: say("workbench.catalog-board.ch.none-title"), body: say("workbench.catalog-board.ch.none-body") })}</figure>`;
   const rules = `<ul class="mw-stage-rules">${[say("workbench.catalog-board.ch.rule-question"), say("workbench.catalog-board.ch.rule-same"), say("workbench.catalog-board.ch.rule-no-pointing"), say("workbench.catalog-board.ch.rule-total"), say("workbench.catalog-board.ch.rule-flat")].map(rule => `<li>${escapeHtml(rule)}</li>`).join("")}</ul>`;
-  return section("charts", escapeHtml(say("workbench.catalog-board.ch.title")), `<div class="mw-catalog__specimens">
+  return section("charts", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.ch.col-spec")), lead)}
       <div class="mw-stage-pair">
         ${specimen(escapeHtml(say("workbench.catalog-board.ch.two-spec")), two)}

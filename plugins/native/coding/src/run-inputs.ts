@@ -13,9 +13,8 @@ const identity = {
 } as const;
 /** A string the handler's text() accepts: present, within the cap, and not only spaces. */
 const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" } as const);
-const REFERENCE_FIELD_CHARS = 200;
 const REFERENCE_SELECTION_SIZE = 20;
-const reference = { type: "string", maxLength: REFERENCE_FIELD_CHARS } as const;
+const reference = { type: "string", minLength: 1 } as const;
 /** A choice question's picks, or the value of any other question: words, a date or a moment as text, a number, picked objects, or nothing. */
 const answerItem = { oneOf: [{
   type: "object", required: ["question", "indexes"],
@@ -119,7 +118,7 @@ export function nextConfiguration(value: unknown) {
 export function codingBudgetSelection(value: unknown): {tokens:number}|null {
   const tokens = (value as {tokens?:unknown}|null)?.tokens;
   if(value===null||tokens===null)return null;
-  if(typeof tokens!=="number"||!Number.isSafeInteger(tokens)||tokens<1_000||tokens>10_000_000_000)
+  if(typeof tokens!=="number"||!Number.isSafeInteger(tokens)||tokens<1)
     throw codingFailure("coding.server.budget-range");
   return {tokens};
 }
@@ -129,7 +128,7 @@ function pickedObjects(given: unknown[]): Array<{ kind: string; id: string; labe
   if (given.length > REFERENCE_SELECTION_SIZE) throw codingFailure("coding.server.pick-limit", { count: REFERENCE_SELECTION_SIZE });
   return given.map(item => {
     const { kind, id, label } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-    if (![kind, id, label].every(field => typeof field === "string" && field.length <= REFERENCE_FIELD_CHARS)) throw codingFailure("coding.server.pick-shape");
+    if (![kind, id, label].every(field => typeof field === "string" && field.length > 0)) throw codingFailure("coding.server.pick-shape");
     return { kind: kind as string, id: id as string, label: label as string };
   });
 }

@@ -1,4 +1,4 @@
-import { PAGES_IMPORT_MAX_DOCUMENTS, type NewDocument, type PagesCreateFolder, type PagesImportDocuments, type PagesUpdate, type PagesUpdateFolder } from "./action-schema.js";
+import type { NewDocument, PagesCreateFolder, PagesImportDocuments, PagesUpdate, PagesUpdateFolder } from "./action-schema.js";
 import type { PagesVersionChoice } from "./version-diff.js";
 import { PagesComments } from "./comments-store.js";
 import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
@@ -158,7 +158,7 @@ export class PagesStore extends PagesGenerationStore {
 
   /** Create a selected batch once; a retry returns current records without overwriting edits. */
   importDocuments(input: PagesImportDocumentsInput): PagesRecord[] {
-    if (!input.documents.length || input.documents.length > PAGES_IMPORT_MAX_DOCUMENTS) throw pagesErrors.invalid(`请选择 1 到 ${PAGES_IMPORT_MAX_DOCUMENTS} 篇文档`);
+    if (!input.documents.length) throw pagesErrors.invalid("请至少选择一篇文档");
     return this.atomically(() => {
       const prior = this.db.get("SELECT request_hash, document_ids_json FROM page_imports WHERE request_id = ?", [input.request_id]);
       if (prior) {
@@ -337,6 +337,9 @@ export class PagesStore extends PagesGenerationStore {
       }
       const current = this.get(id);
       const createdVersion = Number(row.created_version);
+      if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
+        throw pagesErrors.conflict("新建后已有评论，无法撤销创建。需要时请在文档中删除整页");
+      }
       if (current.version !== createdVersion) {
         throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
       }

@@ -57,7 +57,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
   if (intent?.event?.source === "handback") return { kind: "handback", title,
     results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
-    tasks: intent.event.tasks.map(({ title, outcome, origin }) => ({ title, outcome, origin })) };
+    tasks: intent.event.tasks.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail })) };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
   if (intent?.reask) return { kind: "reask" };
 }
@@ -201,8 +201,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("当前环境不能从这里使用执行方插件");
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("这项工作不由执行方插件承担");
-    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled
-      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled } : undefined;
+    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
+      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
@@ -238,7 +238,13 @@ export class AssistantDispatch {
       assertSendCurrent(stillCurrent);
       handoff?.assertCurrent();
     };
+    const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
+    // A live round takes a supplement and never builds an opening task. For a new one the stamp and the executor
+    // share the same assembled input, including its randomly chosen fence.
+    let initial: ReturnType<AssistantInputs["compose"]> | undefined;
+    const openingTask = () => initial ??= this.inputs.compose(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
     const executor = await this.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills,
+      roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
       ...(intent?.schedule_label ? { scheduled: true as const } : {}),
       control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
         assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
@@ -280,8 +286,7 @@ export class AssistantDispatch {
     const material = handover ? { material_id: "work-handover", title: work.title, ...await this.handoverBrief(work, writtenBy) } : undefined;
     // The executor forwards resume_answer to the Host. Its structured start checks the pending answer and
     // adds the registered rule. No display sentence or user-authored reply is reconstructed from this marker.
-    const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
-    const task = this.inputs.compose(resume ? "" : text, told, context, undefined, resume);
+    const task = openingTask();
     assertCurrent();
     intent?.handed?.();
     const runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
@@ -436,7 +441,7 @@ export class AssistantDispatch {
           ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}),
-            round_instructions: directives,
+            round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
             handing: () => intent?.handed?.() });
         handoff.accepted(); return started;
       });
@@ -454,7 +459,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

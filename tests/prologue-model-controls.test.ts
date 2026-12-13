@@ -113,7 +113,7 @@ test("PA-24: a running round switches to another model from its next call, with 
   await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "tiny" }), /上下文窗口比这一轮整理上下文所按的窗口小/);
   assert.equal((await f.adapter.read(handle.ref)).model_switch, undefined);
   await f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "large" });
-  assert.deepEqual((await f.adapter.read(handle.ref)).model_switch, { requested: "large" }, "asked for, not yet in effect");
+  assert.deepEqual((await f.adapter.read(handle.ref)).model_switch, { requested: "large", requested_provider_id: "p" }, "asked for, not yet in effect");
   answered.resolve();
   const view = await f.settle(handle.ref);
   assert.equal(view.phase, "completed");
@@ -121,7 +121,8 @@ test("PA-24: a running round switches to another model from its next call, with 
   assert.equal(f.requests[1]!.body.model, "large", "the next model call goes to the new model");
   assert.match(String(f.requests[1]!.key), /secret-of-key-large/, "with the new model's own key");
   assert.match(JSON.stringify(f.requests[1]!.body.messages), /CHANGELOG\.md/, "the tool result the first model asked for is still in the history");
-  assert.deepEqual(view.model_switch, { now: "large" });
+  assert.deepEqual(view.model_switch, { now: "large", now_provider_id: "p" });
+  assert.equal(view.frozen.provider_id, "p");
   assert.equal(view.frozen.model_id, "small", "the round still records what it started with");
   assert.ok(view.activity.some(item => item.name === "model-switch" && item.target === "small → large"));
   await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /已经结束/);
@@ -161,7 +162,7 @@ test("PA-24: a switch the round cannot carry is refused and changes nothing — 
 
   const bestEffort = await heldRound(t, { small: model("small", { prompt_cache: "best-effort" }), chat });
   await bestEffort.adapter.control(bestEffort.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" });
-  assert.deepEqual((await bestEffort.adapter.read(bestEffort.handle.ref)).model_switch, { requested: "chat" });
+  assert.deepEqual((await bestEffort.adapter.read(bestEffort.handle.ref)).model_switch, { requested: "chat", requested_provider_id: "p" });
   await bestEffort.adapter.control(bestEffort.handle.ref, { kind: "stop" });
   bestEffort.release();
   await bestEffort.settle(bestEffort.handle.ref);
@@ -177,7 +178,7 @@ test("PA-24: a switch the round cannot carry is refused and changes nothing — 
 test("PA-24: a round whose prompt cache is off may switch to another format", { timeout: 30_000 }, async t => {
   const f = await heldRound(t, { small: model("small", { prompt_cache: "off" }), chat: model("chat", { protocol: "openai-compatible", endpoint: "https://1.1.1.3/v1/chat/completions" }) });
   await f.adapter.control(f.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" });
-  assert.deepEqual((await f.adapter.read(f.handle.ref)).model_switch, { requested: "chat" });
+  assert.deepEqual((await f.adapter.read(f.handle.ref)).model_switch, { requested: "chat", requested_provider_id: "p" });
   await f.adapter.control(f.handle.ref, { kind: "stop" });
   f.release();
   await f.settle(f.handle.ref);
@@ -186,7 +187,7 @@ test("PA-24: a round whose prompt cache is off may switch to another format", { 
 test("PA-24: stopping a round with a switch asked for sends nothing to the new model, and the ended round no longer shows the request", { timeout: 30_000 }, async t => {
   const f = await heldRound(t, { small: model("small"), large: model("large", { endpoint: "https://1.1.1.2/v1/messages" }) });
   await f.adapter.control(f.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "large" });
-  assert.deepEqual((await f.adapter.read(f.handle.ref)).model_switch, { requested: "large" });
+  assert.deepEqual((await f.adapter.read(f.handle.ref)).model_switch, { requested: "large", requested_provider_id: "p" });
   await f.adapter.control(f.handle.ref, { kind: "stop" });
   f.release();
   const view = await f.settle(f.handle.ref);
@@ -207,13 +208,14 @@ test("PA-24: after a restart the ended round still shows the model it switched t
   for (let i = 0; i < 200 && f.requests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
   await f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "large" });
   answered.resolve();
-  assert.deepEqual((await f.settle(handle.ref)).model_switch, { now: "large" });
+  assert.deepEqual((await f.settle(handle.ref)).model_switch, { now: "large", now_provider_id: "p" });
   await f.adapter.close();
   const reopened = await f.reopen();
   try {
     const view = await reopened.read(handle.ref);
     assert.deepEqual(view.model_switch, { now: "large" }, "read cold from the ledger after a restart");
-    assert.equal(view.frozen.model_id, "small", "and the round still records what it started with");
+    assert.equal(view.frozen.provider_id, "p");
+  assert.equal(view.frozen.model_id, "small", "and the round still records what it started with");
     assert.ok(view.activity.some(item => item.name === "model-switch" && item.target === "small → large"));
   } finally { await reopened.close(); }
 });
@@ -229,7 +231,7 @@ test("PA-24 (§4.3): a round continued after a switched one resolves the model t
   for (let i = 0; i < 200 && f.requests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
   await f.adapter.control(first.ref, { kind: "switch-model", provider_id: "p", model_id: "large" });
   answered.resolve();
-  assert.deepEqual((await f.settle(first.ref)).model_switch, { now: "large" });
+  assert.deepEqual((await f.settle(first.ref)).model_switch, { now: "large", now_provider_id: "p" });
   assert.deepEqual(f.requests.map(request => request.body.model), ["small", "large"]);
   // Continued right away in the same live session: the model the person picks, not the one the session last switched to.
   const again = await f.settle((await f.start()).ref);
@@ -283,7 +285,7 @@ test("PA-24 / D-53: an OpenAI-compatible round with thinking degrades cleanly to
   answered.resolve();
   const done = await f.settle(handle.ref);
   assert.equal(done.phase, "completed");
-  assert.deepEqual(done.model_switch, { now: "o3-pro" });
+  assert.deepEqual(done.model_switch, { now: "o3-pro", now_provider_id: "p" });
   assert.equal(f.requests[1]!.body.model, "o3-pro");
   assert.equal(f.requests[1]!.body.reasoning_effort, "medium");
 
@@ -299,7 +301,7 @@ test("PA-24 / D-53: an OpenAI-compatible round with thinking degrades cleanly to
   hold2.resolve();
   const done2 = await f2.settle(handle2.ref);
   assert.equal(done2.phase, "completed");
-  assert.deepEqual(done2.model_switch, { now: "claude" });
+  assert.deepEqual(done2.model_switch, { now: "claude", now_provider_id: "p" });
   assert.equal(f2.requests[1]!.body.model, "claude");
   assert.deepEqual(f2.requests[1]!.body.output_config, { effort: "medium" });
 });

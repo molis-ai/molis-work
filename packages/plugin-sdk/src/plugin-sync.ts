@@ -27,14 +27,14 @@ function pick<T extends object>(row: T, fields: Record<keyof T, true>): T {
 export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration {
   const object = syncRecord(value);
   if (object.protocol_version !== 1 || !Array.isArray(object.collections)
-    || !object.collections.length || object.collections.length > 100) fail("sync.collection_count_invalid");
+    || !object.collections.length) fail("sync.collection_count_invalid");
   const ids = new Set<string>();
   const collections = object.collections.map((item): PluginSyncCollection => {
     const row = syncRecord(item);
     if (typeof row.id !== "string" || !/^[a-z][a-z0-9._-]{0,79}$/.test(row.id)
       || ids.has(row.id) || typeof row.title !== "string" || !row.title.trim() || row.title.length > 100
       || !Number.isSafeInteger(row.schema_version) || Number(row.schema_version) < 1
-      || !Array.isArray(row.requires) || row.requires.length > 100
+      || !Array.isArray(row.requires)
       || row.requires.some(id => typeof id !== "string") || new Set(row.requires).size !== row.requires.length) {
       fail("sync.collection_declaration_invalid");
     }

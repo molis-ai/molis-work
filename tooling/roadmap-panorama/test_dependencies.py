@@ -99,6 +99,29 @@ class RoadmapSync(unittest.TestCase):
         self.assertEqual(final['deps'],[])
         self.assertIn('关口',final['dependencyReview'])
 
+    def test_any_gate_condition_reopens_review_and_drops_the_aggregate(self):
+        self.batch('06',[('1','无')])
+        self.review['gates'] = {}
+        for gate in ('57','90'):
+            self.batch(gate,[('1','仅在原条件下等待')])
+            self.review['groups'][gate]=['1']
+            self.review['exceptions'][gate]=fingerprint(f'batch-{gate}-item-1\n仅在原条件下等待')
+            self.review['gates'][gate]=fingerprint('')
+        (self.gen/'reviewed-inputs.json').write_text(json.dumps(self.review))
+        original = self.build()
+        for gate in ('57','90'):
+            self.assertIn(['06.1','h',0],original[gate]['deps'])
+            path = self.source/'batches'/f'{gate}.md'
+            source = path.read_text()
+            for clause in ('- **补充**：关口须取得第二台设备实测回执', '- **补充**：必须取得第二台设备实测回执',
+                           '必须取得第二台设备实测回执'):
+                with self.subTest(gate=gate,clause=clause):
+                    path.write_text(source.replace('| 交付项 |',clause+'\n| 交付项 |'))
+                    changed = self.build()[gate]
+                    self.assertIn('关口',changed['dependencyReview'])
+                    self.assertEqual(changed['deps'],[])
+            path.write_text(source)
+
     def test_external_receipt_follows_the_named_delivery_and_current_requirement(self):
         self.batch('201', [('1', 'W0-P'), ('2', '无')])
         self.assertIn('dependencyReview', self.build()['201.1'])

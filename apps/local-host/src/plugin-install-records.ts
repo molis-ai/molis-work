@@ -38,7 +38,7 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
       const there = readable()?.get(installId) ?? null;
       return there ? live(there) : null;
     },
-    list: () => (readable()?.list() ?? []).map(live),
+    list: plugin => (readable()?.list(plugin) ?? []).map(live),
     save: (record, manifest) => {
       const instance = joined.running(record.plugin_id);
       // The instance keeps the lifecycle and hands durable facts to the Home row; with none running here, only the installation's own
@@ -75,7 +75,7 @@ function homeRowsFor(home: string): PluginRuntimeRepository {
   };
   return {
     get: installId => read(rows => rows.get(installId), null),
-    list: () => read(rows => rows.list(), []),
+    list: plugin => read(rows => rows.list(plugin), []),
     save: () => { throw new Error("没有运行的分区不改 Home 的安装记录"); },
   };
 }
@@ -155,7 +155,7 @@ function standaloneRows(db: PluginRuntimeDatabase): PluginRuntimeRepository {
   const existing = standaloneRepositories.get(db);
   if (existing) return existing;
   const rows = () => repositoryFor(standaloneInstalls(db));
-  const repo: PluginRuntimeRepository = { get: installId => rows().get(installId), list: () => rows().list(), save: (record, manifest) => rows().save(record, manifest) };
+  const repo: PluginRuntimeRepository = { get: installId => rows().get(installId), list: plugin => rows().list(plugin), save: (record, manifest) => rows().save(record, manifest) };
   standaloneRepositories.set(db, repo);
   return repo;
 }

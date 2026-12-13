@@ -172,6 +172,8 @@
     "inbox.work-event.original-unavailable": "The original item can’t be read right now. This entry is still here, so you can check the original item.",
     "inbox.work-event.fact-from": "From",
     "inbox.work-event.fact-state": "Status",
-    "inbox.work-event.fact-attached": "Attached to"
+    "inbox.work-event.fact-attached": "Attached to",
+    "inbox.ui.partial-load": "Some sources could not be read. Refresh your inbox later.",
+    "inbox.ui.source-recovery": "Source “{source}” needs manual recovery."
   }
 }

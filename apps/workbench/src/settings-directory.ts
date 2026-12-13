@@ -40,6 +40,7 @@ export function renderSettingsNav(
   preset: string,
   label: string,
   pluginId: string,
+  formOwners?: ReadonlyMap<string, string>,
 ): string {
   const { escapeHtml } = primitives;
   // Group labels only when there is more than one group (project settings are one short list).
@@ -56,6 +57,7 @@ export function renderSettingsNav(
       density: "compact",
       current: section.id === preset,
       attrs: { "data-settings-section": section.id,
+        ...(formOwners?.has(section.id) ? { "data-settings-form-owner": formOwners.get(section.id) } : {}),
         ...(section.addressQuery ? { "data-settings-address-query": section.addressQuery } : {}),
         ...(section.addressHash ? { "data-settings-address-hash": section.addressHash } : {}) },
     })).join("")}`).join(""),
@@ -68,12 +70,13 @@ export function renderSettingsDirectorySection(
   dynamicPlugins: readonly DynamicPluginSettingsNavItem[] = [],
 ): string {
   const { icon } = primitives;
+  const formOwners = new Map(dynamicPlugins.filter(item => item.kind === "entries").map(item => [item.section_id, item.plugin_id]));
   return `<section class="plugin-section is-expanded" data-plugin-section="settings" data-plugin-expanded="true" hidden>
     <div class="immersive-plugin-link" aria-hidden="true">${icon("settings")}<span>${uiText("workbench.settings-directory.settings")}</span></div>
     <div class="plugin-section-body">
       <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle is-current" type="button" data-directory-open="settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle" type="button" data-directory-open="project-settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-project")}</button></div>
       <div class="settings-nav-filter settings-nav-filter--drawer"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
-      ${renderSettingsNav(primitives, groupedGlobalSettingsSections(shown, dynamicPlugins), "appearance", "workbench.settings-directory.system-settings", "settings")}
+      ${renderSettingsNav(primitives, groupedGlobalSettingsSections(shown, dynamicPlugins), "appearance", "workbench.settings-directory.system-settings", "settings", formOwners)}
       <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>
     </div>
   </section>`;

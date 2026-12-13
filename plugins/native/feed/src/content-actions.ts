@@ -7,7 +7,7 @@ import type { FeedApplication } from "./application.js";
 import { createFeedHomeEventsHandler, type SourceCategories } from "./work-events.js";
 import { handInSourceFor, isHandInSource } from "./hand-in-sources.js";
 import { feedArtifactPreviewHandler } from "./artifact-preview.js";
-import type { FeedHydrate } from "./item-hydration.js";
+import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
 
 export const feedContentActions = defineWorkflowContentActions({ id: "feed", title: "Feed", icon: "rss", subject_kind: "feed_item",
   read_permissions: ["feed:read"], write_permissions: ["feed:write"], receive_scheduling: "concurrent" });
@@ -27,7 +27,7 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
       .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller),
     read: async ({ item_id }): Promise<WorkflowPayload> => {
       const item = await hydrate(feed.getFeedItem(board, item_id));
-      const body = item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || "";
+      const body = feedItemBody(item);
       return { title: item.title, body, url: item.url ?? null, source: item.source_label || item.source_kind || "Feed", source_ref: { kind: "feed_item", id: item.item_id } };
     },
     // Not `async`: the source and the item are written before the first wait, and a failure there is thrown, so a Runtime commits both or neither.
@@ -56,7 +56,7 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
     const item = await hydrate(feed.getFeedItem(board, input.subject_id));
     if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "材料已归档，请回到原记录查看");
     return subjectContextPage({ subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item),
-      content: item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || "",
+      content: feedItemBody(item),
       ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id } }, input, caller);
   }), bindActionHandler(feedSourceSubjectAction, (input, caller) => {
     const source = feed.sources.list(board).find(source => source.source_id === input.subject_id);

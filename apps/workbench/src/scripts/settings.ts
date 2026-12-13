@@ -36,7 +36,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
     const applyButton = dialog.querySelector("[data-runtime-plan-apply]");
     const errorBox = dialog.querySelector("[data-runtime-plan-error]");
     const toast = document.querySelector("[data-settings-toast], [data-toast]");
-    let activePlan = null;
+    let activePlan = null, previewGeneration = 0;
     // The settings page whose runtime a confirmed plan changed: it is read again when the preview closes.
     let changedPage = null, planButton = null;
     const showToast = (text) => {
@@ -45,7 +45,10 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
       toast.classList.add("is-visible");
       setTimeout(() => toast.classList.remove("is-visible"), 2600);
     };
+    const invalidatePlan = () => { previewGeneration++; activePlan = null; };
+    dialog.addEventListener("cancel", invalidatePlan);
     const closeDialog = () => {
+      invalidatePlan();
       dialog.close();
       const changed = changedPage;
       changedPage = null;
@@ -58,6 +61,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
     document.addEventListener("click", async (event) => {
       const button = event.target.closest("[data-runtime-plan]");
       if (!button) return;
+      const generation = ++previewGeneration;
       planButton = button;
       const runtimeId = button.dataset.runtimePlan;
       const action = button.dataset.runtimeAction;
@@ -77,6 +81,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
       dialog.showModal();
       try {
         const plan = await molisWorkRequest("/api/settings/runtimes/" + encodeURIComponent(runtimeId) + "/plan", { body: { action }, fallback: globalThis.t.text("workbench.settings.could-not-build-runtime-connection-preview") });
+        if (generation !== previewGeneration || !dialog.open) return;
         activePlan = plan;
         title.textContent = globalThis.t.text(plan.action === "remove" ? "workbench.settings.removal-preview" : "workbench.settings.connection-preview", { name: plan.display_name });
         message.textContent = plan.message;
@@ -87,18 +92,22 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
         confirmLabel.textContent = plan.confirmation;
         applyButton.hidden = plan.status !== "ready";
       } catch (error) {
+        if (generation !== previewGeneration || !dialog.open) return;
         molisWorkRequest.show(errorBox, error);
         errorBox.hidden = false;
         message.textContent = globalThis.t.text("workbench.settings.no-configuration-was-changed");
       }
     });
     applyButton?.addEventListener("click", async () => {
-      if (!activePlan || !confirmInput.checked) return;
+      if (!dialog.open || activePlan?.status !== "ready" || !confirmInput.checked || applyButton.disabled) return;
+      const generation = previewGeneration, planId = activePlan.plan_id;
+      const current = () => generation === previewGeneration && activePlan?.plan_id === planId && dialog.open;
       applyButton.disabled = true;
       applyButton.textContent = globalThis.t.text("workbench.settings.verifying");
       errorBox.hidden = true;
       try {
-        const result = await molisWorkRequest("/api/settings/runtimes/" + encodeURIComponent(activePlan.runtime_id) + "/confirm", { body: { plan_id: activePlan.plan_id, decision: "confirmed" }, fallback: globalThis.t.text("workbench.settings.runtime-connection-did-not-finish") });
+        const result = await molisWorkRequest("/api/settings/runtimes/" + encodeURIComponent(activePlan.runtime_id) + "/confirm", { body: { plan_id: planId, decision: "confirmed" }, fallback: globalThis.t.text("workbench.settings.runtime-connection-did-not-finish") });
+        if (!current()) return;
         message.textContent = result.message;
         changes.innerHTML = "<li><strong>" + escapeText(globalThis.t.text("workbench.settings.done")) + "</strong><div><p>" + escapeText(result.message) + "</p></div></li>";
         confirmRow.hidden = true;
@@ -106,6 +115,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
         changedPage = planButton;
         showToast(result.message);
       } catch (error) {
+        if (!current()) return;
         if (error.body?.message) errorBox.textContent = error.body.message; else molisWorkRequest.show(errorBox, error);
         errorBox.hidden = false;
         applyButton.disabled = false;
@@ -116,7 +126,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
   })();
 `;
 
-const PLUGIN_SETTINGS_EDITOR = `
+export const PLUGIN_SETTINGS_EDITOR = `
 document.addEventListener('submit', async event => {
   const form = event.target.closest?.('[data-plugin-setting-editor]');
   if (!form || event.defaultPrevented) return;
@@ -128,7 +138,8 @@ document.addEventListener('submit', async event => {
   button.disabled = true;
   try {
     const submitted = field.type === 'checkbox' ? field.checked : field.value;
-    const value = field.type === 'checkbox' ? field.checked : field.dataset.format === 'json' ? JSON.parse(field.value) : field.value;
+    const value = field.dataset.format === 'json' ? JSON.parse(submitted)
+      : field.dataset.original && submitted === field.defaultValue ? JSON.parse(field.dataset.original) : submitted;
     const result = await molisWorkRequest('/api/settings/plugin-entries/write', { body: {
       plugin_id: identity.dynamicPluginSettings, project_id: identity.dynamicPluginProject || null,
       scope: identity.pluginScope, plugin_install_id: identity.pluginInstallId, installation_generation: identity.installationGeneration,
@@ -136,8 +147,9 @@ document.addEventListener('submit', async event => {
       expected_revision: row.dataset.pluginSettingRevision, change: { set: value }, request_id: crypto.randomUUID()
     } });
     const saved = result.values.find(item => item.key === row.dataset.pluginSettingKey);
-    if (!saved || saved.state !== 'ok') throw Error(saved?.reason || globalThis.t.text('workbench.settings.plugin-value-unavailable'));
+    if (!saved || saved.state !== 'ok') throw Error(globalThis.t.text('workbench.settings.plugin-value-unavailable'));
     row.dataset.pluginSettingRevision = saved.layer_revisions?.[row.dataset.pluginSettingLayer] || saved.revision;
+    row.querySelector('[data-plugin-setting-source]').textContent = JSON.parse(identity.settingSources)[saved.source];
     if ((field.type === 'checkbox' ? field.checked : field.value) !== submitted) { output.textContent = ''; return; }
     if (field.type === 'checkbox') field.checked = saved.value === true;
     else field.value = field.dataset.format === 'json' ? JSON.stringify(saved.value) : saved.value;

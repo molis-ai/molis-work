@@ -10,7 +10,7 @@ import { codingText } from "./words.js";
 
 /** A known pre-dispatch failure may put the draft away; an uncertain dispatch keeps its original target and outbox. */
 export async function dispatchCodingDelegation(context: PluginStartContext, execution: CodingExecution,
-  record: CodingSessionRecord, input: { mine: string; task: string; title: string; materials: CodingMaterial[]; hops: number; ttlMs: number },
+  record: CodingSessionRecord, input: { mine: string; task: string; title: string; untitled?: boolean; materials: CodingMaterial[]; hops: number; ttlMs: number },
   beforeWrite: CodingBeforeWrite, runtimeSession: (target: CodingSessionRecord) => Promise<string>,
   view: (letter: AgentSessionMessage, observed: AgentSessionMessage[], execution: CodingExecution) => unknown) {
   const { mine, task, title, materials, hops } = input;
@@ -20,7 +20,7 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
   // The work happens in the Runtime of the session that asks (PG-054): the letter goes between two sessions of that one Runtime.
   // The title stays as given (or the untitled marker, which its first round names like any session's); that it was made for a
   // delegation is a fact of its own, drawn beside the title where it is shown (`sessionTitleText`, session-title.ts).
-  let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title, delegated: true, runtime_id: record.runtime_id, at });
+  let target = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(), title, untitled: input.untitled, delegated: true, runtime_id: record.runtime_id, at });
   let sent: AgentSessionMessage | undefined, dispatchStarted = false;
   try {
     await execution.sessions.inputs.write(beforeWrite,target.session_id,0,{draft:task});

@@ -1,3 +1,5 @@
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { capabilityDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -317,6 +319,86 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
     assert.equal(history.receipt(review.review_id)?.delivery_error, undefined); assert.equal((await history.decisions(review.review_id)).approve.available, false);
   } finally { release.resolve(); await answering; await closing; await restored?.close(); history.close(); await f.close(); }
 });
+
+// A scripted model makes the conversational choices. The readings, saved note, pending review,
+// per-turn instruction versions and original language all come from the live business path.
+test("AEG-02 Assistant revisits a proposal after checking new evidence and acts only on the chosen part",
+  { timeout: 60_000 }, async t => {
+    const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
+    const read = () => reply({ name: "read-capability", input: { provider_id, capability_id: count.capability_id, input: {} } });
+    const advice = "A summary could help people catch up. There are no notes yet, so there is nothing to summarize. I would wait for the first note. You decide.";
+    const revised = "今は元のメモが一件あるので、先ほどの提案を変えます。短い要約を作れます。";
+    const selected = "只存这条决定，保留原始记录。";
+    const answers = [
+      read, () => reply(undefined, advice),
+      read, () => reply(undefined, revised),
+      () => reply({ name: "change-capability", input: { provider_id, capability_id: write.capability_id, input: { text: selected } } }),
+      () => reply(undefined, "决定已保存。"),
+    ];
+    const f = await fixture(t, answers);
+    try {
+      const original = "The original project entry";
+      const notes = () => f.notes.prepare("SELECT body FROM notes ORDER BY rowid").all().map(row => row.body);
+      const register = homePrompts(f.home);
+      const policies = ["work.advice", "work.intent", "work.delivery", "work.design", "work.continuity"];
+      let work_id: string | undefined;
+      const run = async (text: string, reply_locale: "zh" | "en" | "ja", execute = false) => {
+        const before = f.requests.length;
+        const sent = await f.service.send({ ...(work_id && { work_id }), text, request_id: `choice-${reply_locale}` }, { project_ref: f.project, reply_locale });
+        work_id = sent.work.work_id;
+        const id = sent.work.work_id;
+        const ready = await until(async () => {
+          const v = await f.service.read(id);
+          return ["waiting-review", "completed", "failed"].includes(v.work.state) ? v : undefined;
+        }, "response to the current question");
+        assert.equal(ready.reviews.length, execute ? 1 : 0);
+        if (execute) {
+          assert.equal(ready.work.state, "waiting-review");
+          assert.deepEqual(notes(), [original]);
+          const review = ready.reviews[0]!;
+          assert.ok(review.fields.some(field => field.value === selected));
+          await f.service.outcomes.decide(id, { review_id: review.review_id, version: review.version, decision: "approve" });
+        }
+        const done = execute ? await until(async () => {
+          const v = await f.service.read(id);
+          return ["completed", "failed"].includes(v.work.state) ? v : undefined;
+        }, "adopting the selected action") : ready;
+        assert.equal(done.work.state, "completed");
+        const round = done.rounds.at(-1)!;
+        assert.deepEqual(round.activity.map(item => [item.verb, item.state]), [[execute ? "change" : "read", "completed"]]);
+        const wires = f.requests.slice(before);
+        assert.equal(wires.length, 2);
+        for (const wire of wires) {
+          const system: string = wire.system;
+          assert.equal(typeof system, "string");
+          const language = replyLanguageLine(replyLanguage(reply_locale).name);
+          assert.equal(system.split(language).length, 2);
+          assert.ok(system.endsWith(language));
+          assert.ok(!system.includes(text));
+          for (const policy of policies) assert.equal(system.split(register.inForce("system:agent-host", policy).body).length, 2, policy);
+        }
+        const result = wires[1].messages.flatMap((message: { content: unknown }) => Array.isArray(message.content) ? message.content : [])
+          .filter((block: { type: string }) => block.type === "tool_result").at(-1);
+        return { result: result?.content, history: JSON.stringify(wires[0].messages), answer: round.turns.filter(turn => turn.kind === "assistant").at(-1)?.text };
+      };
+      const first = await run("Count existing notes. Discuss whether a summary is useful. An extra service is available if necessary. Do not save anything.", "en");
+      assert.equal(first.answer, advice);
+      assert.equal(first.result, "0");
+      assert.deepEqual(notes(), []);
+      f.notes.prepare("INSERT INTO notes(body,project,actor) VALUES (?, 'project', 'web-user')").run(original);
+      const next = await run("もう一度件数を確認して、今の提案を教えてください。まだ保存しないでください。", "ja");
+      assert.ok(next.history.includes(advice));
+      assert.equal(next.answer, revised);
+      assert.equal(next.result, "1");
+      assert.deepEqual(notes(), [original]);
+      const last = await run(`只把这句话存进笔记「${selected}」。要不要写总结继续讨论。`, "zh", true);
+      assert.ok(last.history.includes(revised));
+      assert.deepEqual(notes(), [original, selected]);
+      assert.equal(f.calls.length, 3);
+      assert.equal(f.seen.length, 1);
+      for (const key of policies) assert.equal(register.uses(`system:agent-host/${key}`).length, 3);
+    } finally { await f.close(); }
+  });
 
 test("Chat Completions attributes the effects in its nested schema, even when untrusted text names a different effect",
   { timeout: 60_000 }, async t => {

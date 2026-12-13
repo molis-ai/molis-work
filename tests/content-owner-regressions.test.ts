@@ -1,5 +1,3 @@
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";

@@ -2,7 +2,7 @@ import type { sceneSettingValues } from "./scene-setting-values.js";
 import type { BlueprintAdoptionTarget, BlueprintApplyStep, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewChange, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
-const SCENE_WORD = {
+export const SCENE_WORD = {
   project: "workbench.scene.project",
   current_project: "workbench.scene.current_project",
   personal: "workbench.scene.personal",
@@ -217,11 +217,14 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
       || (step.state === "skipped" && step.reason === "owner_unavailable");
     const hasUndo = Boolean(undo || undone.size);
     let retry = false;
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       const step = hasUndo ? undone.get(part.part_id) : applied.get(part.part_id);
       const row = node("details"); row.open = unfinished(step); retry ||= row.open;
       const state = step?.state === "applied" && step.current ? step.current : step?.state ?? "not_started";
-      row.append(node("summary", titleOf(part) + " · " + words(SCENE_WORD[state])));
+      // The owner may be offline or its new installation may no longer name the original setting.
+      const title = part.title && "owner" in part.title && part.title.owner !== "workbench" && part.title.fallback === undefined
+        ? name({ ...part.title, fallback: words("workbench.scene.position", { n: index + 1, total: parts.length }) }) : titleOf(part);
+      row.append(node("summary", title + " · " + words(SCENE_WORD[state])));
       if (step?.state === "needs_approval" && targetProject) {
         const search = new URLSearchParams({ openPlugin: "home", homePage: step.page_id, homeVersion: String(step.version), homeApproval: step.approval_request_id });
         row.append(link(words("workbench.scene.needs_approval"), "/projects/" + encodeURIComponent(targetProject) + "/?" + search));

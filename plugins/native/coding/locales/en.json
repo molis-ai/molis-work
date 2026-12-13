@@ -2425,7 +2425,7 @@
     "coding.action.plans-read.title": "Read coding plan",
     "coding.action.plans-read.description": "Read the session’s current plan or inspect a confirmed fixed revision",
     "coding.action.plans-save.title": "Save coding plan",
-    "coding.action.plans-save.description": "Build a plan from a planning turn or save an edited plan against the revision you read",
+    "coding.action.plans-save.description": "Build a plan from a planning turn or save an edited plan",
     "coding.action.plans-confirm.title": "Confirm coding plan",
     "coding.action.plans-confirm.description": "Confirm the current plan as a fixed version ready for execution",
     "coding.action.background-stop.title": "Stop background command",

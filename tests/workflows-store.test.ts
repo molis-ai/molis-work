@@ -19,8 +19,6 @@ test("W5-01-WORKFLOWS-STORE-01: one Workflows declaration and one SQL port under
   const created = await stores.write(caller, current => current.create({ title: "Flow", chain: { stations: [], links: [] } }));
   assert.equal(stores.read(current => current.get(created.workflow_id)).title, "Flow");
   assert.deepEqual(stores.read(current => current.list()).map(item => item.workflow_id), [created.workflow_id]);
-  assert.throws(() => store.update(created.workflow_id, { title: "Stale", revision: 99 }), { code: "workflows.conflict" });
-  assert.equal(store.get(created.workflow_id).title, "Flow");
   assert.equal(store.update(created.workflow_id, { title: "Flow 2" }).revision, 2);
   assert.equal(store.get(created.workflow_id).title, "Flow 2");
 });

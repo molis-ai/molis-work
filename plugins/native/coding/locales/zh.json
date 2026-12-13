@@ -2203,7 +2203,7 @@
     "coding.action.plans-read.title": "读取编码计划",
     "coding.action.plans-read.description": "读取会话当前计划，或查看一个已确认的固定修订",
     "coding.action.plans-save.title": "保存编码计划",
-    "coding.action.plans-save.description": "按读取时的修订从规划轮次生成计划，或保存修改后的计划",
+    "coding.action.plans-save.description": "从规划轮次生成计划，或保存修改后的计划",
     "coding.action.plans-confirm.title": "确认编码计划",
     "coding.action.plans-confirm.description": "把当前计划确认为固定版本，之后可按这份计划执行",
     "coding.action.background-stop.title": "停止后台命令",

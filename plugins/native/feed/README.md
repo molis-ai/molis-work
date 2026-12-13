@@ -48,7 +48,7 @@ Runtime 里的装配方式见 [src/plugin.ts](src/plugin.ts)（平台服务做�
 
 Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 批起没有 Home 那一半。证据正文按内容哈希存在 Home，几个分区的来源可以共用同一份；谁持有哪份正文记在平台证据账本（`packages/storage` `home/home.db` `evidence_holds`，经 `services.evidence`，S-98），分区与安装由宿主盖章，持有键是来源 id，只记引用，不存内容，也读不到任何分区库。账总是引用的超集：拉取要写正文之前先 `hold`（返回后才写文件），来源的行从分区库删除、事务提交之后才 `release`；崩溃只会多留一行（正文晚一点释放），不会少一行（误删仍被指着的正文）。`release` 与 `reclaim`（收回一次失败、取消或中断的拉取多登记的）在账本的一个写事务里先删本来源的持有，再只删此刻没有任何持有的候选正文；一次最多 5000 条引用（`FEED_CONTENT_LEDGER_BATCH`，超出的分批），读不全就一律保留。只有本存储的正文引用（`molis-work-evidence/sha256/<hash>`）进账，研究库素材之类的引用由 `isFeedBodyRef` 挑出去。收回与释放只在 Feed 自己正在执行、声明了 `evidence:collect` 的动作里才行（`feed.sources.delete`）。分区实例每次启动由保留的后台作业 `feed-reconcile`（`src/runtime-reconcile.ts`）把自己库里所有正文的引用幂等 `hold` 一遍，并按本人绑定的账号核对账号来源的状态（连接变化时平台发 `host.connection.changed@1`，实例订阅它，事件不入库，漏掉的由启动对账补上），所以从外面带进来的库（恢复、导入、拷贝）不会让账少于引用。
 
-来源拉取和规则判断在项目队列外等待。Host 为同一数据库/项目/来源提供共享活动租约；不同幂等键也不能并发拉取同一来源。来源配置改变或原调用取消/撤权后，旧响应不提交结果和失败状态，原运行可在新调用中恢复。账号链路把相同执行检查传到 Listener 的每个异步提交点。
+来源拉取和规则判断在项目队列外等待。Host 为同一数据库/项目/来源提供共享活动租约；同一来源不能并发拉取。来源配置改变或原调用取消/撤权后，旧响应不提交结果和失败状态，原运行可在新调用中恢复。账号链路把相同执行检查传到 Listener 的每个异步提交点。
 
 `createFeedExactRouteResolver` 只负责 Feed 的 catalog RSS、自定义 RSS 和 YouTube 来源。公共 web query 路由、SEL intent 装配与证据密文保存由 Host/Storage 提供；Feed 通过注入端口使用它们，继续拥有来源策略、游标和同步提交。
 

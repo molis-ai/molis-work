@@ -1,3 +1,4 @@
+import { capabilityDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
@@ -1652,6 +1653,34 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
   await assert.rejects(prologueActionGateway({ client: { discover: async () => [view], check: fits, invoke: owner, offer: owner }, operate: true } as never)
     .executors["suggest-action"]!({ args: { title: "记下", summary: "记一条笔记", ...reference, input: { text: "x" } } } as never),
     (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`));
+});
+
+test("system directory, blocked action and round report use the same model contract in all three languages", async () => {
+  const modelViews: unknown[] = [];
+  for (const title of ["工作列表", "Task list", "作業一覧"]) {
+    const provider = { kind: "system" as const, provider_id: "system.tasks", title, summary: title };
+    const schema = { type: "object", title, required: ["title"], properties: { title: { type: "string", title, description: "Task name" } },
+      examples: [{ title: "Quarterly review" }] };
+    const report = { ...write, capability_id: "tasks.report", provider, action: { ...write.action, title, description: "Submit the result.", input_schema: schema },
+      availability: { available: true } } as ActionView;
+    const blocked = { ...report, capability_id: "tasks.blocked", availability: { available: false,
+      code: "actions.connection_required", reason: title, text_key: "workbench.tasks.connection-required" } } as ActionView;
+    const client = { discover: async () => [report, blocked], invoke: async () => assert.fail("unavailable") };
+    const { executors, pack } = prologueActionGateway({ operate: true, client, report: { view: report, submit: async () => ({}) } });
+    const catalog = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
+    const tool = pack.tools!.find(tool => tool.registration.name === "report-round")!.registration;
+    const unavailable = JSON.parse(capabilityDirectory([], [blocked], new Set()));
+    const error = await gatewayProblem({ operate: true, client }, "change-capability", { capability_id: blocked.capability_id, provider_id: provider.provider_id, input: {} });
+    const sent = { catalog, tool, unavailable, error };
+    assert.ok(!JSON.stringify(sent).includes(title));
+    assert.equal(catalog.candidates[0].provider_id, provider.provider_id);
+    assert.equal(catalog.capabilities.find((item: { available?: boolean }) => item.available === false).reason, "actions.connection_required");
+    assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: { type: "string", description: "Task name" } }, examples: schema.examples });
+    assert.equal(report.action.input_schema.title, title);
+    modelViews.push(sent);
+  }
+  assert.deepEqual(modelViews[0], modelViews[1]);
+  assert.deepEqual(modelViews[1], modelViews[2]);
 });
 
 test("S12 D-09: find-capabilities returns all same-name candidates by default with identity metadata and supports explicit cursor paging", async () => {

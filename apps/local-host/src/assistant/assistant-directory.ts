@@ -1,5 +1,5 @@
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-dispatch.js";
-import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-round-actions.js";
@@ -26,7 +26,7 @@ export function capabilityDirectory(offered: readonly ActionView[], unavailable:
   }));
   const blocked = unavailable.slice(0, UNAVAILABLE_SHOWN).map(view => ({
     provider_id: view.provider.provider_id, capability_id: view.capability_id,
-    reason: view.availability.available ? undefined : view.availability.reason,
+    reason: view.availability.available ? undefined : actionReasonForModel(view.provider, view.availability),
   }));
   return JSON.stringify({ available, unavailable: blocked, omitted: unavailable.length - blocked.length });
 }

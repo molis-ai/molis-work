@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { ActionError, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReasonForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, type ToolRunner } from "@prologue/sdk";
@@ -88,7 +88,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
 export async function currentAction(client: AgentActionClient, view: ActionView): Promise<ActionView> {
   const current = await exactBoundActionView(client, { capability_id: view.capability_id, provider_id: view.provider.provider_id });
   if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", "The original Agent action is no longer accessible");
-  if (!current.availability.available) throw new ActionError(current.availability.code, current.availability.reason);
+  if (!current.availability.available) throw new ActionError(current.availability.code, actionReasonForModel(current.provider, current.availability));
   if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", "The action contract changed; start a new run with its current version");
   return current;
 }

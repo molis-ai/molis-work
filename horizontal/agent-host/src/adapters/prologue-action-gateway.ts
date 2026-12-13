@@ -7,7 +7,7 @@ import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { actionSchemaForModel, isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -62,10 +62,10 @@ const describe = (view: ActionView, direct = false) => {
     capability_id: view.capability_id,
     provider_id: view.provider.provider_id,
     ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
-    ...(view.provider.summary ? { summary: view.provider.summary } : {}),
+    ...(view.provider.kind !== "system" && view.provider.summary ? { summary: view.provider.summary } : {}),
   };
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
-  if (!view.availability.available) return { ...identity, available: false, reason: view.availability.reason };
+  if (!view.availability.available) return { ...identity, available: false, reason: actionReasonForModel(view.provider, view.availability) };
   const effect = view.action.effect;
   const scenario = view.action.agent_scenario;
   return { ...identity,
@@ -435,7 +435,7 @@ export function prologueActionGateway(
       throw notOffered(views, args, offered);
     }
     known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
-    if (!view.availability.available) throw new ActionError(view.availability.code, view.availability.reason);
+    if (!view.availability.available) throw new ActionError(view.availability.code, actionReasonForModel(view.provider, view.availability));
     const reads = actionReads(view);
     if (write && reads) throw new ActionError("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);
     if (!write && !reads) throw new ActionError("actions.gateway_mismatch", `This capability changes data; call it with ${GATEWAY_TOOLS.change}, which asks the person first.`);
@@ -461,8 +461,9 @@ export function prologueActionGateway(
           group = {
             ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
             provider_id: view.provider.provider_id,
-            name: view.provider.title,
-            ...(view.provider.summary ? { summary: view.provider.summary } : {}),
+            // Keep authors' Manifest names for same-name plugin discovery. System labels are for display only.
+            name: view.provider.kind === "system" ? view.provider.provider_id : view.provider.title,
+            ...(view.provider.kind !== "system" && view.provider.summary ? { summary: view.provider.summary } : {}),
             capabilities: [],
           };
           candidates.set(view.provider.provider_id, group);
@@ -526,9 +527,10 @@ export function prologueActionGateway(
   const report = gateway.report;
   if (report) {
     const { input_schema, description, execution } = report.view.action;
-    const wrapped = input_schema.type !== "object";
+    const parameters = actionSchemaForModel(input_schema);
+    const wrapped = parameters.type !== "object";
     tools.push({ executor: ROUND_REPORT_TOOL, registration: { name: ROUND_REPORT_TOOL, description: `${report.view.capability_id}: ${description}`,
-      parameters: wrapped ? { type: "object", properties: { input: input_schema }, required: ["input"] } : structuredClone(input_schema),
+      parameters: wrapped ? { type: "object", properties: { input: parameters }, required: ["input"] } : parameters,
       effectKind: "external_send", timeoutMs: Math.min(timeoutMs, execution?.timeout_ms ?? timeoutMs) } });
     executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
       JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))) ?? "null");
@@ -690,7 +692,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   const view = views.find(row => row.capability_id === parsed.capability_id && row.provider.provider_id === parsed.provider_id);
   if (!view || !view.action.audiences.includes("agent")) { report?.("unavailable"); const gone = notOffered(views, parsed, offered ?? new Set()); return refusal(gone.code, gone.message); }
   known?.add(view.capability_id); offered?.add(offeredKey(view));
-  if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${view.availability.reason}; nothing was done.`); }
+  if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}; nothing was done.`); }
   gateway.declare?.(view);
   const reads = actionReads(view);
   if (isGatewayChange(toolName) && reads) return refusal("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);

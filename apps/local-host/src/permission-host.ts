@@ -22,6 +22,7 @@ import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
+import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
@@ -295,6 +296,7 @@ export function homeKey(home: string): string {
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(homeKey(home));
 }
+registerActivePermissionServiceReader(activePermissionService);
 
 /** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
 export function hasHomePermissionStore(home: string): boolean {

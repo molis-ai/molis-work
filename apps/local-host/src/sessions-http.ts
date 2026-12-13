@@ -9,11 +9,10 @@ import {
   type ExternalSessionScopeSource,
   type ExternalSessionScopeView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { evaluateSessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 
 const TOOL_NAMES_BY_ID = new Map<string, Readonly<Record<string, string>>>(
@@ -237,8 +236,7 @@ export async function handleSessionsHttp(
         return false;
     }
   } catch (error) {
-    const refusal = actionErrorResponse(error);
-    sendJson(response, refusal.status, refusal.body);
+    sendLocalWebRefusal(response, error);
     return true;
   } finally {
     request.off("aborted", abort);

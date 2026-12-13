@@ -412,14 +412,6 @@ export const projectSettingsCapabilities = {
       audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<[]>()({ type: "array", maxItems: 0 }), output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
   } as ActionDefinition<[], string | null>,
-  /** Which Runtime this project's sessions run on is the person's own setting: the local user only. Null returns to the Home default. */
-  selectRuntime: {
-    capability_id: "projects.settings.runtime.select",
-    operation: "command",
-    action: { title: "选择项目运行时", description: "为当前项目选一个 Agent 运行时；空值恢复为默认运行时。选定的运行时不可用时，新会话与新一轮会被拒绝，不会换别的运行时", kind: "operation", effect: "local_write", scope: "project",
-      audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: inputSchemaFor<[runtimeId: string | null]>()({ type: "array", minItems: 1, maxItems: 1, items: RUNTIME_PICK_SCHEMA }), output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
-  } as ActionDefinition<[runtimeId: string | null], string | null>,
 } as const;
 
 const folderPath = { type: "string", minLength: 1, maxLength: 4096 } as const, folderId = { type: "string", minLength: 1, maxLength: 200 } as const;

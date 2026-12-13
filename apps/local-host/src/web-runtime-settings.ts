@@ -43,15 +43,16 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
     return true;
   }
   if (request.method === "POST" && url.pathname === "/api/settings/web-service/confirm") {
-    const current = assertAccountCurrent ?? (() => {}); current();
-    const body = await readBody(request);
-    const planId = typeof body.plan_id === "string" ? body.plan_id : "";
-    const decision = body.decision === "confirmed" || body.decision === "declined" ? body.decision : null;
-    if (!planId || !decision) {
-      sendJson(response, 400, { error: "常驻服务确认缺少 plan 或明确决定" });
-      return true;
-    }
+    const current = assertAccountCurrent ?? (() => {});
     try {
+      current();
+      const body = await readBody(request);
+      const planId = typeof body.plan_id === "string" ? body.plan_id : "";
+      const decision = body.decision === "confirmed" || body.decision === "declined" ? body.decision : null;
+      if (!planId || !decision) {
+        sendJson(response, 400, { error: "常驻服务确认缺少 plan 或明确决定" });
+        return true;
+      }
       const confirmation = await webService.confirmFromWeb({ plan_id: planId, decision }, serviceProcessId(), current);
       if (confirmation.afterResponse) {
         response.once("finish", () => {
@@ -82,18 +83,23 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
   }
   const runtimeConfirmMatch = url.pathname.match(/^\/api\/settings\/runtimes\/([^/]+)\/confirm$/);
   if (request.method === "POST" && runtimeConfirmMatch) {
-    const current = assertAccountCurrent ?? (() => {}); current();
-    const runtimeId = supportedRuntimeId(decodeURIComponent(runtimeConfirmMatch[1]));
-    const body = await readBody(request);
-    const decision = body.decision === "confirmed" || body.decision === "declined" ? body.decision : null;
-    const planId = typeof body.plan_id === "string" ? body.plan_id.trim() : "";
-    if (!runtimeId || !decision || !planId) {
-      sendJson(response, 400, { error: "Runtime 接入确认缺少 plan 或明确决定" });
-      return true;
+    const current = assertAccountCurrent ?? (() => {});
+    try {
+      current();
+      const runtimeId = supportedRuntimeId(decodeURIComponent(runtimeConfirmMatch[1]));
+      const body = await readBody(request);
+      const decision = body.decision === "confirmed" || body.decision === "declined" ? body.decision : null;
+      const planId = typeof body.plan_id === "string" ? body.plan_id.trim() : "";
+      if (!runtimeId || !decision || !planId) {
+        sendJson(response, 400, { error: "Runtime 接入确认缺少 plan 或明确决定" });
+        return true;
+      }
+      const result = await runtimeIntegrations.confirm({ runtime_id: runtimeId, plan_id: planId, decision }, current);
+      const successful = ["connected", "already_connected", "removed", "already_removed", "declined"].includes(result.status);
+      sendJson(response, successful ? 200 : 409, result);
+    } catch (error) {
+      sendLocalWebRefusal(response, error);
     }
-    const result = await runtimeIntegrations.confirm({ runtime_id: runtimeId, plan_id: planId, decision }, current);
-    const successful = ["connected", "already_connected", "removed", "already_removed", "declined"].includes(result.status);
-    sendJson(response, successful ? 200 : 409, result);
     return true;
   }
   return false;

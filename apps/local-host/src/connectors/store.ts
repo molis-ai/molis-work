@@ -800,10 +800,10 @@ export class ConnectorProtocolStore {
   }
   /** A device authorization may be polled; only its final commit consumes the session. */
   read<T extends ConnectorProtocolConfiguration>(state: string, origin: string, now = Date.now()): ConnectorAuthorizationSession<T> {
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw new Error("授权状态无效，请重新连接");
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("授权状态无效，请重新连接");
     const row = this.db.prepare("SELECT created_at,configuration_json FROM connector_authorization_sessions WHERE state=? AND origin=? AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0")
       .get(state, origin) as { created_at: number; configuration_json: string } | undefined;
-    if (!row || now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) throw new Error("授权会话不存在或已过期，请重新连接");
+    if (!row || now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) throw connectorErrors["connector.connection.invalid"]("授权会话不存在或已过期，请重新连接");
     return { state, origin, createdAt: row.created_at, configuration: JSON.parse(row.configuration_json) as T };
   }
   /** Consume only the matching method, with its original origin for MCP and device authorization. */
@@ -815,7 +815,7 @@ export class ConnectorProtocolStore {
     return this.claim(state, now, null, method);
   }
   private claim<T extends ConnectorProtocolConfiguration>(state: string, now: number, origin: string | null, method?: "oauth" | "mcp" | "device"): ConnectorAuthorizationSession<T> {
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw new Error("授权状态无效，请重新连接");
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("授权状态无效，请重新连接");
     const match = `state=? AND (? IS NULL OR origin=?) AND (? IS NULL OR
       CASE WHEN json_extract(configuration_json, '$.grant')='device' THEN 'device' ELSE json_extract(configuration_json, '$.protocol') END=?)
       AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0`;
@@ -826,11 +826,11 @@ export class ConnectorProtocolStore {
     const row = (installed ?? this.db.prepare(`DELETE FROM connector_authorization_sessions WHERE ${match}
       AND json_extract(configuration_json,'$.declarer.install_id') IS NULL RETURNING origin,created_at,configuration_json`).get(...params)) as
       { origin: string; created_at: number; configuration_json: string } | undefined;
-    if (!row) throw new Error("授权会话不存在或已使用，请重新连接");
+    if (!row) throw connectorErrors["connector.connection.invalid"]("授权会话不存在或已使用，请重新连接");
     if (now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) {
       if (installed) this.discard(state);
       else this.clearStage(row.configuration_json);
-      throw new Error("授权已过期，请重新连接");
+      throw connectorErrors["connector.connection.invalid"]("授权已过期，请重新连接");
     }
     const { claimed: _, ...configuration } = JSON.parse(row.configuration_json);
     return { state, origin: row.origin, createdAt: row.created_at, configuration: configuration as T };
@@ -1095,7 +1095,7 @@ export function withConnectorProtocols<T>(home: string, operation: (store: Conne
 
 /** These values never enter protocol JSON or HTTP responses. */
 export function connectorProtocolSecrets(home: string, sessionId: string) {
-  if (!isUuid(sessionId)) throw new Error("连接凭据标识无效");
+  if (!isUuid(sessionId)) throw connectorErrors["connector.connection.invalid"]("连接凭据标识无效");
   const reference = (name: string) => `connector-protocol:${sessionId}:${name}`;
   return {
     reference,

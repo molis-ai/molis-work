@@ -341,6 +341,18 @@ export class PluginSupervisor implements PluginHostLifecycle {
     this.#finish(pluginId, stopping);
   }
 
+  /** Wait for every in-flight activation, restart, or stop of `pluginId` (and any rollback it triggers) to settle. */
+  async settle(pluginId: string): Promise<void> {
+    for (;;) {
+      const gate = this.#gates.get(pluginId);
+      const pending = this.#inFlight.get(pluginId)?.promise;
+      if (!gate && !pending) return;
+      if (gate) await gate;
+      if (pending) await pending.then(() => undefined, () => undefined);
+      if (this.#gates.get(pluginId) === gate && this.#inFlight.get(pluginId)?.promise === pending) return;
+    }
+  }
+
   /**
    * Enable a Plugin again after `revoke`. Already-enabled Plugins keep their
    * generation and are not restarted. Blocked Plugins stay blocked.

@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { logPreviewFailure } from "./host-log.js";
 import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind, objectLinkAt, type ActionReference, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf, openArtifactOriginal,
   type ArtifactFileImport, type ArtifactImportResult, type SubjectArtifactEmbed,
@@ -20,7 +19,7 @@ import type { ActionProgressEvent, ArtifactCompareResult, ArtifactContinueResult
 import type { LocalWebActionClient } from "./local-web-actions.js";
 import { currentLocale, inLanguagePreview } from "./web-locale.js";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
-import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson } from "./web-http.js";
+import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
@@ -370,8 +369,7 @@ export function createLocalArtifactHttp() {
         languagePreview, typeTitle: version => words(version)?.title }, compact ? "frame-block" : "detail", currentLocale()));
       return true;
     } catch (error) {
-      const failure = actionErrorResponse(error);
-      if (!response.destroyed) sendLocalWebJson(response, failure.status, failure.body);
+      if (!response.destroyed) sendLocalWebRefusal(response, error);
       return true;
     }
   };

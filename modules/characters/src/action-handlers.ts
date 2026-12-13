@@ -197,7 +197,7 @@ function requireProject(projectId: string): string {
  */
 export function createCharactersActionHandlers(ports: CharactersActionPorts, runtime: CharactersActionRuntime, beforeWrite: () => Promise<void> = async () => {}, current: () => void = () => {}) {
   const store = ports.open(), drafts = store.service;
-  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new Error("外部 AI 工具导入服务尚未就绪"); return ports.imports; };
+  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new ActionError("actions.unavailable", "外部 AI 工具导入服务尚未就绪"); return ports.imports; };
   const write: WriteCharacter = async (operation, ...targets) => {
     const requiredTargets = targets.filter((id): id is string => Boolean(id));
     const check = () => {

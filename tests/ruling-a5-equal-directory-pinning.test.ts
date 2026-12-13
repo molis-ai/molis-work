@@ -297,20 +297,36 @@ test("Ruling A5: /api/settings/navigation-pins enforces assertAccountCurrent fen
   assert.equal((await putRefused.json() as { code?: string }).code, "actions.unavailable");
   assert.equal(readStoredNavigationPins(env.home), null, "revoked PUT must not persist to home.db");
 
-  // 2. Non-ActionError space switch mid-body bubbles to sendUnhandledWebError (500 + diagnostic_id) and writes nothing.
+  // 2. Typed `space.changed` account switch mid-body returns 409 `space.changed` and writes nothing to home.db.
   let checks = 0;
   fence = () => {
     checks += 1;
-    if (checks >= 2) throw new Error("SPACE_CHANGED");
+    if (checks >= 2) throw new ActionError("space.changed", "SPACE_CHANGED", { kind: "conflict", text_key: "common.error.account-changed" });
   };
   const spaceSwitched = await fetch(`${env.origin}/api/settings/navigation-pins`, {
     method: "PUT",
     headers: putHeaders("nav-pins-space-changed"),
     body: JSON.stringify({ pinned: [builtinPluginUuid("goals")] }),
   });
-  assert.equal(spaceSwitched.status, 500);
-  const switchBody = await spaceSwitched.json() as { diagnostic_id?: string };
-  assert.equal(typeof switchBody.diagnostic_id, "string");
+  assert.equal(spaceSwitched.status, 409);
+  assert.equal((await spaceSwitched.json() as { code?: string }).code, "space.changed");
   assert.equal(checks, 2, "PUT checks assertAccountCurrent both before and after readBody");
   assert.equal(readStoredNavigationPins(env.home), null, "space-switched PUT must not persist to home.db");
+
+  // 3. Truly unexpected non-ActionError bubbles to sendUnhandledWebError (500 + diagnostic_id) and writes nothing.
+  let unexpectedChecks = 0;
+  fence = () => {
+    unexpectedChecks += 1;
+    if (unexpectedChecks >= 2) throw new Error("DISK_IO_FAILURE");
+  };
+  const unexpected = await fetch(`${env.origin}/api/settings/navigation-pins`, {
+    method: "PUT",
+    headers: putHeaders("nav-pins-unexpected-io"),
+    body: JSON.stringify({ pinned: [builtinPluginUuid("goals")] }),
+  });
+  assert.equal(unexpected.status, 500);
+  const unexpectedBody = await unexpected.json() as { diagnostic_id?: string };
+  assert.equal(typeof unexpectedBody.diagnostic_id, "string");
+  assert.equal(unexpectedChecks, 2);
+  assert.equal(readStoredNavigationPins(env.home), null, "unexpected failure must not persist to home.db");
 });

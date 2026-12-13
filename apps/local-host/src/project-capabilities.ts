@@ -172,11 +172,6 @@ export function registerProjectCapabilities(
   host.registerAction(personalPromptCommandsCapability, async () => ({ commands: await personalPromptCommands() }));
   // The Runtime pick does not depend on where the project's folders are kept: it is registered with the other current-project settings.
   host.registerAction(projectSettingsCapabilities.runtime, runtime => new ProjectRuntimeSettings(runtime.store.db).read(runtime.project_id));
-  host.registerAction(projectSettingsCapabilities.selectRuntime, async (runtime, [runtimeId], invocation) => {
-    await invocation.beforeEffect?.();
-    invocation.assertAuthorityCurrent();
-    return new ProjectRuntimeSettings(runtime.store.db).select(runtime.project_id, runtimeId);
-  });
   const files = projectWorkspaceFiles(ports);
   if (!files) return [];
   return [{ provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" },

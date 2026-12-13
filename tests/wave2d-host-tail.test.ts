@@ -12,7 +12,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
-import { pluginLibraryFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, pluginLibraryFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import {
   connectorProtocolSecrets,
   createLocalOnboardingHttp,
@@ -41,6 +41,11 @@ import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.j
 import { assertSafeRegexPattern } from "../apps/local-host/dist/plugin-package.js";
 import { handleProjectWorkspaceHttp } from "../apps/local-host/dist/project-workspace-http.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../apps/local-host/dist/web-http.js";
+import { ownerUnavailableCard } from "../apps/local-host/dist/web-owner-unavailable.js";
+import { revokeCachedTeamIm } from "../apps/local-host/dist/cloud-im-client.js";
+import { pendingImDrafts } from "../apps/local-host/dist/team-recovery-drafts.js";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createOfficialIntegration } from "../plugins/official-integrations/catalog/dist/extension-entry.js";
 import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
 import { catalogPluginUuid } from "../plugins/official-integrations/catalog/dist/plugin-uuids.js";
@@ -425,6 +430,17 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   const zhPageDir = runWithLocale("zh", () => pagePluginDirectory(home).find(entry => entry.plugin_id === pluginUuid));
   assert.equal(zhPageDir?.name, "外部笔记中文名");
 
+  // ownerUnavailableCard localizes both external installed plugins and built-in plugins via the active UI locale.
+  const extUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
+  const extUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
+  assert.equal(extUnavailableZh.title, "外部笔记中文名");
+  assert.equal(extUnavailableEn.title, "External Notes EN");
+  const todoId = builtinPluginUuid("todo");
+  const builtinUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "unreadable", diagnostic_id: "diag-builtin" }, null, "/", home));
+  const builtinUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "unreadable", diagnostic_id: "diag-builtin" }, null, "/", home));
+  assert.equal(builtinUnavailableZh.title, "待办");
+  assert.equal(builtinUnavailableEn.title, "Todo");
+
   // 3. declaredProjectOwners & cached projectDeletedHooksFor(home) refresh dynamically on plugin.changed and clean partition db
   const ownersAfter = hooks.owners();
   const extOwner = ownersAfter.find(owner => owner.id === pluginUuid);
@@ -477,4 +493,16 @@ test("P2 terminal-pty-env resolveLoginShell avoids hardcoded /bin/zsh on hosts w
   assert.equal(resolveLoginShell("relative/shell", candidate => candidate === "/bin/bash"), "/bin/bash");
   assert.equal(resolveLoginShell("/usr/bin/fish", candidate => candidate === "/usr/bin/fish"), "/usr/bin/fish");
   assert.equal(resolveLoginShell(undefined, () => false), "/bin/sh");
+});
+
+test("R1 init-order guard: revokeCachedTeamIm and pendingImDrafts on an uninitialized Home never create home.db or block prepareMemoryHome", async t => {
+  const freshHome = await mkdtemp(join(tmpdir(), "molis-r1-im-init-"));
+  t.after(async () => {
+    releaseHeldHomeSqlite(freshHome);
+    await rm(freshHome, { recursive: true, force: true });
+  });
+  revokeCachedTeamIm(freshHome, "tenant-a");
+  assert.deepEqual([...pendingImDrafts(freshHome, "tenant-a", false)], []);
+  assert.equal(existsSync(homeSqlitePath(freshHome, "home")), false, "IM cache cleanup/recovery must not create home.db on an uninitialized Home");
+  assert.doesNotThrow(() => prepareMemoryHome(freshHome), "fresh Home initializes memory cleanly after IM revocation/recovery checks");
 });

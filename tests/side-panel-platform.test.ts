@@ -32,7 +32,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -259,15 +259,23 @@ test("BSH-13 one request answers every source's first page: a failing source doe
     const plugin_uuid = testPluginUuid(`com.example.${name}-files`);
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: plugin_uuid }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_uuid, name,
-      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    const manifest = { plugin_uuid, name,
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [], ...(name === "broken" ? { locales: { default: "zh", available: ["zh"], text_prefix: "broken" } } : {}) } };
+    const definition = definePlugin({ manifest,
       async start() { return { actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
         called[name]++;
-        if (name === "broken") throw new ActionError("actions.service_unavailable", "这个来源暂时读不到");
+        if (name === "broken") throw new ActionError("actions.service_unavailable", "source failed", { text_key: "broken.source.unavailable" });
         return Array.from({ length: 501 }, (_, n) => ({ subject: { kind: `${name}-file`, id: `f${n}` }, revision: "1", title: `第${n}份.txt`, folder: ["资料"], media_type: "text/plain", size: 1, updated_at: null, open: null }));
       }), ...(name === "unset" ? { availability: () => ({ available: false as const, code: "actions.service_unavailable", reason: "还没有设置这个来源" }) } : {}) }] }; } });
-    return plugin;
+    if (name !== "broken") return definition;
+    return {
+      definition,
+      localePacks: () => pluginLocaleReader(manifest, file => file.endsWith("/zh.json")
+        ? JSON.stringify({ format_version: 1, owner: plugin_uuid, locale: "zh", messages: { "broken.source.unavailable": "这个来源暂时读不到" } })
+        : null),
+    };
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: fixtures } });
   host.configurePersonalPlanning(home, withCatalog);

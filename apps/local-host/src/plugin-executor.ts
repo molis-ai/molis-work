@@ -184,14 +184,25 @@ export class PluginHostExecutor implements PluginExecutor {
   async start(definition: HostPluginDefinition, context: PluginStartContext, openingPartition?: boolean) {
     const execution = definition.execution;
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
+    let startedDefinition = false;
     try {
       const started = await runWithPluginText(context, () => session.starting(() =>
         openingPartition && definition.startOnFirstUse ? definition.startOnFirstUse(session.context) : definition.start(session.context)));
+      startedDefinition = true;
       const contribution = declaredActivationSync(definition, session.context, started, session.syncLibrary);
+      const views = pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      return { actor_id: this.options.actor_id, contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
+      return { actor_id: this.options.actor_id, contribution: views };
     } catch (error) {
+      this.executions.delete(context.install_id);
+      this.sessions.delete(context.install_id);
+      session.revoke();
+      this.options.events?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
+      this.options.hostEvents?.revoke(this.options.project_id, definition.manifest.plugin_uuid);
+      if (startedDefinition) {
+        await awaitPluginStopHook(definition, session.context, "project", execution).catch(() => {});
+      }
       await session.dispose();
       throw error;
     }

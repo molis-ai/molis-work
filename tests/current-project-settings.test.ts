@@ -97,14 +97,22 @@ test("113 P 0a PW-6 PW-4 RAC-454 the project's Runtime pick is the person's own 
     const database = new DatabaseSync(join(home, projectId + ".db"), { readOnly: true });
     try { return database.prepare("SELECT 1 FROM project_runtime_settings WHERE project_id = ?").all(projectId).length === 1; } finally { database.close(); }
   };
+  const setRuntimePick = (projectId: string, runtimeId: string | null) => {
+    const database = new DatabaseSync(join(home, projectId + ".db"));
+    try {
+      database.prepare(`INSERT INTO project_runtime_settings (project_id, runtime_id, revision) VALUES (?, ?, 1)
+        ON CONFLICT(project_id) DO UPDATE SET runtime_id = excluded.runtime_id, revision = revision + 1`).run(projectId, runtimeId);
+    } finally { database.close(); }
+  };
+  const writeRuntime = { capability_id: "projects.settings.write" } as const;
   try {
     const coding = await consumer("coding", "a"), codingOfB = await consumer("coding-b", "b");
     assert.equal(await coding.invoke(settings.runtime, [], control), null, "no pick is the Home default");
     assert.equal(hasSelection("a"), false, "reading leaves the project's database as it was");
     const longId = "r".repeat(201);
-    assert.equal(await host.actionClient(a).invoke(user, settings.selectRuntime, [longId]), longId);
+    setRuntimePick("a", longId);
     assert.equal(await coding.invoke(settings.runtime, [], control), longId);
-    assert.equal(await host.actionClient(a).invoke(user, settings.selectRuntime, ["engine-b"]), "engine-b");
+    setRuntimePick("a", "engine-b");
     assert.equal(await coding.invoke(settings.runtime, [], control), "engine-b");
     assert.equal(hasSelection("a"), true);
     assert.equal(await codingOfB.invoke(settings.runtime, [], control), null, "another project does not see it");
@@ -114,14 +122,19 @@ test("113 P 0a PW-6 PW-4 RAC-454 the project's Runtime pick is the person's own 
     await host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: "a" },
       { scope: { kind: "partition", partitionId: "a" }, subjectKey: `plugin:${plugins.get("diff")!.id}`, capability: capability.action(settings.runtime.capability_id), origin: "explicit_grant", effect: "deny" });
     await assert.rejects(diff.invoke(settings.runtime, [], control), { code: "actions.plugin_permission" });
-    // Picking is the person's alone (the action's audience is the user): no plugin reaches it, whatever it lists or holds.
-    await assert.rejects(coding.invoke(settings.selectRuntime, ["engine-c"], control), { code: "actions.dependency_missing" }, "Coding cannot choose the person's Runtime");
+    // Picking is the person's alone (projects.settings.write audience is user): no plugin reaches it, whatever it lists or holds.
+    const pickInput = { key: "projects.runtime", layer: "project", change: { set: "engine-c" }, request_id: "pick-1" };
+    await assert.rejects(coding.invoke(writeRuntime as never, pickInput as never, control), { code: "actions.dependency_missing" }, "Coding cannot choose the person's Runtime");
     const granted = await consumer("granted-unconsumed", "a", { "projects:settings": true });
-    await assert.rejects(granted.invoke(settings.selectRuntime, ["engine-c"], control), { code: "actions.dependency_missing" }, "holding projects:settings does not open it to a plugin");
+    await assert.rejects(granted.invoke(writeRuntime as never, pickInput as never, control), { code: "actions.dependency_missing" }, "holding projects:settings does not open it to a plugin");
     assert.equal(await coding.invoke(settings.runtime, [], control), "engine-b", "both refusals retain the person's existing pick");
-    for (const input of [[], [5], ["x", "y"], [""]]) await assert.rejects(host.actionClient(a).invoke(user, settings.selectRuntime, input as never), { code: "actions.input_invalid" });
-    assert.equal(await host.actionClient(a).invoke(user, settings.selectRuntime, [null]), null);
-    assert.equal(await coding.invoke(settings.runtime, [], control), null, "null puts the project back on the Home default");
+    await assert.rejects(host.actionClient(a).invoke(user, writeRuntime as never, {} as never), { code: "actions.input_invalid" });
+    await assert.rejects(
+      host.actionClient(a).invoke(user, writeRuntime as never, { key: "projects.runtime", layer: "project", change: { set: "" }, request_id: "bad-1" } as never),
+      { code: "host.setting_invalid" },
+    );
+    await host.actionClient(a).invoke(user, writeRuntime as never, { key: "projects.runtime", layer: "project", change: { inherit: true }, request_id: "reset-1" } as never);
+    assert.equal(await coding.invoke(settings.runtime, [], control), null, "inherit puts the project back on the Home default");
   } finally { store.close(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

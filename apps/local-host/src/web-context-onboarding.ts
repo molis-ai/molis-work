@@ -1,7 +1,7 @@
 import { builtinMailboxDrivers } from "./builtin-drivers.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
-import { sendLocalWebJson as json } from "./web-http.js";
+import { sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { connectorLoginReady } from "./connectors/directory.js";
@@ -88,7 +88,10 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "adopt") json(res, 200, await door.invoke(as(), actions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else if (req.method === "POST" && match[2] === "secret") json(res, 200, await door.invoke(as(), actions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else json(res, 405, { error: readErrorWord("common.error.method-not-allowed") });
-    } catch (error) { json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") }); }
+    } catch (error) {
+      if (error instanceof ActionError) sendLocalWebRefusal(res, error);
+      else json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
+    }
     return true;
   };
 }

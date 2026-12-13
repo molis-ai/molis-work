@@ -50,6 +50,8 @@ test("SLIM-08: saving a Character changes the next read through the same member 
   const store = home(t).open(), original = store.create(blank);
   const accepts = compileActionSchema(charactersActions.create.action.input_schema);
   assert.deepEqual([accepts(blank), accepts({ ...blank, title: " " })], [true, false], "a role needs a name");
+  assert.throws(() => store.create({ ...blank, title: " " }), code("characters.invalid"), "direct create rejects blank titles");
+  assert.throws(() => store.update(original.character_id, { ...patch, title: "   " }), code("characters.invalid"), "direct update rejects blank titles");
   const member = store.roles.addMember("project-a", original.character_id);
   const personal = { kind: "personal", character_id: original.character_id } as const;
   const admitted = store.roles.snapshot("project-a", member.current);
@@ -96,5 +98,7 @@ test("SLIM-08 C-09: losing the edit grant before commit rolls back the saved Cha
   const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service: scoped, close() {} }), mayEdit: id => permitted && id === original.character_id }, { projectId: "project-a" });
   await assert.rejects(handlers.update({ ...patch, title: "已失去权限", id: original.character_id }), code("actions.forbidden"));
   assert.deepEqual(store.get(original.character_id), original);
+  assert.throws(() => handlers.discover({}), code("actions.unavailable"), "missing import ports throw typed actions.unavailable");
+  await assert.rejects(() => handlers.actions(), code("actions.unavailable"), "missing agent catalog throws typed actions.unavailable");
   handlers.dispose();
 });

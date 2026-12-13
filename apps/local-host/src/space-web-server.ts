@@ -120,14 +120,17 @@ function dispatchNativeAccountCallback(request:IncomingMessage,response:ServerRe
   return true;
 }
 
+const spaceChangedError = (message = 'SPACE_CHANGED') =>
+  new ActionError('space.changed', message, { kind: 'conflict', text_key: 'common.error.account-changed' });
+
 /** A delayed surface open must not borrow a newer account's lease for an older selected directory. */
 function accountSurfaceLease(home: string, {space,directory,session,lease}: SelectedSpace) {
   if (space.kind === 'local') return undefined;
   if (!lease || !session || session.space !== 'account' || session.auth.accountLease().signal!==lease.signal)
-    throw new Error('SPACE_CHANGED');
+    throw spaceChangedError();
   lease.assertCurrent();
   if (accountSpace(lease, space.teamId ?? undefined).spaceId !== space.spaceId || accountReplicaHome(home,lease,space)!==directory)
-    throw new Error('SPACE_CHANGED');
+    throw spaceChangedError();
   return lease;
 }
 
@@ -204,7 +207,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       try{
         await recoverMarked(lease);
         lease.assertCurrent();
-        if(selectedAccountSpace(lease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');
+        if(selectedAccountSpace(lease).spaceId!==space.spaceId)throw spaceChangedError();
         entry=openSurface({space,directory:accountReplicaHome(home,lease,space),session,lease});
       }
       catch(error){if(error instanceof Error&&'close' in error&&typeof error.close==='function')initializationFailure=error as import('./home-storage-lifetime.js').HomeInitializationFailure;throw error;}
@@ -367,7 +370,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   const surface=async(selected:SelectedSpace):Promise<Surface>=>{
     if(selected.space.kind==='local')throw new ActionError('actions.forbidden','sign in to the current account first',{text_key:'common.error.account-session-expired'});
     await settleAccount();
-    if(activeSpaceId!==selected.space.spaceId)throw new Error('SPACE_CHANGED');
+    if(activeSpaceId!==selected.space.spaceId)throw spaceChangedError();
     accountSurfaceLease(home,selected);
     return openSurface(selected);
   };
@@ -394,8 +397,8 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const assertAccountCurrent = () => {
       if(stopping)throw new ActionError("actions.unavailable","the service is stopping",{text_key:"common.error.service-stopping"});
       initialLease?.assertCurrent();
-      retired.signal.throwIfAborted();
-      if(initialLease&&selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');
+      if(retired.signal.aborted)throw spaceChangedError();
+      if(initialLease&&selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw spaceChangedError();
     };
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;
     const auth=selected.session?.auth, teamId=space.kind==='team'?space.teamId:null;
@@ -406,7 +409,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const teamRealtime=teamId&&initialLease&&surfaceLease&&auth?new PluginRealtimeRooms(()=>{
       const endpoint=cloudServiceEndpoint()?.endpoint;
       assertAccountCurrent();
-      if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw new Error('SPACE_CHANGED');
+      if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw spaceChangedError();
       return {endpoint,teamId,lease:{...surfaceLease,signal:AbortSignal.any([surfaceLease.signal,auth.cloudSignal()])}};
     },readOnly,undefined,()=>{
       try { assertAccountCurrent(); } catch { return; }
@@ -424,17 +427,17 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       let bootstrapping=true;current.finishBootstrap=()=>{bootstrapping=false;};
       const release = bindPersonalSpaceAuthority(directory,space.spaceId,()=>{
         assertAccountCurrent();
-        if(stopping||surfaces.get(space.spaceId)!==current)throw new Error('REPLICA_ACCOUNT_MISMATCH');
+        if(stopping||surfaces.get(space.spaceId)!==current)throw spaceChangedError('REPLICA_ACCOUNT_MISMATCH');
         if([...current.users.values()].some(valid=>valid()))return;
         if(bootstrapping&&selected.session!.space==='account'){initialLease!.assertCurrent();return;}
-        throw new Error('REPLICA_ACCOUNT_MISMATCH');
+        throw spaceChangedError('REPLICA_ACCOUNT_MISMATCH');
       });
       const releaseAi=teamId&&surfaceLease?bindTeamAi(directory,home,{
         lease:surfaceLease,teamId,assertCurrent:()=>{
           assertAccountCurrent();
           const page=webSurfaceSession();
           if(!page)throw new ActionError('actions.forbidden','Team AI requires a current page',{text_key:'common.error.forbidden'});
-          page.throwIfAborted();
+          if(page.aborted)throw spaceChangedError();
         },
       }):undefined;
       const releaseCatalog=teamId&&surfaceLease?bindTeamCatalogAuthority(directory,{
@@ -475,7 +478,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   const attach=(entry:Surface,request:IncomingMessage)=>{
     const selected=selection(request);
     if(entry.space.kind==='local')return ()=>selection(request).space.spaceId===entry.space.spaceId;
-    if(selected.space.spaceId!==entry.space.spaceId)throw new Error('SPACE_CHANGED');
+    if(selected.space.spaceId!==entry.space.spaceId)throw spaceChangedError();
     const session=selected.session!;
     const lease=session.auth.accountLease();
     const valid=()=>{
@@ -544,7 +547,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
         selected.space.kind==='team' ? refreshTeam(lease) : Promise.resolve(),
       ]);
       lease.assertCurrent();
-      if (selectedAccountSpace(lease).spaceId!==selected.space.spaceId) throw new Error('SPACE_CHANGED');
+      if (selectedAccountSpace(lease).spaceId!==selected.space.spaceId) throw spaceChangedError();
       return {current:selected.space,teams:teams.status==='fulfilled'?teams.value:[],status:teamChoice?.owner===lease.signal?teamChoice.status:null,
         unavailable:teams.status==='rejected'||status.status==='rejected',
         seatUnconfirmed:status.status==='rejected'&&status.reason instanceof TeamSeatUnconfirmed};
@@ -570,7 +573,7 @@ function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selec
       // The socket's own guard (webSocketAuthority) holds the account session open with the page session, never this entry.
       renewOnWebSessionUse(request,connection=>account.renew(request,connection));
       const valid=attach(entry,request);
-      if(!valid()||entry.readOnly())throw new Error('SPACE_CHANGED');
+      if(!valid()||entry.readOnly())throw spaceChangedError();
       entry.connections.set(socket,valid);socket.once('close',()=>entry.connections.delete(socket));
       entry.server.emit('upgrade',request,socket,head);
     }catch{socket.destroy();}})();
@@ -766,7 +769,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           const entry=await surface(selected),valid=attach(entry,request);
           const lease=selected.session.auth.accountLease();
           const authority={lease,teamId:selected.space.teamId,assertCurrent:()=>{
-            page.throwIfAborted();lease.assertCurrent();
+            if(page.aborted)throw spaceChangedError();lease.assertCurrent();
             if(isStopping()||!valid())throw new ActionError('actions.forbidden','The team space changed',{text_key:'common.error.account-changed'});
           }};
           authority.assertCurrent();

@@ -85,13 +85,15 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"]): CharacterRoleContent {
+    const title = patch.title.trim();
+    if (!title) throw characterErrors.invalid("角色名称不能为空");
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(patch.host_tools); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }
     let action_tools = previousActions;
     try { if (patch.action_tools !== undefined) action_tools = patch.action_tools === null ? null : parseExactActionReferences(patch.action_tools); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }
-    return { title: patch.title.trim(), instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }) };
+    return { title, instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }) };
   }
 
   setState(id: string, state: CharacterState): CharacterRecord {

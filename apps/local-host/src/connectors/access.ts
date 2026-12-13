@@ -93,7 +93,7 @@ export async function resolveApiConnection(home: string, id: string, control: Co
   const connection = withConnectorConnections(home, store => store.require(id, service), "required");
   const accountCurrent = oauthRefreshGuard(home, id);
   const current = () => { control.current(); accountCurrent(); };
-  if (!connection.enabled || connection.disconnected_at || connection.auth_method === "mcp" || connection.auth_method === "none") throw new Error("所选连接不能用于此 API 读取，请选择有效的 API 账号");
+  if (!connection.enabled || connection.disconnected_at || connection.auth_method === "mcp" || connection.auth_method === "none") throw connectorErrors["connector.connection.invalid"]("所选连接不能用于此 API 读取，请选择有效的 API 账号");
   const refresh = forceRefresh !== false;
   // A refresh the token endpoint refuses marks the connection (`connector-refresh-refusals.ts`); a forced refresh that succeeds clears it.
   const refreshing = async <T>(run: () => Promise<T>, refusedBy: (error: unknown) => boolean): Promise<T> => {
@@ -121,7 +121,7 @@ export async function resolveApiConnection(home: string, id: string, control: Co
     }
     if (forceRefresh === "if_available") return null;
     const token = connection.credential_ref ? createFileSecretStore().get(connection.credential_ref) : null;
-    if (!token) throw new Error("所选连接凭据缺失，请重新授权");
+    if (!token) throw connectorErrors["connector.connection.disconnected"]("所选连接凭据缺失，请重新授权");
     return { connection, token, authExtras: undefined, fetchImpl: undefined };
   });
 }
@@ -171,7 +171,7 @@ export async function inspectApiConnection(home: string, id: string, preview = f
     return { ...verified, ...await previewRead(home, service, access, fetchImpl, control, signal, beforeRead) };
   }
   const provider = runWithMolisWorkHome(home, () => driver?.source?.({ token: access.token, fetch: fetchImpl }));
-  if (!provider) throw new Error("请在使用此连接的功能里运行一次，验证目标服务");
+  if (!provider) throw connectorErrors["connector.connection.invalid"]("请在使用此连接的功能里运行一次，验证目标服务");
   const health = await provider.health(control);
   if (!health.ok) throw connectorReadFailure(health);
   if (!preview) return { ...health, checked_at: new Date().toISOString() };

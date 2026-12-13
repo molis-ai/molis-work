@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { testConfiguredModel } from "./model-provider-test.js";
 import { commitModelProvider, modelCheckProblem, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
@@ -56,9 +56,10 @@ export async function handleModelSettingsHttp(
       let result: Awaited<ReturnType<typeof testConfiguredModel>>;
       try { result = await testConfiguredModel(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: closed.signal }); }
       catch (error) {
-        if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", modelCheckReason(error));
+        const reason = modelCheckReason(error);
+        if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", reason);
         // The person reads the same reason a save would give, not the provider's raw error (PF-A04).
-        throw new Error(modelCheckProblem(error));
+        throw new ActionError(`model_provider.${reason}`, modelCheckProblem(error), { kind: "invalid", cause: error });
       }
       if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "connected");
       sendLocalWebJson(response, 200, result);
@@ -126,10 +127,13 @@ export async function handleModelSettingsHttp(
       sendLocalWebJson(response, 405, { error: unsupported.message, code: unsupported.code });
     }
   } catch (error) {
-    // A failed check or a refused form says why with its `model_provider.*` code: the page puts a refused key under its field and a
-    // rate limit with when it checks again. Other refusals carry their words only.
-    const code = error instanceof ActionError && error.code.startsWith("model_provider.") ? { code: error.code } : {};
-    sendLocalWebJson(response, 400, { error: error instanceof Error ? error.message : uiText.text("workbench.settings-models.model-settings-operation-failed"), ...code });
+    // A failed check or a refused form says why with its `model_provider.*` code (HTTP 400 for form handling).
+    // Every other refusal (e.g. `space.changed` 409) goes through `sendLocalWebRefusal`, and unexpected errors bubble to `sendUnhandledWebError`.
+    if (error instanceof ActionError && error.code.startsWith("model_provider.")) {
+      sendLocalWebJson(response, 400, { error: error.message, code: error.code });
+    } else {
+      sendLocalWebRefusal(response, error);
+    }
   }
   return true;
 }

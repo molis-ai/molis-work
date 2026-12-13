@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { PluginEventError, type PluginEventRecoveryInput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { localizeWebErrorMessage } from "./ui-error-words.js";
 
 export function isPluginEventManagementPath(pathname: string): boolean {
   return pathname === "/api/plugins/runtime/events" || pathname === "/api/plugins/runtime/events/recover";
@@ -43,6 +44,10 @@ export async function handlePluginEventHttp(request: IncomingMessage, response: 
     sendLocalWebJson(response, 200, { resolution });
   } catch (error) {
     if (!(error instanceof PluginEventError)) throw error;
-    sendLocalWebJson(response, error.code === "plugin.event_recovery_invalid" ? 400 : 409, { code: error.code, error: error.message });
+    const invalid = error.code === "plugin.event_recovery_invalid";
+    sendLocalWebJson(response, invalid ? 400 : 409, {
+      code: error.code,
+      error: localizeWebErrorMessage(error, invalid ? "common.error.invalid" : "common.error.conflict"),
+    });
   }
 }

@@ -8,7 +8,6 @@ import { createContextOnboardingHttp } from "./web-context-onboarding.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { assertOnboardingWritable, molisWorkOnboardingStatus, dismissMolisWorkOnboarding, completeMolisWorkOnboarding } from "./onboarding.js";
 import { projectNavigation } from "./web-project-presentation.js";
 import { requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, readLocalWebBody as readBody } from "./web-http.js";
@@ -29,10 +28,7 @@ interface OnboardingHttpPorts {
  */
 function refusedBeforeMaking(response: ServerResponse, homeDirectory: string | undefined): boolean {
   try { assertOnboardingWritable(homeDirectory); return false; }
-  catch (error) {
-    if (error instanceof ActionError) { sendLocalWebRefusal(response, error); return true; }
-    const refusal = actionErrorResponse(error); sendJson(response, refusal.status, refusal.body); return true;
-  }
+  catch (error) { sendLocalWebRefusal(response, error); return true; }
 }
 
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */

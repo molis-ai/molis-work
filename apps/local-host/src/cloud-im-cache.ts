@@ -1,4 +1,6 @@
+import { lstatSync } from "node:fs";
 import {
+  homeSqlitePath,
   homeTransaction,
   withHomeDatabase,
   type HomeTables,
@@ -79,6 +81,11 @@ export function withImCache<T>(home: string, work: (cache: CloudImCache) => T): 
         () => work(new CloudImCache(lib.writer)) as import("@molis-ai/molis-work-storage").HomeDatabaseResult<T>,
       ) as import("@molis-ai/molis-work-storage").HomeDatabaseResult<T>,
   );
+}
+/** Run against the IM cache only when `home/home.db` already exists, never initializing an uninitialized Home database. */
+export function withExistingImCache<T>(home: string, fallback: T, work: (cache: CloudImCache) => T): T {
+  if (!lstatSync(homeSqlitePath(home, "home"), { throwIfNoEntry: false })) return fallback;
+  return withImCache(home, work);
 }
 export class CloudImCache {
   constructor(private db: PartitionLibrary["writer"]) {}

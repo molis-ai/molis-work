@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { logPreviewFailure } from "./host-log.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
-  SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
+  ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
   type ActionSubjectContext, type ActionView, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
+import { sendLocalWebRefusal } from "./web-http.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -83,7 +85,7 @@ async function firstPages(listed: readonly ActionView[], read: (view: ActionView
   return Promise.all(listed.map(async view => {
     if (!view.availability.available) return { ...described(view), state: "unavailable" as const, reason: view.availability.reason };
     try { return { ...described(view), state: "ready" as const, page: await read(view) as FileEntriesPage }; } catch (error) {
-      return { ...described(view), state: "failed" as const, error: error instanceof Error ? error.message : String(error), code: (error as { code?: string })?.code ?? "" };
+      return { ...described(view), state: "failed" as const, error: localizeWebErrorMessage(error, "common.error.unavailable"), code: (error as { code?: string })?.code ?? "" };
     }
   }));
 }
@@ -168,8 +170,12 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     json(200, { content: file, via: "reader" });
     return true;
   } catch (error) {
-    const code = (error as { code?: string })?.code ?? "";
-    json(/not_found$/u.test(code) ? 404 : 409, { error: error instanceof Error ? error.message : String(error), code });
+    if (error instanceof ActionError) {
+      const refused = localizeActionErrorResponse(error);
+      json(/not_found$/u.test(error.code) ? 404 : refused.status, refused.body);
+      return true;
+    }
+    sendLocalWebRefusal(response, error);
     return true;
   }
 }

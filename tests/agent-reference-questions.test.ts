@@ -38,7 +38,10 @@ test("AC-28-2: a reference question is drawn as a search of its own kinds, listi
   t.after(installPageClientText("zh", packs));
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const status = { textContent: "" };
-  const search = { id: "goal-search", value: "计划", matches: (selector: string) => selector === "[data-ix-ref-query]", closest: () => box };
+  const attributes = new Map([["aria-activedescendant", "old-option"]]);
+  const search = { id: "goal-search", value: "计划", ariaExpanded: "true",
+    removeAttribute(key: string) { attributes.delete(key); },
+    matches: (selector: string) => selector === "[data-ix-ref-query]", closest: () => box };
   const list = { hidden: true, replaceChildren() {} };
   const row = { content: { firstElementChild: { cloneNode: () => ({ dataset: {}, firstElementChild: {}, lastElementChild: {} }) } } };
   const nodes: Record<string, object> = { "[data-ix-ref-query]": search, "[role=listbox]": list, "[data-ix-ref-status]": status, "template[data-ix-ref-row]": row };
@@ -48,8 +51,11 @@ test("AC-28-2: a reference question is drawn as a search of its own kinds, listi
     return { items: [{ value: "goal g1", label: "计划一" }, { value: "goal g2", label: "计划二" }] };
   } }, interactionFields(box as never), () => {});
   assert.equal(client.input(search as never), true);
+  assert.equal(attributes.has("aria-activedescendant"), false, "an option from the previous query is no longer active");
+  assert.equal(search.ariaExpanded, "false");
   t.mock.timers.tick(250);
   await Promise.resolve();
+  assert.deepEqual([list.hidden, search.ariaExpanded], [false, "true"]);
   assert.equal(status.textContent, "2 个结果", "the browser announces the count in its selected language");
 });
 

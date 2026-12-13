@@ -70,9 +70,10 @@ test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes
   assert.ok(blank && "start" in blank && blank.start && blank.accepts?.length === 0, "a blank starting point");
 });
 
-test("a settings refusal uses only the actual plugin's words or the shared words for its kind", { timeout: 60_000 }, async t => {
+test("a settings refusal uses only the actual plugin's words or the shared words for its code", { timeout: 60_000 }, async t => {
   const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
   const own = "notes.error.result-missing";
+  const diagnostic = "Only the project layer is kept";
   let key: string | undefined;
   let rejectReads = false;
   const definition: PluginDefinition = { ...sample, async start(context) {
@@ -81,7 +82,7 @@ test("a settings refusal uses only the actual plugin's words or the shared words
       if (action.capability_id !== id("settings.write") && action.capability_id !== id("settings.read")) return action;
       return { ...action, handle(...args: Parameters<typeof action.handle>) {
         if (!rejectReads && action.capability_id === id("settings.read")) return action.handle(...args);
-        throw new ActionError("notes.setting_invalid", "Only the project layer is kept", {
+        throw new ActionError("notes.setting_invalid", diagnostic, {
           kind: "invalid", details: { layer: "project" }, ...(key ? { text_key: key } : {}),
         });
       } };
@@ -110,9 +111,66 @@ test("a settings refusal uses only the actual plugin's words or the shared words
         assert.deepEqual([response.status, body.code, body.details], [400, "notes.setting_invalid", { layer: "project" }]);
         assert.ok(body.call_id);
         if (response === read) assert.ok(body.diagnostic_id);
+        else assert.equal(f.host.callLog!.find(body.call_id).find(row => row.capability_id === id("settings.write"))?.message, diagnostic);
         assert.equal(body.text_key, key === own ? own : undefined);
         assert.equal(body.error, key === own ? specific : shared, `${locale} ${key}`);
       }
+    }
+  }
+  const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 900);
+    await page.command("Page.navigate", { url: f.origin + "/settings/" + PLUGIN + "?project=" + project.project_id });
+    await page.wait("document.querySelector('[data-plugin-setting-editor] [type=submit]')");
+    await page.click("[data-plugin-setting-editor] [type=submit]");
+    const output = "document.querySelector('[data-plugin-setting-editor] output')";
+    await page.wait(output + "?.querySelector('button[data-molis-call-id]')");
+    const callId = await page.evaluate(output + ".querySelector('button').getAttribute('data-molis-call-id')");
+    assert.ok(typeof callId === "string" && callId);
+    assert.equal(f.host.callLog!.find(callId).find(row => row.capability_id === id("settings.write"))?.message, diagnostic);
+    assert.ok(await page.evaluate(output + ".innerText.includes(globalThis.t.text('common.error.invalid'))"));
+  } finally { await browser.close(); }
+});
+
+test("unkeyed plugin refusals use the code's specific words on settings writes, pages and fragments", { timeout: 60_000 }, async t => {
+  const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
+  const contribution_id = PLUGIN + ".notes";
+  const manifest: PluginManifest = { ...sample.manifest, ui: { ...sample.manifest.ui,
+    contributions: [...sample.manifest.ui.contributions, contribution_id],
+    views: [{ view_id: "notes", slot: "stage", title: "Notes", stage_data: { action: id("health") } }],
+    page_routes: [{ route_id: "notes", path: "/sample-notes" }, { route_id: "excerpt", kind: "fragment", path: "/sample-excerpt" }],
+  } };
+  let code = "actions.plugin_disabled";
+  const definition: PluginDefinition = { manifest, async start(context) {
+    const contribution = await sample.start(context);
+    return { ...contribution, views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [],
+      surfaces: ["workbench", "excerpt"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" as const })) },
+      render: () => "<p>Notes</p>" }],
+      actions: contribution.actions?.map(action => [id("settings.write"), id("health")].includes(action.capability_id)
+        ? { ...action, handle() { throw new ActionError(code, "The sample provider rejected this operation"); } } : action) };
+  } };
+  const fixture = { definition, localePacks: () => pluginLocaleReader(manifest, path => readFileSync(new URL(path, SAMPLE), "utf8")) };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
+  const { project_id } = await f.project("Code-specific words");
+  const installation = settingsInstallation(await (await f.request(`/settings/${PLUGIN}?project=${project_id}`)).text());
+  for (const locale of ["en", "zh", "ja"]) {
+    const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
+    const headers = { cookie: `molis_work_locale=${locale}` };
+    for (const [refusal, status, key] of [["actions.plugin_disabled", 403, "common.error.plugin-disabled"],
+      ["actions.connection_required", 503, "common.error.connection-required"]] as const) {
+      code = refusal;
+      assert.ok(messages[key]);
+      const check = async (response: Response) => {
+        const body = await response.json();
+        assert.deepEqual([response.status, body.code, body.error], [status, code, messages[key]], response.url);
+        assert.equal(body.diagnostic_id, undefined, "the route handled the refusal before the server's unexpected-error handler");
+      };
+      await check(await f.request("/api/settings/plugin-entries/write", { method: "POST", headers,
+        body: { ...installation, plugin_id: PLUGIN, project_id, key: "greeting", layer: "project", change: { set: "Hi" },
+          expected_revision: "0", request_id: `${locale}-${code}` } }));
+      for (const path of ["/sample-notes", "/sample-excerpt"]) await check(await f.request(`/projects/${project_id}${path}`, { headers }));
     }
   }
 });

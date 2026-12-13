@@ -1,4 +1,5 @@
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
+import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { hostLog } from "./host-log.js";
 import { projectSettingForms } from "./web-catalog-settings.js";
 import { installedPluginStages } from "./project-plugin-http.js";
@@ -17,7 +18,7 @@ import { lookingForArea, type MolisWorkWebView, type WebViewOptions } from "./we
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { installedStageSection, renderWorkbenchRefreshDocument, type createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
-import { sendLocalWebJson as sendJson, sendPageActionError, sendPageReadError } from "./web-http.js";
+import { sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ensureProjectPlugins } from "./project-plugins.js";
 import { projectHomeStageLocation, renderProjectRuntimeStages, stageErrorsOf, type RuntimeStageOwner, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
@@ -144,7 +145,7 @@ async function readSubjectArtifactContext(subjectId: string, actions: BoundActio
     });
   } catch (error) {
     if (!(error instanceof ActionError) || !["actions.plugin_disabled", "actions.forbidden", "actions.missing"].includes(error.code)) throw error;
-    html = `<p class="empty-state" data-artifact-unavailable>${escapeHtml(error.message)}</p>`;
+    html = `<p class="empty-state" data-artifact-unavailable>${escapeHtml(localizeWebErrorMessage(error, "common.error.unavailable"))}</p>`;
   }
   return { subject_id: subjectId, ...(html === undefined ? {} : { html, outputs, inputs }) };
 }
@@ -179,9 +180,7 @@ export function createLocalProjectPagesHttp(ports: {
   ): Promise<boolean> {
     const open = PROJECT_SETTINGS_SECTIONS.get(url.pathname) ?? null;
     if (request.method === "GET" && open) {
-      let view: MolisWorkWebView;
-      try { view = await readWebView(); }
-      catch (error) { return sendPageReadError(request, response, error); }
+      const view = await readWebView();
       if (!view.project) {
         sendJson(response, 404, { error: "找不到这个 Molis Work 项目" });
         return true;
@@ -191,7 +190,7 @@ export function createLocalProjectPagesHttp(ports: {
       let guidance;
       if (open === "guidance") {
         try { guidance = await actions.invoke(pinnedProjectGuidanceRead, {}); }
-        catch (error) { sendPageActionError(response, error); return true; }
+        catch (error) { sendLocalWebRefusal(response, error); return true; }
       }
       const html = renderMolisWorkProjectSettingsHub(
         { ...view, project: { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } },
@@ -218,16 +217,14 @@ export function createLocalProjectPagesHttp(ports: {
       return true;
     }
     const { owner } = match;
-    let view: MolisWorkWebView;
-    try { view = await readWebView(match); }
-    catch (error) { return sendPageReadError(request, response, error); }
+    const view = await readWebView(match);
     if (!pageStillShown(match, view)) {
       sendJson(response, 404, { error: "页面内容不存在" });
       return true;
     }
     const stageError = stageErrorsOf(view)?.[match.plugin_id];
     if (stageError) {
-      sendPageActionError(response, stageError);
+      sendLocalWebRefusal(response, stageError);
       return true;
     }
     const rawStage = view.stage_data?.[match.plugin_id];
@@ -266,9 +263,7 @@ export function createLocalProjectPagesHttp(ports: {
     if (!isRoot && match) response.setHeader(PLUGIN_ROUTE_OWNER_HEADER, match.plugin_id);
     if (match?.rejected) { sendJson(response, 404, { error: "页面不存在" }); return true; }
     const eventCursor = homeDirectory ? await pluginPagesFor(homeDirectory).events.settledCursor(options.projectId ?? null) : undefined;
-    let view: MolisWorkWebView;
-    try { view = await readWebView(match); }
-    catch (error) { return sendPageReadError(request, response, error); }
+    let view = await readWebView(match);
     if (!isRoot && match) {
       if (!pageStillShown(match, view)) {
         sendJson(response, 404, { error: "页面不存在" });
@@ -276,7 +271,7 @@ export function createLocalProjectPagesHttp(ports: {
       }
       const stageError = stageErrorsOf(view)?.[match.plugin_id];
       if (stageError) {
-        sendPageActionError(response, stageError);
+        sendLocalWebRefusal(response, stageError);
         return true;
       }
       const routeError = asStagePayload(view.stage_data?.[match.plugin_id])?.route_error;

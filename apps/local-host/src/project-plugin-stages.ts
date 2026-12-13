@@ -353,7 +353,8 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
       }
       views[key] = preparedStageView(owner);
     } catch (error) {
-      if (!(error instanceof ActionError) || !["actions.forbidden", "actions.plugin_disabled", "actions.missing", "actions.provider_changed", "actions.input_invalid"].includes(error.code)) throw error;
+      // A matched page or fragment answers its own read refusal. Other stages still only tolerate the expected absences.
+      if (!(error instanceof ActionError) || (owner !== pageOwner && !["actions.forbidden", "actions.plugin_disabled", "actions.missing", "actions.provider_changed", "actions.input_invalid"].includes(error.code))) throw error;
       errors[entry.manifest.plugin_uuid] = error;
     }
   }

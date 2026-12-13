@@ -5,11 +5,11 @@ import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { type ActionErrorBody, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { hostLog } from "./host-log.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, pageActionErrorResponse, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
 import { activeLocale, resolveWebLocale } from "./web-locale.js";
 
 /**
@@ -101,7 +101,7 @@ export function sendLocalWebJson(response: ServerResponse, status: number, value
  * A refusal answers by its kind and with its code (SDK `actionErrorResponse`), the same as every other exit. Anything that is not
  * an ActionError is not a refusal: it goes on to the Host's unhandled answer (`sendUnhandledWebError`), logged, without its message.
  */
-export function respondLocalWebRefusal(exit: { respond(status: number, body: unknown): void }, error: unknown): void {
+export function respondLocalWebRefusal(exit: { respond(status: number, body: ActionErrorBody): void }, error: unknown): void {
   if (!(error instanceof ActionError)) throw error;
   const answer = localizeActionErrorResponse(error);
   exit.respond(answer.status, answer.body);
@@ -114,23 +114,6 @@ export function respondLocalWebRefusal(exit: { respond(status: number, body: unk
  */
 export function sendLocalWebRefusal(response: ServerResponse, error: unknown): void {
   respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, body) }, error);
-}
-
-/** The chosen words must not be localized a second time. */
-export function sendPageActionError(response: ServerResponse, error: unknown): void {
-  const { status, body } = pageActionErrorResponse(error);
-  writeLocalJson(response, status, body);
-}
-
-/** A thrown page read still gets its diagnostic number. Leave unexpected failures and the navigation-only
- * service-unavailable document to the server's normal error handler. */
-export function sendPageReadError(request: IncomingMessage, response: ServerResponse, error: unknown): true {
-  if (!(error instanceof ActionError) || response.headersSent) throw error;
-  const { status, body } = pageActionErrorResponse(error);
-  if (status === 503 && isTopLevelNavigation(request)) throw error;
-  hostLog.error("web", "request_failed", error);
-  writeLocalJson(response, status, { ...body, diagnostic_id: currentCallId() });
-  return true;
 }
 
 /** One part of a request path, decoded. A part that is not valid percent-encoding is the caller's mistake, so it is refused as invalid. */
@@ -161,7 +144,7 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
     response.end(html);
     return;
   }
-  sendLocalWebJson(response, answer.status, { ...answer.body, diagnostic_id: currentCallId() });
+  writeLocalJson(response, answer.status, { ...answer.body, diagnostic_id: currentCallId() });
 }
 
 /** R8 / L5-14: bound the local replay cache while keeping every in-flight mutation. */

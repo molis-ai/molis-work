@@ -444,7 +444,7 @@ const ROUTES: RouteMaker[] = [
       if (!question?.parked || body.continue_after_answer === false) return { accepted: true, message: say("coding.server.answered") };
       const next = busy.has(record.session_id) ? { started: false as const, reason: say("coding.server.submitting") } : await (async () => {
         busy.add(record.session_id);
-        try { return await roundAfterParkedAnswer(a, record, session, api!, execution, beforeWrite); } finally { busy.delete(record.session_id); }
+        try { return await roundAfterParkedAnswer(a, record, session, run.run_id, control.pending_id, api!, execution, beforeWrite); } finally { busy.delete(record.session_id); }
       })();
       return { accepted: true, next_round: next,
         message: next.started ? say("coding.server.answered-next") : say("coding.server.answered-not-next", { reason: next.reason }) };

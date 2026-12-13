@@ -55,7 +55,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
   const check = !!continued_from && body.rerun_check === true;
   const rerun = check || !planned && stored?.replay?.rerun_check;
-  const question = check || planned ? undefined : body.reask === undefined ? stored?.replay?.reask : body.reask;
+  const question = check || planned ? undefined : repeat ? stored?.replay?.reask : body.reask;
   const reask = question === undefined ? undefined : await reaskMaterial(drafts, record, question, actions);
   const opening: MaterialText = planned && body.continue_plan_of === undefined ? planned
     : repeat ? stored?.replay?.opening ?? previous!
@@ -63,9 +63,12 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     : continued_from && previous && typeof body.nudge_reply === "string"
       ? joinMaterialText(previous, "\n\n", codingData("resume_event", { event: "nudge", previous_reply: body.nudge_reply }))
       : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
-  const origin = check || body.reask !== undefined ? opening : previous ?? (body.resumes && typeof body.origin_task === "string"
+  // A reask is a single operation. A later answer or wake takes up the session, not the old reask event or its draft.
+  const eventOnly = body.resumes !== undefined && body.origin_task === undefined;
+  const origin = eventOnly || check || body.reask !== undefined ? opening : previous ?? (body.resumes && typeof body.origin_task === "string"
     ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening);
   const request = reask ? codingText("workbench.agent-question-card.ask-again")
+    : eventOnly ? codingText(body.resumes === "wait" ? "coding.turn.wait-ended" : "coding.turn.answer-received")
     : rerun ? codingText("coding.round.card.rerun-check") : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
   const line = repeat ? stored?.continues?.line : body.continuation_line === undefined || !continued_from
     ? undefined : text(body.continuation_line, "coding.field.task", 500);
@@ -85,6 +88,6 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(Object.keys(replay).length ? { replay } : {}),
     ...(line ? { continues: { line } } : {}),
     ...(resumes === "wait" || resumes === "parked_question_answered" ? { resumes } : {}) };
-  const savedOrigin = { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
+  const savedOrigin = reask || eventOnly ? {} : { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
   return { opening, continued_from, receipt, savedOrigin, reask, image_materials, selectedMaterials };
 }

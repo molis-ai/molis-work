@@ -1,4 +1,5 @@
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { recordDigestUsage } from "./session-window.js";
 import { type CodingRound, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
@@ -401,11 +402,19 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
  * returned; 「从断点继续」 starts it later. A session still being recovered is read once and the round tried once more.
  */
 export const roundAfterParkedAnswer = async (a: CodingActivation, record: CodingSessionRecord, session: { runtime_id: string; session_id: string },
-  api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite): Promise<{ started: true; run_id: string } | { started: false; reason: string }> => {
+  runId: string, pendingId: string, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite): Promise<{ started: true; run_id: string } | { started: false; reason: string }> => {
   const saved = (() => { try { return JSON.parse(a.context.services?.storage?.get(`last-start:${record.session_id}`) ?? "null") as Record<string, unknown> | null; } catch { return null; } })();
-  if (!saved) return { started: false, reason: codingText("coding.server.start-unknown") };
-  const body = continuedBody(saved, { event: "parked_question_answered" });
-  const start = () => startRound(a, record, body, api, execution, beforeWrite);
+  if (!saved || saved.origin_run_id !== runId) return { started: false, reason: codingText("coding.server.start-unknown") };
+  // controlRun returns no answer id. Read the accepted input afresh, including on a busy retry.
+  // The Host rechecks this exact receipt while starting the session and consumes only that input.
+  const start = async () => {
+    const current = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
+    const latest = current.latest_run, queued = queuedAnswerFor(current.queued_inputs, runId, pendingId);
+    if (!queued || latest?.ref.session_id !== session.session_id || latest.ref.run_id !== runId || !isTerminalAgentPhase(latest.phase))
+      throw codingFailure("coding.server.start-unknown");
+    return startRound(a, record, { ...continuedBody(saved, { event: "parked_question_answered" }),
+      resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: queued.input_id } }, api, execution, beforeWrite);
+  };
   const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
   try { return { started: true, run_id: (await start()).run.ref.run_id }; } catch (error) {
     if ((error as { code?: unknown }).code !== "agent.session_busy") return { started: false, reason: reason(error) };

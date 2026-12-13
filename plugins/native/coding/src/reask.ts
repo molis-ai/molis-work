@@ -1,6 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import type { CodingSessionRecord } from "./store.js";
 
@@ -43,5 +43,5 @@ export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, r
   if (question.answerable !== false) throw codingReaskErrors.reask_question_open("这个问题还能回答，请直接回答");
   const reference = { run_id: runId, pending_id: pendingId, pending_revision: question.pending_revision ?? null };
   const { title, text } = questionDraftMaterial(question, drafts[JSON.stringify([runId, pendingId, question.pending_revision])]);
-  return { reference, material: { material_id: `reask-${pendingId}`, title, text } };
+  return { reference, material: planTextMaterial({ material_id: `reask-${pendingId}`, title, text }) };
 }

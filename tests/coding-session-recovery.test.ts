@@ -117,17 +117,24 @@ test("answer route preserves the original run and questionnaire, rejects foreign
   }finally{db.close();}
 });
 
+const parkedSession = (applied = false) => {
+  const ref = { session_id: "sdk", run_id: "parked" };
+  return { session: { runtime_id: "prologue", session_id: "sdk" }, runs: [{ ...ref, run_id: "earlier" }, ref],
+    latest_run: { ref, phase: "completed" },
+    queued_inputs: [{ input_id: "queued-answer", source: "host", text: "answer", key: "answer.asked", left_by: { run_id: ref.run_id, applied } }] };
+};
+
 // BL-156 (specs/ai-interaction-experience §15.9): an answer to a round parked at a restart ends that round; Coding opens the
 // next one the way the parked round started, and says when it could not. A busy session is read once and tried once more.
 test("AC-07 an answer to a round parked at a restart opens the next round, or says why not; busy, one look and one more try",async()=>{
   const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const sessions=new CodingSessionStore(db),at='2026-10-17T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
-  const saved=new Map<string,string>(),calls:string[]=[];let busy=0;
+  const saved=new Map<string,string>(),calls:string[]=[];let busy=0, applied=false;
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string})=>{
       calls.push(definition.capability_id);
-      if(definition.capability_id===agent.readSession.capability_id)return {runs:[{session_id:'sdk',run_id:'parked'}]};
+      if(definition.capability_id===agent.readSession.capability_id)return parkedSession(applied);
       if(definition.capability_id===agent.readRun.capability_id)return {phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}]};
       if(definition.capability_id===agent.controlRun.capability_id||definition.capability_id===agent.inspectRecovery.capability_id)return {runs:[],blockers:[]};
       // The first thing a round reads; a session still being recovered refuses it the way the Agent Host does.
@@ -135,12 +142,22 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
       throw new Error('unexpected capability '+definition.capability_id);
   }}});
   const route=codingRoutes(context,sessions).find(item=>item.route_id==='coding.control-run')!;
-  const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {next_round?:{started:boolean;reason?:string};message:string};
+  const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {accepted:boolean;next_round?:{started:boolean;reason?:string};message:string};
   try {
     const unknown=await call();
     assert.deepEqual(unknown.next_round,{started:false,reason:'读不到这一轮是怎样开始的'},'without how the parked round started, no round is guessed');
     assert.equal(unknown.message,'已回答、下一轮没能开始：读不到这一轮是怎样开始的。回答留在排队里，点「从断点继续」再开始。');
-    saved.set('last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'web-user',origin_task:'约复盘会'}));
+    const last = {intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'web-user',origin_task:'约复盘会'};
+    for (const [origin_run_id, consumed] of [["earlier", false], ["parked", true]] as const) {
+      saved.set("last-start:app", JSON.stringify({ ...last, origin_run_id }));
+      applied = consumed; calls.length = 0;
+      const stale = await call();
+      assert.equal(stale.accepted, true);
+      assert.equal(stale.next_round?.started, false);
+      assert.equal(calls.filter(key => key === agent.controlRun.capability_id).length, 1);
+      assert.ok(!calls.includes(agent.startRun.capability_id) && !calls.includes(projectDirectoryActions.get.capability_id));
+    }
+    applied = false;
     busy=2;calls.length=0;
     const refused=await call();
     assert.equal(calls.filter(id=>id===projectDirectoryActions.get.capability_id).length,2,'busy: the round is tried once more, not in a loop');
@@ -159,12 +176,12 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   const sessions=new CodingSessionStore(db),at='2026-10-18T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
   // The parked round was started by someone else; what is saved of it names them.
-  const saved=new Map([['last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会'})]]);
-  const started:Array<{actor_id?:string}>=[];
+  const saved=new Map([['last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
+  const started:Array<{actor_id?:string;resume_answer?: unknown}>=[];
   const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{history:'session',text_materials:[]},usage:{}};
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string},args:unknown[])=>{
-      if(definition.capability_id===agent.readSession.capability_id)return {runs:[{session_id:'sdk',run_id:'parked'}]};
+      if(definition.capability_id===agent.readSession.capability_id)return parkedSession();
       if(definition.capability_id===agent.readRun.capability_id)return view;
       if(definition.capability_id===agent.controlRun.capability_id)return;
       if(definition.capability_id===projectDirectoryActions.get.capability_id)return projectDirectories('board',[{workspace_id:'w',canonical_path:'/tmp/parked-answer'}]);
@@ -180,6 +197,7 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
     const answered=await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest);
     assert.equal(started.length,1,`the next round was asked for: ${JSON.stringify(answered.body)}`);
     // Who starts it is the answering call's caller, as the Host knows it (R8 batch 3): the input names no one, least of all who started the parked round.
+    assert.deepEqual(started[0]!.resume_answer, {run_id:"parked",pending_id:"asked",queued_input_id:"queued-answer"});
     assert.equal(started[0]!.actor_id,undefined,'the start names no actor of its own');
     assert.doesNotMatch(JSON.stringify(started[0]),/who-started/,'nothing of the parked round\'s starter is carried over');
   }finally{db.close();}

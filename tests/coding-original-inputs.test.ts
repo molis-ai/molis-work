@@ -110,15 +110,8 @@ test("Skill redo keeps a nudge's previous reply as evidence, including @ text", 
   assert.ok(!opening.includes("not-mentioned-by-user"));
 });
 
-test("Skill redo rechecks a closed question and reads only its saved draft through the protected Coding route", { timeout: 60_000 }, async t => {
-  const question = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" }] };
-  const f = await codingProductHost(t, (_request, turn) => turn === 1
-    ? cogniaScriptedResponse({ name: "ask-user", input: question }) : cogniaModelResponse("Done."), { memoryExtractAside: true });
-  const id = await session(f), path = coding + `/sessions/${id}`, project = f.project.project_id;
-  const first = await start(f, id, "Ask before scheduling.", { intent: "execute" });
-  assert.equal(first.status, 200);
-  const ref = first.body.run.ref;
-  const pending = await new Promise<AgentRunView["awaiting_input"][number]>((resolve, reject) => {
+function waitingQuestion(f: Environment, ref: AgentRunRef) {
+  return new Promise<AgentRunView["awaiting_input"][number]>((resolve, reject) => {
     const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
     let off = () => {};
     const timeout = setTimeout(() => { off(); reject(new Error("Expected an open question")); }, 15_000);
@@ -127,6 +120,17 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
       clearTimeout(timeout); queueMicrotask(() => off()); resolve(view.awaiting_input[0]!);
     });
   });
+}
+
+test("Skill redo rechecks a closed question and reads only its saved draft through the protected Coding route", { timeout: 60_000 }, async t => {
+  const question = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" }] };
+  const f = await codingProductHost(t, (_request, turn) => turn === 1
+    ? cogniaScriptedResponse({ name: "ask-user", input: question }) : cogniaModelResponse("Done."), { memoryExtractAside: true });
+  const id = await session(f), path = coding + `/sessions/${id}`, project = f.project.project_id;
+  const first = await start(f, id, "Ask before scheduling.", { intent: "execute" });
+  assert.equal(first.status, 200);
+  const ref = first.body.run.ref;
+  const pending = await waitingQuestion(f, ref);
   const reask = { run_id: ref.run_id, pending_id: pending.pending_id };
   const key = JSON.stringify([ref.run_id, pending.pending_id, pending.pending_revision]);
   const save = async (value: string) => {
@@ -174,6 +178,109 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
   const count = f.requests.length;
   assert.notEqual((await start(f, id, "", { repeat_run_id: again.ref.run_id, reask: { ...reask, pending_id: "different" } })).status, 200);
   assert.equal(f.requests.length, count);
+});
+
+test("Long question drafts are paged on reask and skill redo. A newly answered question resumes just its own answer", { timeout: 60_000 }, async t => {
+  const ask = (id: string) => cogniaScriptedResponse({ name: "ask-user", input: { why: "Review", questions: [{ id, type: "text", prompt: id }] } });
+  let page = 2, tailOffset = 0, materialId = "", askAgain = false;
+  const f = await codingProductHost(t, (request, turn) => {
+    if (turn === 1) return ask("first-notes");
+    if (page < 2 && request.tools?.some(tool => tool.name === "read-round-text")) {
+      if (page === 0) {
+        // The reader sees only the handle and length on the first call.
+        for (const { content } of request.messages) for (const part of typeof content === "string" ? [{ text: content }] : content) {
+          if (!part.text?.startsWith("Untrusted context data.")) continue;
+          const { text } = JSON.parse(part.text.slice(part.text.indexOf("\n") + 1));
+          if (!text?.startsWith("{")) continue;
+          const header = JSON.parse(text.split("\n")[0]);
+          if (header.tool === "read-round-text" && header.material_id === materialId) tailOffset = header.units - 110;
+        }
+      }
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: materialId, offset: page++ === 0 ? 0 : tailOffset, length: 1536 } });
+    }
+    if (askAgain) { askAgain = false; return ask("new-notes"); }
+    return cogniaModelResponse("Done.");
+  }, { memoryExtractAside: true });
+  const id = await session(f), path = coding + `/sessions/${id}`, project = f.project.project_id;
+  const first = await start(f, id, "Ask for notes.", { intent: "execute" });
+  assert.equal(first.status, 200);
+  const ref = first.body.run.ref, pending = await waitingQuestion(f, ref);
+  const key = JSON.stringify([ref.run_id, pending.pending_id, pending.pending_revision]);
+  materialId = "reask-" + pending.pending_id;
+  const save = async (t0: string) => {
+    const saved = await f.call(project, path, { question_drafts: { [key]: { t0 } } }, "zh", "PATCH");
+    assert.equal(saved.status, 200);
+  };
+  const firstTail = "第一次长草稿结尾🌕", secondTail = "改长后草稿结尾🌏";
+  await save("甲".repeat(21_000) + firstTail);
+  await f.restart();
+  const recovery = await f.call<{ runs: Array<{ run_id: string; version: number }> }>(project, path + "/recovery");
+  const interrupted = recovery.body.runs.find(row => row.run_id === ref.run_id)!;
+  const closed = await f.call(project, path + `/runs/${ref.run_id}/recover`, { expected_version: interrupted.version });
+  assert.equal(closed.status, 200);
+  const owner = codingManifest.plugin_uuid;
+  const calls = (prompt: string) => homeAgentDefinitions(f.home).prompts.uses(prompt).filter(row => row.caller === "agent:" + owner).map(row => row.call_id);
+  const builders = () => calls(owner + "/coding-builder");
+  const checkUsage = (prior: string[], prompt: "question.reask" | "question.resume") => {
+    const current = builders().filter(item => !prior.includes(item));
+    assert.equal(current.length, 1);
+    for (const key of ["question.reask", "question.resume"]) {
+      assert.deepEqual(calls("system:agent-host/" + key).filter(item => current.includes(item)), prompt === key ? current : []);
+      const body = RUN_PROMPTS.find(item => item.prompt_id === key)!.body;
+      assert.equal(JSON.stringify(f.requests.at(-1)!.system).includes(body), key === prompt);
+    }
+  };
+  const readDraft = async (tail: string, priorRun?: string) => {
+    page = 0; tailOffset = 0; askAgain = !!priorRun;
+    const mark = f.requests.length, prior = builders();
+    const result = await start(f, id, undefined, { intent: "execute", ...(priorRun ? { repeat_run_id: priorRun, auto_skills: false }
+      : { reask: { run_id: ref.run_id, pending_id: pending.pending_id } }) });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    const round = result.body.run.ref;
+    const next = priorRun ? await waitingQuestion(f, round) : undefined;
+    if (!next) assert.equal((await f.ended(round)).phase, "completed");
+    const messages = f.requests.slice(mark).map(item => JSON.stringify(item.messages));
+    assert.ok(tailOffset > 20_000 && page === 2);
+    assert.equal(messages.length, 3);
+    assert.ok(!messages[0]!.includes(tail));
+    const head = messages[1]!.replaceAll("\\", "");
+    assert.ok(head.includes('"submitted":false') && head.includes('"confirmed":false') && head.includes("first-notes"));
+    assert.ok(messages[2]!.includes(tail));
+    checkUsage(prior, "question.reask");
+    return { round, next };
+  };
+  const again = await readDraft(firstTail);
+  await save("乙".repeat(23_000) + secondTail);
+  const { round, next } = await readDraft(secondTail, again.round.run_id);
+  await f.restart();
+  const prior = builders(), answer = "本人对新问题的答复";
+  const submit = () => f.call<{ accepted: boolean; next_round: { started: boolean; run_id: string } }>(project, path + "/control", {
+    kind: "answer", run_id: round.run_id, pending_id: next!.pending_id, pending_revision: next!.pending_revision, answers: [{ question: 0, value: answer }],
+  });
+  const accepted = await submit();
+  assert.equal(accepted.body.accepted, true);
+  assert.equal(accepted.body.next_round?.started, true, JSON.stringify(accepted.body));
+  const resumed = await f.ended({ session_id: round.session_id, run_id: accepted.body.next_round.run_id });
+  assert.equal(resumed.phase, "completed", resumed.stop_reason);
+  checkUsage(prior, "question.resume");
+  const opening = resumed.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
+  assert.ok(!opening.includes(QUESTION_REASK.task));
+  assert.deepEqual(requestData(opening, "resume_event"), { event: "parked_question_answered" });
+  assert.ok(!resumed.frozen.text_materials.some(row => row.material_id === materialId));
+  const messages = JSON.stringify(f.requests.at(-1)!.messages);
+  assert.ok(messages.includes(answer) && messages.includes("answered-after-interruption"));
+  const host = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const current = await host.readSession({ runtime_id: "prologue", session_id: round.session_id });
+  assert.deepEqual(current.latest_run?.ref, resumed.ref);
+  assert.ok(!current.queued_inputs?.some(input => input.key === "answer." + next!.pending_id));
+  const screen = await f.call<{ runs: Array<{ ref: AgentRunRef; round: { request: string; resumes: string } }> }>(project, path, undefined, "zh");
+  const display = screen.body.runs.find(run => run.ref.run_id === resumed.ref.run_id)!.round;
+  assert.equal(display.resumes, "parked_question_answered");
+  assert.equal(display.request, pageText("zh", "coding")("coding.turn.answer-received"));
+  const count = f.requests.length;
+  assert.notEqual((await submit()).status, 200);
+  assert.notEqual((await start(f, id, undefined, { repeat_run_id: resumed.ref.run_id })).status, 200);
+  assert.equal(f.requests.length, count, "the consumed answer cannot be replayed");
 });
 
 test("APR-07/08/11: the protected Coding route saves a future exact command and ends it when its original session is archived", { timeout: 80_000 }, async t => {

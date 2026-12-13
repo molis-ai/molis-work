@@ -1,6 +1,6 @@
 ---
 name: molis-code-review
-description: 在明确要求审查 Molis Work 源码、设计实现、权限、架构、埋点覆盖或文档一致性时使用。可做全仓审计或按模块与用户路径进行专项审查。默认只读，用可复现证据区分现行缺陷、规划项和建议。新界面设计及日常实现使用相应开发 Skill。
+description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计实现、权限、架构、埋点覆盖或文档一致性时使用。可做全仓审计或按模块与用户路径进行专项审查。默认只读，用可复现证据区分现行缺陷、规划项和建议。新界面设计及日常实现使用相应开发 Skill。
 ---
 
 # Molis Work 全系统与专项源码审查 (molis-code-review)
@@ -12,7 +12,7 @@ description: 在明确要求审查 Molis Work 源码、设计实现、权限、�
 收到审查任务后，先按用户意图确定运行模式，并在报告首节写明范围边界：
 
 - **模式 A（全系统源码总审）**：全仓体检或阶段关口总审时启用。按 `references/01-inventory-and-anticorruption.md` 列全 Git 跟踪文件，按包分批推进，逐文件标记「已通读 / 仅检索 / 待读」。只有全部应审文件均达「已通读」才可宣称完成全系统源码审查；中途输出必须标为阶段报告并保留精确续审位置。
-- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。审 PR 时通读本次手写差异，沿受影响的用户路径追到实现、合同和测试。做指定范围的完整审计时，通读该范围内的手写实现与关联规范。说明未验证的边界。
+- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。审 PR、多轮叠加改动或重构瘦身时，通读本次手写差异并执行[多轮迭代退化与跨层接缝检查](references/01-inventory-and-anticorruption.md#多轮迭代退化与跨层接缝检查)与[测试断言侵蚀排查](references/07-testing-docs-and-delivery.md#多轮迭代下的测试断言侵蚀排查)，沿受影响的用户路径追到实现、合同和测试，不只核对单点静态规则，更验证删除行与跨层组合后的真实行为未静默退化。做指定范围的完整审计时，通读该范围内的手写实现与关联规范。说明未验证的边界。
 
 ## 工作记录与埋点按影响审查
 
@@ -36,6 +36,7 @@ description: 在明确要求审查 Molis Work 源码、设计实现、权限、�
 - **权限脱管绕过 UPS**：生产可达路径上因 `permissions?: undefined` 缺省静默放行或漏订 `onRevoked`、私建第二套权限表/TTL/快照、手写 `principal.kind === "human"` 绕过 `isDirectHuman(caller)`、非动作旁路（SSE/搜索/游标续读/HTTP 直读/MCP/唤醒/同步 `AssetRef` 自生读取权）漏过 UPS、同域 `scope_default` 下偷读私密账号 Feed（`U-01`）或非人类建付费生图端点（`U-03`）。
 - **主链破窗与防腐铁律**：绕过五大唯一主链、跨包直写他人 SQLite 表、残留预 1.0 兼容迁移、截断/改写本人输入（决定 91）、自家写出文字再用正则读回当状态或用词表猜业务意图（决定 90）、要纯文本格式再剥代码块救 JSON（`R3`）、平台按插件出身或 `kind` 分叉/给内置开特权后门（决定 95）、界面文字跨归属或在平台句写死插件名（决定 97）。
 - **越权替人拍板与严重体验阻断**：未过「三问准入」的运行期硬拦截/死墙钟强杀、单人 409 CAS 挡本机保存（`D6`）、丢弃已付费 AI 正文或吞掉截断/无效标记、授权确认卡截断长参数侵害本人知情权（决定 92 ④）、多候选歧义暗中代选、吞用户草稿/IME/焦点或把已确认提交当失败重发、报错伪装成空态、削弱安全拒绝测试断言（`F-TEST-03`）或给 `S-*` 安全测试配重试（`D15`）。
+- **多轮迭代隐性退化与跨层接缝破坏**：跨层包装/校验叠加导致合法载荷被拒或字段被误覆、辅助初始化预建目录/文件/状态破坏冷启动或复制恢复前置条件、跨边界抛无码裸 `Error` 或丢失结构化错误身份、重构/瘦身静默删掉仍在用的能力/回退/路由/交互或遗留半迁移双轨、无已批准裁定而删减/放宽/改写既有回归断言（把坏行为写进新预期）。
 - **跨文档内容冲突与 Docs 扩散失控（`113-2` 起退役文档机器门禁，必须靠审查严把）**：活文档之间事实/归属/状态互相打架、子 spec 私自重定义模块 owner、已下线机制仍写成现行能力、手册与三套开发 Skill 口径割裂；同一事实/常量表/清单多处复制造副本、随手新建 `progress/notes/plan/summary` 等散落野文档、包 `README` 塞 PR 修复流水账、已完成/被取代 spec 赖在 `specs/` 根目录不归档、单源英文手册回潮双份副本、悬空断链与僵尸 `BL-*` 引用。
 
 ### 2. 实事求是对账、不扣错帽子的分界项（区分现行缺陷 vs 路线图演进）
@@ -54,22 +55,22 @@ description: 在明确要求审查 Molis Work 源码、设计实现、权限、�
 
 按审查范围按需加载对应分册，逐项对照其中的「死卡底线」与「合理放行边界」：
 
-1. **全树盘点与四项防腐铁律（无硬编码 `R1-R8/A7` | 词表边界 `决定 90/R4` | 模型工具化 `R3` | 输入保真 `决定 91`）**：必读 [`references/01-inventory-and-anticorruption.md`](references/01-inventory-and-anticorruption.md)。
+1. **全树盘点、多轮迭代退化与跨层接缝、四项防腐铁律（无硬编码 `R1-R8/A7` | 词表边界 `决定 90/R4` | 模型工具化 `R3` | 输入保真 `决定 91`）**：必读 [`references/01-inventory-and-anticorruption.md`](references/01-inventory-and-anticorruption.md)。
 2. **去特权、尽可能平台化与产品化、不帮用户做决策、减少操作与理解步骤**：必读 [`references/02-deprivilege-platformize-and-ux-sovereignty.md`](references/02-deprivilege-platformize-and-ux-sovereignty.md)。
 3. **五大唯一主链、全量权限 100% 过 UPS 单链（10 域 + 7 破窗点）、数据 `D6`/零迁移与 `C-09`/`C-01..C-12`**：必读 [`references/03-data-concurrency-and-security.md`](references/03-data-concurrency-and-security.md)。
 4. **AI Agent OS 内核（`agent-host` / 提示词与 KV-Cache / 压缩 / 记忆 / 观测）与 Working PA 连续协作**：涉及 AI、助理、任务板、Skill、终端、验收与 MCP 时加载 [`references/04-agent-os-and-working-pa.md`](references/04-agent-os-and-working-pa.md)。
 5. **插件系统大一统、`S01..S22` Opt-In 协议、资产发布引用与创作台**：涉及插件与宿主装配时加载 [`references/05-plugin-platform.md`](references/05-plugin-platform.md)。改动目录、对象导航或发布入口时，区分现行接口和待落地的工作台设计，按触及的路径验证。
 6. **界面与桌面操作专项。** 核查用户可见的交互时，从 `docs/design/DESIGN.md` 的场景与验收章节进入。涉及桌面操控或侧栏浏览器时单独核查安全边界。按需加载 [`references/06-ui-craft-and-gui-operations.md`](references/06-ui-craft-and-gui-operations.md)。
-7. **测试治理、跨文档内容冲突与各类 Docs 收口防发散、五节中文报告 + 决定 86 小 PR 处置方案**：收尾验证、文档对账与写报告前必读 [`references/07-testing-docs-and-delivery.md`](references/07-testing-docs-and-delivery.md)。
+7. **测试治理与断言侵蚀排查、跨文档内容冲突与各类 Docs 收口防发散、五节中文报告 + 决定 86 小 PR 处置方案**：收尾验证、文档对账与写报告前必读 [`references/07-testing-docs-and-delivery.md`](references/07-testing-docs-and-delivery.md)。
 
 ## 标准审查执行七步
 
 1. **定基线与建账本**：固定 SHA 与独立 worktree，盘点受检树并对照 `delivery-status.json` 明确现行基线与待开工批次边界。
-2. **读包定义与手写实现**：理清事实主人、公开承诺、分支决定、各语言易漏语义与隐式耦合，同时查上游绑定与既有拒绝测试排除误报。
+2. **读包定义与手写实现**：理清事实主人、公开承诺、分支决定、各语言易漏语义与隐式耦合，同时查上游绑定与既有拒绝测试排除误报；审 PR 或多轮演进时同步核对删除行、跨层载荷接缝、冷启动/初始化时序与跨边界结构化错误保真。
 3. **卡死 UPS 权限单链、`C-09` 零写与 `C-01..C-12` 安全地板**：优先排雷一切权限旁路、取消后写盘与凭据/路径/进程越界。
 4. **过筛四项防腐铁律与去特权/平台化/不替人决策/减步骤**：抓出真特权、真硬编码、真越权拦截与真操作摩擦，放行内聚领域实现与软指引。
 5. **深审 Agent OS、Working PA、插件协议及 UI/GUI 专项**：沿真实用户动线与跨模块调用链核验闭环度与失败恢复。
-6. **对账跨端冗余、测试有效性、跨文档冲突与各类 Docs 收口**：只合并已分叉或跨三处的真代码重复，清查白盒脆测与虚弱拒绝断言，逐项核查活文档事实冲突、多处复制扩散、散落野文档/未归档旧 spec 及开发 Skill 漂移。
+6. **对账跨端冗余、测试有效性、跨文档冲突与各类 Docs 收口**：只合并已分叉或跨三处的真代码重复，清查白盒脆测、虚弱拒绝断言与多轮迭代下的测试断言侵蚀（删测、跳测、放宽断言、mock 替代接缝测试），逐项核查活文档事实冲突、多处复制扩散、散落野文档/未归档旧 spec 及开发 Skill 漂移。
 7. **隔离定向验证与交付五节中文报告**：在隔离 `MOLIS_WORK_HOME` 跑最小 `T0/T1` 证据，将实锤缺陷、路线图待落地项、需用户拍板取舍与 P3 温和建议清晰分列，按决定 86「1 插件 / 1 独立功能 = 1 小 PR」给出处置路线。
 
 ## 本 Skill 演进与维护铁律（严禁做成历史错题集）

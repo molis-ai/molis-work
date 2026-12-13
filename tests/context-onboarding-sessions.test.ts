@@ -22,7 +22,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { reopenContextJourney, stageContextFile } from "../apps/local-host/dist/context-onboarding-service.js";
+import { decideContextSecret, reopenContextJourney, stageContextFile } from "../apps/local-host/dist/context-onboarding-service.js";
 import { CONTEXT_ONBOARDING_HOME_STORE } from "../apps/local-host/dist/context-onboarding-store.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -180,6 +180,30 @@ for (const kind of ["files", "texts"]) test("reopening during a session write le
     writing.mock.restore();
     syncBuiltinESMExports();
   }
+});
+
+test("a session held for a decision rejoins the same permission check after stripping", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const held = { key: "sess-config", title: "Config", entries: [entry("1", "you", null, "Example settings\nAPI_KEY=[REDACTED]")] };
+  const checked = new Set<string>();
+  const ports = { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION, held], {
+    authorize(keys) { for (const key of keys) checked.add(key); return "allowed"; },
+  }), model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) };
+  startContextJourney(dir, id, ports);
+  const initial = await waitContextJourney(dir, id);
+  const material = initial.sources.find(source => source.kind === "sessions")?.held_secrets?.[0];
+  assert.ok(material);
+  assert.deepEqual([...checked], [DB_SESSION.key]);
+  checked.clear();
+  await decideContextSecret(dir, id, { key: material.key, decision: "strip" }, ports, {
+    beforeEffect: async () => {}, assertCurrent: () => {},
+  });
+  const resumed = await waitContextJourney(dir, id);
+  assert.equal(resumed.phase, "review", resumed.error ?? "");
+  assert.deepEqual([...checked], [DB_SESSION.key, held.key]);
+  assert.deepEqual(resumed.summary?.references.map(ref => [ref.session_key, ref.secret_mode]), [
+    [DB_SESSION.key, undefined], [held.key, "strip"],
+  ]);
 });
 
 test("onboarding cancellation between session list pages stops before reading any history", async () => {

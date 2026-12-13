@@ -2,6 +2,7 @@ import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materi
 import { createHash } from "node:crypto";
 import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { readsWholeByKind, readWholeMaterial } from "./material-extraction.js";
+import { sessionKeyOf } from "./context-onboarding-sessions.js";
 import type { ContextReference, ContextSourceKind, HeldSecretMaterial, ImportFile, SecretSendDecision } from "./context-onboarding-store.js";
 import { diskFull, readStagedFile, stageContextText, stageContextUpload, unreadableReason } from "./context-onboarding-staging.js";
 
@@ -189,6 +190,8 @@ async function stageContextReference(
   draft: ContextReferenceDraft,
   assertCurrent?: () => void,
 ): Promise<{ reference: ContextReference }> {
+  // Both the initial read and a later decision on held content need the same session authority.
+  const session = draft.kind === "sessions" ? sessionKeyOf(draft.path) : null;
   return {
     reference: {
       source_id: createHash("sha256").update(JSON.stringify(draft.secretMode ? [draft.kind, draft.path, draft.sha256, draft.secretMode] : [draft.kind, draft.path, draft.sha256])).digest("hex"),
@@ -196,6 +199,7 @@ async function stageContextReference(
       label: "",
       title: draft.title,
       path: draft.path,
+      ...(session ? { session_key: session } : {}),
       text: await stageContextText(home, journeyId, draft.finalBody, assertCurrent),
       original: { filename: draft.filename, mime: materialFormatOf(draft.filename)?.mime ?? "text/plain", sha256: draft.sha256, size_bytes: draft.size_bytes },
       ...(draft.recognizedByContent ? { recognized_by_content: true } : {}),

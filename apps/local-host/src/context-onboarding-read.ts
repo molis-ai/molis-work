@@ -3,7 +3,7 @@ import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors } from "@mol
 import type { ContextOnboardingPorts } from "./context-onboarding-service.js";
 import type { ContextJourney, ContextSource, ImportFile } from "./context-onboarding-store.js";
 import { prepareContextDocument } from "./context-onboarding-documents.js";
-import { readOnboardingSessions, sessionKeyOf, sessionReadRefusal } from "./context-onboarding-sessions.js";
+import { readOnboardingSessions, sessionReadRefusal } from "./context-onboarding-sessions.js";
 import { readContextSource } from "./context-onboarding-sources.js";
 import { diskFull, hasStagedText, stageContextUpload, stagedFileSize } from "./context-onboarding-staging.js";
 
@@ -72,10 +72,10 @@ export async function readContextMaterials(home: string, journey: ContextJourney
           reading.references.push(prevRef);
         } else {
           const read = await prepareContextDocument(home, journey.id, source.kind, file, signal, journey.secret_decisions, beforePublish);
-          const session = source.kind === "sessions" ? sessionKeyOf(file.path) : null;
-          if ("reference" in read && session) Object.assign(read.reference, { session_key: session, title: titles[file.path] ?? read.reference.title });
-          if ("reference" in read) reading.references.push(read.reference);
-          else if ("secret_hold" in read) (reading.held_secrets ??= []).push(read.secret_hold);
+          if ("reference" in read) {
+            if (sessions) read.reference.title = titles[file.path] ?? read.reference.title;
+            reading.references.push(read.reference);
+          } else if ("secret_hold" in read) (reading.held_secrets ??= []).push(read.secret_hold);
           else if ("issue" in read) reading.issues.push(read.issue);
         }
         bytes.done += await sizeOf(file); reading.done++;

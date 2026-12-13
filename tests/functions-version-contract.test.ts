@@ -33,7 +33,7 @@ async function fixture(t: TestContext, name: string, evaluate?: (record: Judgmen
   const service = new ActionService(undefined, { pluginPermits: permits.pluginPermits });
   // Who may change a saved rule is the Host's permission service (`hostJudgmentRuleEditPermission`, tested in functions-authoring-actions);
   // these tests are about what each audience is offered, so every caller here is one the person allowed.
-  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, mayEdit: () => true }));
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, holdEdit: () => () => true }));
   t.after(async () => { rules.close(); await permits.close(); await rm(home, { recursive: true, force: true }); });
   const invoke = async (action: ActionDefinition, input: unknown, audience: Audience = "user", actor?: string, project?: string | null, permissions?: string[]) =>
     (await service.invoke(caller(audience, actor, project === undefined && audience === "plugin" ? PERSONAL_SPACE_PROJECT_ID : project, permissions), action, input) as { function: JudgmentRuleRecord }).function;

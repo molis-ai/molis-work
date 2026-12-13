@@ -414,14 +414,14 @@
 | 名字 | 是什么 | 例子 |
 | --- | --- | --- |
 | `manifest.plugin_uuid` | 插件唯一身份。安装、启用、授权、分区库、事件和提示词覆盖用它。工作台的目录、页面、侧栏、深链、设置、搜索、看板与插件资源地址也用它。插件可以同名 | UUIDv4 |
-| `manifest.name` | Manifest 里的名字。它不只是导航标题缺省时的显示名：成果类型声明、「继续」与「被谁引用」入口（含按声明链接的插件分组的小标题）里的 `plugin_title` 取它（`apps/local-host/src/artifact-type-registry.ts:180,155,163,199`），成果预览里的「在 X 打开原对象」用它（`apps/local-host/src/artifact-library-http.ts:78`），动作提供方的标题也取它（`packages/plugin-runtime/src/action-provider.ts:34`），所以会出现在界面上 | `Forms`、`待办` |
+| `manifest.name` 与 `name_text` | Manifest 里的名字和它在各语言里的词条。界面上显示插件名时，宿主用 `pluginNameWords` 按当前语言读 `name_text`（内置、创作台和装上的包一样），插件没给这种语言的词才显示 `name`：目录、成果类型的生产者、「继续」与「被谁引用」入口、入职「可以接收这些资料的插件」、平台句子里的 `{plugin}` 都这样取（[界面文字归属](CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)）。名字只用来显示，选目标、判权限只看 `plugin_uuid` | `Forms`、`待办` |
 | 界面显示名 | `manifest.ui.views[].title`，插件切换器和标签页标题用它 | `Forms`、`角色` |
 | 目录与包名 | `plugins/native/<目录>`，`@molis-ai/molis-work-plugin-<目录>` | `plugins/native/todo` |
 
 ### 3.2 写法规则
 
 - 讲产品时用界面显示名。代码中用 `manifest.plugin_uuid` 精确指代插件，目录和包名只用来定位源码。
-- `manifest.name` 应与界面显示名一致，因为上面几处会把它直接显示出来。曾经只有 `characters` 不一致（名称 Characters，界面「角色」）；它按 2.3 的决定并入宿主后（CHR-1，2026-10-22）这个差异已消失。
+- 插件在各语言里的名字写在 `name_text` 指向的词条里，`manifest.name` 是没有这种语言的词时的原名；界面显示名应与它在同一语言里一致。
 - 内置插件清单以各包 `src/registration.ts` 为准，`apps/workbench/src/builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG` 从它们生成。
 
 ### 3.3 内置插件的名字对照

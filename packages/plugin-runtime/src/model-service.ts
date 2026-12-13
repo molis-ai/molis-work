@@ -1,6 +1,6 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPromptCall, MATERIALS_NOTICE, promptCallData, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { isPromptCall, promptCallData, validMaterialNotices, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
 
@@ -27,11 +27,9 @@ export const pluginModelErrors = defineErrorCodes("plugin", {
 });
 
 /** What the Host hands the model for one call: everything the plugin may not decide is settled here already. */
-export interface PluginModelDispatch {
+export interface PluginModelDispatch extends MaterialNotices {
   /** The admitted action's caller and the installation spending model usage, as resolved by the Runtime. */
   readonly origin: ActionCallContext;
-  /** Internal text the Runtime actually rendered into this request. A plugin cannot provide this list. */
-  readonly accompanying?: readonly OwnedPrompt[];
   readonly images?: readonly PluginModelImage[];
   readonly text_materials?: PluginModelRequest["text_materials"];
   /** Copied before the first wait; the caller cannot change this request's target while authority is checked. */
@@ -120,10 +118,10 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const input = prompt && { prompt_id: prompt.prompt_id, data: prompt.data, materials: prompt.materials };
       const checked = checkRequest(manifest, input, request);
       // Copied before the first wait, as the rest of the request is.
-      let data: string;
+      let data: MaterialText;
       try { data = promptCallData(input); }
       catch { throw pluginModelErrors.model_request_invalid("模型资料必须能写成 JSON"); }
-      const call: PromptCall = { prompt_id: input.prompt_id, data };
+      const call: PromptCall = { prompt_id: input.prompt_id, data: data.text };
       // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
       // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
       const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
@@ -150,7 +148,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       validateCall();
       let receiving = true;
       const dispatch: PluginModelDispatch = { origin: { ...caller, plugin_install_id: gate.install_id }, signal,
-        ...(input.materials === undefined ? {} : { accompanying: [MATERIALS_NOTICE] }),
+        ...(data.material_notice_offsets ? { material_notice_offsets: data.material_notice_offsets } : {}),
         ...(images ? { images } : {}), ...(selection ? { selection } : {}),
         ...(checked.text_materials?.length ? { text_materials: checked.text_materials } : {}),
         beforeDispatch: () => authority(caller),
@@ -233,12 +231,15 @@ function copyTextMaterials(materials: PluginModelRequest["text_materials"]): Plu
   if (!Array.isArray(materials)) throw pluginModelErrors.model_request_invalid("按需材料须是列表");
   const ids = new Set<string>();
   return materials.map(item => {
-    if (!item || item.delivery !== "on-demand" || typeof item.material_id !== "string" || !item.material_id.trim()
-      || ids.has(item.material_id) || typeof item.title !== "string" || typeof item.text !== "string") {
+    const { material_id, delivery, title, text, material_notice_offsets: positions } = item ?? {};
+    if (delivery !== "on-demand" || typeof material_id !== "string" || !material_id.trim()
+      || ids.has(material_id) || typeof title !== "string" || typeof text !== "string") {
       throw pluginModelErrors.model_request_invalid("按需材料需要唯一的标识、标题和完整正文");
     }
-    ids.add(item.material_id);
-    return { material_id: item.material_id, title: item.title, text: item.text, delivery: "on-demand" };
+    const offsets = Array.isArray(positions) ? [...positions] : positions;
+    if (!validMaterialNotices(text, offsets)) throw pluginModelErrors.model_request_invalid("按需材料标注的位置与资料提示不一致");
+    ids.add(material_id);
+    return { material_id, title, text, delivery: "on-demand", ...(offsets?.length ? { material_notice_offsets: offsets } : {}) };
   });
 }
 

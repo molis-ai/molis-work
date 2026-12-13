@@ -212,8 +212,19 @@ export function joinMaterialText(...parts: readonly (string | MaterialText)[]): 
 }
 
 /** A call's user channel. Never infer trust, registration or the presence of evidence from the text itself. */
-export function promptCallData({ data, materials }: Pick<PromptCall, "data" | "materials">): string {
-  if (materials === undefined) return data;
-  const evidence = fencedMaterials(materials, "MATERIALS_" + globalThis.crypto.randomUUID());
-  return data.length ? data + "\n" + evidence : evidence;
+export function promptCallData({ data, materials }: Pick<PromptCall, "data" | "materials">): MaterialText {
+  if (materials === undefined) return { text: data };
+  const evidence = fencedMaterialText(materials);
+  return data.length ? joinMaterialText(data, "\n", evidence) : evidence;
+}
+
+/**
+ * Keep an evidence record inline or let the model read the exact same record on demand.
+ * The caller owns the source, title and available inline space. A reference remains data.
+ */
+export function planPromptMaterials<T extends { source: string }>(materials: T, title: string, available: number, material_id = materials.source) {
+  const full = fencedMaterialText(materials);
+  if (full.text.length <= available) return { materials };
+  return { materials: { source: materials.source, material_id },
+    text_materials: [{ material_id, title, ...full, delivery: "on-demand" as const }] };
 }

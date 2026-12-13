@@ -24,6 +24,16 @@ export interface ChildOpeningFact {
   format: "caller-only-v2";
 }
 
+/** One attested opening for a continued child. The exact SDK input and its evidence stay together.
+ * A request source never proves personal authorship. */
+export interface ChildAttemptOpening {
+  kind: "retry" | "continue" | "resume-answer";
+  text: string;
+  source: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentRetrySource;
+  reason?: string;
+  task_spans?: readonly import("../model-dispatch.js").MaterialSpan[];
+}
+
 export interface SessionIndex {
   schema: typeof SESSION_INDEX_SCHEMA;
   /** Rooted child sessions may omit this; their frozen intent carries the authorized directory. */
@@ -42,9 +52,7 @@ export interface SessionIndex {
     child_openings?: ChildOpeningFact[];
     /** Per-subagent attempt ceilings and retry origins recorded under the parent attempt (BL-051). */
     subagent_budgets?: Record<string, { max_attempts: number }>;
-    subagent_attempt_sources?: Record<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentRetrySource>;
-    subagent_attempt_reasons?: Record<string, string>;
-    subagent_retry_tasks?: Record<string, string>;
+    subagent_retry_tasks?: Record<string, ChildAttemptOpening>;
     /** Exact Run ids admitted through the protected personal continue input; retry source alone is not authorship. */
     subagent_person_continuations?: string[];
     subagent_nodes?: Record<string, string>;

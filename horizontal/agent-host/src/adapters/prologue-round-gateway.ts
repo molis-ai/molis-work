@@ -1,11 +1,12 @@
-import { roundReadResults } from "./prologue-action-invocation.js";
+import { feedbackFor } from "../gateway-feedback.js";
+import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { gatewayProblem, prologueActionGateway } from "./prologue-action-gateway.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension } from "./prologue-round-extension.js";
+import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
@@ -21,7 +22,7 @@ type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : neve
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
-  input: Pick<PrologueStartInput, "action_gateway" | "actions" | "assertBeforeDispatch" | "character" | "root_path" | "session_id" | "text_materials">,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials" | "selectPrompt">,
   none: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -29,6 +30,7 @@ export function roundGateway(
   extensions: readonly RoundExtension[] = [],
 ) {
   const { state, runtime } = deps;
+  const feedback = feedbackFor(input.selectPrompt);
   // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
   const recordRefusal = async (origin: EffectOrigin | undefined, refusal: { reason?: AgentToolActivity["failure_reason"] | null; code?: string }) => {
     if (origin?.session !== input.session_id || !origin.run || !origin.toolCall || !await deps.index.read(input.session_id)) return;
@@ -58,7 +60,7 @@ export function roundGateway(
   const client = input.action_gateway?.client;
   const changesDone = client ? { client, invoked: [] as ExactActionReference[] } : undefined;
   if (changesDone) state.changeRounds.set(input.session_id, changesDone); else state.changeRounds.delete(input.session_id);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, client: { ...client,
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, client: { ...client,
     ...(work && work.permission.mode !== "original" ? { direct: undefined } : {}),
     invoke: async (...args: Parameters<typeof client.invoke>) => { const result = await client.invoke(...args); changesDone!.invoked.push(args[0]); return result; },
     ...(memory ? { memory: {
@@ -84,14 +86,14 @@ export function roundGateway(
       if (!attempt) throw new Error("Missing catalog read attempt.");
       (attempt.skill_read_pages ??= {})[id] = page;
     });
-  });
+  }, feedback);
   const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));
   const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
-      hasExtensionTools, reviews, pinnedRevisions, results);
+      hasExtensionTools, reviews, pinnedRevisions, results, feedback);
   const gateway = gatewayForRun && { ...gatewayForRun, declare: gatewayTools?.declare };
   if (gateway) {
     state.gatewayRuns.set(input.session_id, gateway);
@@ -112,13 +114,13 @@ export function roundGateway(
           const runId = context.origin?.run;
           const active = runId ? state.activeRuns.get(runId) : undefined;
           if (active) active.assertAuthority();
-          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: "This round ended. Tools are no longer available." };
+          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: feedback("closed") };
           else {
             if (stopping()) throw new Error("The original round is stopping.");
             requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
           }
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
-            ? actionWorkVerdict(work) : workToolVerdict(work, context);
+            ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback);
           if (verdict?.kind === "deny") return verdict;
           await mcp?.prepare(context.origin, context.toolName, context.input);
           let reason: AgentToolActivity["failure_reason"] | null = null;
@@ -130,7 +132,7 @@ export function roundGateway(
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
             ...(error instanceof ActionError ? { code: error.code } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
-          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "The original review authorization could not be verified." };
+          return { kind: "deny" as const, why: error instanceof ActionError ? modelActionFailure(error) : feedback("reviewUnavailable") };
         }
       } });
     }

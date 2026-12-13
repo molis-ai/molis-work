@@ -1,12 +1,14 @@
+import { GATEWAY_FEEDBACK, feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
 import { createHash, randomUUID } from "node:crypto";
 import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
 import { currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionReads, actionDescription } from "./prologue-gateway-declared.js";
+import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -21,11 +23,6 @@ export const actionToolRefs = (refs: readonly ExactActionReference[], scope: str
 
 /** The host tool a role grants to suggest: its tool is the round's own (below), not a Prologue system tool. */
 export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
-/**
- * The name of a round's own suggest tool, one per pack: it records, runs nothing, and is let through without a review
- * (prologue-execution-rules.ts), so it must never share the `molis-action-` prefix every action asks under.
- */
-export const SUGGEST_TOOL_PREFIX = "molis-suggest-";
 /** The suggestion preview fits the default SDK observation budget. */
 const SUGGEST_RESULT_BYTES = 32 * 1024;
 
@@ -75,6 +72,7 @@ export function prologueActionTools(
   reviews?: PrologueActionReviews,
   pinnedRevisions?: ReadonlyMap<string, string>,
   results?: RoundReadResults,
+  feedback: GatewayFeedback = feedbackFor(),
 ) {
   const tools = [...(actions?.tools ?? [])].sort((a, b) => compareCodeUnits(JSON.stringify([a.capability_id, a.provider.provider_id]),
     JSON.stringify([b.capability_id, b.provider.provider_id])));
@@ -92,23 +90,25 @@ export function prologueActionTools(
   });
   const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
+  const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const name = agentActionToolName(reference, scope);
+    effects.set(name, actionEffect(view));
     const wrapped = view.action.input_schema.type !== "object";
     executors[name] = call => runActionTool(call, runSignal, async execution => {
       const held = reviews && !actionReads(view) ? reviews.forCall(call.callId, name, call.args) : undefined;
       if (held) { await held.control.beforeEffect(); held.control.assertCurrent(); }
-      await currentAction(actions!.client, view);
+      await currentAction(actions!.client, view, feedback);
       const rawInput = wrapped ? call.args.input : call.args;
-      const preparedInput = withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions);
+      const preparedInput = withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions, feedback);
       const { value: result, assertReadCurrent } = await execution.invoke(actions!.client, view, preparedInput, held);
-      assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
+      assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions, feedback);
       return results && actionReads(view) ? results.encode(result, actions!.client, view, preparedInput, { callId: call.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
-    }).finally(() => reviews?.release(call.callId));
+    }, feedback).finally(() => reviews?.release(call.callId));
     return { executor: name, registration: { name, ...definitions[index]! } };
   });
-  if (suggests) contributions.push(suggestTool(actions!, new Map(contributions.map((row, index) => [row.registration.name, tools[index]!])), scope, executors, runSignal));
+  if (suggests) contributions.push(suggestTool(actions!, new Map(contributions.map((row, index) => [row.registration.name, tools[index]!])), scope, executors, feedback, runSignal));
   const names = contributions.map(item => item.registration.name);
   const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
   // Every round's pack also carries its after-write check, answered only where the round provides the executor; never offered to the model.
@@ -124,7 +124,7 @@ export function prologueActionTools(
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
     await reviews.prepare(origin, name, args, view, input, actions!.client);
   };
-  return { pack, executors, names, scope, prepareReview, writes };
+  return { pack, executors, names, scope, prepareReview, writes, effects };
 }
 
 /**
@@ -157,33 +157,34 @@ export function packToDynamicTools(
 
 /** The round's suggest tool: names one of its own action tools, records the suggestion in its result, runs nothing. */
 function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: ReadonlyMap<string, ActionView>, scope: string,
-  executors: Record<string, ToolRunner>, runSignal?: AbortSignal) {
+  executors: Record<string, ToolRunner>, feedback: GatewayFeedback, runSignal?: AbortSignal) {
   const name = SUGGEST_TOOL_PREFIX + scope;
   executors[name] = call => runActionTool(call, runSignal, async ({ signal }) => {
     const args = (call.args ?? {}) as Record<string, unknown>;
     const view = typeof args.action === "string" ? byName.get(args.action) : undefined;
     // Exactly the actions this round was given: a suggestion cannot reach for anything else (specs/ai-interaction-experience D25).
-    if (!view) throw new ActionError("actions.forbidden", "Only one of this round's own action tools can be suggested; nothing was suggested.");
-    const current = await currentAction(actions.client, view);
+    if (!view) throw new ActionError("actions.forbidden", feedback("ownTools"));
+    const current = await currentAction(actions.client, view, feedback);
     const reference = { capability_id: current.capability_id, provider_id: current.provider.provider_id };
     const input = capabilityInput(current, args.input);
     await actions.client.check?.(reference, input);
     signal.throwIfAborted();
-    const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...offerWords(args), reference, input, action_digest: actionDigest(current) };
-    const result = JSON.stringify({ offered: offer.offer_id, offer, note: "Shown to the person as a button; nothing has run. Do not run the same action for this unless they ask you to." });
+    const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...offerWords(args, feedback), reference, input, action_digest: actionDigest(current) };
+    const result = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
     // The record travels in this result (prologue-stream.ts reads it back): one the SDK would cut short is refused, never told "shown".
-    if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw new ActionError("actions.input_too_large", `The suggestion is over ${SUGGEST_RESULT_BYTES / 1024} KiB; nothing was suggested.`);
+    if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw new ActionError("actions.input_too_large", feedback("offerLimit", { limit: SUGGEST_RESULT_BYTES / 1024 }));
+    feedback("offered");
     return result;
-  });
+  }, feedback);
   return { executor: name, registration: { name,
-    description: "Offer the person one of this round's action tools as a button, with its prepared input, when you suggest something they may want done but have not asked you to do. Nothing runs until they click it.",
+    description: FIXED_SUGGEST.description.body,
     parameters: { type: "object", required: ["action", "title", "summary", "input"], properties: {
-      action: { type: "string", enum: [...byName.keys()], description: "The name of the action tool to offer." },
-      title: { type: "string", description: "The button's words, verb first, at most 40 characters." },
-      summary: { type: "string", description: "What clicking does in the person's words: which object, which key values." },
-      input: { type: ["object", "array", "string", "number", "boolean", "null"], description: "The full prepared input, exactly as that action tool takes it." },
-      editable: { type: "array", items: { type: "string" }, description: "Top-level input fields the person may adjust before running it." },
-      missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: "Required fields you could not fill, each with the question to ask." },
+      action: { type: "string", enum: [...byName.keys()], description: FIXED_SUGGEST.action.body },
+      title: { type: "string", description: FIXED_SUGGEST.title.body },
+      summary: { type: "string", description: FIXED_SUGGEST.effect.body },
+      input: { type: ["object", "array", "string", "number", "boolean", "null"], description: FIXED_SUGGEST.input.body },
+      editable: { type: "array", items: { type: "string" }, description: FIXED_SUGGEST.editable.body },
+      missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: FIXED_SUGGEST.missing.body },
     } },
     effectKind: "external_send" as const, timeoutMs: 15_000 } };
 }

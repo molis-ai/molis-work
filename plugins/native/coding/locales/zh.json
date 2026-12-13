@@ -1757,6 +1757,7 @@
     "coding.turn-changes.rewind": "预览回退",
     "coding.turn-changes.rewind-label": "预览回退到写入 {path} 之前",
     "coding.turn-changes.summary": "本轮写入 {count} 个文件",
+    "coding.turn.ask-again": "请 AI 重新问",
     "coding.turn.attached": "附带了 {what}（发送时的内容）",
     "coding.turn.attached-files": "{count} 个文件",
     "coding.turn.attached-folders": "{count} 个目录",

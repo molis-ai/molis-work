@@ -3,7 +3,7 @@ import { materialsActions, MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-co
 import { knowledgeActions, KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionToolRefs } from "./prologue-action-tools.js";
-import { GATEWAY_TOOLS } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 
 function record(value: unknown): Record<string, unknown> | undefined {

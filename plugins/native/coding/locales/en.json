@@ -1865,6 +1865,7 @@
     "coding.turn-changes.rewind": "Preview rewind",
     "coding.turn-changes.rewind-label": "Preview rewinding to before {path} was written",
     "coding.turn-changes.summary": "Files written this turn: {count}",
+    "coding.turn.ask-again": "Ask again",
     "coding.turn.attached": "Attached {what} (as they were when sent)",
     "coding.turn.attached-files": {
       "plural_arg": "count",

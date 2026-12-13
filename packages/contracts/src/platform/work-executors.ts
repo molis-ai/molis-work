@@ -62,6 +62,7 @@ export interface WorkExecutorRunStart extends MaterialNotices {
   material?: MaterialText & { material_id: string; title: string };
   session_id: string;
   task: string;
+  /** A delegated subtask resumes only its answer: start with queued: [resume_answer.queued_input_id]. */
   resume_answer?: import("../services/agent-host-start.js").AgentStartRequest["resume_answer"];
   /**
    * Skills the delegating round hands this one, as exact references from the shared catalog (`skills.catalog.list@1`). What to load,

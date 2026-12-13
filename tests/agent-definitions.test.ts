@@ -320,10 +320,22 @@ test("a run starts with the person's version of a registered prompt, and its rec
   const home = await mkdtemp(join(tmpdir(), "molis-definitions-"));
   const requests: any[] = [];
   const prefix = "📚章节\n".repeat(16_000), tail = "过长角色指令末尾";
+  const received: number[] = [];
   const materialBody = "附".repeat(30_000), materialTail = "本轮资料最后一句";
-  let nextRead: "role" | "material" | null = null;
+  let nextRead: "role" | "material" | "missing" | "split" | "out-of-range" | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
+    received.push(definitions.prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`).filter(item => item.user_revision === 2).length);
+    if (nextRead === "missing" || nextRead === "split") {
+      const missing = nextRead === "missing";
+      nextRead = missing ? "split" : "out-of-range";
+      return cogniaScriptedResponse({ name: "read-role-prompt",
+        input: { prompt: missing ? "OTHER_SESSION" : "assistant-base", offset: missing ? 0 : 1, characters: 100 } });
+    }
+    if (nextRead === "out-of-range") {
+      nextRead = "role";
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-document", offset: materialBody.length + 5_000, length: 200 } });
+    }
     if (nextRead === "role") {
       nextRead = "material";
       return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "assistant-base", offset: prefix.length, characters: 100 } });
@@ -364,10 +376,29 @@ test("a run starts with the person's version of a registered prompt, and its rec
     assert.ok(JSON.stringify(requests[first]?.system).includes("read-role-prompt"), "the long instruction points to its reader");
     assert.ok(!JSON.stringify(requests[first]).includes(tail));
     assert.ok(requests.slice(first + 1).some(request => JSON.stringify(request.messages).includes(tail)), "the model receives the last page of the saved instruction");
+    assert.deepEqual(received.slice(first, first + 3), [0, 1, 1], "the second revision is in use only when the model receives its first page");
     assert.ok(!JSON.stringify(requests[first]).includes(materialTail));
     assert.ok(requests.slice(first + 2).some(request => JSON.stringify(request.messages).includes(materialTail)), "the same round reads its document through its own reader");
     const longSession = await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", long.work.work_id).session_id! });
     assert.ok(longSession.latest_run?.frozen.text_materials.some(m => m.material_id === "role-prompt:assistant-base" && m.delivery === "on-demand"));
+
+    // Invalid requests do not spend the user's instruction. The SDK then reads both final sentences in this same run.
+    const start = requests.length;
+    nextRead = "missing";
+    const recovery = await service.send({ text: "Read both last sentences.", request_id: "req-00000203", materials: [
+      { material_id: "document", title: "長文", kind: "text", explicit: true, text: materialBody + materialTail },
+    ] }, { reply_locale: "ja" });
+    for (let i = 0; i < 400 && (await service.read(recovery.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(received.slice(start), [1, 1, 1, 1, 2, 2]);
+    const delivered = requests.slice(start).map(wire => JSON.stringify(wire.messages.at(-1)));
+    assert.deepEqual(delivered.map(text => text.includes(tail)), [false, false, false, false, true, false]);
+    assert.deepEqual(delivered.map(text => text.includes(materialTail)), [false, false, false, false, false, true]);
+    for (const [id, index] of [["tool.read-role.unavailable", 1], ["tool.page.split", 2], ["tool.read-text.invalid", 3]] as const) {
+      const uses = definitions.prompts.uses(`system:agent-host/${id}`);
+      assert.equal(uses.length, 1, id);
+      assert.ok(delivered[index]!.includes(definitions.prompts.inForce("system:agent-host", id).body));
+      assert.equal(uses[0]!.call_id, definitions.prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`)[0]!.call_id);
+    }
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -650,6 +681,7 @@ test("a scene keeps its library row but sends the calling installation's own reg
       subject_kinds: [project === "project-b" ? "other_item" : "fixture_item"],
       options: [{ key: "fixture.first", description: version + " option one" }, { key: second, description: version + " option two" }] });
     const scene = { ...declaredScene(sceneId, rule), subject_kinds: rule.subject_kinds };
+    assert.ok(scene.configuration_permissions);
     const manifest = parsePluginManifest(declarationManifest({ action_scenes: [scene],
       permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "Choose an action" })) }));
     const registration = pluginAgentRegistration({ manifest, async start() { throw new Error("declarations only"); } })!;

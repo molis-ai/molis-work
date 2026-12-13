@@ -1,15 +1,14 @@
-import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
-import { readWorkbenchText } from "../ui-error-words.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { assistantErrors } from "./assistant-errors.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { reportedTask } from "./assistant-saved-text.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
@@ -152,9 +151,10 @@ export class AssistantTaskReports {
           });
         }
         if (this.#closed) return;
+        const reconcile = !this.#lastAt.has(projectId) || this.#pending.has(projectId);
         this.#lastAt.set(projectId, Date.now());
         try {
-          await this.#lookAt(projectId);
+          await this.#lookAt(projectId, reconcile);
           this.#clearRetry(projectId);
           this.#failures.delete(projectId);
         } catch {
@@ -172,7 +172,7 @@ export class AssistantTaskReports {
     });
   }
 
-  async #lookAt(projectId: string): Promise<void> {
+  async #lookAt(projectId: string, reconcile: boolean): Promise<void> {
     const table = await this.ports.table(projectId);
     // What ended in one read goes in one report (bounded per batch): the same end of the same task is reported once,
     // by this process, then by the notice the report raises for it (across restarts).
@@ -181,7 +181,11 @@ export class AssistantTaskReports {
       const key = JSON.stringify([projectId, row.id, end, row.updated_at]);
       return end && !this.#told.has(key) ? [{ row, end, key }] : [];
     });
-    if (!ended.length || this.#closed) {
+    if (this.#closed) return;
+    if (!ended.length) {
+      // On the first read after restart (or a failed batch) a provider may already have retired its row.
+      // Go through the same open-project gate. An empty batch only reconciles receipts and cannot start a run.
+      if (reconcile && await this.ports.report({ project_id: projectId, tasks: [] }) === "later") this.#lastAt.delete(projectId);
       this.#pending.delete(projectId);
       return;
     }
@@ -205,13 +209,25 @@ export class AssistantTaskReports {
   }
 }
 
-export interface ReportFact { title: string; outcome: EndedTask["end"]; origin: string; detail?: string }
+export interface ReportFact {
+  title: string;
+  outcome: EndedTask["end"];
+  /** Stable action identity for the runtime. The origin's display title only belongs in the viewer's caption. */
+  source: BackgroundTaskRow["source"];
+  origin: string;
+  detail?: string;
+}
+
+/** Enough to complete the receipts after a stop, including when the next read no longer contains the same tasks. */
+export type ReportNotice = Pick<ReportFact, "title" | "origin" | "outcome"> & { key: string };
 
 interface ReportRoundPorts {
-  store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "unstartedFrom" | "update">;
+  store: Pick<AssistantStore, "noticeReceipts" | "raiseNotice" | "pendingReports" | "get" | "addRound" | "update">;
   actorId: string;
   /** A new conversation the system opens for the person in the project, titled by what ended. */
-  open(project: LocalHostProjectReference, title: string): Promise<StoredWork>;
+  open(project: LocalHostProjectReference, title: string, pending: ReportNotice[]): Promise<StoredWork>;
+  /** The runtime may have accepted the first round just before the Host stopped. */
+  firstRun(work: StoredWork): Promise<AgentRunView | null>;
   /** Start the round that only reports, as the Host (`report_only`). */
   start(work: StoredWork, text: string, facts: ReportFact[]): Promise<unknown>;
   /** The jobs this person's works in the project follow: a row about one is that conversation's news. Read once per report. */
@@ -227,8 +243,46 @@ interface ReportRoundPorts {
 export class AssistantReportRounds {
   constructor(private readonly ports: ReportRoundPorts) {}
 
+  #finish(work: StoredWork, tasks: ReportNotice[]): void {
+    const { actorId, store } = this.ports;
+    for (const { key, ...task } of tasks) {
+      store.raiseNotice(actorId, { kind: task.outcome === "failed" ? "failed" : "completed",
+        work_id: work.work_id, work_title: work.title, text: reportedTask(task) }, key);
+    }
+    store.update(actorId, work.work_id, null, { report: {} }, false);
+  }
+
+  /** Reconcile an accepted round before deciding what is still news. Never replay it, retitle it or steer it. */
+  async #waiting(projectId: string): Promise<StoredWork | null> {
+    const { actorId, store } = this.ports;
+    let waiting: StoredWork | null = null;
+    for (const { work, first } of store.pendingReports(actorId, projectId)) {
+      const pending = work.report?.pending;
+      if (!pending) throw assistantErrors.state("汇报缺少原来的任务记录");
+      if (first === "report") {
+        this.#finish(work, pending);
+        continue;
+      }
+      const run = work.session_id ? await this.ports.firstRun(work) : null;
+      if (store.get(actorId, work.work_id).revision !== work.revision) throw assistantErrors.conflict("汇报对话已更新，请重新读取");
+      if (run?.frozen.role_id === ASSISTANT_REPORT_ROLE_ID && pending.length) {
+        const tasks = pending.map(({ title, outcome, origin }) => ({ title, outcome, origin }));
+        store.addRound(work.work_id, { run_id: run.ref.run_id, written_by: "host", report_only: true, started_at: run.started_at,
+          text: tasks.map(task => task.title).join("\n"), opening: { kind: "report", tasks }, materials: [], context: null }, "restore-first");
+        this.#finish(work, pending);
+      } else if (run || first || work.archived || work.executor.kind !== "assistant") {
+        store.update(actorId, work.work_id, work.revision, { report: {} }, false);
+      } else {
+        waiting ??= work;
+      }
+    }
+    return waiting;
+  }
+
   async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {
+    if (report.project_id !== project.project_id) throw assistantErrors.scope("汇报和任务不在同一项目");
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
+    const waiting = await this.#waiting(report.project_id);
     const unseen = report.tasks.map(task => ({ ...task, key: keyOf(task) }))
       .filter(task => !this.ports.store.noticeReceipts.has(this.ports.actorId, task.key));
     if (!unseen.length) return "none";
@@ -239,18 +293,16 @@ export class AssistantReportRounds {
     // The conversation is the report's own, titled by what this batch reports. Like any conversation whose first round did not start,
     // one opened for an earlier try (busy, refused, or the Host stopped before it began) stays as it was and the next try goes on in
     // it, under what it reports now: nothing is deleted, and at most one such conversation waits in a project.
-    const title = news[0]!.row.title;
-    const waiting = this.ports.store.unstartedFrom(this.ports.actorId, REPORT_SURFACE, report.project_id);
-    const work = !waiting ? await this.ports.open(project, title)
-      : waiting.title === title ? waiting : this.ports.store.update(this.ports.actorId, waiting.work_id, null, { title }, false);
-    let startedRound = false;
+    const pending = news.map(({ key, row, end }) => ({ key, title: row.title, outcome: end, origin: row.origin.title }));
+    const title = pending[0]!.title;
+    const { store, actorId } = this.ports;
+    // Avoid a self-triggering store change when a busy round retries with the same batch.
+    const work = !waiting ? await this.ports.open(project, title, pending)
+      : isDeepStrictEqual(waiting.report?.pending, pending) ? waiting
+      : store.update(actorId, waiting.work_id, waiting.revision, { ...(waiting.renamed ? {} : { title }), report: { pending } }, false);
     try {
-      const facts = news.map(({ row, end }) => ({ title: row.title, outcome: end, origin: row.origin.title, detail: row.step?.text }));
-      const locale = activeLocale() ?? DEFAULT_WEB_LOCALE;
-      const shown = facts.map(({ title, outcome, origin }) => readWorkbenchText(outcome === "done"
-        ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", locale, textArgs({ title, from: origin })));
-      await this.ports.start(work, shown.join("\n"), facts);
-      startedRound = true;
+      const facts = news.map(({ row, end }) => ({ title: row.title, outcome: end, source: row.source, origin: row.origin.title, detail: row.step?.text }));
+      await this.ports.start(work, facts.map(task => task.title).join("\n"), facts);
     } catch (error) {
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
       // The round could not start yet: the report waits for the next change.
@@ -258,21 +310,22 @@ export class AssistantReportRounds {
       // Permanent refusals (no model, unavailable character/executor) cannot start a round: still tell the person once.
       // Any other error is transient: propagate so neither noticeReceipts nor #told silently swallows the report.
       if (!NOTICE_ONLY_REPORT_CODES.has(code)) throw error;
+      for (const { row, end, key } of news) {
+        store.raiseNotice(actorId, {
+          kind: end === "failed" ? "failed" : "completed", work_title: row.title,
+          ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}),
+          text: reportedTask({ title: row.title, outcome: end, origin: row.origin.title }),
+        }, key);
+      }
+      store.update(actorId, work.work_id, null, { report: { pending: [] } }, false);
+      return "noticed";
     }
-    for (const { row, end, key } of news) {
-      this.ports.store.raiseNotice(this.ports.actorId, {
-        kind: end === "failed" ? "failed" : "completed",
-        // Reported: the notice opens the conversation. Told by notice only: there is no conversation; it opens the task's own place.
-        ...(startedRound ? { work_id: work.work_id, work_title: work.title }
-          : { work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
-        text: assistantWords(end === "done" ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", { title: row.title, from: row.origin.title }),
-      }, key);
-    }
-    return startedRound ? "reported" : "noticed";
+    this.#finish(work, pending);
+    return "reported";
   }
 }
 
-/** Where a conversation the system opened for a report comes from (its `origin`): how one left unstarted by a stop is found again. */
+/** Display origin only. The Host record, never a surface passed in by a page, identifies a report. */
 export const REPORT_SURFACE = "assistant-report";
 
 /**

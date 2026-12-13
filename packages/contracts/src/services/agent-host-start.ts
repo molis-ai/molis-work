@@ -124,7 +124,7 @@ export type AgentTextMaterial = MaterialNotices & {
 } & AgentMaterialSource & AgentMaterialOrigin;
 
 /** Whole, run-local data available through a material read, outside the initial prompt. */
-export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text"> & { delivery: "on-demand" };
+export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text" | "material_notice_offsets"> & { delivery: "on-demand" };
 
 /** The runtime's UTF-8 resource allocation limits for one item and one batch. */
 export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024, minimumPerResource: 4 * 1024 } as const;
@@ -622,7 +622,8 @@ export interface AgentFrozenRole {
 interface AgentStartInputFields extends MaterialNotices {
   /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
   reask?: true;
-  /** Start only from this ended Run and consume this exact original queued answer under the Session's admission lock. */
+  /** Require this exact queued answer from the ended Run through acceptance. Only an explicit queued: "carry"
+   * also consumes the rest of the Session queue. A subtask continuation requests just [queued_input_id]. */
   resume_answer?: { run_id: string; pending_id: string; queued_input_id: string };
   /** Host-proven original text before assembly. Mutually exclusive with continued_from; person requires Host authority. */
   original_input?: import("./agent-inputs.js").AgentOriginalInputDraft;

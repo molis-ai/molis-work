@@ -139,6 +139,17 @@ test("the Host registers exactly the owners and ids defined in platform code, in
     export const b = definePlatformPrompt({ owner_id: owner, prompt_id: "forgotten", body: "Try this." });
   `);
   assert.deepEqual(probe, ["system:example/missing", "system:example/forgotten"]);
+  const family = platformKeys("modules/example/src/inventory.ts", `
+    ([{ id: "one" }, { id: unknown() }] as const).map(({ id: key }) =>
+      definePlatformPrompt({ owner_id: "system:example", prompt_id: key }));
+    [["two"]].map(([prompt_id]) => definePlatformPrompt({ owner_id: "system:example", prompt_id }));
+    [{ id: "decoy" }].map(({ id }) => definePlatformPrompt({ owner_id: "system:example", prompt_id: runtimeId }));
+  `);
+  assert.equal(family.length, 4);
+  assert.equal(family[0], "system:example/one");
+  assert.match(family[1]!, /dynamic id/);
+  assert.equal(family[2], "system:example/two");
+  assert.match(family[3]!, /unknown prompt declaration/);
 });
 
 test("RAC-194 a Plugin's prompts reach the register through its own Manifest, each once with one body, and only the platform's own sit in the Host list", () => {
@@ -513,8 +524,6 @@ test("fixed model instructions cannot slip into a host message, a child, a steer
 });
 
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
-  "plugins/native/coding/src/browser/subagent-cards.ts · retryButton · text": "127-2b(coding)",
-  "plugins/native/coding/src/routes-timeline.ts · ROUTES · text": "127-2b(coding)",
   "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
   "plugins/native/inbox/src/pages.ts · createInboxPagesHandlers · instructions": "127-2b(pages) after 91-0c",
   "plugins/native/workflows/src/browser/click.ts · chain · instructions": "127-2b(workflows)",

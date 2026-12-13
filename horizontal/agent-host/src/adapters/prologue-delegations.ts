@@ -1,3 +1,4 @@
+import type { GatewayFeedback } from "../gateway-feedback.js";
 import type { HookContext, HookVerdict, Run } from "@prologue/sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -9,8 +10,7 @@ import {
 import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegation-state.js";
 import { agentErrors } from "../errors.js";
 import { AGENT_TOOLS } from "../tool-catalog.js";
-import { GATEWAY_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
-import { SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { GATEWAY_TOOLS, MEMORY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import type { PrologueStartInput } from "./prologue-ports.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
@@ -173,24 +173,25 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
 
 export type PrologueWorkDelegation = NonNullable<Awaited<ReturnType<typeof bindWorkDelegation>>>;
 
-export function actionWorkVerdict(work: PrologueWorkDelegation | undefined): HookVerdict | undefined {
+export function actionWorkVerdict(work: PrologueWorkDelegation | undefined, feedback: GatewayFeedback): HookVerdict | undefined {
   if (!work || work.permission.mode === "original") return;
   work.assertCurrent();
-  return work.permission.mode === "read-only" ? { kind: "deny", why: "当前工作只允许读取。" } : { kind: "ask", why: "按当前工作权限核对这一笔操作。" };
+  // A review is a policy decision. Only a denial sends explanatory text back to the model.
+  return work.permission.mode === "read-only" ? { kind: "deny", why: feedback("workReadOnly") } : { kind: "ask" };
 }
 
-export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext): HookVerdict | undefined {
+export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext, feedback: GatewayFeedback): HookVerdict | undefined {
   if (!work || work.permission.mode === "original" || !toolName) return;
   work.assertCurrent();
   if (work.permission.mode === "read-only" && (toolName === "board-wait" || toolName === GATEWAY_TOOLS.suggest || toolName === MEMORY_TOOLS.propose || toolName.startsWith(SUGGEST_TOOL_PREFIX))) {
-    return { kind: "deny", why: "当前工作只允许读取；可以在回复里提出建议。" };
+    return { kind: "deny", why: feedback("workSuggest") };
   }
-  if (toolName === GATEWAY_TOOLS.direct) return { kind: "deny", why: `当前工作已选择权限方式，改动使用 ${GATEWAY_TOOLS.change}。` };
+  if (toolName === GATEWAY_TOOLS.direct) return { kind: "deny", why: feedback("directDenied") };
   if (toolName === "command-input" || toolName === "start-command" && typeof input === "object" && input !== null && "interactive" in input && input.interactive === true) {
-    return { kind: "deny", why: "当前权限方式下使用普通命令或非交互的后台命令。" };
+    return { kind: "deny", why: feedback("nonInteractive") };
   }
   if (toolName === "surface-act" && typeof input === "object" && input !== null && "do" in input && input.do === "wait") return;
   const writes = toolName === "surface-act" || toolName.startsWith("mcp:") || WRITING_TOOLS.has(toolName);
   if (!writes || toolName === MEMORY_TOOLS.remember && work.permission.mode !== "read-only") return;
-  return actionWorkVerdict(work);
+  return actionWorkVerdict(work, feedback);
 }

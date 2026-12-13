@@ -282,7 +282,8 @@ function withUnmarkedImagesNote(home: string, request: HostTextRequestOptions | 
 const taskReader = (id: string) => ({ id, reader: TEXT_MATERIAL_READER });
 
 /** An ephemeral call uses the same instruction reader as an Agent, scoped to the session that actually receives it. */
-function deliverInstructions(request: HostTextRequestOptions, input: TextInput, windowTokens: number | undefined, outputTokens: number, defer: boolean) {
+function deliverInstructions(request: HostTextRequestOptions, input: TextInput, windowTokens: number | undefined, outputTokens: number, defer: boolean):
+  Pick<PrologueTextInput, "system" | "instruction_pages"> {
   if (!request.prepared) return request.system === undefined ? {} : { system: request.system };
   if (input.text_materials?.length) request.prepared.withInternal(READ_MATERIALS);
   if (input.task_material_id) request.prepared.withInternal(TASK_POINTER, taskReader(input.task_material_id));
@@ -309,7 +310,7 @@ function validatePrompt(prompt: string): void {
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
   changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
-  const { signal } = request, { check: beforeDispatch, sent } = dispatchParts(request.beforeDispatch);
+  const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
@@ -342,28 +343,33 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       credential();
       dispatched = true;
       const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
-      const infer = (input: TextInput, defer = false) => inference.completeTextResult({
-        beforeDispatch: sent ? modelDispatch(recheck, sent) : recheck,
-        ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
-        ...(request.readText ? { readText: request.readText } : {}),
-        protocol, endpoint: modelRequestShape(config, "").url,
-        model: config.model_id, credential_ref: credentialRef,
-        resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
-        prompt: input.prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
-        ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
-        ...deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer),
-        ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
-        ...(input.text_materials?.length ? { text_materials: input.text_materials } : {}),
-        ...(request.images === undefined ? {} : { images: request.images }),
-        ...(request.structured === undefined ? {} : { structured: request.structured }),
-        onProgress: event => {
-          if (event.type === "text-delta") answered = true;
-          if (event.type === "material-read") readStarted = true;
-          request.onProgress?.(event);
-        },
-        ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
-        ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
-      });
+      const infer = (input: TextInput, defer = false) => {
+        const delivery = deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer);
+        const pageSelection = delivery.instruction_pages || input.text_materials?.length
+          ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id, input.text_materials) : undefined;
+        return inference.completeTextResult({
+          beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
+          ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
+          ...(request.readText ? { readText: request.readText } : {}),
+          protocol, endpoint: modelRequestShape(config, "").url,
+          model: config.model_id, credential_ref: credentialRef,
+          resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
+          prompt: input.prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
+          ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
+          ...delivery, ...(pageSelection ? { pageSelection } : {}),
+          ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
+          ...(input.text_materials?.length ? { text_materials: input.text_materials } : {}),
+          ...(request.images === undefined ? {} : { images: request.images }),
+          ...(request.structured === undefined ? {} : { structured: request.structured }),
+          onProgress: event => {
+            if (event.type === "text-delta") answered = true;
+            if (event.type === "material-read") readStarted = true;
+            request.onProgress?.(event);
+          },
+          ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
+          ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
+        });
+      };
       const overflow = request.onContextOverflow;
       const fits = (parts: string[]) => fitsModelInput(config.context_tokens, maxOutputTokens, parts);
       const inline = { prompt, text_materials: request.text_materials };

@@ -1,5 +1,5 @@
-import { scheduledMessage } from "./assistant-saved-text.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
+import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
 import type { RelatedInput } from "./assistant-action-schema.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -51,7 +51,7 @@ const WORK_VIEW_PAGE = 30;
  * collaborators come through `link`.
  */
 export class AssistantWorkReads {
-  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantWorkReadsLinks) {}
   /** A failing state read is logged once per failing spell of each work. */
   private readonly stateReads = repeatingFailure("assistant", "state_unreadable");
 
@@ -144,9 +144,9 @@ export class AssistantWorkReads {
     const named = new Map<string, string>();
     for (const round of this.store.rounds(work.work_id)) {
       const object = round.context?.object;
-      if (object?.title) named.set(`${object.kind}:${object.id}`, object.title);
+      if (object?.title) named.set(JSON.stringify([object.kind, object.id]), object.title);
     }
-    const nameOf = (object: { kind: string; id: string }) => named.get(`${object.kind}:${object.id}`) || this.store.objectTitle(this.actorId, workPartition(work), object) || object.id;
+    const nameOf = (object: { kind: string; id: string }) => named.get(JSON.stringify([object.kind, object.id])) || this.store.objectTitle(this.actorId, workPartition(work), object) || object.id;
     let actions: PersonActions | null = null;
     let views: readonly ActionView[] = [];
     try {
@@ -350,9 +350,11 @@ export class AssistantWorkReads {
     }
     // A review can also refer to an object from another work in this same partition.
     const titleOf = (value: string) => {
-      if (titles.has(value)) return titles.get(value)?.title ?? null;
-      // Only untyped identifier-shaped fields from the plugin are eligible for the existing exact lookup.
-      return /^[\w.:-]{8,200}$/.test(value) && /\d/.test(value) ? this.store.objectTitle(this.actorId, partition, { id: value }) : null;
+      const local = titles.get(value);
+      if (local === null) return null;
+      // Unknown fields may only look up identifier-shaped values. Ambiguous fields always retain the exact raw value.
+      if (!local && !(/^[\w.:-]{8,200}$/.test(value) && /\d/.test(value))) return null;
+      return this.store.approvalTitle(this.actorId, partition, value, local);
     };
     const rows = await host.reviews.readMany(pending.map(review => review.review_id));
     return rows.flatMap(row => {
@@ -385,10 +387,7 @@ export class AssistantWorkReads {
   private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined,
     labels?: ReadonlyMap<string, string | undefined>): AssistantRound {
     const character = storedCharacter(round.character);
-    const scheduled = round.opening?.kind === "scheduled" && scheduledMessage({ label: round.opening.label, text: round.text });
-    const text = scheduled ? readWorkbenchText(scheduled.key, undefined, scheduled.args)
-      : round.opening?.kind === "parked-answer" ? readWorkbenchText("workbench.assistant-parked-answer.resume")
-      : round.opening?.kind === "reask" ? readWorkbenchText("workbench.agent-question-card.ask-again") : round.text;
+    const text = openingText(round);
     const turns = spokenTurns(view?.turns ?? []);
     // Keep the opening separate from SDK envelopes. Later supplements and receipts retain their own authors.
     const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
@@ -421,4 +420,17 @@ export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pic
   const named = new Map(round.materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
     ? [[skillSelectionKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
   return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillSelectionKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
+}
+
+/** Render a historical opening in the viewer's locale without changing the stored task or re-reading a caption. */
+function openingText(round: StoredRound): string {
+  const event = round.opening;
+  switch (event?.kind) {
+    case "scheduled": return readWorkbenchRef(scheduledMessage({ label: event.label, text: round.text }));
+    case "report": return event.tasks.map(task => readWorkbenchRef(reportedTask(task))).join("\n");
+    case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
+    case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
+    case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");
+    default: return round.text;
+  }
 }

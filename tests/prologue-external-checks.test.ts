@@ -128,6 +128,18 @@ test("PA-17: board-wait shows each checker's parameters, and ones that do not ma
   assert.deepEqual((at(params, "anyOf") as { title?: string }[] | undefined)?.map(one => one.title), ["molis.action-query@1", "molis.file-present@1"], "one shape per checker");
   assert.equal(at(params, "anyOf", 0, "properties", "status", "properties", "satisfied", "type"), "array");
   assert.equal(at(params, "anyOf", 1, "properties", "non_empty", "type"), "boolean");
+  const catalog = f.prompts.uses("system:agent-host/taskboard");
+  assert.equal(catalog.length, 1);
+  const cases: [string, unknown][] = [
+    ["tool.wait.query", at(params, "anyOf", 0, "description")],
+    ["tool.wait.query.path", at(params, "anyOf", 0, "properties", "status", "properties", "path", "description")],
+    ["tool.wait.file", at(params, "anyOf", 1, "description")],
+    ["tool.wait.file.failed", at(params, "anyOf", 1, "properties", "failed_marker", "description")],
+  ];
+  for (const [id, text] of cases) {
+    assert.deepEqual(f.prompts.uses(`system:agent-host/${id}`).map(row => row.call_id), [catalog[0]!.call_id], id);
+    assert.ok(typeof text === "string" && text.endsWith(f.prompts.inForce("system:agent-host", id).body));
+  }
   assert.match(f.requests[2] ?? "", /\$\.status\.satisfied: must be array, got object/, "the refusal names the field");
   assert.equal(await f.wait(), undefined, "nothing waits");
   assert.equal(f.calls.status, 0, "nothing was looked at");

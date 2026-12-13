@@ -1,6 +1,6 @@
 import type { Runtime, ExactRef, PendingAnswer, SubagentHandle } from "@prologue/sdk";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { RunDeps } from "./prologue-run.js";
 import type { NodeHost } from "./prologue-node-kit.js";
 import { sameRef } from "./prologue-node-kit.js";
@@ -73,7 +73,7 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
     const live = Boolean(deps.state.activeRuns.get(run.run_id)?.live() && runtime.effects.pendings.hasLiveWaiter(pending.ref));
     const parked = !live && pending.state === "open" ? await parkedOn(runtime, deps.index, run, pending.ref, scope?.session) : undefined;
     const unavailable = questionUnavailable(pending, live || parked !== undefined);
-    if (unavailable) throw agentErrors.pending_not_open(unavailable, undefined, { key: "common.agent.question." + unavailable });
+    if (unavailable) throw agentErrors.pending_not_open(unavailable, undefined, { key: AGENT_QUESTION_UNAVAILABLE_KEYS[unavailable] });
     let reply: PendingAnswer;
     if (pending.kind === "text") {
       if (typeof answer.text !== "string" || !answer.text.trim() || answer.answers !== undefined) throw agentErrors.answer_invalid("请填写原问题的文字回答");

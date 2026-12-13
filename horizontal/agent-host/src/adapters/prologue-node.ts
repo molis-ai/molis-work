@@ -1,3 +1,5 @@
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
 import { unconstrainedTextQuestions } from "./prologue-questions.js";
 import { answerPending, questionReader } from "./prologue-question-port.js";
 import {createPrologueSavedHistory,type PrologueSavedHistoryPort} from './prologue-saved-history.js';
@@ -14,7 +16,7 @@ import { createPrologueConditionCheckers } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { PrologueCredentialBridge } from "./prologue-credentials.js";
 import { prologueEffects } from "./prologue-effects.js";
-import { createCommandDispatchGuard, modelDispatchFence, withDispatchControl } from "./prologue-dispatch.js";
+import { createCommandDispatchGuard, prepareDispatchFence, withDispatchControl } from "./prologue-dispatch.js";
 import type { ProloguePluginOperationPort } from "./prologue-plugin-operations.js";
 import type { PrologueInferenceClient } from "../inference.js";
 import { createPrologueMcpLibrary } from "./prologue-mcp.js";
@@ -159,7 +161,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
     network: { env: process.env },
-    beforeNetworkDispatch: () => modelDispatchFence(dispatchGuards.getStore()),
+    beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
@@ -192,6 +194,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
+    selectPrompt: runId => state.activeRuns.get(runId)?.selectPrompt,
     forRun: runId => state.dispatchChecks.get(runId),
     onAdmitted: async request => {
       const { parentRunId, parentSessionId, childSessionId, node } = request;
@@ -211,13 +214,13 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     if (!runId) return { kind: "allow" as const };
     const active = state.activeRuns.get(runId);
     if (!active) {
-      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" } : { kind: "allow" as const };
+      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: GATEWAY_FEEDBACK.closed.body } : { kind: "allow" as const };
     }
     try {
       active.assertAuthority();
       return { kind: "allow" as const };
-    } catch (error) {
-      return { kind: "deny" as const, why: error instanceof Error ? error.message : "原轮次授权已失效" };
+    } catch {
+      return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
   let runtimeClosing: Promise<unknown> | undefined;

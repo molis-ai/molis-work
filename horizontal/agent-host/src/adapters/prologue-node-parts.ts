@@ -76,6 +76,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
       return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
     },
     async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
+    selectPrompt: runId => state.activeRuns.get(runId)?.selectPrompt,
     assertAuthority(runId) {
       const active = state.activeRuns.get(runId);
       if (active) active.assertAuthority();

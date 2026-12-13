@@ -48,8 +48,8 @@ test("Feed sources are managed through registered actions; the Feed page route f
     assert.ok(typeof custom.config.values.feed_url === "string" && custom.config.values.feed_url, "beside the normalized address the pull uses");
     const retyped = (await actions.invoke(s.update, { source_id: custom.source_id, values: { feed_url: " https://EXAMPLE.com/retyped-feed.xml " } })).source as unknown as { config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
     assert.equal(retyped.config.input.feed_url, "https://EXAMPLE.com/retyped-feed.xml");
-    const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 60 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
-    assert.equal(scheduled.schedule.mode, "interval");
+    const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
+    assert.deepEqual([scheduled.schedule.mode, scheduled.schedule.interval_minutes], ["interval", 1]);
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" } as never), { code: "actions.input_invalid" });
     const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean };
     assert.equal(paused.enabled, false);
@@ -63,13 +63,22 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const table = feedTestRoutes(actions);
     const call = (method: "POST" | "PATCH" | "PUT" | "DELETE", pathname: string, body: Record<string, unknown>) =>
       table.handle({ method, pathname, query: new URLSearchParams(), body }).catch(actionErrorResponse);
+    for (const body of [
+      { kind: "web_query" },
+      { kind: "web_query", query: "notes", values: {} },
+      { kind: "configured", values: {} },
+      { kind: "configured", integration_id: "research-library" },
+    ]) {
+      const invalid = await call("POST", `${FEED_API}/sources`, body);
+      assert.deepEqual([invalid?.status, (invalid?.body as { code: string }).code], [400, "actions.input_invalid"]);
+    }
     const created = await call("POST", `${FEED_API}/sources`, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/feed.xml" }, name: "示例", ignored: "extra field" });
     assert.equal(created?.status, 201);
     const createdId = (created?.body as { source: { source_id: string } }).source.source_id;
     assert.equal((await call("POST", `${FEED_API}/sources`, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/feed.xml" } }))?.status, 200);
     assert.equal((await call("POST", `${FEED_API}/sources`, { kind: "configured", integration_id: "custom-rss", values: {} }))?.status, 400);
     const badSchedule = await call("PUT", `${FEED_API}/sources/${createdId}/schedule`, { mode: "interval" });
-    assert.deepEqual([badSchedule?.status, (badSchedule?.body as { code: string }).code], [400, "feed.request_invalid"], "a route's own refusal is a coded error like any other");
+    assert.deepEqual([badSchedule?.status, (badSchedule?.body as { code: string }).code], [400, "actions.input_invalid"], "an interval needs its minutes");
     assert.equal((await call("POST", `${FEED_API}/sources/${createdId}/pause`, {}))?.status, 200);
     const unknownAction = await call("POST", `${FEED_API}/sources/${createdId}/explode`, {});
     assert.deepEqual([unknownAction?.status, (unknownAction?.body as { code: string }).code], [400, "feed.request_invalid"], "a source action the route does not declare is refused, not run as a sync");

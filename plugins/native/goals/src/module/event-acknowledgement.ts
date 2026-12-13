@@ -89,7 +89,7 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
 
   /** The cursor is the session's own word for how far it had read: it only has to exist, and not be before the record it answers. */
   private assertCursor(projectId: string, cursor: number, reference: GoalEventAcknowledgementReference): void {
-    if (!Number.isInteger(cursor) || cursor < 0 || cursor > this.context.repository.eventCursor(projectId)) {
+    if (cursor > this.context.repository.eventCursor(projectId)) {
       throw goalErrors["goals.event_acknowledgement.cursor_invalid"]("读到的游标必须是项目里已经存在的事件游标");
     }
     if (cursor < reference.journal_seq) {

@@ -1,7 +1,7 @@
 import type { PluginConnectorSourceClient, SourceConfiguration, SourceValues } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { feedErrors } from "./contract/feed.js";
 import type { FeedSourceRecord } from "./projection.js";
-import type { RegisterFeedSourceInput } from "./source-ports.js";
+import type { FeedSourceRegistration } from "./action-schema.js";
 import { checkedQuery, sameHttpsUrl } from "./source-input.js";
 
 export function configurationOf(source: FeedSourceRecord): SourceConfiguration {
@@ -9,7 +9,7 @@ export function configurationOf(source: FeedSourceRecord): SourceConfiguration {
   return { integration_id: source.definition_id!, values: values as SourceValues, ...(typeof preset_id === "string" ? { preset_id } : {}) };
 }
 
-export async function normalizeRegistration(input: RegisterFeedSourceInput, connector?: PluginConnectorSourceClient): Promise<{
+export async function normalizeRegistration(input: FeedSourceRegistration, connector?: PluginConnectorSourceClient): Promise<{
   kind: string;
   definitionId: string;
   config: Record<string, unknown>;

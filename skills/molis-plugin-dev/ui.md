@@ -6,7 +6,15 @@ In the repository, use the [shared design guide](../../docs/design/DESIGN.md) fo
 
 Start with one real record and the task it supports. A reader can open an article, a planner can move an item on a timeline, and a person changing one value can edit it in place. Use a table for comparing records or a form for related inputs that must be validated together. Avoid generating a field for every stored property.
 
-Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
+Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
+
+## Optional directory
+
+Keep the main view usable with the directory closed. Use `renderSelectionBar` for batch actions and `renderDirectoryRow` for navigation where they fit. Layout modes are renderer options. A plugin can place its own controls where the task calls for them.
+
+Keep the `workbench` main surface. For a shortcut to a collection, add a surface targeting `workbench.directory` to the same UI contribution. Render a small projection of the same records. Use `host.mount?.surface` to bind each interactive surface within its own root. See the [mounting examples](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory) for built-in and installed plugins.
+
+For a collection, pass the main surface ID and `intent: "open"` to `host.openView`. To open an independent item owned by this plugin, call `host.openItem(host.pluginId, item.id, item.title)`. The plugin ID and the surface ID serve different purposes. Let the host choose the pane. The directory only provides navigation. An artifact can stay private. Publishing requires both the artifact type in `artifacts.produces` and a `push.kinds` entry. For JSON objects, [definePublishedKind](elements.md#example-a-note-with-an-editable-copy) supplies both declarations and the actions.
 
 ## Object presentation
 

@@ -7,16 +7,24 @@ export const id = { type: "string", minLength: 1 } as const;
 export const sourceId = { type: "string", minLength: 1, maxLength: 200 } as const;
 
 const values = { type: "object", additionalProperties: text } as const;
-export const registerInput = object({ kind: { enum: ["web_query", "configured"] }, name: text,
-  integration_id: id, preset_id: id, query: text, values }, ["kind"]);
+/** A configured source's setup declares the fields inside values. */
+export const registerInput = { type: "object", oneOf: [
+  object({ kind: { const: "web_query" }, query: text, name: text }, ["kind", "query"]),
+  object({ kind: { const: "configured" }, integration_id: id, values, preset_id: id, name: text }, ["kind", "integration_id", "values"]),
+] } as const;
 export type FeedSourceRegistration = InferActionInput<typeof registerInput>;
+const manual = { mode: { const: "manual" } } as const;
+const interval = { mode: { const: "interval" }, enabled: { type: "boolean" }, interval_minutes: { type: "integer", minimum: 1 } } as const;
+export const scheduleInput = { type: "object", oneOf: [object({ source_id: sourceId, ...manual }), object({ source_id: sourceId, ...interval })] } as const;
+const schedule = { oneOf: [object(manual), object(interval)] } as const;
+export type ConfigureFeedSourceScheduleInput = InferActionInput<typeof schedule>;
 export const addAccountInput = object({ service: { type: "string", minLength: 1 }, integration_id: { type: "string", minLength: 1 }, name: { type: "string", minLength: 1 } }, ["service", "name"]);
 export type AddFeedAccountSourceInput = InferActionInput<typeof addAccountInput>;
 export const updateSourceInput = object({ source_id: sourceId, name: text, description: text, scope: text, values }, ["source_id"]);
 export type UpdateFeedSourceInput = Omit<InferActionInput<typeof updateSourceInput>, "source_id">;
 
 export const reference = { type: "object", properties: { capability_id: id, provider_id: id }, required: ["capability_id", "provider_id"] } as const;
-const match = { type: "object", properties: { contains: { type: "string" }, source_id: text, source_kind: text } } as const;
+const match = { type: "object", description: "新建和启用时至少要有一个条件", properties: { contains: { type: "string" }, source_id: text, source_kind: text } } as const;
 export type FeedOutRuleMatch = InferActionInput<typeof match>;
 export const ruleFields = { name: { type: "string", minLength: 1 }, match, enabled: { type: "boolean" },
   judgment: { anyOf: [reference, { type: "null" }] }, admission: { enum: ["suggest", "inbox"] } } as const;

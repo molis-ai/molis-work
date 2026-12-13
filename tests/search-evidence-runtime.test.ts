@@ -82,7 +82,7 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
   const catalog = (await stage()).source_catalog.find(row => row.id === "field-notes");
   assert.equal(catalog?.setup.presets?.[0]?.label, "Field notes");
   assert.ok(!(await homeConnectorDirectory(home.home)).some(row => row.connector_id === "field-notes"));
-  const sync = (source_id: string, idempotency_key: string) => client().invoke(owner, feedSourceActions.sync, { source_id, idempotency_key });
+  const sync = (source_id: string) => client().invoke(owner, feedSourceActions.sync, { source_id });
   const ids: string[] = [];
   for (const [url, title, input] of [
     [address, "Written down", { integration_id: "field-notes", values: { address } }],
@@ -94,19 +94,19 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
     const { source } = await add();
     assert.equal((await add()).registered, false);
     ids.push(source.source_id);
-    const first = await sync(source.source_id, "first-pull");
+    const first = await sync(source.source_id);
     assert.equal(seen.at(-1), url);
     assert.equal(first.created, 1, JSON.stringify(first.run));
     assert.ok((await stage()).snapshot.items.some(item => item.title === title));
   }
   await home.reopen();
   owner = await home.host.localPersonContext(home.reference);
-  for (const id of ids) assert.equal((await sync(id, "second-pull")).created, 0);
+  for (const id of ids) assert.equal((await sync(id)).created, 0);
   assert.deepEqual(conditional, new Set([address, notes, rss.values.feed_url]));
   const pending = [[address, ids[0]!], [rss.values.feed_url, ids[2]!], [videos, ids[3]!]].map(([url, id]) => {
     const entered = Promise.withResolvers<void>();
     waiting.set(url!, entered);
-    const pull = sync(id!, "withdraw");
+    const pull = sync(id!);
     return { reached: Promise.race([entered.promise, pull.then(() => assert.fail("transport was not called"))]),
       refused: assert.rejects(pull, { code: "host.source.unavailable" }) };
   });

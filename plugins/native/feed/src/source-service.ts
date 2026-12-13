@@ -3,8 +3,8 @@ import { feedErrors } from "./contract/feed.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from "./projection.js";
-import type { AddFeedAccountSourceInput, UpdateFeedSourceInput } from "./action-schema.js";
-import type { FeedSourcePorts, RegisterFeedSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
+import type { AddFeedAccountSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceRegistration, UpdateFeedSourceInput } from "./action-schema.js";
+import type { FeedSourcePorts, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { normalizeRegistration } from "./source-request.js";
 
 import { PublicSourceSync } from "./source-sync.js";
@@ -36,7 +36,7 @@ export class FeedSourceService {
     } finally { release?.(); }
   }
 
-  async register(input: RegisterFeedSourceInput): Promise<{ source: FeedSourceRecord; registered: boolean }> {
+  async register(input: FeedSourceRegistration): Promise<{ source: FeedSourceRecord; registered: boolean }> {
     const normalized = await normalizeRegistration(input, this.ports.sourcePull?.connector);
     const write = () => this.registerSource(normalized);
     return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
@@ -188,9 +188,6 @@ export class FeedSourceService {
     if (input.mode === "manual") {
       schedule = { mode: "manual" };
     } else {
-      if (input.interval_minutes < 5 || input.interval_minutes > 10_080) {
-        throw feedErrors.source_invalid_schedule("拉取间隔必须在 5 分钟到 7 天之间");
-      }
       schedule = {
         mode: "interval",
         enabled: input.enabled,

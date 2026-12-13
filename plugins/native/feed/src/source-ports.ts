@@ -1,7 +1,9 @@
-import type { PluginSourcePullClient, SourceConfiguration } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { FeedSourceRecord, FeedSourceRunRecord } from "./projection.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedSourceHistoryHolding, FeedSourceHistoryRelease } from "./source-history.js";
+
+/** `idempotencyKey` names one pull of a source: the schedule derives it from the planned time, so one cut off goes on under the same run. */
 export type FeedSourceSyncInput = { idempotencyKey: string } & FeedSyncExecution;
 export interface FeedSyncExecution {
   signal?: AbortSignal;
@@ -26,10 +28,6 @@ export interface FeedSourcePorts {
   releaseHistory?(input: { project_id: string; source_id: string; holding?: FeedSourceHistoryHolding }): Promise<FeedSourceHistoryRelease>;
   appendEvent(projectId: string, sourceId: string, type: string, reason: string, payload?: Record<string, unknown>): void;
 }
-export type RegisterFeedSourceInput =
-  | { kind: "web_query"; query: string; name?: string }
-  | ({ kind: "configured"; name?: string } & SourceConfiguration);
-
 export interface FeedSourceSyncResult {
   source: FeedSourceRecord;
   run: FeedSourceRunRecord;
@@ -37,7 +35,3 @@ export interface FeedSourceSyncResult {
   deduped: number;
   replayed: boolean;
 }
-
-export type ConfigureFeedSourceScheduleInput =
-  | { mode: "manual" }
-  | { mode: "interval"; enabled: boolean; interval_minutes: number };

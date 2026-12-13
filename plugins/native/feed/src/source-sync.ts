@@ -10,7 +10,7 @@ import { createFeedSourceSyncGuard } from "./source-sync-guard.js";
 import { configurationOf } from "./source-request.js";
 import { providerItemOf } from "./runtime-connector.js";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { normalizeIdempotencyKey, stableId, sha256 } from "./source-input.js";
+import { stableId, sha256 } from "./source-input.js";
 import { receiptContentRefs, withReceiptContentRefs } from "./source-history.js";
 import { resolveSourceFaults, safeErrorCode, interruptedMessage, cursorForMaterials, terminalErrorCode } from "./source-sync-result.js";
 import { journalReason } from "./journal-reason.js";
@@ -36,12 +36,11 @@ export class PublicSourceSync {
     if (!source.enabled || source.status === "paused" || source.status === "disconnected") {
       throw feedErrors.source_paused("来源已暂停，请先恢复");
     }
-    const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     const beforeEffect = createFeedSourceSyncGuard(this.feed, source, input);
     // Every write of this pull checks the source again inside its transaction: one changed while the commit waited gets nothing (FI-C-05).
     const write = <T>(operation: () => T): Promise<T> => this.commit(() => { beforeEffect.check(); return operation(); });
     await beforeEffect();
-    const operationId = stableId("feed-operation", `${source.source_id}\u0000${idempotencyKey}`);
+    const operationId = stableId("feed-operation", `${source.source_id}\u0000${input.idempotencyKey}`);
     const pull = this.ports.sourcePull;
     if (!pull) throw new ActionError("actions.dependency_missing", "Feed 没有取得来源的权限");
     const query = source.kind === "web_query" ? { kind: "web_query" as const, operation_id: operationId, source_name: source.name,
@@ -59,7 +58,7 @@ export class PublicSourceSync {
     if (prior?.phase === "terminal") {
       const storedFingerprint = prior.receipt?.intent_fingerprint;
       if (storedFingerprint && storedFingerprint !== planFingerprint) {
-        throw feedErrors.source_idempotency_conflict("同一幂等键对应的来源配置已经变化");
+        throw feedErrors.source_idempotency_conflict("这次拉取开始之后，来源配置已经变化");
       }
       return {
         source: this.feed.sources.get(this.projectId, sourceId),
@@ -128,7 +127,7 @@ export class PublicSourceSync {
     } catch (error) {
       // A pull that has already committed is done, whatever a judgment made of it afterwards: report that failure as it is. The guard below
       // counts the pull's own source write as one person's edit of another (it keeps the revision the source had when the pull started), so it
-      // must not be asked once the terminal run is there; the run keeps the record an explicit retry can replay.
+      // must not be asked once the terminal run is there; the scheduler can replay it for the same planned time.
       const current = this.feed.sources.runByOperationId(this.projectId, operationId);
       if (current?.phase === "terminal") throw error;
       await beforeEffect();

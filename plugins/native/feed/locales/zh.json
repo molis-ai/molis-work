@@ -478,7 +478,7 @@
     "feed.actions.sources-disconnect.title": "断开来源账号",
     "feed.actions.sources-disconnect.description": "断开账号型来源绑定的账号；公开来源请使用暂停或删除。",
     "feed.actions.sources-sync.title": "立即拉取",
-    "feed.actions.sources-sync.description": "立刻从来源拉取新消息并按当前捕捉规则处理；同一请求重试不会重复拉取。",
+    "feed.actions.sources-sync.description": "立刻从来源拉取新消息并按当前捕捉规则处理；已收到的消息不会重复。",
     "feed.actions.sources-tick.title": "执行到期拉取",
     "feed.actions.sources-tick.description": "拉取已启用且已到期的来源，并更新下一次拉取时间。",
     "feed.actions.items-admission.title": "检查能否进入 Inbox",

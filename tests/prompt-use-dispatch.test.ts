@@ -1,3 +1,5 @@
+import { promptDispatch } from "../horizontal/agent-host/dist/model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../horizontal/agent-host/dist/tool-prompts.js";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -19,6 +21,22 @@ import { createHostSessionsSuggester } from "../apps/local-host/dist/sessions-po
 import { homeProbe, person } from "./fixtures/home-runtime.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
+
+test("a second tool response under an already used key must still match its registered body", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-tool-reply-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), dispatch = promptDispatch(register, "caller");
+  const part = TOOL_PROMPTS.noOverlap, key = `${part.owner_id}/${part.prompt_id}`;
+  const changed = { ...part, body: "Substitute a different instruction." };
+  assert.throws(() => toolReply(changed, dispatch.select), { code: "prompts.not_found" });
+  assert.equal(toolReply(part, dispatch.select), part.body);
+  assert.equal(register.uses(key).length, 0);
+  dispatch.sent();
+  assert.throws(() => toolReply(changed, dispatch.select), { code: "prompts.not_found" });
+  assert.equal(toolReply(part, dispatch.select), part.body);
+  dispatch.sent();
+  assert.equal(register.uses(key).length, 1);
+});
 
 // B4 (round-2 review): the golden-home prompt uses differed between two runs over the same Home because a prompt use was written when
 // its text was read, before anyone knew whether the model call would be dispatched — a call refused first (`actions.forbidden` in the

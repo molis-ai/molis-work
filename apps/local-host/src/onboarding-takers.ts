@@ -1,7 +1,7 @@
 import { intakeMaterial, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OnboardingCodeRootTake, OnboardingDocumentsInput, OnboardingDocumentsResult, OnboardingDraftBatch, OnboardingDraftGetInput, OnboardingDraftInput, OnboardingDraftKeepInput,
   OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { effectiveManifestText, effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
 
 /** What onboarding hands a plugin (contract-design §2.5). */
@@ -19,7 +19,7 @@ export interface OnboardingTaker<K extends OnboardingMaterialKind = OnboardingMa
   readonly plugin_id: string;
   /** The workbench surface for the link to the result. */
   readonly surface: string;
-  /** The plugin's name for the page (`pluginDisplayName`): a built-in's in the current language, otherwise the Manifest's `name`. */
+  /** The plugin's name for the page in the current language (`pluginDisplayName`), whoever built the plugin. */
   readonly name: string;
   /** Its own declared action, with its own permissions; the platform calls this one only. */
   readonly take: OnboardingTakes[K];
@@ -51,7 +51,7 @@ export function onboardingTakers<K extends OnboardingMaterialKind>(kind: K, proj
     const material = intakeMaterial(action.action.intake, "drafts"),
       get = material && own<DraftActions["get"]>(material.get), keep = material && own<DraftActions["keep"]>(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_uuid, surface: manifest.plugin_uuid, name: pluginDisplayName(manifest), take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
+    return [{ plugin_id: manifest.plugin_uuid, surface: manifest.plugin_uuid, name: pluginDisplayName(manifest, effectiveManifestText(manifest)), take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

@@ -45,14 +45,14 @@ function post(url: string, headers: Record<string, string>, body: unknown): Cata
   return { url, method: "POST", headers: { "content-type": "application/json", ...headers }, body };
 }
 
-function spec(
-  id: string,
+function spec<Id extends string>(
+  id: Id,
   title: string,
   group_id: ConnectorDirectoryGroupId,
   summary: PluginConnectionWord,
   inbound: PluginConnectionWord,
   rest: Omit<CatalogConnectorDraft, "id" | "title" | "group_id" | "summary" | "inbound">,
-): CatalogConnectorDraft {
+): CatalogConnectorDraft & { id: Id } {
   return {
     id,
     title,
@@ -71,7 +71,7 @@ function graphHeaders(ctx: CatalogAuthContext): Record<string, string> {
   return bearer(ctx);
 }
 
-const CATALOG: CatalogConnectorDraft[] = [
+const CATALOG = [
   spec("google-calendar", "Google Calendar", "mail", { key: "google-calendar.connection.summary" }, { key: "google-calendar.connection.inbound" }, {
     token_label: { key: "google-calendar.connection.token-label" },
     token_placeholder: "ya29.…",
@@ -965,15 +965,16 @@ function salesforceInstance(ctx: CatalogAuthContext): string {
   return catalogCloudOrigin(ctx.extra.instance ?? "", "salesforce.com");
 }
 
-export const CATALOG_CONNECTORS: readonly CatalogConnectorSpec[] = CATALOG.map((entry) => ({ ...SERVICE_TRAITS[entry.id], ...entry, setup_links: setupLinksFor(entry.id) }));
+export type CatalogConnectorId = typeof CATALOG[number]["id"];
+export const CATALOG_CONNECTORS: readonly (CatalogConnectorSpec & { id: CatalogConnectorId })[] = CATALOG.map((entry) => ({ ...SERVICE_TRAITS[entry.id], ...entry, setup_links: setupLinksFor(entry.id) }));
 
-const BY_ID = new Map(CATALOG_CONNECTORS.map((entry) => [entry.id, entry]));
+const BY_ID = new Map<string, typeof CATALOG_CONNECTORS[number]>(CATALOG_CONNECTORS.map((entry) => [entry.id, entry]));
 
 export function isCatalogConnectorId(id: string): boolean {
   return BY_ID.has(id);
 }
 
-export function getCatalogSpec(id: string): CatalogConnectorSpec {
+export function getCatalogSpec(id: string): typeof CATALOG_CONNECTORS[number] {
   const spec = BY_ID.get(id);
   if (!spec) throw new Error(`unsupported_catalog_connector:${id}`);
   return spec;

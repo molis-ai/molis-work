@@ -62,7 +62,7 @@ function cliEnvironment(service: string): NodeJS.ProcessEnv {
 }
 /** The client's program on the Host's search path: waiting for the login environment's read before running it, not for a status read. */
 const program = async (spec: CliDriver) => resolveLocalExecutable(spec.binary, await hostSearchPath());
-const fields = (spec: CliDriver) => ({ setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: say.text({ owner: "workbench", key: field.label }) })), note: spec.note === undefined ? undefined : say.text({ owner: "workbench", key: spec.note }) });
+const fields = (spec: CliDriver) => ({ setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: say.text(field.label) })), note: spec.note === undefined ? undefined : say.text(spec.note) });
 /**
  * What this machine has for the service's client, without running it: the program on the Host's search path or not. Pages and status calls read only
  * this; a client that needs a PowerShell module stays `unchecked` until the person asks for {@link checkCli}. The Host never installs

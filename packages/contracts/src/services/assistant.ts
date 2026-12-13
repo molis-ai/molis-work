@@ -656,6 +656,30 @@ export type AssistantMethod =
   | { kind: "skill"; skill: SkillCatalogEntry }
   | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_title: string; name: string; summary: string });
 
+export const DIRECTORY_NOTICE_KEYS = {
+  read: {
+    person: "workbench.assistant-directory.read-person",
+    agent: "workbench.assistant-directory.read-agent",
+    workflow: "workbench.assistant-directory.read-workflow",
+    mcp: "workbench.assistant-directory.read-mcp",
+    background: "workbench.assistant-directory.read-background",
+  },
+  denied: {
+    person: "workbench.assistant-directory.denied-person",
+    agent: "workbench.assistant-directory.denied-agent",
+    workflow: "workbench.assistant-directory.denied-workflow",
+    mcp: "workbench.assistant-directory.denied-mcp",
+    background: "workbench.assistant-directory.denied-background",
+  },
+  incomplete: {
+    person: "workbench.assistant-directory.incomplete-person",
+    agent: "workbench.assistant-directory.incomplete-agent",
+    workflow: "workbench.assistant-directory.incomplete-workflow",
+    mcp: "workbench.assistant-directory.incomplete-mcp",
+    background: "workbench.assistant-directory.incomplete-background",
+  },
+} as const satisfies Record<string, Record<DirectoryReadOrigin, string>>;
+
 /**
  * `material`: new items elsewhere (Feed, Inbox…) that share a Goal with the work — a light notice, merged per work.
  * `reminder`: a reminder the person set in a Plugin came due (a time on a to-do); it belongs to no work.

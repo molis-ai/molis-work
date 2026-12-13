@@ -121,6 +121,8 @@ test("Inbox declares and prepares its own stable Pages offer for Home without a 
   const input = offer.input as InboxPagesInput;
   assert.match(input.request_id, /^[a-zA-Z0-9:_-]{8,128}$/);
   assert.equal(input.title, "");
+  assert.equal(input.mode, "compose");
+  assert.equal(input.instructions, "");
   assert.equal(JSON.stringify(input).includes(f.material.body), false);
   assert.equal(f.dispatches(), 0); assert.equal(allGenerations(f.store).length, 0);
   const unavailable = await f.actions.invoke({ ...f.caller, permissions: ["inbox:read", "home:read"] }, homeOfferActions.offers,

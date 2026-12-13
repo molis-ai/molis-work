@@ -21,7 +21,7 @@ function showSlides(page: PptPage, slides: Slide[], key: string): void {
 
 export function addSlide(page: PptPage): void {
   const { el, s } = page;
-  const slides: Slide[] = [...page.slidesFromEditor(), { id: "s-" + crypto.randomUUID(), title: uiText.text("ppt.slide.untitled"), bullets: [], notes: "", order: page.open().slides.length + 1 }];
+  const slides: Slide[] = [...page.slidesFromEditor(), { id: "s-" + crypto.randomUUID(), title: "", bullets: [], notes: "", order: page.open().slides.length + 1 }];
   s.selected = { ...page.open(), slides };
   s.slideKey = slides.at(-1)!.id;
   page.fillSlideFields(slides.at(-1));

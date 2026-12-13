@@ -439,3 +439,16 @@ test("a spark publishes its full text without the other sparks in its conversati
   assert.equal((await project.invoke(actions.get, { id })).spark.body, "Working copy");
   assert.equal((await personal.invoke(actions.get, { id: spark.id })).spark.body, "Changed");
 });
+
+test("P2 Lingguang discard and openConversation accept >100 spark IDs without arbitrary maxItems cap", async () => {
+  await fixture(async ({ bound }) => {
+    const ids: string[] = [];
+    for (let i = 0; i < 105; i += 1) {
+      ids.push((await bound.invoke(actions.create, { title: `Spark ${i}`, body: `Body ${i}` })).spark.id);
+    }
+    const opened = await bound.invoke(actions.openConversation, { spark_ids: ids });
+    assert.equal(opened.sparks.length, 105);
+    await bound.invoke(actions.discard, { ids });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items, []);
+  });
+});

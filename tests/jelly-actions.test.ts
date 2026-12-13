@@ -684,3 +684,104 @@ test("published notes and calendar entries are independent, including a series w
   assert.ok(updated.completions[completed]);
   assert.deepEqual(repeated.completions, {});
 });
+
+test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed text when creation fails", async () => {
+  const createdTitles: string[] = [];
+  let failCreate = false;
+  let pending = 0;
+  let idleResolve: (() => void) | null = null;
+  const waitIdle = async () => {
+    for (let i = 0; i < 40; i++) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (pending === 0) return;
+      await new Promise<void>(resolve => { idleResolve = resolve; });
+    }
+  };
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const view = {
+    innerHTML: "",
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
+    contains: () => false,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const root = {
+    dataset: {} as Record<string, string>,
+    attributes: new Map<string, string>(),
+    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
+    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    removeAttribute(name: string) { this.attributes.delete(name); },
+    addEventListener() {},
+    dispatchEvent() { return true; },
+  };
+  const host = {
+    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
+      pending++;
+      try {
+        if (ref.capability_id === "jelly.calendar") return { items: [], categories: [], notes: [], sources: [], sync: [] };
+        if (ref.capability_id === "jelly.item.create") {
+          if (failCreate) throw Object.assign(new Error("Storage offline"), { code: "jelly.unavailable" });
+          createdTitles.push((input as { item: { title: string } }).item.title);
+          return { item: { id: "j1", title: createdTitles.at(-1) } };
+        }
+        return {};
+      } finally {
+        pending--;
+        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
+      }
+    },
+    onRefresh: () => () => {},
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  class FakeElement {}
+  class FakeInput extends FakeElement {
+    value = "";
+    disabled = false;
+    matches(selector: string) { return selector === "[data-jelly-quick]"; }
+  }
+  class FakeTextarea extends FakeElement {}
+  const ctx = vm.createContext({
+    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    window: new EventTarget(),
+    HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
+    CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  await waitIdle();
+
+  const quickInput = new FakeInput();
+  const pressEnter = (extra: Record<string, unknown> = {}) => {
+    let prevented = false;
+    for (const fn of listeners.get("keydown") ?? []) {
+      fn({ key: "Enter", isComposing: false, keyCode: 13, target: quickInput, preventDefault() { prevented = true; }, ...extra });
+    }
+    return prevented;
+  };
+
+  // 1. IME composing Enter (isComposing: true or keyCode: 229) must not submit or clear the input.
+  quickInput.value = "开会";
+  assert.equal(pressEnter({ isComposing: true }), false);
+  assert.equal(pressEnter({ keyCode: 229 }), false);
+  await waitIdle();
+  assert.deepEqual(createdTitles, []);
+  assert.equal(quickInput.value, "开会");
+
+  // 2. Failed jelly.item.create keeps typed text intact and restores input.disabled = false.
+  failCreate = true;
+  assert.equal(pressEnter(), true);
+  await waitIdle();
+  assert.deepEqual(createdTitles, []);
+  assert.equal(quickInput.value, "开会", "failed quickAdd must never wipe user input");
+  assert.equal(quickInput.disabled, false);
+
+  // 3. Successful jelly.item.create clears the input and restores input.disabled = false.
+  failCreate = false;
+  assert.equal(pressEnter(), true);
+  await waitIdle();
+  assert.deepEqual(createdTitles, ["开会"]);
+  assert.equal(quickInput.value, "");
+  assert.equal(quickInput.disabled, false);
+});

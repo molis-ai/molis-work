@@ -33,8 +33,9 @@ const listRow = (page: FormPage, record: DirectoryEntry) => {
   row.dataset.formId = record.id;
   row.setAttribute("aria-selected", String(sel?.id === record.id));
   const leading = make("span", "mw-stage-leading");
-  const title = make("strong", "", record.title);
-  title.title = record.title;
+  const displayTitle = record.title || uiText.text("form.untitled");
+  const title = make("strong", "", displayTitle);
+  title.title = displayTitle;
   leading.append(title);
   const published = record.status === "published";
   const status = document.createElement("span");
@@ -74,6 +75,8 @@ const resetEditing = (page: FormPage) => {
   clearTimeout(page.saveTimer);
   page.editRev = page.savedRevision = 0;
   page.saveError = null;
+  page.savePromise = null;
+  page.editorSeq += 1;
   page.dirty = false;
   page.submitCall = null;
   page.resultsSeq += 1;
@@ -98,7 +101,7 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
   page.bench.setAttribute("data-expanded", "true");
   page.workspace.hidden = false;
   if (opening) arrive(page.workspace);
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("form.untitled");
   paintStatus(page, record);
   page.titleInput.value = record.title;
   page.descriptionInput.value = record.description || "";
@@ -110,6 +113,7 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
 export const closeEditor = (page: FormPage) => {
   resetEditing(page);
   page.sel = null;
+  page.bench.querySelector("[data-form-kept]")?.setAttribute("data-draft-kept", "");
   page.bench.setAttribute("data-expanded", "false");
   page.workspace.hidden = true;
   publishContext(page);
@@ -120,7 +124,7 @@ export const remember = (page: FormPage, record: FormRecord, redraw: boolean) =>
   page.sel = record;
   page.directory.applyChanges(new Map([[record.id, record]]));
   renderList(page);
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("form.untitled");
   paintStatus(page, record);
   markSelected(page, record.id);
   if (redraw) fillEditor(page, record);

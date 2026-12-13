@@ -12,7 +12,9 @@ const draftFromDom = (page: FormPage) => ({ title: page.titleInput.value, descri
 
 const drain = async (page: FormPage) => {
   if (page.saveError) throw page.saveError;
+  const seq = page.editorSeq;
   while (page.sel && page.savedRevision < page.editRev) {
+    if (page.editorSeq !== seq) return null;
     const revision = page.editRev;
     const edits = draftFromDom(page), read = page.sel;
     try {
@@ -25,6 +27,7 @@ const drain = async (page: FormPage) => {
         ...(edits.description !== read.description ? { description: edits.description } : {}),
         questions: itemsForSave(read.questions, edits.questions, new Set(edited)), read_version: read.version, edited,
       });
+      if (page.editorSeq !== seq || page.sel?.id !== read.id) return null;
       page.savedRevision = revision;
       applySavedQuestions(page, edits.questions, read.version, payload.form);
       // Another writer's title or description reaches the page when the person has not touched that field since the read.
@@ -34,28 +37,36 @@ const drain = async (page: FormPage) => {
       remember(page, payload.form, false);
       if (page.noteScope === "save") showNote(page, "", false);
     } catch (error) {
-      page.saveError = error as FormFailure;
+      if (page.editorSeq === seq && page.sel?.id === read.id) page.saveError = error as FormFailure;
       throw error;
     }
   }
-  return page.sel;
+  return page.editorSeq === seq ? page.sel : null;
 };
 
 export const save = (page: FormPage) => {
   clearTimeout(page.saveTimer);
   if (page.savePromise) return page.savePromise;
-  page.savePromise = drain(page).finally(() => {
-    page.savePromise = null;
+  const run = drain(page).finally(() => {
+    if (page.savePromise === run) page.savePromise = null;
     if (page.sel) paintStatus(page, page.sel);
   });
+  page.savePromise = run;
   if (page.sel) paintStatus(page, page.sel);
-  return page.savePromise;
+  return run;
 };
 
 export const queueSave = (page: FormPage) => {
-  if (page.saveError && ["form.invalid", "actions.input_invalid"].includes(page.saveError.code ?? "")) page.saveError = null;
+  const seq = page.editorSeq;
+  // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
+  if (page.saveError) page.saveError = null;
   page.editRev += 1;
   if (page.sel) paintStatus(page, page.sel);
   clearTimeout(page.saveTimer);
-  if (!page.saveError) page.saveTimer = setTimeout(() => { void save(page).catch((error: Error) => showNote(page, error.message || uiText.text("form.save.failed"), true, "save")); }, 400);
+  page.saveTimer = setTimeout(() => {
+    if (page.editorSeq !== seq) return;
+    void save(page).catch((error: Error) => {
+      if (page.editorSeq === seq) showNote(page, error.message || uiText.text("form.save.failed"), true, "save");
+    });
+  }, 400);
 };

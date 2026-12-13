@@ -152,7 +152,7 @@ export class ShelfStore {
   writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> { return this.copies.writeCopy(itemId, text, expectedContentHash); }
 
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> { return this.jobs.runJob(input, control); }
-  cancelJob(jobId: string): Promise<ShelfJobRecord> { return this.jobs.cancelJob(jobId); }
+  cancelJob(jobId: string, control?: ShelfExecutionControl): Promise<ShelfJobRecord> { return this.jobs.cancelJob(jobId, control); }
 
   addClipboard(body: string, options: ShelfClipboardOptions = {}): Promise<ShelfClipboardRecord | null> { return this.clipboard.add(body, options); }
   deleteClipboard(clipId: string): Promise<void> { return this.clipboard.remove(clipId); }

@@ -27,9 +27,13 @@ import {
   SHELF_STYLES,
   SHELF_CLIENT_FACTORY_SCRIPT,
   SHELF_UI_CONTRIBUTION_ID,
+  SHELF_ACTION_PERMISSIONS,
+  createShelfActionHandlers,
   renderShelfWorkbench as drawShelfWorkbench,
+  shelfActions,
   shelfAiPorts,
   shelfManifest,
+  shelfStorePorts,
   shelfSurface,
   shelfUiContribution,
   type ShelfListModel,
@@ -1016,5 +1020,81 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
     );
     assert.ok(out.coverage?.some(note => note.includes("长度上限")), "truncated AI reply must record explicit coverage notice");
     assert.ok(out.text.includes("材料覆盖说明") && out.text.includes("长度上限"), "deliverable text must explicitly notify truncation");
+  });
+});
+
+test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enforces L5-16 2M-char cap, and extracts Office .docx via materials.extract", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    const item = await store.admit({ filename: "draft.md", bytes: Buffer.from("alpha", "utf8"), mime: "text/markdown" });
+    const hashA = hashBytes(Buffer.from("alpha", "utf8"));
+    const hashB = hashBytes(Buffer.from("beta", "utf8"));
+
+    // Edit A -> B, then revert B -> A while passing stale expected_content_hash = hashA.
+    await store.writeCopy(item.item_id, "beta", hashA);
+    assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "beta");
+    await store.writeCopy(item.item_id, "alpha", hashA);
+    assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "alpha", "reverting B -> A with expectedContentHash === hash(A) must actually write A");
+
+    // shelfActions.edit returns the real stored content_hash from disk.
+    const editHandler = createShelfActionHandlers(shelfStorePorts(() => store, () => ({ available: true }))).find(binding => binding.capability_id === shelfActions.edit.capability_id)!;
+    const caller = { actor_id: "owner", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SHELF_ACTION_PERMISSIONS, beforeEffect: async () => {} };
+    const editedB = await editHandler.handle(caller, { item_id: item.item_id, text: "beta" }) as { content_hash: string };
+    assert.equal(editedB.content_hash, hashB);
+    const revertedA = await editHandler.handle(caller, { item_id: item.item_id, text: "alpha", expected_content_hash: hashA }) as { content_hash: string };
+    assert.equal(revertedA.content_hash, hashA);
+    assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "alpha");
+
+    // L5-16: writeCopy rejects >2,000,000 characters upfront without modifying stored copy.
+    await assert.rejects(
+      store.writeCopy(item.item_id, "x".repeat(2_000_001)),
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large",
+    );
+    assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "alpha");
+
+    // P2: shelfAiPorts prepareSources recognizes format.office (.docx) and passes the real filename to materials.extract.
+    const extractedCalls: Array<{ file_name: string }> = [];
+    let promptSeen = "";
+    const ai = shelfAiPorts(
+      {
+        choices: () => [{ provider_id: "p1", model_id: "m1", label: "Model 1", vision: false, reasoning_effort: false }],
+        availability: () => ({ available: true }),
+        complete: async (prompt) => {
+          promptSeen = JSON.stringify(prompt.data);
+          return { text: "# Summary\n\nOffice content summarized.", validateResult: () => {} };
+        },
+      },
+      {
+        extract: async (source) => {
+          extractedCalls.push({ file_name: source.file_name });
+          return {
+            text: "Extracted quarterly revenue table from Word document.",
+            extractor: "office-fixture",
+            pages: [],
+            coverage: { status: "complete", processed_pages: 1, total_pages: 1, issues: [] },
+          };
+        },
+      },
+    );
+    const docxBytes = Buffer.from("PK\x03\x04fake-docx-zip", "binary");
+    const filesMap = new Map<string, Uint8Array>([["run/proposal.docx", docxBytes]]);
+    const outcome = await ai.generate(
+      {
+        recipe: "summarize",
+        option_id: null,
+        selection: { provider_id: "p1", model_id: "m1" },
+        root: "run",
+        sources: [{ relative_path: "proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
+        files: {
+          read: (rel) => filesMap.get(rel) ?? null,
+          stat: (rel) => filesMap.has(rel) ? { kind: "file", byte_length: filesMap.get(rel)!.byteLength } : null,
+          list: () => [],
+        },
+      },
+      {},
+    );
+    assert.ok(outcome.text.startsWith("# Summary\n\nOffice content summarized."));
+    assert.deepEqual(extractedCalls, [{ file_name: "proposal.docx" }]);
+    assert.match(promptSeen, /Extracted quarterly revenue table from Word document/);
   });
 });

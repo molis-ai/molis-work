@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
 import { publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess } from "./catalog.js";
+import { SHELF_TEXT_MAX_CHARACTERS } from "./clipboard.js";
 import { removeShelfTree, safeInside, safeShelfChild, within } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors } from "./errors.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
@@ -78,24 +79,34 @@ export class ShelfCopies {
   }
 
   async writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> {
+    // L5-16: Shelf text copy edit is held whole in memory and written atomically (2M chars / 32 MiB ceiling).
+    if (text.length > SHELF_TEXT_MAX_CHARACTERS) throw shelfErrors.too_large("编辑后的文字超过 200 万字符上限");
+    const bytes = Buffer.from(text, "utf8");
+    if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
     return this.files.write((writer) => {
       const catalog = this.access.from(writer);
       const item = requireItem(catalog, itemId);
       if (item.hidden) throw shelfErrors.item_not_found("这份材料不在架子上");
       if (!isEditableShelfItem(item)) throw shelfErrors.not_text("这份材料不能编辑");
       if (text.includes("\0")) throw shelfErrors.not_text("这份材料不能编辑");
-      const bytes = Buffer.from(text, "utf8");
       if (!item.relative_path) throw shelfErrors.missing_output("这次没有生成文件");
       // Single-user local edit applies directly (LWW; previous immutable bytes remain on disk under `versions/<hash>`).
       // Storage/sync multi-device concurrency (`S-139` / `C-12`) stays guarded by atomic `compareAndSet` in `saveCatalog`.
-      const digest=sha256(bytes),relative=`files/${item.item_id}/versions/${digest}/${diskName(item.name)}`;
-      if (expectedContentHash && digest === expectedContentHash) return publicItem(item);
-      if(writer.stat(relative)){if(sha256(readShelfCopy(writer,relative))!==digest)throw shelfErrors.invalid_file('已有副本字节不符');}
-      else {writer.mkdir(path.posix.dirname(relative));writer.writeFile(relative,bytes,'create');}
+      const currentHash = sha256(readShelfCopy(writer, item.relative_path));
+      const digest = sha256(bytes);
+      if (digest === currentHash && item.copy_hash === digest) return publicItem(item);
+      const relative = `files/${item.item_id}/versions/${digest}/${diskName(item.name)}`;
+      if (writer.stat(relative)) {
+        if (sha256(readShelfCopy(writer, relative)) !== digest) throw shelfErrors.invalid_file("已有副本字节不符");
+      } else {
+        writer.mkdir(path.posix.dirname(relative));
+        writer.writeFile(relative, bytes, "create");
+      }
       if (expectedContentHash && expectedContentHash !== item.copy_hash && digest !== item.copy_hash) {
         item.retained_paths = [...new Set([...(item.retained_paths ?? []), item.relative_path])];
       }
-      item.relative_path=relative;item.copy_hash=digest;
+      item.relative_path = relative;
+      item.copy_hash = digest;
       item.size_bytes = bytes.byteLength;
       item.preview_text = item.sensitive ? null : previewFor(item.kind, bytes);
       saveCatalog(writer, catalog);

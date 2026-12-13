@@ -102,6 +102,7 @@
     "lingguang.list.retry": "Retry",
     "lingguang.list.selected": "Selected {count}",
     "lingguang.page.title": "Lingguang",
+    "lingguang.untitled": "Untitled spark",
     "lingguang.project-deletion.data": "Lingguang notes and conversations",
     "lingguang.reading.empty": "Nothing readable was found",
     "lingguang.reading.issues": "Note: {issues}",

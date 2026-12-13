@@ -14,7 +14,9 @@ import { pagesNodeJSON } from "./schema.js";
 /** One of the appendix's words in the asker's language; where no language is in scope, the key, which names it in every language. */
 const appendixWord = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;
 
-const emptyDraft = () => readPagesText("pages.generate.empty-result", "模型返回的文稿是空的");
+const EMPTY_DRAFT = "pages.generate.empty-result";
+const MISSING_MODEL = "pages.generate.missing-model";
+const emptyDraft = () => readPagesText(EMPTY_DRAFT, "模型返回的文稿是空的");
 
 function appendix(record: PagesGenerationRecord) {
   const paragraph = (text: string) => ({ type: "paragraph", content: text ? [{ type: "text", text }] : [] });
@@ -70,11 +72,18 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     }
     await refusedEnds();
     // Prologue may reject blank text before complete() returns. Keep the same coded error, receipt and guard.
+    let reason: string | Pick<ActionError, "text_key" | "message">;
     if (error instanceof ActionError && error.code === "plugin.model_failed" && error.details?.reason === "agent.inference.empty") {
       error.message = emptyDraft();
+      reason = { message: error.message, text_key: EMPTY_DRAFT };
+    } else if (error instanceof ActionError && ((error.code === "pages.invalid" && error.text_key === EMPTY_DRAFT)
+      || (error.code === "pages.unavailable" && error.text_key === MISSING_MODEL))) {
+      reason = error;
+    } else {
+      reason = error instanceof Error ? error.message : "生成失败";
     }
     try {
-      await stores.write(caller, store => store.failGeneration(request, error instanceof Error ? error.message : "生成失败"));
+      await stores.write(caller, store => store.failGeneration(request, reason));
     } catch (writeError) {
       releaseAttempt();
       throw writeError;
@@ -84,7 +93,8 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
   let body: PagesBody;
   let result: PluginModelResult;
   try {
-    if (!complete) throw pagesErrors.unavailable("尚未配置写作模型，材料已保留。请配置模型后重试。");
+    if (!complete) throw pagesErrors.unavailable(
+      readPagesText(MISSING_MODEL, "尚未配置写作模型，材料已保留。请配置模型后重试。"), undefined, { key: MISSING_MODEL });
     const prompt: PromptCall = {
       prompt_id: "pages.generate-from-materials",
       data: request.mode ? JSON.stringify({ mode: request.mode }) : request.instructions,
@@ -95,7 +105,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     signal?.throwIfAborted();
     const output = result.text.trim();
     // However long, the document the model wrote is kept (113-6 ③ C5): only an empty answer has nothing to keep.
-    if (!output) throw pagesErrors.invalid(emptyDraft());
+    if (!output) throw pagesErrors.invalid(emptyDraft(), undefined, { key: EMPTY_DRAFT });
     // Markdown is the model's format alone. Names, source labels and bodies are literal text nodes.
     const generated = blocksFromMarkdown(output)?.map(pagesNodeJSON)
       ?? output.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] }));

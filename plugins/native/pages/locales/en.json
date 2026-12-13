@@ -3,6 +3,8 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "en",
   "messages": {
+    "pages.generate.missing-model": "Your materials are saved. Set up a writing model and try again.",
+    "pages.generate.interrupted": "Document generation was interrupted. Generate the document again.",
     "pages.generate.empty-result": "The model returned an empty draft.",
     "pages.offer.explain.hint": "Explain the meaning, background and unstated assumptions of this word or passage.",
     "pages.offer.counter.hint": "Challenge a claim with counterexamples, objections or risks.",

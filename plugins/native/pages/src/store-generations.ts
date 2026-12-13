@@ -1,3 +1,5 @@
+import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readPagesText } from "./ui-text-safe.js";
 import type { PagesBody, PagesRecord, PagesGenerationRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
 import type { NewDocument } from "./action-schema.js";
@@ -9,7 +11,14 @@ import type { RecordChange } from "./refresh.js";
 /** Duration a `running` generation row holds its lease before a crash recovery or retry may supersede it. */
 export const GENERATION_LEASE_MS = 180_000;
 
-const INTERRUPTED_GENERATION = "上次文档生成在完成前中断，请重新生成";
+const INTERRUPTED_GENERATION = { text_key: "pages.generate.interrupted", message: "上次文档生成在完成前中断，请重新生成" };
+
+/** Pages keeps its own reason key with the original diagnostic. The public action returns
+ * a string in the reader's language. External messages remain literal, even when identical. */
+function readGeneration(row: Readonly<Record<string, unknown>>): PagesGenerationRecord {
+  const { text_key, ...record } = JSON.parse(String(row.record_json)) as PagesGenerationRecord & Pick<ActionError, "text_key">;
+  return text_key && record.error ? { ...record, error: readPagesText(text_key, record.error) } : record;
+}
 
 /** Whether a `running` generation timestamp is still within its active lease window. */
 export function isGenerationLeaseActive(updatedAt: string, nowMs = Date.now()): boolean {
@@ -40,12 +49,12 @@ export abstract class PagesGenerationStore {
 
   generation(requestId: string): PagesGenerationRecord | null {
     const row = this.db.get("SELECT record_json FROM page_generations WHERE request_id = ?", [requestId]);
-    return row ? JSON.parse(String(row.record_json)) as PagesGenerationRecord : null;
+    return row ? readGeneration(row) : null;
   }
 
   generations(request: PageRequest = {}): Page<PagesGenerationRecord> {
     return readPage(this.db, request, "page_generations", ["updated_at", "request_id"],
-      row => JSON.parse(String(row.record_json)) as PagesGenerationRecord, { descending: true });
+      readGeneration, { descending: true });
   }
 
   beginGeneration(record: PagesGenerationRecord): PagesGenerationRecord {
@@ -95,10 +104,11 @@ export abstract class PagesGenerationStore {
     });
   }
 
-  failGeneration(record: PagesGenerationRecord, message: string, nowMs = Date.now()): void {
+  failGeneration(record: PagesGenerationRecord, reason: string | Pick<ActionError, "text_key" | "message">, nowMs = Date.now()): void {
+    const { message, text_key } = typeof reason === "string" ? { message: reason, text_key: undefined } : reason;
     const priorMs = Date.parse(record.updated_at);
     const nextMs = Number.isFinite(priorMs) ? Math.max(nowMs, priorMs + 1) : nowMs;
-    const next = { ...record, status: "failed", error: [...message].slice(0, 500).join(""), updated_at: new Date(nextMs).toISOString() };
+    const next = { ...record, status: "failed", text_key, error: [...message].slice(0, 500).join(""), updated_at: new Date(nextMs).toISOString() };
     const result = this.db.run("UPDATE page_generations SET updated_at = ?, record_json = ? WHERE request_id = ? AND updated_at = ? AND json_extract(record_json, '$.status') = 'running'",
       [next.updated_at, JSON.stringify(next), record.request_id, record.updated_at]);
     if (Number(result.changes)) this.changed?.("generation", record.request_id);

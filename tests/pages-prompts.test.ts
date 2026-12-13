@@ -7,7 +7,7 @@ import test from "node:test";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
-import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { PROMPT_USES_KEPT, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { recordingTextModel, wireSystem, wireText } from "./fixtures/recording-text-model.js";
@@ -48,7 +48,7 @@ test("Pages separates a writing preview from a saved draft, including language a
     assert.ok(user.includes(data + "\n" + block.block));
     const uses = prompt.uses(PAGES_PLUGIN_ID + "/" + id);
     assert.ok(uses.length > 0);
-    assert.ok(prompt.uses(notice).some(row => row.call_id === uses[0]?.call_id));
+    assert.ok(prompt.uses(notice, PROMPT_USES_KEPT).some(row => row.call_id === uses[0]?.call_id));
     return system;
   };
 
@@ -127,10 +127,15 @@ test("Pages separates a writing preview from a saved draft, including language a
   for (const locale of ["en", "ja"] as const) {
     const message = pageText(locale, "pages")("pages.generate.empty-result");
     await assert.rejects(runWithLocale(locale, () => bound.invoke(pagesActions.generate, blank)), { code: "plugin.model_failed", message });
-    const failed = (await bound.invoke(pagesActions.generation, { request_id: blank.request_id })).record!;
+    check(draftId, bodies[draftId]!.trim(), JSON.stringify({ mode: blank.mode }), { title, inputs }, locale);
+    const failed = (await runWithLocale(locale, () => bound.invoke(pagesActions.generation, { request_id: blank.request_id }))).record!;
     assert.equal(failed.status, "failed");
     assert.equal(failed.document_id, null);
     assert.equal(failed.error, message);
+    for (const view of ["zh", "en", "ja"] as const) {
+      const current = await runWithLocale(view, () => bound.invoke(pagesActions.generation, { request_id: blank.request_id }));
+      assert.deepEqual(current.record, { ...failed, error: pageText(view, "pages")("pages.generate.empty-result") });
+    }
     assert.equal(failed.mode, blank.mode);
     assert.deepEqual(failed.inputs, inputs);
   }
@@ -138,7 +143,11 @@ test("Pages separates a writing preview from a saved draft, including language a
   const retry = await runWithLocale("zh", () => bound.invoke(pagesActions.generate, blank));
   assert.equal(retry.replayed, false);
   assert.equal((await bound.invoke(pagesActions.generation, { request_id: blank.request_id })).record!.document_id, retry.document.id);
-  // Saving a document can also trigger an independent knowledge extraction in this Home.
-  assert.deepEqual(prompt.uses(notice).filter(row => row.caller === PAGES_PLUGIN_ID).map(row => row.call_id).sort(),
-    [writeKey, draftKey].flatMap(key => prompt.uses(key).map(row => row.call_id)).sort());
+  check(draftId, bodies[draftId]!.trim(), JSON.stringify({ mode: blank.mode }), { title, inputs }, "zh");
+  // Independent knowledge extractions also use the notice. Read the retained history before filtering by caller.
+  const calls = [writeKey, draftKey].flatMap(key => prompt.uses(key, PROMPT_USES_KEPT).map(row => row.call_id));
+  assert.equal(calls.length, model.requests.length);
+  assert.equal(new Set(calls).size, calls.length);
+  const notices = prompt.uses(notice, PROMPT_USES_KEPT).filter(row => row.caller === PAGES_PLUGIN_ID);
+  assert.deepEqual(notices.map(row => row.call_id).sort(), calls.sort());
 });

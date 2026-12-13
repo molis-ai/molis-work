@@ -383,6 +383,14 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   const prior = joinMaterialText(words, "\n\n", fencedMaterialText({ source: "supplement", selection: "historical-evidence-tail" }));
   const first = await run(history, prior.text, prior.material_notice_offsets);
   assert.equal(first.used, 0, "the first request offered only a pointer");
+  const opening = async () => {
+    const screen = await f.call<{ runs: AgentRunView[] }>(project, path(history) + "?window=8");
+    assert.equal(screen.status, 200);
+    const run = screen.body.runs.find(entry => entry.ref.run_id === first.run_id)!;
+    const user = run.turns.filter(turn => turn.kind === "user" && !turn.steer);
+    return user.map(turn => turn.text);
+  };
+  const beforeRestart = await opening();
   assert.equal((await f.call(project, path(history) + "/compact", { on: true })).status, 200);
   const before = f.providerRequests.length;
   await assert.rejects(invoke("run.start", { session_id: history, task: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
@@ -418,4 +426,9 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   assert.ok(selected.messages.at(-1)!.includes("目标最后一句🌲"));
   assert.equal(selected.material.find(item => item.material_id === id)?.source_version_uuid, pick.body.selected.reference.version_uuid);
   assert.equal(selected.used, 1);
+  await f.restart();
+  const afterRestart = await opening();
+  assert.deepEqual([beforeRestart.length, afterRestart.length], [1, 1]);
+  assert.equal(beforeRestart[0], words);
+  assert.equal(afterRestart[0], words);
 });

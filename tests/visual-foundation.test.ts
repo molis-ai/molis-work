@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   BASELINE_SKIN,
   COSS_CONTROL_STYLES,
+  DEVICE_PREFERENCES_CLIENT_SCRIPT,
   PRIMITIVE_STYLES,
   INTERACTION_TEXTURE_STYLES,
   MICRO_INTERACTION_CLIENT_SCRIPT,
@@ -552,18 +553,25 @@ test("a denied appearance write is retained for this document and announced unti
     window: { matchMedia: () => ({ matches: false }), addEventListener() {}, dispatchEvent() {} },
     localStorage: { getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => { if (denied) throw new Error("denied"); values.set(key, value); } },
     Element: Choice, CustomEvent: class {},
-    molisWorkPreferences: undefined as unknown as { sync(): void; theme(): string; density(): string },
+    molisWorkPreferences: undefined as { sync(): void; theme(): string; density(): string } | undefined,
   };
-  runInNewContext(VISUAL_FOUNDATION_CLIENT_SCRIPT, context);
+  runInNewContext(DEVICE_PREFERENCES_CLIENT_SCRIPT, context);
+  assert.ok(context.molisWorkPreferences);
   const selections = [new Choice("theme", "dark"), new Choice("density", "compact"), new Choice("terminal-theme", "light")];
   for (const target of selections) click({ target });
+  assert.equal(values.size, 0);
   context.molisWorkPreferences.sync();
   assert.equal(context.molisWorkPreferences.theme(), "dark");
   assert.equal(context.molisWorkPreferences.density(), "compact");
   assert.equal(data.terminalTheme, "light");
   assert.equal(note.hidden, false);
   denied = false;
-  for (const target of selections) click({ target });
+  for (const target of selections) {
+    assert.equal(note.hidden, false, "the notice stays while any preference is unsaved");
+    click({ target });
+  }
   assert.equal(note.hidden, true);
   assert.equal(values.get(MOLIS_WORK_THEME_STORAGE_KEY), "dark");
+  assert.equal(values.get(MOLIS_WORK_DENSITY_STORAGE_KEY), "compact");
+  assert.equal(values.get(MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY), "light");
 });

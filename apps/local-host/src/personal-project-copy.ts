@@ -169,6 +169,8 @@ export async function executeLocalProjectsCopy(
   if (typeof input.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(input.fingerprint)) {
     throw errors.copy_project_invalid("请先预览并确认当前复制内容");
   }
+  // Opening the journal creates placement/. Initialize a fresh personal Home before that first write.
+  await context.targetWithCatalog({ homeDirectory: context.targetHome }, () => { checkSpaces(); });
   // A completed copy belongs to the authorized target. Its source may have been recycled since publication.
   const journal = openProjectCopyJournal(context.targetHome, context.targetSpaceId, checkSpaces);
   const done = journal.get(input.operationId);
@@ -198,8 +200,6 @@ export async function executeLocalProjectsCopy(
       sources,
       authorize: checkSpaces,
     });
-    // Ensure the target personal Home baseline is initialized before creating placement/project-copies.json.
-    await context.targetWithCatalog({ homeDirectory: context.targetHome }, () => { checkSpaces(); });
     const receipt = await executeProjectCopy({
       operationId: input.operationId,
       sourceSpaceId: source.spaceId,

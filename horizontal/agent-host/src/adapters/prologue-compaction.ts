@@ -1,7 +1,6 @@
 import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { COMPACTION, KEPT_PROSE_NOTE, SUMMARY_CUT_NOTE } from "../run-prompts.js";
-import { randomUUID } from "node:crypto";
-import { fencedMaterials, MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createPrologueError, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
 import { windowOutputCeiling } from "./prologue-frozen.js";
 import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
@@ -125,20 +124,26 @@ export function createPrologueCompactor(input: {
     request.signal?.addEventListener("abort", onAbort);
     try {
       if (cancelled()) throw stopped();
+      // Freeze one history payload for both attempts. Its records include untrusted tool output.
+      const history = fencedMaterialText({
+        instructions: request.instructions ?? [], retained: request.retained ?? [],
+        older: request.older.map(({ role, source, origin, text }, record) => {
+          const segments = parts(text);
+          return { record, role, source, origin, partCount: segments.length, parts: segments.map((text, index) => ({ part: index + 1, text })) };
+        }),
+      });
       let repair: { error: SelectionIssue; previous_output: string } | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (cancelled()) throw stopped();
         run = undefined; cancelling = undefined;
         input.selectPrompt?.(COMPACTION);
-        if (repair) input.selectPrompt?.(MATERIALS_NOTICE);
+        input.selectPrompt?.(MATERIALS_NOTICE);
         run = await session.startRun({ ...connection, params: { maxOutputTokens, ...route.params }, messages: [
           ...toolFreeInstructions(prompt, route),
-          { role: "user", text: JSON.stringify({ instructions: request.instructions ?? [], retained: request.retained ?? [],
-            older: request.older.map((record, index) => ({ record: index, role: record.role, source: record.source, origin: record.origin,
-              partCount: parts(record.text).length, parts: parts(record.text).map((text, index) => ({ part: index + 1, text })) })) }) },
+          { role: "user", text: history.text },
           // A repair carries only facts, what the check found and the previous output, as data under the fixed notice (S-13);
           // how to answer one is the registered compaction prompt's.
-          ...(repair ? [{ role: "user" as const, text: fencedMaterials(repair, "MATERIALS_" + randomUUID()) }] : []),
+          ...(repair ? [{ role: "user" as const, text: fencedMaterialText(repair).text }] : []),
         ] });
         if (cancelled()) { await cancel(); throw stopped(); }
         const { text, answer } = await collectSelection(run, request.signal, cancel, request.reportUsage);

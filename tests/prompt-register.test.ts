@@ -121,6 +121,30 @@ test("S-protected-prompt-override an internal prompt is not shown and refuses sa
   assert.throws(() => register.save(key, "still closed", allowedEditor(ACTOR)), code("prompts.internal"));
 });
 
+test("a hidden running internal prompt still closes sync and suppresses overrides until its last holder stops", () => {
+  const { db, register } = open(), key = `${PLUGIN}/gate`, editor = allowedEditor(ACTOR);
+  const gate = prompt("gate", { class: "internal", body: "Held rule." }), ordinary = prompt("gate");
+  register.register(owner([ordinary]), "one");
+  register.save(key, "Keep my edit.", editor);
+  register.register(owner([gate]), "one");
+  register.unregister(PLUGIN, "one", [gate]);
+  assert.equal(register.has(PLUGIN, "gate"), false);
+  assert.equal(register.inForce(PLUGIN, "gate", gate).body, "Held rule.");
+  assert.throws(() => register.inForce(PLUGIN, "gate", ordinary), code("prompts.not_found"));
+  assert.throws(() => register.inForce(PLUGIN, "gate"), code("prompts.not_found"));
+  assert.throws(() => register.reset(key, editor), code("prompts.not_found"));
+  assert.throws(() => register.bringIn(key, { body: "New", base_hash: promptHash("x") }, editor), code("prompts.not_found"));
+  const replica = promptEditsReplica(db as never, ACTOR, "space", () => {}, register);
+  assert.throws(() => replica.receive({ revision: 1, operationId: "remove", key, base: 0, value: null }), code("prompts.internal"));
+  register.register(owner([ordinary]), "two");
+  assert.equal(register.inForce(PLUGIN, "gate", ordinary).body, ordinary.body);
+  assert.throws(() => register.save(key, "New", editor), code("prompts.internal"));
+  register.unregister(PLUGIN, "one");
+  assert.equal(register.view(key).body, "Keep my edit.");
+  assert.throws(() => register.inForce(PLUGIN, "gate", gate), code("prompts.not_found"));
+  db.close();
+});
+
 test("only someone who may change a prompt saves, resets or brings in an edit of it, and a refusal leaves everything as it was", () => {
   const { register } = open(), key = `${PLUGIN}/write`, asked: string[] = [];
   register.register(owner([prompt("write")]));

@@ -16,10 +16,17 @@ test("test runner isolates inherited production credentials and never invokes Ke
   const fixture = join(root, "isolation.test.mjs");
   const storage = new URL("../packages/storage/dist/index.js", import.meta.url).href;
   await writeFile(fixture, `import { writeFileSync } from 'node:fs';
+import test from 'node:test';
 import { createFileSecretStore } from ${JSON.stringify(storage)};
-const store=createFileSecretStore(); store.put('test:only','fixture credential');
-writeFileSync(${JSON.stringify(probe)}, JSON.stringify({home:process.env.MOLIS_WORK_HOME, environment:process.env.NODE_ENV,
-backend:store.backend().kind, encryptionKeyEmpty:process.env.MOLIS_WORK_ENCRYPTION_KEY==='', roundtrip:store.get('test:only')}));`);
+test('round trip a fixture value inside the runner Home', () => {
+  const store = createFileSecretStore();
+  store.put('test:only', 'fixture credential');
+  writeFileSync(${JSON.stringify(probe)}, JSON.stringify({
+    home: process.env.MOLIS_WORK_HOME, environment: process.env.NODE_ENV,
+    backend: store.backend().kind, encryptionKeyEmpty: process.env.MOLIS_WORK_ENCRYPTION_KEY === '',
+    roundtrip: store.get('test:only'),
+  }));
+});`);
   try {
     await promisify(execFile)(process.execPath, [resolve("scripts/run-tests.mjs"), fixture], {
       env: { ...process.env, NODE_ENV: "production", MOLIS_WORK_HOME: home, MOLIS_WORK_SECRET_BACKEND: "keychain",

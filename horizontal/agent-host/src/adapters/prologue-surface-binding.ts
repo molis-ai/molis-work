@@ -1,5 +1,8 @@
 import type { ExactRef, Runtime, UiAction, UiExpectedTarget, UiSurface } from "@prologue/sdk";
-import { createSurfaceRefusal } from "@prologue/sdk";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { SURFACE_FAILURE } from "../surface-prompts.js";
+import { toolReply } from "../tool-prompts.js";
+import { createPrologueError, createSurfaceRefusal, isPrologueError, surfaceRefusalOf } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceAction, HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget, HostSurfacePointerTarget, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -49,7 +52,7 @@ export interface SurfaceBinding {
 /** One SDK target holds one exact context. Cleanup may outlive it, but cannot act on the next binding. */
 export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: HostSurfaceDriver,
   session: ExactRef<"session">, sessionId: string, control: ReviewDecisionControl,
-  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, retired: () => void): SurfaceBinding {
+  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, retired: () => void, selectPrompt?: SelectPrompt): SurfaceBinding {
   let live = true, ended: HostSurfaceRoundEnd | undefined, released = false;
   let releasing: Promise<void> | undefined;
   let target: ExactRef<"ui-target"> | undefined;
@@ -81,12 +84,22 @@ export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], drive
     return releasing ??= Promise.resolve().then(() => driver.release?.(context, ended)).then(() => { released = true; })
       .finally(() => { releasing = undefined; });
   };
+  // Translate only failures from the driver. The round's own authority and resource checks
+  // keep their original errors, and a partial action must still require reconciliation.
+  const driverTool = async <T>(operation: () => Promise<T>): Promise<T> => {
+    try { return await operation(); }
+    catch (error) {
+      const failure = refusal(error);
+      if (surfaceRefusalOf(failure) || isPrologueError(failure)) throw failure;
+      throw createPrologueError("HOST_RESPONSE_INVALID", toolReply(SURFACE_FAILURE, selectPrompt));
+    }
+  };
   const surface: UiSurface = {
     kind: driver.kind,
     assertCurrent: context.assertCurrent,
-    identity: () => checked(() => driver.identity(context)),
-    scope: () => checked(() => driver.scope(context)),
-    observe: (kind, expected) => checked(() => driver.observe(kind, context, expected), expected),
+    identity: () => checked(() => driverTool(() => driver.identity(context))),
+    scope: () => checked(() => driverTool(() => driver.scope(context))),
+    observe: (kind, expected) => checked(() => driverTool(() => driver.observe(kind, context, expected)), expected),
     async perform(action, expected) {
       try {
         let dispatch: HostSurfaceExpectedTarget = expected;
@@ -107,7 +120,7 @@ export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], drive
         }
         const converted = await checked(() => hostAction(action, readResourceText), dispatch);
         // Once the driver was entered its own dispatch fence and receipt decide the outcome, including partial input.
-        const receipt = await driver.perform(converted, context, dispatch);
+        const receipt = await driverTool(() => driver.perform(converted, context, dispatch));
         return driver.kind === "desktop" ? deliverDesktopAct(receipt) : undefined;
       } catch (error) { throw refusal(error); }
     },

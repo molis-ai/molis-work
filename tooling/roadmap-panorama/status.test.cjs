@@ -73,6 +73,23 @@ function batch(id, hard = [], partial = []) {
     nodes: [{ id, hard, partial, items: [0] }] };
 }
 
+test('a paused delivery stays visible without a claim, an occupied track or permission to start', () => {
+  const b = batch('01');
+  Object.assign(b.items[0], { occ: true, mainTracks: ['E'] });
+  const data = { state: {}, batches: [b], progress: { 'item-01': { s: '暂停' } } };
+  const paused = project(data);
+  assert.equal(paused.state['01'], 'pause');
+  assert.equal(paused.batches[0].ready.length, 0);
+  assert.equal(paused.batches[0].claimed.length, 0);
+  assert.equal(Object.keys(paused.activeTracks).length, 0);
+
+  data.progress['item-01'] = { s: '实施中', who: 'developer' };
+  const active = project(data);
+  assert.equal(active.state['01'], 'doing');
+  assert.equal(active.batches[0].claimed[0].who, 'developer');
+  assert.ok(Object.values(active.activeTracks).some(ids => ids.has('01')));
+});
+
 test('whole-item dependencies wait for a verified merge or move; uncertainty cannot unlock work', () => {
   const data = {
     state: {}, progress: {}, batches: [batch('01'), batch('02', ['01']), batch('03', [], ['01']),

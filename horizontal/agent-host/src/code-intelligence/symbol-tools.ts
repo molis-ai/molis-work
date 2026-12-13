@@ -1,4 +1,6 @@
-import { TOOL_PROMPTS } from "../tool-prompts.js";
+import { extname } from "node:path";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 /**
  * The official coding pack's symbol tool, added to the round's own pack.
  *
@@ -51,13 +53,14 @@ export function withSymbolTool(input: {
   };
 }
 
-/**
- * The executor a role that names `find-symbol` gets when the person configured no language server: it refuses, and says
- * which file type nobody configured. The tool stays in the model's list — a tool that disappears makes the model think it
- * remembered the name wrong and try another spelling.
- */
-export const unconfiguredSymbolIndex: ToolRunner = async (call) => {
-  const path = (call.args as { readonly path?: unknown })?.path;
-  const extension = typeof path === "string" ? path.slice(path.lastIndexOf(".")) : "";
-  throw new Error(`no language server is configured${extension ? ` for ${extension}` : ""}; add one in the Home's language-servers.json`);
-};
+/** Keep the file type as data. The path and the Host's configuration diagnostics stay out of the refusal. */
+export function noSymbolServer(file: unknown, select?: SelectPrompt): string {
+  const extension = typeof file === "string" ? extname(file) : "";
+  return `${toolReply(TOOL_PROMPTS.symbolNoServer, select)} ${JSON.stringify({ extension: extension || null })}`;
+}
+
+export function unavailableSymbolIndex(reason: "no-server" | "settings", select?: SelectPrompt): ToolRunner {
+  return async call => {
+    throw new Error(reason === "settings" ? toolReply(TOOL_PROMPTS.symbolSettings, select) : noSymbolServer(call.args.path, select));
+  };
+}

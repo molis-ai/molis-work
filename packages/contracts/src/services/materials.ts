@@ -43,10 +43,6 @@ export interface MaterialExtractionOptions {
 /** Source identity, saved originals, business conversions and citation rules remain with consumers. */
 export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtractionOptions) => Promise<MaterialExtraction>;
 
-/** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
-export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
-
-
 /**
  * The source reader's error codes, every one `material.source.<reason>`. The kind is the sort of failure; the Host's edges turn it into the
  * status (plugin SDK `actionHttpStatus`). A source that cannot be read answered 422 before, which has no kind, so it is a request that

@@ -305,7 +305,7 @@ const ROUTES: RouteMaker[] = [
           const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
           const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
           const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again")
+          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? codingText("coding.turn.ask-again")
             : requestWords({ text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined),
               ...noticeFields(body.material_notice_offsets) }) || codingText("coding.turn.material");
           const workspaces = await projectFolders(api!);

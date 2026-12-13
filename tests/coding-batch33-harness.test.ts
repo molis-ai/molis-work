@@ -367,9 +367,10 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
       activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
+    const unrelatedAction = { name: "molis-action-gateway-0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ name: "molis-action-gateway-0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" }],
+      activity: [unrelatedAction],
     });
     assert.equal(unrelatedToolHtml, beforeHtml, "mentioning an artifact without a completed material read leaves it unread");
   });
@@ -415,9 +416,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
         delivery: "clipped" as const,
       }],
     };
+    const workspaceRead = { name: "read-capability", target: "knowledge.read", output: "page:p-short@rev1: go", state: "completed" };
     const workspaceReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
-      activity: [{ name: "read-capability", target: "knowledge.read", output: "page:p-short@rev1: go", state: "completed" }],
+      activity: [workspaceRead],
     });
     assert.doesNotMatch(workspaceReadHtml, /已接着读/, "workspace read tool and 2-char title must not false-positive continued read");
 

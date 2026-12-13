@@ -6,7 +6,7 @@ import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/service
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { delegationStateOf, delegationViewOf, isDelegation, letterBody } from "../plugins/native/coding/src/delegation-view.js";
 import { holdReason, openWait, waitViewOf, wakeBodyOf, waitingFor, type CodingWaitView } from "../plugins/native/coding/src/waits.js";
-import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const letter = (overrides: Partial<AgentSessionMessage>): AgentSessionMessage => ({
   message_id: "m1", audience: "people", kind: "request", from_session: "rt-a", to_session: "rt-b", body: JSON.stringify({ title: "写报告", task: "整理" }),
@@ -61,8 +61,12 @@ test("a wait that is over goes on to the next round with how things stand and th
   const early = String((wakeBodyOf(view({ state: "waiting" }), { origin_run_id: "registered" }, true) as Record<string, unknown>).task);
   assert.equal(requestData(early, "resume_event").continued_by_person, true);
   // The wait's registering run is distinct from a continuation's later run.
-  assert.throws(() => wakeBodyOf(view({}, { run_id: "other" }), { origin_run_id: "other" }));
-  assert.throws(() => wakeBodyOf(view({ run_id: undefined }), {}));
+  const packs = chinesePagePacks("coding");
+  const missing = { message: pageTextForPacks("zh", packs)("coding.server.start-unknown") };
+  withPagePacks("zh", packs, () => {
+    assert.throws(() => wakeBodyOf(view({}, { run_id: "other" }), { origin_run_id: "other" }), missing);
+    assert.throws(() => wakeBodyOf(view({ run_id: undefined }), {}), missing);
+  });
   // An app wait uses its own queued start, irrespective of the last agent round.
   const app = wakeBodyOf(view({ by: "app", run_id: undefined }, {}), { origin_run_id: "other" }, false, { body: { task: "下一件" } });
   assert.deepEqual(app, { task: "下一件", queued_wait_id: "w1" });
@@ -87,11 +91,29 @@ test("a wait keeps the original's material receipts and adds only the new event,
   const words = "📮 要求\n\n";
   const original = joinMaterialText(words, fencedMaterialText({ source: "supplement", selection: "资料" }));
   const last = { origin_run_id: "registered", origin_task: original.text, origin_material_notice_offsets: original.material_notice_offsets };
-  const next = wakeBodyOf(view({}, {}), last) as { task: string; material_notice_offsets: number[] };
+  const next = wakeBodyOf(view({}, {}), last);
+  assert.ok("task" in next);
   const offset = original.text.length + 2;
   assert.deepEqual(next.material_notice_offsets, [words.length, offset]);
   assert.equal(next.task.slice(offset).split("\n")[0], MATERIALS_NOTICE.body);
   assert.equal(requestData(next.task, "resume_event").event, "wait");
   const queued = { task: original.text, material_notice_offsets: original.material_notice_offsets };
   assert.deepEqual(wakeBodyOf(view({ by: "app" }), last, false, { body: queued }), { ...queued, queued_wait_id: "w1" });
+});
+
+test("a resumed external check keeps its state and reason without recycling a local caption as evidence", () => {
+  const requests = ["文件已经写入", "The file was written", "書き込み済み"].map(note => {
+    const waiting = view({ reason: "Watch my file", conditions: [{
+      kind: "external", ref: "molis.file-present@1", label: note, last: { ...command.last, note },
+    }] }, {});
+    const next = wakeBodyOf(waiting, { origin_run_id: "registered", origin_task: "Use the final value." });
+    assert.ok("task" in next);
+    assert.ok(!next.task.includes(note));
+    return requestData(next.task, "resume_event");
+  });
+  for (const data of requests) {
+    assert.equal(data.reason, "Watch my file");
+    assert.deepEqual(data.conditions, [{ kind: "external", ref: "molis.file-present@1", status: "satisfied" }]);
+    assert.deepEqual(data, requests[0]);
+  }
 });

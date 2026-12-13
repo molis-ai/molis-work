@@ -179,9 +179,11 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
   const ref = first.body.run.ref;
   const pending = await waitingQuestion(f, ref);
   const reask = { run_id: ref.run_id, pending_id: pending.pending_id };
-  const key = JSON.stringify([ref.run_id, pending.pending_id, pending.pending_revision]);
+  const revision = pending.pending_revision;
+  assert.ok(typeof revision === "number");
+  const key = JSON.stringify([ref.run_id, pending.pending_id, revision]);
   const save = async (value: string) => {
-    const stale = JSON.stringify([ref.run_id, pending.pending_id, pending.pending_revision + 1]);
+    const stale = JSON.stringify([ref.run_id, pending.pending_id, revision + 1]);
     const result = await f.call(project, path, { draft: "Do not submit this.", question_drafts: { [stale]: { n0: "119" }, [key]: { n0: value } } }, "zh", "PATCH");
     assert.equal(result.status, 200);
   };
@@ -217,7 +219,7 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
   const saved = await f.call<{ draft: string; question_drafts: Record<string, unknown>; runs: Array<{ round: { request: string } }> }>(project, path, undefined, "zh");
   assert.equal(saved.body.runs.length, 3);
   for (const row of saved.body.runs.slice(1)) {
-    assert.equal(row.round.request, pageText("zh", "coding")("workbench.agent-question-card.ask-again"));
+    assert.equal(row.round.request, pageText("zh", "coding")("coding.turn.ask-again"));
     assert.ok(!("replay" in row.round) && !("model_origin" in row.round));
   }
   assert.equal(saved.body.draft, "Do not submit this.");

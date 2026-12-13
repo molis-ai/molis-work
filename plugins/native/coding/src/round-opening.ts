@@ -73,7 +73,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const eventOnly = body.resumes !== undefined && body.origin_task === undefined;
   const origin = eventOnly || check || body.reask !== undefined ? opening : previous ?? (body.resumes && typeof body.origin_task === "string"
     ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening);
-  const request = reask ? codingText("workbench.agent-question-card.ask-again")
+  const request = reask ? codingText("coding.turn.ask-again")
     : eventOnly ? codingText(body.resumes === "wait" ? "coding.turn.wait-ended" : "coding.turn.answer-received")
     : rerun ? codingText("coding.round.card.rerun-check") : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
   const line = repeat ? stored?.continues?.line : body.continuation_line === undefined || !continued_from

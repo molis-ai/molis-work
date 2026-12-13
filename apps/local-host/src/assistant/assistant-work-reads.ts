@@ -1,5 +1,5 @@
 import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
 import type { RelatedInput } from "./assistant-action-schema.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -425,11 +425,10 @@ export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pic
 /** Render a historical opening in the viewer's locale without changing the stored task or re-reading a caption. */
 function openingText(round: StoredRound): string {
   const event = round.opening;
-  const show = (message: ReturnType<typeof assistantWords>) => readWorkbenchText(message.key, undefined, message.args);
   switch (event?.kind) {
-    case "scheduled": return show(scheduledMessage({ label: event.label, text: round.text }));
-    case "report": return event.tasks.map(task => show(reportedTask(task))).join("\n");
-    case "handback": return event.results.map(from => show(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
+    case "scheduled": return readWorkbenchRef(scheduledMessage({ label: event.label, text: round.text }));
+    case "report": return event.tasks.map(task => readWorkbenchRef(reportedTask(task))).join("\n");
+    case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
     case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
     case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");
     default: return round.text;

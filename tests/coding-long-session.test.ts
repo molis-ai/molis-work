@@ -1,5 +1,5 @@
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { writeHistoryDigest } from "../plugins/native/coding/src/history-digest.js";
+import { writeHistoryDigest } from "../plugins/native/coding/dist/history-digest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,

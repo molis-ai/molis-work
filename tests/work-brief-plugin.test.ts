@@ -1246,6 +1246,19 @@ test("P0-09: work-brief.subject.read and briefs.get redact hidden risk cites, at
   });
   assert.equal(redactedSections.includes(secret.risk_id), false, "narrow briefs.get leaked hidden risk id in sources/attention/next/marks");
 
+  // Caller holding risk:read WITHOUT risk:write still sees readable cites/attention,
+  // but must NOT receive risk write next.act.card or marks[].card payloads (C-11).
+  const readOnlyRisk = person([...WORK_BRIEF_WRITE, "risk:read"], here.project_id);
+  const readOnlyView = await call<BriefView>(workBriefActions.get, { brief_id: briefId }, readOnlyRisk);
+  assert.equal(readOnlyView.version!.claims[0]!.cites[0]!.title, "Private supplier breach");
+  assert.equal(readOnlyView.version!.attention.length, 1);
+  assert.deepEqual(readOnlyView.version!.next.map(option => option.act), [{ kind: "unavailable" }, { kind: "unavailable" }]);
+  assert.equal(readOnlyView.marks[0]!.state, "done");
+  assert.equal(readOnlyView.marks[0]!.card, undefined);
+  for (const leaked of ["Secret note payload", "Second secret note"]) {
+    assert.equal(JSON.stringify(readOnlyView).includes(leaked), false, `risk:read-only briefs.get leaked write card payload ${leaked}`);
+  }
+
   // Revoking risk:read at the service switch enforces the same redaction even for the full caller.
   await setServiceSwitch(host.permissions!.service, RISK_ID, here.project_id, "risk:read", false);
   const revokedContext = await call<{ content: string }>(subjectRead, { subject_id: briefId });

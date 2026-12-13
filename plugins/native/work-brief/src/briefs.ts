@@ -124,7 +124,9 @@ function cardSubjects(card: ActionCard | undefined): ActionSubject[] {
 function cardVisible(card: ActionCard, optionSubject: ActionSubject | undefined, views: readonly ActionView[], readable: (subject: ActionSubject) => boolean): boolean {
   if (optionSubject && !readable(optionSubject)) return false;
   if (card.target && !readable(card.target)) return false;
-  return views.some(view => view.provider.provider_id === card.reference.provider_id && view.availability.available);
+  return views.some(view => view.capability_id === card.reference.capability_id
+    && view.provider.provider_id === card.reference.provider_id
+    && view.availability.available);
 }
 
 /** What this caller may see of a stored version now: a source it cannot read keeps only its name, an object it cannot read only a gap. */

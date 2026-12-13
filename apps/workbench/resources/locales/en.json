@@ -2,6 +2,7 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.assistant-notice.report-origin": "Background task report",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.title": "List reminder rules",
     "workbench.capability-library.system-assistant-rules--assistant-rules-list.description": "Show which reminders are paused or muted and which can still appear.",
     "workbench.capability-library.system-assistant-rules--assistant-rules-add.title": "Add a reminder rule",

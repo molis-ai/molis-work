@@ -23,7 +23,6 @@ import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/a
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runBackgroundWork } from "../web-locale.js";
 import { hostLog } from "../host-log.js";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
 import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -135,7 +134,8 @@ export class AssistantService {
       setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
       rules: () => store.rules(actorId), setRules: rules => store.setRules(actorId, rules), pages: () => ports.pages(),
       host: () => ports.host(), state: (host, work) => this.reads.stateFor(host, work), executorGone: work => this.reads.executorGone(work), schedule: () => this.notices.schedule(),
-      send: (work, words, request_id, stillCurrent) => this.hostStarted(() => this.send({ work_id: work.work_id, text: say.text(words), request_id }, {}, "host", stillCurrent)) });
+      send: (work, { label, text }, request_id, stillCurrent) => this.hostStarted(() =>
+        this.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
     this.delegations = new AssistantDelegations({ store, actorId, subtaskReports: { read: (...args) => this.subtaskReports.read(...args), kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
       stateOf: (host, work) => this.reads.stateFor(host, work), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => this.chooseCharacter(work, choice, assertCurrent),
       lastReply: async work => [...((await this.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
@@ -175,7 +175,7 @@ export class AssistantService {
       // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
       open: async (project, title) => {
         const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
-        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE, title: readWorkbenchText("workbench.assistant-notice.report-origin") }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
       },
       start: (work, text, tasks) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, event: { source: "report", tasks } })),
       followed: async projectId => new Set((await Promise.all(
@@ -329,7 +329,7 @@ export class AssistantService {
       assertInput();
       const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
       const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(this.store, this.actorId, input.subtask.binding); };
-      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; }, answer_to: input.answer_to, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: () => { for (const item of methods.handoffs) item.assertCurrent(); }, accepted: () => { accepted = true; for (const item of methods.handoffs) item.accepted(); } });
+      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; }, answer_to: input.answer_to, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: () => { for (const item of methods.handoffs) item.assertCurrent(); }, accepted: () => { accepted = true; for (const item of methods.handoffs) item.accepted(); } });
       assertInput();
       linkSentMaterials(this.store.relations, work, methods.chosen);
       if (inputHold) { inputHold.accept(); const current = this.store.get(this.actorId, work.work_id); result.work = this.reads.publicWork(current, await this.reads.stateSafely(current)); }

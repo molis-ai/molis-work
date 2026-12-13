@@ -1,3 +1,4 @@
+import { SCHEDULED_REQUEST } from "./assistant-round-prompts.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
@@ -245,7 +246,7 @@ export class AssistantDispatch {
     // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
     assertCurrent();
     if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
-    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}) });
+    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.schedule_label ? { schedule_label: intent.schedule_label } : {}) });
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }
 
@@ -377,6 +378,7 @@ export class AssistantDispatch {
         const event = inputEvent(intent, text);
         const directives = [...ready.instructions ?? []];
         if (event) directives.push(event.prompt);
+        if (intent?.schedule_label) directives.push(SCHEDULED_REQUEST);
         const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
         const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
@@ -399,7 +401,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), ...(intent?.schedule_label ? { schedule_label: intent.schedule_label } : {}), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

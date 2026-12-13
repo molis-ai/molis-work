@@ -103,8 +103,10 @@ export interface StoredRound {
   executor?: "plugin";
   /** The Character that carried it, as frozen at its start. */
   character?: AssistantCharacter;
-  /** Who wrote `text` when it was not the person: the Host (a timed round: its wrapper and the standing request), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
+  /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
+  /** Display the standing request in the viewer's language, without replacing `text` with that display string. */
+  schedule_label?: string;
   text: string;
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;

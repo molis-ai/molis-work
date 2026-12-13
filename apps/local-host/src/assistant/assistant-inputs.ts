@@ -37,7 +37,7 @@ export function inputEvent(intent: SendIntent | undefined, text: string) {
   return { prompt, event };
 }
 
-export interface SendIntent { resume_wait?: true; reask?: true;
+export interface SendIntent { schedule_label?: string; resume_wait?: true; reask?: true;
   event?: DelegationEvent | { source: "parked-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
   id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */

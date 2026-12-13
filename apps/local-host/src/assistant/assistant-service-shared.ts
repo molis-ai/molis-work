@@ -120,7 +120,7 @@ export interface AssistantCaller {
 }
 
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
-export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference };
+export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string };
 /** Internal round controls carry no authority to select an account. */
 export type AssistantRoundControl = Pick<AssistantCaller, "beforeStart" | "assertBeforeStart" | "reply_locale">;
 

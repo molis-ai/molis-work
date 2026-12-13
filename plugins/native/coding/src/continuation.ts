@@ -18,7 +18,6 @@ import { roundTaskText, type CodingRunView } from "./rounds.js";
  * fresh and the host checks current permissions for every new proposal.
  */
 
-export const CONTINUATION_MARKER = "[resume]\n";
 const LIMIT = 40;
 
 /** The intent a role was started with; parallel rounds carry assignments a continuation cannot re-derive. */
@@ -49,9 +48,6 @@ const clip = (text: string, size: number) => cutWithEllipsis(text, size, { prefi
  */
 export const HISTORY_DIGEST_MARKER = "【前面的对话摘要】";
 export const HISTORY_DIGEST_TASK_HEAD = "\n\n【本轮任务】\n";
-
-/** Files a person named with @ travel after their words, as they were when sent. */
-export const MENTIONS_MARKER = "\n\n[workspace_mentions]\n";
 
 /** A live parent gets only the Host's verified assignment. The historical opening remains display-only. */
 type RetryChild = Pick<AgentSubagentView, "subagent_id" | "role_id" | "continuation_task" | "error"> & { state: string };
@@ -135,5 +131,5 @@ export function codingContinuation(input: ContinuationInput): CodingTask & { int
     : run.phase === "stopped" ? tryUiText("coding.round.stopped") : run.phase === "cancelled" ? tryUiText("coding.resume.cancelled")
     : run.stop_category === "interrupted" ? tryUiText("coding.resume.interrupted") : tryUiText("coding.round.failed");
   const line = tryUiText("coding.resume.line", { number: input.number, state: state ?? run.phase }) ?? `#${input.number} · ${run.phase}`;
-  return { intent, line, ...taskFields(joinMaterialText(CONTINUATION_MARKER, task, "\n\n", facts)) };
+  return { intent, line, ...taskFields(joinMaterialText(task, "\n\n", facts)) };
 }

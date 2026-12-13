@@ -2,7 +2,7 @@ import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-a
 import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingContinuation, codingRetryRequest, roundTask, planTask, CONTINUATION_MARKER, planContinuesAfterTalk, type CodingRunView } from "@molis-ai/molis-work-plugin-coding";
+import { codingContinuation, codingRetryRequest, roundTask, planTask, planContinuesAfterTalk, type CodingRunView } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const run = (over: Partial<AgentRunView> & { task?: string } = {}) => ({
@@ -32,7 +32,7 @@ test("从断点继续：用宿主核实的事实说明写入、命令与未结�
     commands: [{ call_id: "c2", output: { ref: { call_id: "c2", run_id: "r" }, command: "npm test", exit_code: 1, stdout: "", stderr: "", truncated: false } }],
   });
   assert.equal(next.intent, "execute", "沿用原轮次的方式");
-  assert.ok(next.task.startsWith(CONTINUATION_MARKER + "修好 streaks 的边界\n\n"));
+  assert.ok(next.task.startsWith("修好 streaks 的边界\n\n"));
   const facts = requestData(next.task, "continuation");
   assert.equal(facts.round, 2);
   assert.equal(facts.phase, "stopped");
@@ -55,7 +55,8 @@ test("继续的继续仍指回用户的原任务，不层层嵌套（原任务�
     round: { request: first.task, origin_task: "修好 streaks 的边界", continues: { line: first.line } } };
   assert.equal(roundTask(second), "修好 streaks 的边界");
   const next = codingContinuation({ number: 2, run: second, reviews: [], commands: [] });
-  assert.equal(next.task.split(CONTINUATION_MARKER).length, 2, "只有一个继续标记");
+  assert.deepEqual(next.material_notice_offsets, [("修好 streaks 的边界\n\n").length], "只带这次的继续回执");
+  assert.ok(!next.task.includes(first.task), "上一轮附带的回执不会再嵌套进去");
   assert.equal(requestData(next.task, "continuation").stop_reason, "MODEL_NETWORK_FAILED: fetch failed");
 });
 
@@ -181,9 +182,9 @@ test("a continuation carries the existing task evidence and the current receipt,
   const original = joinMaterialText(own, fencedMaterialText({ source: "supplement", selection: "context" }));
   const stopped = { ...run(), round: { request: own, origin_task: own, model_origin: original } };
   const next = codingContinuation({ number: 1, run: stopped, reviews: [], commands: [] });
-  const prefix = CONTINUATION_MARKER + original.text + "\n\n";
+  const prefix = original.text + "\n\n";
   assert.equal(next.task.slice(0, prefix.length), prefix);
-  assert.deepEqual(next.material_notice_offsets, [CONTINUATION_MARKER.length + own.length, prefix.length]);
+  assert.deepEqual(next.material_notice_offsets, [own.length, prefix.length]);
   assert.equal(requestData(next.task, "continuation").phase, "stopped");
   const planned = planTask([stopped]);
   assert.deepEqual(planned, { task: own, evidence_run_id: stopped.ref.run_id });

@@ -125,20 +125,32 @@ function localBindings(source: ts.SourceFile) {
       ? checker.getShorthandAssignmentValueSymbol(id.parent) : checker.getSymbolAtLocation(id);
     return symbol?.declarations?.length === 1 ? symbol.declarations[0] : undefined;
   };
-  // Only mutable bindings need a write index. Scope by declaration, so a UI label shadowing
+  // Index assignments and changes to an array, including a const array. Scope by declaration so a UI label shadowing
   // the data in an inner block cannot make that data into an instruction.
   let writes: Map<ts.Declaration, ts.Expression[]> | undefined;
   function assignments(declaration: ts.Declaration) {
     if (!writes) {
       const index = new Map<ts.Declaration, ts.Expression[]>();
+      const record = (id: ts.Identifier, values: readonly ts.Expression[]) => {
+        const owner = binding(id);
+        if (!owner) return;
+        const list = index.get(owner) ?? [];
+        list.push(...values);
+        index.set(owner, list);
+      };
       const visit = (node: ts.Node) => {
-        if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left)
-          && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
-          const owner = binding(node.left);
-          if (owner) {
-            const list = index.get(owner) ?? [];
-            list.push(node.right);
-            index.set(owner, list);
+        if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+          && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+          if (ts.isIdentifier(node.left)) record(node.left, [node.right]);
+          else if (ts.isElementAccessExpression(node.left) && ts.isIdentifier(node.left.expression)) {
+            record(node.left.expression, [node.right]);
+          }
+        }
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+          const { expression, name } = node.expression;
+          if (ts.isIdentifier(expression)) {
+            if (name.text === "push" || name.text === "unshift") record(expression, node.arguments);
+            if (name.text === "splice") record(expression, node.arguments.slice(2));
           }
         }
         ts.forEachChild(node, visit);
@@ -272,7 +284,8 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
       const declaration = binding(node);
       if (declaration && ts.isImportSpecifier(declaration)) return exportedFixedText(declaration, !!materialIds);
       if (!declaration || !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration))) return false;
-      const mutable = ts.isParameter(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const);
+      const mutable = ts.isParameter(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)
+        || !!declaration.initializer && ts.isArrayLiteralExpression(unwrapExpression(declaration.initializer));
       return inspect(declaration.initializer) || (mutable && binding.assignments(declaration).some(inspect));
     }
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
@@ -282,6 +295,7 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
     }
     if (ts.isBinaryExpression(node)) return inspect(node.left) || inspect(node.right);
     if (ts.isConditionalExpression(node)) return inspect(node.whenTrue) || inspect(node.whenFalse);
+    if (ts.isSpreadElement(node)) return inspect(node.expression);
     if (ts.isArrayLiteralExpression(node)) return node.elements.some(inspect);
     if (ts.isObjectLiteralExpression(node)) {
       if (!materialIds) return inspect(fieldValue(node, "text")) || inspect(fieldValue(node, "content"));
@@ -471,7 +485,9 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
           for (const key of ["note", "unchecked"]) check("receipt." + key, fieldValue(receipt, key));
         }
       }
-      if (name === "composePrompt" || name === "joinMaterialText") for (const part of node.arguments) check(name, part);
+      if (name === "composePrompt" || name === "joinMaterialText") {
+        node.arguments.forEach((part, index) => check(`${name}[${index}]`, part));
+      }
       if (name === "stageTextResource") check(name, node.arguments[1]);
       if (name === "hostNote" || name === "textResource" || name === "steer" || name === "childInstructions") {
         for (const arg of node.arguments.slice(0, name === "steer" && node.arguments.length === 2 ? 2 : 1)) {

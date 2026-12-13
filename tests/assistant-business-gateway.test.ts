@@ -28,7 +28,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -2158,8 +2158,20 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
 // it with, after the usable ones; calling it anyway is refused with that same reason.
 test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery checks and evidence references", async () => {
   const requests: unknown[] = [];
-  const capture = async (value: unknown) => { requests.push(value); return {}; };
-  const { executors } = prologueActionGateway({ client: { discover: async () => [], delegate: { start: capture, status: capture }, deliver: { report: capture } }, operate: true } as never);
+  const work = (work_id: string) => ({ work_id, title: "Review", state: "running", follow_ups: 0 });
+  const deliver: AgentDelivery = { async report(input) {
+    requests.push(input);
+    const items = input.checks.map(({ requirement_id: id }) => ({ id, statement: id, reported: true, verified: false, gap: null, person: "pending" as const }));
+    const counts = { total: items.length, verified: 0, needs_person: items.length, accepted: 0, satisfied: 0 };
+    return [{ version: "submitted", counts, items }, items.length];
+  } };
+  const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("unexpected invocation"), deliver,
+    delegate: {
+      async start(input) { requests.push(input); return work("review"); },
+      async status(input) { requests.push(input); return (input.work_ids ?? []).map(work); },
+      follow_up: async () => assert.fail("unexpected follow-up"), stop: async () => assert.fail("unexpected stop"),
+    } };
+  const { executors } = prologueActionGateway({ client, operate: true });
   const requirements = Array.from({ length: 81 }, (_, i) => ({ statement: `Requirement ${i}`, expected: "expected ".repeat(150).trim() }));
   const start = { title: "Review", brief: "Verify each requirement", acceptance: "All reported", requirements };
   await executors["delegate-work"]!({ args: start } as never);
@@ -2169,8 +2181,14 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
   const delivery = { summary: "reviewed", touched, checks: touched.map(requirement_id => ({
     requirement_id, verdict: "supports", method: "read", observed: "observed ".repeat(300).trim(), artifacts, command_call_ids,
   })) };
-  await executors["report-delivery"]!({ args: delivery } as never);
-  await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never);
+  const receipt = JSON.parse(String(await executors["report-delivery"]!({ args: delivery } as never))).delivery;
+  assert.equal(receipt.version, "submitted");
+  assert.deepEqual(receipt.items.map((item: { id: string }) => item.id), touched);
+  assert.equal(receipt.counts.needs_person, requirements.length);
+  assert.equal(receipt.counts.accepted, 0);
+  assert.ok(receipt.note.includes(`Checks recorded: ${requirements.length}.`));
+  const status = JSON.parse(String(await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never)));
+  assert.deepEqual(status.works, touched.map(work));
   assert.deepEqual(requests, [start, delivery, { work_ids: touched, wait_ms: 0 }]);
 });
 

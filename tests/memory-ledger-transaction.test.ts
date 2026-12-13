@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import type { MemoryUseRecord } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryChangeRecord, MemoryScope, MemoryUseRecord } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 
@@ -218,4 +218,92 @@ test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} witho
   assert.equal(ledger.marker("actor", "caught-reentrant-receipt"), null);
   ledger.recordUses([strong]);
   assert.deepEqual(ledger.uses({ receipt_id: original.receipt_id }), [strong], "an independent retry obtains current rows and may safely advance evidence");
+});
+
+test("M25: ledger.changes pushes down actor_id, authorized scopes, work_id and limit in SQL past >900 newer rows while scrubbing forgotten memories", t => {
+  const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-changes-sql-"));
+  const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
+  initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
+  const ledger = openMemoryLedger({ homeDirectory, storageOwner });
+  t.after(() => { ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
+
+  const makeChange = (overrides: Partial<MemoryChangeRecord> & Pick<MemoryChangeRecord, "change_id" | "at">): MemoryChangeRecord => ({
+    actor_id: "actor-main",
+    owner: "project-a",
+    scope: "project",
+    project_id: "project-a",
+    kind: "auto_kept",
+    memory_id: `mem-${overrides.change_id}`,
+    text: `Body for ${overrides.change_id}`,
+    by: "policy",
+    rule: "自动记住 · 规则 v1",
+    trigger_evidence: [{ kind: "said", text: "evidence quote", at: overrides.at }],
+    reason: "依据：你两次这样要求",
+    work: { work_id: "work-target", title: "Target Work" },
+    undoable: true,
+    undo: { action: "remove" },
+    state: "active",
+    ...overrides,
+  });
+
+  ledger.transaction(() => {
+    ledger.saveChange(makeChange({ change_id: "target-personal", scope: "personal", owner: "actor-main", project_id: null, at: "2026-10-01T00:00:01.000Z" }));
+    ledger.saveChange(makeChange({ change_id: "target-project-a", scope: "project", owner: "project-a", at: "2026-10-01T00:00:02.000Z" }));
+    ledger.saveChange(makeChange({ change_id: "target-char-a", scope: "character", owner: "char-a", at: "2026-10-01T00:00:03.000Z" }));
+    ledger.saveChange(makeChange({ change_id: "target-forgotten", memory_id: "mem-forgotten", scope: "project", owner: "project-a", at: "2026-10-01T00:00:04.000Z" }));
+    ledger.saveChange(makeChange({ change_id: "target-pending-forget", memory_id: "mem-pending-forget", scope: "project", owner: "project-a", at: "2026-10-01T00:00:05.000Z" }));
+    ledger.saveChange(makeChange({ change_id: "unauthorized-project-b", scope: "project", owner: "project-b", project_id: "project-b", at: "2026-10-01T00:00:06.000Z" }));
+    ledger.saveChange(makeChange({ change_id: "other-actor", actor_id: "actor-other", scope: "project", owner: "project-a", at: "2026-10-01T00:00:07.000Z" }));
+    for (let i = 0; i < 960; i++) {
+      const at = new Date(Date.UTC(2026, 10, 1, 0, 0, 0) + i * 1000).toISOString();
+      ledger.saveChange(makeChange({
+        change_id: `later-${i}`,
+        at,
+        work: { work_id: `work-other-${i % 30}`, title: `Other ${i % 30}` },
+        undoable: false,
+        undo: null,
+      }));
+    }
+  });
+
+  ledger.forget("mem-forgotten", "related");
+  ledger.forgetting.accept({
+    selection_mode: "exact-identities",
+    actor_id: "actor-main",
+    operation_id: "op-pending-forget",
+    scope: "project",
+    owner: "project-a",
+    memories: [{ memory_id: "mem-pending-forget", version: 1 }],
+    candidates: [],
+    source_event_ids: [],
+  });
+
+  const authorizedScopes: ReadonlyArray<{ scope: MemoryScope; owner: string }> = [
+    { scope: "personal", owner: "actor-main" },
+    { scope: "project", owner: "project-a" },
+    { scope: "character", owner: "char-a" },
+  ];
+  const found = ledger.changes("actor-main", { scopes: authorizedScopes, work_id: "work-target", limit: 50 });
+  assert.deepEqual(
+    found.map(row => row.change_id),
+    ["target-pending-forget", "target-forgotten", "target-char-a", "target-project-a", "target-personal"],
+  );
+  for (const id of ["target-pending-forget", "target-forgotten"]) {
+    const scrubbed = found.find(row => row.change_id === id)!;
+    assert.equal(scrubbed.text, "");
+    assert.equal(scrubbed.reason, null);
+    assert.equal(scrubbed.trigger_evidence, undefined);
+    assert.equal(scrubbed.undoable, false);
+    assert.equal(scrubbed.undo, null);
+  }
+  assert.equal(found.find(row => row.change_id === "target-project-a")?.text, "Body for target-project-a");
+
+  // Empty scope list never leaks rows, and large scope sets (>256) work via json_each without hitting SQLite bind caps.
+  assert.deepEqual(ledger.changes("actor-main", { scopes: [], work_id: "work-target", limit: 50 }), []);
+  const manyScopes: Array<{ scope: MemoryScope; owner: string }> = [
+    ...Array.from({ length: 270 }, (_, index) => ({ scope: "character" as const, owner: `char-extra-${index}` })),
+    { scope: "project", owner: "project-a" },
+  ];
+  const manyFound = ledger.changes("actor-main", { scopes: manyScopes, work_id: "work-target", limit: 2 });
+  assert.deepEqual(manyFound.map(row => row.change_id), ["target-pending-forget", "target-forgotten"]);
 });

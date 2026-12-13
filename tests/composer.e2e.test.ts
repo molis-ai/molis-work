@@ -476,6 +476,8 @@ test("The ninth same-name mention can be selected from a later search page", { t
   await page.evaluate(SEARCH_STUB);
   await c.mountPlain();
   const hits = Array.from({ length: 9 }, (_, i) => searchHit("hit" + i, "访谈", "测试笔记"));
+  // Send reads each picked note again through its owner (composerMountPlugin), so the nine hits are notes it holds.
+  c.source.notes.push(...hits.map(hit => ({ id: hit.subject.id, title: hit.title })));
   await page.evaluate("globalThis.searchHits = " + JSON.stringify(hits));
   await page.click(".mw-composer__input");
   await c.type("@");

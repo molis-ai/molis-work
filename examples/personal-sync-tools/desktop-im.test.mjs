@@ -4,7 +4,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { onPlatformChange, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { onPlatformChange } from "@molis-ai/molis-work-app-local-host";
 import { requiredHeadlessTestBrowser } from "../../tests/fixtures/dedicated-headless-browser.ts";
 import { cloudFixture } from "../../apps/sync-worker/testing.mjs";
 import { openGoalBrowser } from "../../tests/fixtures/goal-browser.ts";
@@ -91,7 +91,7 @@ test("two desktop Homes share discussions, refresh on demand, recover offline se
   const leaks = [];
   async function open(user) {
     const token = [...tokens.keys()].find((key) => tokens.get(key) === user).slice(7);
-    const b = await openGoalBrowser(t, "user", seedDemoBoard, null, undefined, undefined, {
+    const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, {
       cloudImLease: {
         userId: user,
         authOrigin: auth,

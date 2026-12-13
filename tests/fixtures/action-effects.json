@@ -22,6 +22,8 @@
     "account.tenant.create",
     "account.tenant.leave",
     "account.tenant.update",
+    "confluence.page.comment",
+    "confluence.page.create",
     "slack.message.send"
   ],
   "destructive": [

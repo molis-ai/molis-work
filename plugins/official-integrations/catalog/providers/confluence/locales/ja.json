@@ -16,6 +16,14 @@
     "confluence.setup.create-atlassian-api-token": "Atlassian API Token を作成",
     "confluence.setup.view-confluence-authentication-guide": "Confluence 認証ガイドを見る",
     "confluence.permission.network.reason": "Confluence のアカウント情報と最新の更新を読み取ります",
-    "confluence.permission.secret.reason": "安全に保存された Confluence の接続資格情報を使用します"
+    "confluence.permission.secret.reason": "安全に保存された Confluence の接続資格情報を使用します",
+    "confluence.content.search": "Confluence のコンテンツを検索",
+    "confluence.content.search.description": "CQL で Confluence のコンテンツを検索します。",
+    "confluence.page.read": "Confluence のページを読む",
+    "confluence.page.read.description": "Confluence ページのタイトルとストレージ形式の本文を取得します。",
+    "confluence.page.create": "Confluence のページを作成",
+    "confluence.page.create.description": "選択した Confluence スペースにページを公開します。親ページも指定できます。",
+    "confluence.page.comment": "Confluence のページにコメント",
+    "confluence.page.comment.description": "選択した Confluence ページの下部にコメントを投稿します。"
   }
 }

@@ -16,6 +16,14 @@
     "confluence.setup.create-atlassian-api-token": "Create Atlassian API token",
     "confluence.setup.view-confluence-authentication-guide": "View Confluence authentication guide",
     "confluence.permission.network.reason": "Read your Confluence account info and latest updates",
-    "confluence.permission.secret.reason": "Use your securely stored Confluence connection credentials"
+    "confluence.permission.secret.reason": "Use your securely stored Confluence connection credentials",
+    "confluence.content.search": "Search Confluence content",
+    "confluence.content.search.description": "Search Confluence content with a CQL query.",
+    "confluence.page.read": "Read a Confluence page",
+    "confluence.page.read.description": "Read a Confluence page in storage format.",
+    "confluence.page.create": "Create a Confluence page",
+    "confluence.page.create.description": "Publish a Confluence page in the selected space, optionally under a parent page.",
+    "confluence.page.comment": "Comment on a Confluence page",
+    "confluence.page.comment.description": "Post a comment below the selected Confluence page."
   }
 }

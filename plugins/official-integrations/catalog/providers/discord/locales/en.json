@@ -13,6 +13,10 @@
     "discord.oauth.note": "User OAuth can read the identity and joined servers. A separate bot grant provides message access.",
     "discord.setup.open-discord-developer-portal": "Open Discord Developer Portal",
     "discord.permission.network.reason": "Read your Discord account info and latest updates",
-    "discord.permission.secret.reason": "Use your securely stored Discord connection credentials"
+    "discord.permission.secret.reason": "Use your securely stored Discord connection credentials",
+    "discord.channel.list": "List Discord channels",
+    "discord.channel.list.description": "List the channels in a Discord server using a bot account.",
+    "discord.channel.messages": "Read Discord channel messages",
+    "discord.channel.messages.description": "Read Discord channel history. The bot needs message history permission and the Message Content intent for text."
   }
 }

@@ -47,7 +47,7 @@ import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { bindPrologueInference, hostJudgmentRuleEditPermission, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -738,7 +738,8 @@ test("a scene keeps its library row but sends the calling installation's own reg
   assert.equal(service.getByKey(key, "project-a")?.last_preview, null, "a trial with B's wording is not a trial of A");
   assert.equal(service.getByKey(key)?.config_hash, saved.config_hash, "trials do not replace the original declaration");
   const samples = new ActionService();
-  samples.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, mayEdit: () => true }));
+  samples.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true,
+    holdEdit: hostJudgmentRuleEditPermission(testPermissionService()) }));
   const edit = (project_id: string) => bindActionClient(samples, () => ({ actor_id: "owner", project_id, audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage"] }));
   const shared = (await edit("project-a").invoke(functionAuthoringActions.addSample, { id: saved.id, input: "shared" })).function;

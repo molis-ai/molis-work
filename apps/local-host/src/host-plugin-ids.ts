@@ -16,11 +16,11 @@ export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
   ...systemSkillPacks().map(pack => pack.manifest.plugin_uuid),
 ]);
 
+const releaseDirectory = bundledPackagesDirectory();
 /** UUIDs listed in the application release bundle. */
-export const RELEASE_PACKAGE_IDS: ReadonlySet<string> = releasePackageIds(bundledPackagesDirectory());
+export const RELEASE_PACKAGE_IDS: ReadonlySet<string> = releasePackageIds(releaseDirectory);
+const bundled = releasePackages(releaseDirectory, RELEASE_PACKAGE_IDS);
 
 /** Read the same application package directory for discovery, installation and startup. */
-export const releasePackagesFor = (directory: string | undefined): ReleasePackages => {
-  const dir = directory ?? bundledPackagesDirectory();
-  return releasePackages(dir, directory ? releasePackageIds(dir) : RELEASE_PACKAGE_IDS);
-};
+export const releasePackagesFor = (directory: string | undefined): ReleasePackages =>
+  directory === undefined ? bundled : releasePackages(directory, directory ? releasePackageIds(directory) : RELEASE_PACKAGE_IDS);

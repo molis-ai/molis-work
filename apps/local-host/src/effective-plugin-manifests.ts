@@ -1,6 +1,6 @@
 import type { ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readInstalledManifest, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { isFrozenRegisteredManifest, readInstalledManifest, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
@@ -48,11 +48,22 @@ export interface PluginDeclaration {
 // A data or schema change advances the stamp. Package files are checked live even when the rows are unchanged.
 const storedDeclarations = new WeakMap<object, { stamp: string; rows: ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }> }>();
 
+// Only an immutable declaration keeps its confirmed permissions. Installation state is always applied from the current Home below.
+const declarations = new WeakMap<PluginManifest, PluginDeclaration>();
+
+function buildDeclaration(manifest: PluginManifest): PluginDeclaration {
+  const known = declarations.get(manifest);
+  if (known) return known;
+  const entry: PluginDeclaration = Object.freeze({ plugin_id: manifest.plugin_uuid, manifest, source: "builtin",
+    confirmedGrants: Object.freeze(manifest.permissions.map(item => item.permission)) });
+  if (isFrozenRegisteredManifest(manifest)) declarations.set(manifest, entry);
+  return entry;
+}
+
 function readPluginDeclarations(home: string | undefined, selection: "effective" | "installed" | "reach"): Map<string, PluginDeclaration> {
   // R8 product decision Q3: the current build confirms its own Manifest. A package uses only its locally confirmed installation.
   const entries = new Map<string, PluginDeclaration>(shippedParts().map(({ manifest }) =>
-    [manifest.plugin_uuid, { plugin_id: manifest.plugin_uuid, manifest, source: "builtin",
-      confirmedGrants: manifest.permissions.map(item => item.permission) }]));
+    [manifest.plugin_uuid, buildDeclaration(manifest)]));
   if (home) withReadOnlyHomePluginStore(home, (db, stamp) => {
     let packages: PluginPackageStore | undefined;
     const kept = storedDeclarations.get(db);

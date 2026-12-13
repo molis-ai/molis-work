@@ -6,7 +6,7 @@ import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, typ
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
@@ -575,9 +575,9 @@ type ConsentManifest = Pick<PluginManifest, "plugin_uuid" | "permissions" | "loc
 const consentScope = (partitionId: string | null): PermissionScope => partitionId === null
   ? { kind: "home" } : { kind: "partition", partitionId };
 
-/** Writes only missing decisions, together and without yielding between checking the installation and recording consent (C-09, C-11). */
-function recordConfirmedConsent(service: LocalPermissionService, caller: PermissionCaller, manifest: Omit<ConsentManifest, "permissions">,
-  grants: readonly string[], scope: PermissionScope, computerScope: PermissionScope): void {
+/** An install or enable can fill only missing decisions. Its condition runs inside the write transaction (C-09, C-11). */
+function confirmedConsent(manifest: Omit<ConsentManifest, "permissions">,
+  grants: readonly string[], scope: PermissionScope, computerScope: PermissionScope, ifAbsent = () => true): PermissionSyncOp[] {
   const items: Array<readonly [PermissionScope, string]> = [];
   if (manifest.local_access?.files) items.push([computerScope, capability.localFiles]);
   if (manifest.local_access?.network) items.push([computerScope, capability.localNetwork]);
@@ -588,14 +588,14 @@ function recordConfirmedConsent(service: LocalPermissionService, caller: Permiss
     if (HELD_SERVICES.includes(permission)) items.push([THIS_COMPUTER_SERVICES.includes(permission) ? computerScope : scope, capability.service(permission)]);
   }
   const subjectKey = pluginSubjectKey(manifest.plugin_uuid);
-  service.applySync(caller, items.map(([target, item]) => ({ kind: "store", ifAbsent: true,
-    input: { scope: target, subjectKey, capability: item, source: "install_consent", origin: "action_as_grant" } })));
+  return items.map(([target, item]) => ({ kind: "store", ifAbsent,
+    input: { scope: target, subjectKey, capability: item, source: "install_consent", origin: "action_as_grant" } }));
 }
 
 /** The confirmed install sheet covers the whole manifest. Its machine-wide items are agreed for the Home at install. */
 export async function recordInstallConsent(service: LocalPermissionService, manifest: ConsentManifest,
   partitionId: string | null, caller: PermissionCaller): Promise<void> {
-  recordConfirmedConsent(service, caller, manifest, manifest.permissions.map(item => item.permission), consentScope(partitionId), { kind: "home" });
+  service.applySync(caller, confirmedConsent(manifest, manifest.permissions.map(item => item.permission), consentScope(partitionId), { kind: "home" }));
 }
 
 const PREDECESSOR_CAPABILITY_PREFIX = "plugin:read-predecessor:";
@@ -698,17 +698,21 @@ export function recordEnabledPluginConsent(service: LocalPermissionService, home
   const enabled = new Set(pluginIds), scope = consentScope(caller.project_id);
   for (const { plugin_id, manifest, confirmedGrants } of installedPluginDeclarations(home)) {
     if (manifest && confirmedGrants && enabled.has(plugin_id)) {
-      recordConfirmedConsent(service, caller, manifest, confirmedGrants, scope, scope);
+      service.applySync(caller, confirmedConsent(manifest, confirmedGrants, scope, scope));
     }
   }
 }
 
 /** R8 product decision Q3: membership carries the build's declared permissions in this project. Install-sheet choices stay with explicit consent. */
-export function recordBuildMemberPermissions(service: LocalPermissionService, projectId: string, member: PluginDeclaration | undefined): void {
-  if (member?.source !== "builtin" || !member.confirmedGrants) return;
+export function recordBuildMemberPermissions(service: LocalPermissionService, projectId: string, pluginIds: readonly string[],
+  directory: ReadonlyMap<string, PluginDeclaration>, reachable: (pluginId: string) => boolean): void {
   const scope = consentScope(projectId);
-  recordConfirmedConsent(service, { principal: { kind: "human", entry: "workbench" }, project_id: projectId },
-    { plugin_uuid: member.plugin_id }, member.confirmedGrants, scope, scope);
+  const ops = pluginIds.flatMap(pluginId => {
+    const member = directory.get(pluginId);
+    if (member?.source !== "builtin" || !member.confirmedGrants) return [];
+    return confirmedConsent({ plugin_uuid: member.plugin_id }, member.confirmedGrants, scope, scope, () => reachable(pluginId));
+  });
+  service.applySync({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, ops);
 }
 
 /** The person's sample project or a trusted setup can enable members before a Host has opened this Home. */

@@ -380,3 +380,58 @@ test("a round whose early compaction fails goes on while its history still fits 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("non-Anthropic model with compact_at_percent and thinking budget does not crash effectiveCompactionAboveTokens or widensFrozen; Anthropic invalid budget throws coded ActionError", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-compaction-protocol-"));
+  const modelEndpoint = await loopbackModel(t, async () => {
+    const chunk = { choices: [{ index: 0, delta: { content: "done" }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  }, "/v1/chat/completions");
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const directory = { canonical_path: root, realpath_verified: true };
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let protocol: "openai-compatible" | "anthropic-compatible" = "openai-compatible";
+  const adapter = await createPrologueNodeAdapter({
+    permissions: queue.permissions,
+    boardPermission: sameProjectBoards,
+    app: { appId: "a5ddd131-676a-4250-bf3e-82cc3556e2f4", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"),
+    reviewQueue: queue,
+    modelConfiguration: async () => ({
+      protocol,
+      endpoint: modelEndpoint,
+      model: "fixture",
+      credential_ref: "fixture",
+      context_tokens: 64_000,
+      max_output_tokens: 8_192,
+      compact_at_percent: 40,
+      thinking: { mode: "budget" as const, budget_tokens: 16_000 },
+    }),
+    resolveCredential: () => "test-only",
+  });
+  const host = new AgentHost({ reviews: queue, prompts: declaredPrompts });
+  host.register(adapter);
+  try {
+    const session = await adapter.createSession({ ...owner, directory, title: "non-anthropic thinking" });
+    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "non-anthropic thinking" } as never,
+      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    let view = await adapter.read(started.ref);
+    for (const deadline = Date.now() + 20_000; !["completed", "failed", "cancelled"].includes(view.phase); view = await adapter.read(started.ref)) {
+      if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.equal(view.frozen.compaction?.above_tokens, 25_600);
+
+    // Anthropic with budget_tokens >= max_output_tokens must refuse with a coded ActionError (actions.input_invalid).
+    protocol = "anthropic-compatible";
+    await assert.rejects(
+      host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "anthropic bad budget" } as never,
+        { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] }),
+      { code: "actions.input_invalid" },
+    );
+  } finally {
+    await adapter.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

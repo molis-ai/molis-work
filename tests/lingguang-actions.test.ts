@@ -452,3 +452,16 @@ test("P2 Lingguang discard and openConversation accept >100 spark IDs without ar
     assert.deepEqual((await bound.invoke(actions.list, {})).items, []);
   });
 });
+
+test("untitled spark snapshot keeps empty title so cross-locale compare stays same and continue keeps title empty", async t => {
+  const { personal, project, me, publish } = await publishingProject(t, lingguangManifest);
+  const { spark } = await personal.invoke(actions.create, {});
+  assert.equal(spark.title, "");
+  assert.equal(spark.body, "");
+  const published = await publish("lingguang_spark", spark.id);
+  assert.equal(published.file.data, "");
+  const { object: { id } } = await me.invoke(publishingActions.saveCopy, { ...published.here, request_id: "untitled-copy" });
+  const copied = (await project.invoke(actions.get, { id })).spark;
+  assert.equal(copied.title, "", "continued copy of an untitled spark keeps empty title rather than localized label");
+  assert.equal(copied.body, "");
+});

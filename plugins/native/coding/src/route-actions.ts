@@ -221,8 +221,8 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.save-changeset": entry(define<unknown>()("changesets.save", "保存变更", "把一轮的改动保存为固定版本变更；重复保存返回原版本", "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
   "coding.read-plan": entry(define<unknown>()("plans.read", "读取编码计划", "读取会话当前计划，或一个已确认的固定修订", "query",
-      closed({ ...session, version_uuid: versionUuid }, ["session_id"]), ["artifact:read"], READS), {
-    toInput: request => fromRequest(request, ["version_uuid"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid"]), body: {} }) }),
+      closed({ ...session, version_uuid: versionUuid, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS), {
+    toInput: request => fromRequest(request, ["version_uuid", "revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid", "revision"]), body: {} }) }),
   "coding.save-plan": entry(define<unknown>()("plans.save", "保存编码计划", "从规划轮次形成计划，或保存修改后的计划", "local_write",
       open(session), ["storage:private"], LOCAL), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),

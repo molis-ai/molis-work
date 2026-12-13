@@ -1427,7 +1427,6 @@
     "coding.server.delivery-pending": "上一次交付还在等发起的会话决定",
     "coding.server.effort": "所选模型没有标注可调思考力度，或力度不是快速、平衡、深入之一",
     "coding.server.entry-unassembled": "Coding 执行入口还没就绪",
-    "coding.server.failed": "Coding 操作失败",
     "coding.server.field-empty": "{label}不能为空",
     "coding.server.field-invalid": "{label}不能为空，且不能超过 {maximum} 字符",
     "coding.server.fix-change-first": "请先固定这一轮的变更，再交付",

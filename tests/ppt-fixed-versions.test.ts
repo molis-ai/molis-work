@@ -76,3 +76,38 @@ test("PPT checks authority again after reading the fixed version and before crea
   await copy();
   assert.deepEqual(store.list()[0]!.slides[0]!.bullets, ["01", "02"]);
 });
+
+test("PPT promote keeps empty title in fixed version when deck is untitled", async t => {
+  const db = openTestSqlite(":memory:");
+  t.after(() => { db.close(); });
+  db.exec(PPT_DATABASE.schema);
+  const store = new PptStore({
+    get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
+    all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
+    run: (sql, params = []) => db.prepare(sql).run(...params),
+  }, "project", run => db.transaction(run).immediate());
+  const created = store.create({ title: "" });
+  let fixedTitle: string | undefined;
+  const service = new ActionService();
+  const handlers = createPptActionHandlers({
+    ...ownPptStores(run => run(store)),
+    ui: { invalidate() {} },
+    fixed: {
+      readJson: async () => assert.fail("promote does not read"),
+      latest: () => new Map(),
+      fix: async input => {
+        fixedTitle = input.title;
+        return { version_uuid: randomUUID(), version: 1, digest: "sha256:0", created_at: "2026-12-13T00:00:00.000Z", content_ref: "ref:0", size_bytes: 2 };
+      },
+    },
+  });
+  service.registerProvider({
+    provider: { provider_id: PPT_PLUGIN_ID, title: "PPT", kind: "plugin", project_id: "project" },
+    definitions: [pptActions.promote],
+    handlers: handlers.filter(h => h.capability_id === pptActions.promote.capability_id),
+  });
+  const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
+  await service.invoke(caller, pptActions.promote, { id: created.id });
+  assert.equal(fixedTitle, "", "untitled deck promotes with empty title rather than localized fallback text");
+});

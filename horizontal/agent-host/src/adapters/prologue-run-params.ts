@@ -1,4 +1,5 @@
 import { listBuiltInProtocols } from "@prologue/sdk";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReasoningEffort, AgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 
@@ -34,7 +35,7 @@ export function runModelParams(
   // The Anthropic-compatible provider requires at least 1,024 thinking tokens and room for the answer.
   // Decline an impossible combination instead of silently increasing the caller's token budget.
   if (output !== undefined && nativeThinking && typeof thinking === "object" && output <= Math.max(1_024, thinking.budget_tokens)) {
-    throw new RangeError("The output limit must leave room for an answer after the fixed thinking budget.");
+    throw new ActionError("actions.input_invalid", "The output limit must leave room for an answer after the fixed thinking budget.");
   }
   const effectiveEffort = effort ?? (thinking !== undefined && !nativeThinking && protocolSupportsKnob(model.protocol, "reasoningEffort") ? "medium" : undefined);
   return {
@@ -45,11 +46,11 @@ export function runModelParams(
 }
 
 /** Tokens one reply of a round may take: the limit its calls are sent with, or the SDK's default when none is. */
-export function replyTokens(input: { thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null }): number {
-  return runModelParams({ thinking: input.thinking, max_output_tokens: input.max_output_tokens }, input.budget).maxOutputTokens ?? ANSWER_TOKENS;
+export function replyTokens(input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null }): number {
+  return runModelParams({ protocol: input.protocol, thinking: input.thinking, max_output_tokens: input.max_output_tokens }, input.budget).maxOutputTokens ?? ANSWER_TOKENS;
 }
 
 /** Output room reserved when sizing input/compaction against a context window, capped at half the window so input stays positive. */
-export function reservedOutputTokens(windowTokens: number, input: { thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null } = {}): number {
+export function reservedOutputTokens(windowTokens: number, input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null } = {}): number {
   return Math.min(replyTokens(input), Math.floor(windowTokens / 2));
 }

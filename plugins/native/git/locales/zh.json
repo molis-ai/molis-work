@@ -469,6 +469,17 @@
     "git.review.remove-worktree.dirty": "这个工作树有未提交或未跟踪的内容（包括忽略的文件）。批准后这些内容将永久删除；已提交分支保留。",
     "git.review.remove-worktree.clean": "删除工作树目录，保留已提交分支。",
     "git.error.worktree-gone": "这个独立工作树已不存在或不属于当前安装",
-    "git.error.worktree-remove-changed": "工作树内容状态已改变，请重新审查移除操作"
+    "git.error.worktree-remove-changed": "工作树内容状态已改变，请重新审查移除操作",
+    "git.error.index.not-text": "此项不是可暂存的普通文本文件，或存在未解决冲突",
+    "git.error.index.too-large": "文件超过当前完整审查上限",
+    "git.error.index.binary": "二进制文件尚未接通完整暂存审查",
+    "git.error.index.filtered": "该文件使用 Git 内容转换；当前不能保证预览与暂存字节一致，暂存未执行",
+    "git.error.index.eol": "仓库启用了换行转换；当前无法固定转换后的暂存预览，暂存未执行",
+    "git.error.index.locked": "Git 暂存区正被其他操作使用，请等它结束后重新核对",
+    "git.error.index.reconcile-changed": "核对期间仓库已改变，请重新读取",
+    "git.error.index.diff-unreadable": "差异不可读",
+    "git.error.index.revision-changed": "预览后文件或暂存区已改变，请重新打开差异",
+    "git.error.index.index-or-branch-changed": "暂存区或分支已改变，请重新预览",
+    "git.error.index.changed-during-review": "审查后的文件或仓库已改变，本次没有更新暂存区"
   }
 }

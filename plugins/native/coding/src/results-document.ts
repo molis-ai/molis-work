@@ -1,4 +1,4 @@
-import { bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { codingResultDocument, type CodingResultDocument } from "./contract.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -31,7 +31,7 @@ function codingChangeSetMarkdown(change: CodingChangeSet): string {
  */
 function readCodingResultDocument(context: PluginStartContext, ref: ArtifactReference): CodingResultDocument {
   const artifacts = codingArtifacts(context);
-  if (!context.services?.processItems) throw new Error("Coding 需要项目过程项服务");
+  if (!context.services?.processItems) throw new ActionError("actions.unredeemed", "Coding 需要项目过程项服务");
   const record = artifacts.readOwn(ref) ?? context.services.processItems.readOwn(ref);
   if (!record || record.project_id !== context.project_id || record.lifecycle_state !== "active") throw codingResultErrors.shelf_material_invalid("原成果已归档或不属于当前项目");
   const report = codingReportPreview(record), changes = codingChangeSetPreview(record);

@@ -34,7 +34,7 @@ const ROUTES: RouteMaker[] = [
       let character_error: string | undefined;
       const say = codingText;
       try {
-        if (saved === "unreadable") throw new Error(say("coding.server.character-gone"));
+        if (saved === "unreadable") throw codingFailure("coding.server.character-gone");
         if (characterRef) characterTools = await execution.characters.actionTools(characterRef, codingActionControl(beforeWrite));
       }
       catch (error) { beforeWrite.assert_current(); character_error = error instanceof Error ? error.message : say("coding.server.character-gone"); }
@@ -75,9 +75,11 @@ const ROUTES: RouteMaker[] = [
     const { context, projectId, route } = a;
     return route("coding.read-plan", async (request, _api, execution) => {
       const record = selected(a, request, execution);
-      const version = request.query?.version_uuid;
-      if (version !== undefined) {
-        return { plan: confirmedPlan(context, record.session_id, undefined, artifactReferenceOf({ version_uuid: version })), fixed: true };
+      if (request.query?.version_uuid !== undefined || request.query?.revision !== undefined) {
+        const revision = request.query.revision === undefined ? undefined : Number(request.query.revision);
+        if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) throw codingFailure("coding.server.plan-revision");
+        const version = request.query.version_uuid;
+        return { plan: confirmedPlan(context, record.session_id, revision, artifactReferenceOf({ version_uuid: version })), fixed: true };
       }
       return { plan: execution.sessions.plan(projectId, record.session_id),plan_revision:execution.sessions.planRevision(projectId,record.session_id) };
     });

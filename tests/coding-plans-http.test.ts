@@ -233,6 +233,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");
     assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed, "fixed execution plan remains readable after edits");
     assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`, "GET", undefined, "other")).status, 400);
+    assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}&revision=2`)).status, 400, "unconfirmed revisions are not fixed plans");
+    assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}&revision=1`)).status, 200, "matching confirmed revision remains readable");
     const board = (await request()).body;
     assert.equal(board.taskboard_plans.length, 2);
     assert.deepEqual(board.taskboard_plans[0].plan, fixed, "TaskBoard resolves the original confirmed plan instead of the new draft");
@@ -371,5 +373,50 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       await closeHomeExtensionHost(home);
       rmSync(home, { recursive: true, force: true });
     }
+  }
+});
+
+test("Coding routes obey Ruling A6: uncoded internal throws return 500 without leaking raw message while coded failures return 4xx", async () => {
+  const { createCodingPlugin, CODING_DATABASE, parseCodingPlan } = await import("@molis-ai/molis-work-plugin-coding");
+  const { openTestSqlite } = await import("@molis-ai/molis-work-test-kit/sqlite");
+  const db = openTestSqlite(":memory:");
+  try {
+    db.exec(CODING_DATABASE.schema);
+    const plugin = createCodingPlugin();
+    const started = await plugin.start({
+      plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+      install_id: "coding-test",
+      project_id: "project-a",
+      actor_id: "web-user",
+      host_started_at: "2026-12-13T00:00:00.000Z",
+      requireGrant() {},
+      services: {
+        database: {
+          get: (sql: string, params: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
+          all: (sql: string, params: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
+          run: (sql: string, params: readonly unknown[] = []) => db.prepare(sql).run(...params),
+          transaction: async <T>(beforeEffect: () => Promise<void>, run: () => T) => { await beforeEffect(); return db.transaction(run).immediate(); },
+        },
+        background: { keep: () => ({ done: Promise.resolve(), stop: async () => {} }) },
+        actions: {
+          invoke: async () => { throw new Error("SQLITE_CORRUPT: /private/secret/internal.db"); },
+        },
+      },
+    } as never);
+    const route = started.routes!.find(r => r.route_id === "coding.read-plan")!;
+    const internal = await route.handle({
+      method: "GET", pathname: "/plan", params: { sessionId: "s1" }, query: {}, body: {}, actor_id: "web-user",
+    });
+    assert.equal(internal.status, 500, "uncoded internal failure must answer HTTP 500, not 400");
+    assert.equal((internal.body as { code?: string }).code, "actions.execution_failed");
+    assert.doesNotMatch(JSON.stringify(internal.body), /SQLITE_CORRUPT|internal\.db/, "raw internal error text must never leak");
+
+    assert.throws(
+      () => parseCodingPlan(null),
+      (error: unknown) => (error as { code?: string; kind?: string })?.code === "coding.invalid" && (error as { kind?: string })?.kind === "invalid",
+    );
+    await plugin.stop?.();
+  } finally {
+    db.close();
   }
 });

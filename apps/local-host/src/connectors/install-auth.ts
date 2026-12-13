@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import { isDeepStrictEqual } from "node:util";
 import { type PluginManifest, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginRemoteMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { PluginAuthMethodDeclaration, PluginRemoteMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthPublicHostName } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "../plugin-registry.js";
@@ -22,6 +22,12 @@ function publicOrigin(address: string, service: string): string {
     throw pluginErrors.declaration_invalid(`连接服务 ${service} 的授权地址必须固定在公开的 HTTPS 源站`);
   }
   return url.origin;
+}
+
+// C-06: a program name alone cannot authorize different arguments, destinations or a different child environment.
+function pinnedLaunch(method: PluginAuthMethodDeclaration): boolean {
+  return PLATFORM_PLUGIN_REGISTRATIONS.some(({ manifest }) => manifest.connection_services?.some(service =>
+    service.auth.methods.some(candidate => candidate.kind === method.kind && isDeepStrictEqual(candidate, method))));
 }
 
 /** The same declarations are checked at preview and attachment. The confirmed package digest fixes their contents. */
@@ -46,15 +52,21 @@ export function installedAuthPins(manifest: PluginManifest) {
       return [{ service_id, method: `OAuth · ${method.grant}`, addresses }];
     }
     if (method.kind === "cli") {
-      const commands = [method.login, method.setup, method.version, method.identity, method.read, ...Object.values(method.follow_up ?? {}), method.api?.args];
-      return [{ service_id, method: "cli", addresses: commands.flatMap(args => args ? [[method.binary, ...args].join(" ")] : []) }];
+      if (!pinnedLaunch(method)) throw pluginErrors.declaration_invalid("Command-line sign-in must match a method shipped with this build",
+        undefined, { key: "workbench.connector-methods.cli-unpinned" });
+      const commands = [method.login, method.setup, method.version, method.identity, method.read, ...method.account.map(shape => shape.follow_up?.args), method.api?.args];
+      const addresses = [
+        ...commands.flatMap(args => args ? [[method.binary, ...args].join(" ")] : []),
+        ...Object.entries(method.environment ?? {}).map(([key, value]) => key + "=" + value),
+        ...method.login_environment?.map(field => field.name) ?? [],
+        ...method.api ? [method.api.origin, ...method.api.paths, method.api.params] : [],
+        ...method.powershell_module ? [method.powershell_module] : [],
+      ];
+      return [{ service_id, method: "cli", addresses }];
     }
     if (method.kind !== "mcp") return [];
     if ("stdio" in method) {
-      // C-06: a pinned package alone cannot authorize a different entry, arguments, destination or child environment.
-      const pinned = PLATFORM_PLUGIN_REGISTRATIONS.some(({ manifest }) => manifest.connection_services?.some(service =>
-        service.auth.methods.some(candidate => candidate.kind === "mcp" && "stdio" in candidate && isDeepStrictEqual(candidate, method))));
-      if (!pinned) throw pluginErrors.declaration_invalid(`连接服务 ${service_id} 只能使用宿主自带并锁定的 MCP 程序和启动参数`);
+      if (!pinnedLaunch(method)) throw pluginErrors.declaration_invalid(`连接服务 ${service_id} 只能使用宿主自带并锁定的 MCP 程序和启动参数`);
       const { package: name, entry, args } = method.stdio;
       return [{ service_id, method: "stdio", addresses: [[`${name}/${entry}`, ...args].join(" "), method.endpoint] }];
     }

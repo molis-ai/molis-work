@@ -23,7 +23,7 @@ import { activeReleaseProfile } from "../active-release-profile.js";
 import { builtinMailboxDrivers, mailboxDriver } from "../builtin-drivers.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
 import { HomeServices } from "./service-records.js";
-import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
+import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, homeIntegrationRegistry, integrationRegistryFor, syncIntegrationRegistry } from "../integration-registry.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { platformChanged } from "../platform-changes.js";
 import { type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
@@ -2013,7 +2013,7 @@ export { apiOAuthConnectionId } from "./store.js";
 
 /** Split only at declared field boundaries: a secret may itself contain the separator. */
 export function tokenParts(serviceId: string, secret: string, home?: string) {
-  const form = (home ? syncIntegrationRegistry(home) : builtinIntegrationDeclarations())?.connectionService(serviceId)?.declaration.card?.credential;
+  const form = (home ? integrationRegistryFor(home) : builtinIntegrationDeclarations()).connectionService(serviceId)?.declaration.card?.credential;
   const parts: { token: string; site?: string; username?: string; header?: { header: string; query: string; value: string } } = { token: secret };
   if (!form) return parts;
   for (const { role } of form.fields) {

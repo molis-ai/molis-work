@@ -71,7 +71,14 @@ export interface PluginCliMethodDeclaration {
   readonly version: readonly string[];
   readonly powershell_module?: string;
   readonly identity: readonly string[];
-  readonly follow_up?: Readonly<Record<string, readonly string[]>>;
+  /** First matching identity shape. Fields are JSON pointers or line:<label> for text clients. */
+  readonly account: readonly {
+    readonly when?: Readonly<Record<string, string | boolean | number>>;
+    readonly label: readonly string[];
+    readonly stable: readonly { from: readonly string[]; format?: "origin" | "lowercase" | "digits"; optional?: true }[];
+    /** Exactly one row must match the label. Its id completes the fingerprint. */
+    readonly follow_up?: { args: readonly string[]; match: string; id: string };
+  }[];
   readonly read?: readonly string[];
   readonly verify_read?: true;
   readonly environment?: Readonly<Record<string, string>>;

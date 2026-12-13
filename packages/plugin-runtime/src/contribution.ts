@@ -25,12 +25,11 @@ function integrationProblems(manifest: PluginManifest, contribution: PluginContr
   const problems: string[] = [];
   const expectedAccounts = new Set<string>();
   for (const service of manifest.connection_services ?? []) {
-    const id = service.service_id, cli = service.auth.methods.some(method => method.kind === "cli");
-    if (!service.account_reader && !cli) continue;
+    const id = service.service_id;
+    if (!service.account_reader) continue;
     expectedAccounts.add(id);
     const reader = contribution.accounts && Object.hasOwn(contribution.accounts, id) ? contribution.accounts[id] : undefined;
-    if (Boolean(service.account_reader) !== (typeof reader?.identity === "function")
-      || cli !== (typeof reader?.cli === "function")) problems.push(`Missing or undeclared account reader for ${id}`);
+    if (typeof reader?.identity !== "function") problems.push(`Missing or undeclared account reader for ${id}`);
   }
   for (const id of Object.keys(contribution.accounts ?? {})) {
     if (!expectedAccounts.has(id)) problems.push(`Undeclared account reader for ${id}`);

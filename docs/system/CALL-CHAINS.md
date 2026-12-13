@@ -174,9 +174,9 @@
 
 ### 服务连接的账号检查、预览和命令行登录
 
-1. 保存或替换密钥时，`web-connector-connections.ts` 先调用 `checkCandidateKey`。已存账号的设置检查和 `connectors.account.read` 使用指定连接。OAuth 身份按声明读取，插件身份由 `IntegrationRegistry.accountReader` 找到个人空间中提供该服务的实例，调用 `accounts[id].identity`。
+1. 保存或替换密钥时，`web-connector-connections.ts` 先调用 `checkCandidateKey`。已存账号的设置检查和 `connectors.account.read` 使用指定连接。OAuth 身份按声明读取，插件身份由 `IntegrationRegistry.accountProvider` 找到个人空间中提供该服务的实例，调用 `accounts[id].identity`。
 2. `connectors/access.ts` 的 `withAccount` 只把本次 `control.account` 交给扩展进程。宿主按 `service-records.ts` 的 `facts` 核对确认内容，按字段角色拆密钥，核对源站、租户和权限，经 `sendPublicHttps` 发送。调用结束即关闭句柄。换密钥、停用插件或取消后，过期结果不能写入检查记录。
-3. 设置预览与 `connectors.records.read` 经 `inspectApiConnection` → `previewRead` → 同一插件的 `source` → `poll({ cursor: null })`，返回首批事件内容。CLI 的实际读取用声明的 `read`。宿主在 `connectors/cli.ts` 执行固定参数，将去除凭据的身份输出交给 `accounts[id].cli`，只按声明执行一次后续命令，读取前后核对同一账号。
+3. 设置预览与 `connectors.records.read` 经 `inspectApiConnection` → `previewRead` → 同一插件的 `source` → `poll({ cursor: null })`，返回首批事件内容。CLI 登录方式和 stdio MCP 启动声明由 `installedAuthPins` 与随版声明逐项比对，不一致就拒绝安装。`connectors/cli.ts` 的 `readCliIdentity` 在宿主按 `account` 中的 JSON 指针或带标签的行取显示名和稳定字段，按需执行声明的补查，只返回显示名和指纹。登录和身份输出不交给插件。只读 API 和预览命令 `read` 的数据经凭据回显检查后返回，读取前后核对同一账号。
 
 ## 6. 链 5：后台——调度与监听 → Feed → Inbox → 提醒与通知
 

@@ -330,7 +330,7 @@ function validDeclaredRequestService(value: Record<string, unknown>): ConnectorR
   return connectorRequestServiceFrom({ origins, tenant, request_credential, refresh });
 }
 
-const CLI_FIELDS = new Set(["kind", "binary", "install", "login", "setup", "version", "identity", "read", "verify_read", "follow_up",
+const CLI_FIELDS = new Set(["kind", "binary", "install", "login", "setup", "version", "identity", "read", "verify_read", "account",
   "environment", "login_environment", "powershell_module", "note", "api"]);
 
 function cliProblems(id: string, method: Record<string, unknown>, word: WordCheck): string[] {
@@ -344,10 +344,23 @@ function cliProblems(id: string, method: Record<string, unknown>, word: WordChec
     || !command(method.login) || !command(method.identity) || !command(method.version) || [method.read, method.setup].some(args => args !== undefined && !command(args))
     || method.verify_read !== undefined && (method.verify_read !== true || !method.read)
     || method.note !== undefined && !word(method.note)
-    || method.follow_up !== undefined && (!isRecord(method.follow_up) || Object.entries(method.follow_up).some(([key, args]) => !name(key) || !command(args)))) {
+    || !Array.isArray(method.account) || !method.account.length || method.account.some(shape => {
+      const field = (value: unknown) => typeof value === "string" && (value.startsWith("/") || value.startsWith("line:"));
+      const fields = (value: unknown) => Array.isArray(value) && value.length && value.every(field);
+      if (!isRecord(shape) || !fields(shape.label) || !Array.isArray(shape.stable)) return true;
+      const follow = shape.follow_up;
+      return Object.keys(shape).some(key => !["when", "label", "stable", "follow_up"].includes(key))
+        || shape.when !== undefined && (!isRecord(shape.when) || Object.entries(shape.when).some(([key, value]) => !field(key) || !["string", "boolean", "number"].includes(typeof value)))
+        || shape.stable.some(part => !isRecord(part) || !fields(part.from) || part.optional !== undefined && part.optional !== true
+          || part.format !== undefined && (typeof part.format !== "string" || !["origin", "lowercase", "digits"].includes(part.format)))
+        || (follow === undefined ? !shape.stable.some(part => !part.optional)
+          : !isRecord(follow) || !command(follow.args) || !field(follow.match) || !field(follow.id));
+    })) {
     problems.push(`Invalid cli command declaration for ${id}`);
   }
+  // C-06: a declared child environment cannot reroute requests or replace trusted certificates.
   const variable = (key: unknown) => typeof key === "string" && /^[A-Z_][A-Z0-9_]*$/u.test(key) && !isStartupCodeVariable(key)
+    && !key.endsWith("_PROXY") && !key.startsWith("SSL_CERT_") && !key.endsWith("_CA_BUNDLE") && key !== "NODE_EXTRA_CA_CERTS"
     && key !== "PATH" && key !== "SHELL" && !key.startsWith("MOLIS_WORK_");
   const fields = method.login_environment;
   if (method.environment !== undefined && (!isRecord(method.environment) || Object.entries(method.environment).some(([key, value]) =>

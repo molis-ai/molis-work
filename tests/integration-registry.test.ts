@@ -42,7 +42,7 @@ test("only the service owner contributes the declared account reader at startup"
   const id = "eb877d5d-6764-43f0-b607-f3d968597d97";
   const manifest = manifestOf(id, [service("lookup", { origins: ["https://api.example.com"], account_reader: {} })], []);
   const reader = { identity: async () => ({ ok: true as const, login: "Alice" }) };
-  for (const accounts of [{}, { lookup: reader, other: reader }, { lookup: { cli: () => ({ refused: true as const }) } }]) {
+  for (const accounts of [{}, { lookup: reader, other: reader }, { lookup: {} }]) {
     await assert.rejects(startFixture(new IntegrationRegistry(), { manifest, async start() { return { accounts }; } }), /account reader/u);
   }
 });
@@ -285,7 +285,9 @@ test("only the plugin declaring the service can supply its account reader", asyn
   await startFixture(registry, definePlugin({ manifest, async start() { return { accounts: { example: reader } }; } }));
   await assert.rejects(startFixture(registry, definePlugin({ manifest: manifestOf(other, [], []),
     async start() { return { accounts: { example: reader } }; } })), { code: "plugin.contribution_unredeemed" });
-  assert.equal(registry.accountReader("example").service.owner, owner);
+  const provider = registry.accountProvider("example");
+  assert.equal(provider.service.owner, owner);
+  assert.equal((await provider.current().accounts!.example!.identity(connectorControl())).login, "Ada");
 });
 
 test("RAC-489 one start per plugin, one provider per bound source, and a source's failure stays that source's", async () => {

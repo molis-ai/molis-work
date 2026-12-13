@@ -11,7 +11,6 @@ import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import { catalogConnectorIds } from "./catalog.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
-import { cliAccount } from "./cli-account.js";
 import { catalogAccountPresentation, catalogWhoami, createCatalogProvider } from "./provider.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "./request-profiles.js";
 import { researchSource } from "./services/github/research-source.js";
@@ -73,7 +72,6 @@ function accountFetch(control: ConnectorCallControl) {
 
 export const githubAccountReader: PluginAccountReader = {
   identity: control => githubWhoami({ token: "host-account", fetchImpl: accountFetch(control) }),
-  cli: output => cliAccount("github", output),
 };
 
 export const gmailAccountReader: PluginAccountReader = {
@@ -92,8 +90,7 @@ async function authExtras(id: string, control: ConnectorCallControl) {
 
 export function catalogAccounts(id: string, manifest: PluginManifest): Record<string, PluginAccountReader> {
   const service = manifest.connection_services?.find(entry => entry.service_id === id);
-  const cli = service?.auth.methods.some(method => method.kind === "cli");
-  if (!service?.account_reader && !cli) return {};
+  if (!service?.account_reader) return {};
   async function identity(control: ConnectorCallControl) {
     const exchange = service?.card?.credential?.exchange;
     if (exchange && !exchange.as_query) {
@@ -103,10 +100,7 @@ export function catalogAccounts(id: string, manifest: PluginManifest): Record<st
     }
     return catalogWhoami({ connectorId: id, token: "host-account", authExtras: await authExtras(id, control), fetchImpl: accountFetch(control) });
   }
-  return { [id]: {
-    ...(service?.account_reader ? { identity } : {}),
-    ...(cli ? { cli: (output: unknown, extra?: unknown) => cliAccount(id, output, extra) } : {}),
-  } };
+  return { [id]: { identity } };
 }
 
 function presentGmail(): SourcePresentation {

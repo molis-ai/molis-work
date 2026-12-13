@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homePrompts, installHostUiText, LOCALE_COOKIE, MolisWorkLocalHost, molisWorkHostProjectReference, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
@@ -98,6 +99,45 @@ test("Todo sends edited and restored instructions through the Host across langua
   assert.deepEqual(register.uses(notice).map(use => use.call_id).sort(), calls.sort());
   assert.ok(register.uses(key(extra)).every(use => calls.includes(use.call_id)));
   assert.deepEqual((await bound.invoke(todoActions.list, {})).items, [], "drafts and date suggestions await the person");
+});
+
+test("Todo sends and records one model call when onboarding retries an active organizer request", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "todo-request-"));
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), waiting = Promise.withResolvers<void>();
+  const title = "Send Lin the draft";
+  let first = true;
+  const model = await recordingTextModel(t, home, async () => {
+    if (first) { first = false; entered.resolve(); await release.promise; }
+    return JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title, evidence: [{ material: 1, excerpt: "please send  the draft" }] }] });
+  });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
+  t.after(async () => { release.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); });
+  const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
+  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "todo-person", project_id: "a", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: [...TODO_ACTION_PERMISSIONS],
+    on_progress: event => { if (event.stage === "waiting") waiting.resolve(); } }));
+  const source = { origin: "onboarding" as const, request_id: "shared", title: "Starter", materials: input.materials };
+  const draft = todoManifest.actions!.find(action => action.capability_id === "todo.onboarding.draft")!;
+  const original = runWithLocale("en", () => bound.invoke(todoOrganizeActions.extract, source));
+  await Promise.race([entered.promise, original.then(() => assert.fail("expected the original to reach the model"))]);
+  const retry = runWithLocale("ja", () => bound.invoke(draft, source));
+  try {
+    await Promise.race([waiting.promise, retry.then(() => assert.fail("a retry must wait for the batch"))]);
+    assert.equal(model.requests.length, 1);
+  } finally { release.resolve(); }
+  const saved = await original, repeated = await retry as { batch: OnboardingDraftBatch };
+  assert.equal(saved.replayed, false);
+  assert.equal(repeated.batch.batch_id, saved.batch.batch_id);
+  assert.deepEqual(repeated.batch.candidates.map(item => item.title), [title]);
+  assert.equal((await bound.invoke(todoOrganizeActions.extract, source)).replayed, true);
+  assert.deepEqual((await bound.invoke(todoOrganizeActions.list, { status: "all" })).items.map(batch => batch.batch_id), [saved.batch.batch_id]);
+  assert.deepEqual((await bound.invoke(todoActions.list, {})).items, []);
+  assert.equal(model.requests.length, 1);
+  checkCall(model.requests[0]!, "en", [shipped(basic)], ["HOSTILE-HEADER", "HOSTILE-BODY"]);
+  const register = homePrompts(home), uses = register.uses(key(basic));
+  assert.equal(uses.length, 1);
+  assert.ok(uses[0]!.call_id);
+  assert.deepEqual(register.uses(notice).map(use => use.call_id), [uses[0]!.call_id]);
 });
 
 /** The loopback model requests a page of each independent input together, with one cursor per reference. */

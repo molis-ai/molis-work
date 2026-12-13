@@ -231,6 +231,7 @@
       }
     },
     "todo.review.reference-count": "{count} more for reference only, not listed",
+    "todo.review.result-unavailable": "No result is available for this request. Check its status before trying again.",
     "todo.review.someone": "someone",
     "todo.review.suggest-day": "Suggested for {day}; plan it",
     "todo.review.uncertain": "Unsure: {details}",

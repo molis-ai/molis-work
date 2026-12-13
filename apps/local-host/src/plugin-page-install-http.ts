@@ -99,7 +99,7 @@ export interface PageInstallView {
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
   local_access?: { files: boolean; network: boolean; reason: string };
   /** Present when the Manifest declares `supersedes` pointing at an existing installed predecessor (P1-08). */
-  predecessor?: { plugin_id: string; name: string; has_grants: boolean };
+  predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;

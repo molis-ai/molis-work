@@ -23,7 +23,8 @@ import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
-import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, writeNativePluginJsonResponse } from "../native-plugin-http.js";
+import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, readNativePluginBytes, writeNativePluginJsonResponse } from "../native-plugin-http.js";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
@@ -285,14 +286,14 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges();
   const stopStoreChanges = store.onChange(workId => { notifyAssistantChanged(); void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
-  const workChanges = () => { progressClosed = true; if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); };
+  // Deleting a project also stops the round its works still run and cancels their timed follow-ups, which only this service can do.
+  const disposeProjectOwner = projectDeletedHooksFor(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
+    clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
+  const workChanges = () => { progressClosed = true; if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); disposeProjectOwner(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
-  // Deleting a project also stops the round its works still run and cancels their timed follow-ups, which only this service can do.
-  projectDeletedHooksFor(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
-    clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
   // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports)));
@@ -512,7 +513,15 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
   const composerDraft = url.pathname === "/api/assistant/composer-draft";
   // Uploads carry base64. Sending can carry a complete unsaved Pages draft, including UTF-8 and JSON escaping.
   const carriesMaterial = url.pathname.endsWith("/api/assistant/attachments") || url.pathname.endsWith("/api/assistant/send");
+  const filename = url.pathname === "/api/assistant/attachments" ? request.headers["x-molis-work-filename"] : undefined;
   return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : carriesMaterial ? 11_500_000 : 400_000,
+    // Read a single chosen file under its own byte contract. The same panel action still owns validation and admission.
+    ...(typeof filename === "string" ? { async readBody(upload: IncomingMessage) {
+      let name: string;
+      try { name = decodeURIComponent(filename); } catch { throw assistantErrors.invalid("文件名无效"); }
+      const bytes = await readNativePluginBytes(upload, CONVERSATION_ATTACHMENT_LIMITS.document_bytes);
+      return { name, data: bytes.toString("base64") };
+    } } : {}),
     async handle({ method, pathname, body }) {
       if (composerDraft) {
         const project = ports.projectRef;

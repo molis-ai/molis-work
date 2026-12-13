@@ -263,3 +263,26 @@ test("the context pane keeps both previews for identically named files and lists
   client.paint();
   assert.deepEqual(previews.slice(2), ["c", "a"], "replacing one file by another with the same name refreshes the preview");
 });
+
+test("the sidebar starts reading a new work or revision immediately and ignores old surroundings", async () => {
+  const { ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
+  const factory = new Function("globalThis", "return (" + ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT + ");")({ t: { text: pageText("zh") } });
+  const env = { dataset: {} }, tools = {}, reads: Array<{ url: string; answer: (title: string) => void }> = [];
+  const shown: string[] = [];
+  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools, el: () => ({ children: [], append() {} }),
+    keepFocus: (_node: unknown, fn: () => void) => fn(), card: (value: unknown) => value, stack: (values: unknown[]) => values, group: () => null,
+    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | null) { if (node === env && rows) shown.push(rows[0]!.title); },
+    api: (url: string) => new Promise(resolve => reads.push({ url, answer: title => resolve({ environment: { scope: { project_id: "sample", title } },
+      connections: [], tools: { callable: [], unavailable: { items: [], next_cursor: null } } }) })),
+  });
+  sidebar.paint({ work_id: "a", revision: 1 });
+  sidebar.paint(null);
+  sidebar.paint({ work_id: "b", revision: 1 });
+  sidebar.paint({ work_id: "b", revision: 2 });
+  assert.deepEqual(reads.map(read => read.url.split("/")[2]), ["a", "b", "b"]);
+  reads[2]!.answer("latest");
+  reads[1]!.answer("stale");
+  reads[0]!.answer("older");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(shown, ["latest"]);
+});

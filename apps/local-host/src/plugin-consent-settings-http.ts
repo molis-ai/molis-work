@@ -1,11 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } from "./installed-plugin-consent-actions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { localWebActionContext } from "./local-web-actions.js";
 import { pluginConsentSettingsDoor } from "./settings-entry-doors.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
 /** The Host settings transport has already passed the shared local control guard. It dispatches only these original actions: the person's agreements. */
@@ -26,7 +25,7 @@ export async function handlePluginConsentSettingsHttp({ request, response, url, 
     const result = await pluginConsentSettingsDoor.enter(caller, null, entry => localHost.homeActionClient().invoke(entry, definition, input));
     sendLocalWebJson(response, 200, result);
   } catch (error) {
-    const failure = actionErrorResponse(error); sendLocalWebJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }
   return true;
 }

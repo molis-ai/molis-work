@@ -1,4 +1,5 @@
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { catalogTitleKey } from "./catalog-directory.js";
+import { escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // Shared builders for the catalog board: a titled section, an addressable mark and a labelled specimen.
 
@@ -25,7 +26,8 @@ export function resolveCatalogSay(explicit?: CatalogSay): CatalogSay {
   return catalogText;
 }
 
-export function section(id: string, title: string, body: string): string {
+export function section(id: string, say: CatalogSay, body: string): string {
+  const title = escapeHtml(say(catalogTitleKey(id)));
   return `<section class="mw-catalog__section" id="${id}" data-primitive="${id}"><h2>${title}</h2>${body}</section>`;
 }
 

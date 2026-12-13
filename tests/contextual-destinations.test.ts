@@ -4,7 +4,7 @@ import test from "node:test";
 import { defineFragmentOffersAction, defineSubjectContextAction, defineSubjectOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
-  contextualCandidates, judgedCandidates, judgmentState, MAX_JUDGED_DESTINATIONS, planContextualLayout, privateObjectKinds,
+  contextualCandidates, judgedCandidates, judgmentState, planContextualLayout, privateObjectKinds,
 } from "@molis-ai/molis-work-kernel/contextual";
 import { createContextualJudgmentService } from "@molis-ai/molis-work-app-local-host";
 
@@ -314,10 +314,14 @@ test("W1-05: at most eight destinations go to the judgment; the actions on the t
   const many = Array.from({ length: 12 }, (_, index) => view(todo, `todo.make${index}`, { intake: intake(`d${index}`) }));
   const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "question", apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["block"] });
   const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["a", "b", "c"].map(fragment)).action }, "query"), view(pages, "pages.ai")];
-  const asked = judgedCandidates(contextualCandidates([...offers, ...many], hand()), hand());
-  assert.equal(asked.filter(item => item.origin === "intake").length, MAX_JUDGED_DESTINATIONS);
+  const complete = contextualCandidates([...offers, ...many], hand());
+  assert.deepEqual(complete.filter(item => item.origin === "intake").map(item => item.offer_id), [
+    "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11",
+  ]);
+  const asked = judgedCandidates(complete, hand());
+  assert.equal(asked.filter(item => item.origin === "intake").length, 8);
   assert.equal(asked.filter(item => item.origin !== "intake").length, 3);
-  assert.deepEqual(asked.filter(item => item.origin === "intake").map(item => item.offer_id), Array.from({ length: MAX_JUDGED_DESTINATIONS }, (_, index) => `d${index}`), "the first eight, in declared order");
+  assert.deepEqual(asked.filter(item => item.origin === "intake").map(item => item.offer_id), ["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7"], "the first eight, in declared order");
 });
 
 const reader = (p: ActionView["provider"], kind: string, scope: "home" | "project") => view(p, `${p.title.toLowerCase()}.read`, { ...defineSubjectContextAction(`${p.title.toLowerCase()}.read`, kind, "读", [], scope).action }, "query");
@@ -334,8 +338,8 @@ test("W1-05 AC-P05: what is in a person's own space reaches the judgment as shap
     surroundings: { heading_path: ["SECRET-HEADING"], before: "SECRET-BEFORE", after: "SECRET-AFTER" }, belongs_to: { plugin_id: "ef5be640-8624-45a8-8206-e738eef2d8ce", kind: "goal", id: "g", title: "SECRET-GOAL" } });
   const text = judgmentState(mine, { personal: true, landing: landing({ surroundings: { heading_path: ["计划"], before: "左边的前文" } }) }).text;
   assert.equal(text.includes("SECRET"), false, text);
-  assert.ok(text.includes("【对象】shelf_item · （仅本人可见，不进判断）") && text.includes("【选中内容 1（paragraph）】（仅本人可见，不进判断）"));
-  assert.ok(text.includes('【落点前文】"左边的前文"'), "the open document on the left is the project's own and is still material");
+  assert.ok(text.includes("[Object] shelf_item · (private to the user, excluded from judgment)") && text.includes("[Selection 1 (paragraph)] (private to the user, excluded from judgment)"));
+  assert.ok(text.includes('[Before landing] "左边的前文"'), "the open document on the left is the project's own and is still material");
   assert.ok(judgmentState(mine).text.includes("SECRET-WORDS"), "and anything else is read as before");
 });
 

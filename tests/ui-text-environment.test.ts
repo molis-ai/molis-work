@@ -134,3 +134,10 @@ test("FSS-49: problems go into the first screen, so their number and length are 
   assert.ok(unknown.revision.length < 200, unknown.revision);
   assert.equal(unknown.locale.formatting.length > 0, true);
 });
+
+test("the formatting locale keeps an explicit script", () => {
+  for (const tag of ["sr-Latn-RS", "sr-Cyrl-RS"]) {
+    const env = resolveUiEnvironment({ spec: SPEC, skin: SOFT, locale: { tag, source: "explicit" } });
+    assert.equal(env.locale.formatting, tag);
+  }
+});

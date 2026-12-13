@@ -15,7 +15,7 @@ import type { AssistantPendingReview } from "./assistant-review.js";
 export type { AssistantActivity, AssistantActivityFailure } from "./assistant-activity.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-text.js";
-import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -485,9 +485,9 @@ export interface AssistantWorkView {
   /**
    * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
    * with it, and a sub-task shows its delegating work's total). `unreported_rounds` of the
-   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, so it is a floor.
+   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, and marks estimated portions in `coverage`.
    */
-  usage?: { tokens: number; rounds: number; unreported_rounds: number };
+  usage?: AssistantUsageTotals & { tokens: number };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
   problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
   /**
@@ -631,13 +631,26 @@ export interface AssistantBackgroundJob {
 }
 
 /** What the Assistant's own rounds used today (as the runtime reported them). */
+export interface AssistantTokenUsage {
+  input: number;
+  output: number;
+  cached_input: number;
+  /** Numeric fields hold known subtotals. Never present an unknown subtotal as a reported zero. */
+  coverage: Record<"input" | "output" | "cached_input", AgentUsageCoverage>;
+}
+
+export interface AssistantUsageTotals extends AssistantTokenUsage {
+  rounds: number;
+  unreported_rounds: number;
+}
+
 export interface AssistantUsage {
   /**
    * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
-   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums are a floor, never a 0 in
+   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums describe only known portions, never a 0 in
    * place of an unknown.
    */
-  today: { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
+  today: AssistantUsageTotals;
 }
 
 /**
@@ -833,7 +846,7 @@ export interface AssistantRoundDiagnostics {
   /** What the round was given, and whether the person added it or it came from the page. */
   materials: Array<{ kind: AssistantMaterial["kind"]; title: string; explicit: boolean; draft?: boolean; object?: AssistantObjectRef;
     capability?: { capability_id: string; provider_id: string }; method?: AssistantMaterial["method"] }>;
-  usage: { input: number; output: number; cached_input: number } | null;
+  usage: AssistantTokenUsage | null;
   /** Calls that failed or whose outcome is not known, with the tool's own name and summary. */
   failures: Array<{ tool: string; target: string; state: "failed" | "unknown"; summary: string;
     /** The runtime's own words for the failure, bounded; when a summary only names a generic code, the rule that refused the call and its reason are here. */

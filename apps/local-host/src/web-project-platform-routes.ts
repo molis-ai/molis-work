@@ -1,7 +1,6 @@
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginOperationOf } from "@molis-ai/molis-work-service-agent-host";
@@ -52,7 +51,7 @@ import { handlePluginTrustHttp } from "./plugin-trust-http.js";
 import { handlePlacementHttp } from "./placement-http.js";
 import { handleContextualHttp } from "./contextual/contextual-http.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
+import { sendLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import { assistantPortsFor } from "./web-catalog-index-routes.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -124,16 +123,13 @@ export const projectRuntimeRoute: WebRoute<ProjectRuntimeContext> = { id: "proje
     if (request.method === "POST") {
       const { runtime_id: runtimeId, expected_revision, request_id } = await readBody(request);
       if (runtimeId !== null && typeof runtimeId !== "string") throw new ActionError("actions.input_invalid", "请选择一个运行时，或恢复为默认运行时");
-      if (expected_revision === undefined && request_id === undefined) {
-        // Older pickers can remember an offline runtime and show its name until it returns.
-        await actions.invoke(projectSettingsCapabilities.selectRuntime, [runtimeId]);
-        setting = await read();
-      } else {
-        if (typeof expected_revision !== "string" || typeof request_id !== "string") throw new ActionError("actions.input_invalid", "保存需要已查看的版本和请求编号");
-        const result = await actions.invoke(runtimeSettingsActions.write, { key: PROJECT_RUNTIME_KEY, layer: "project",
-          change: runtimeId === null ? { inherit: true } : { set: runtimeId }, expected_revision, request_id });
-        setting = result.values[0]!;
+      if (typeof request_id !== "string" || (expected_revision !== undefined && typeof expected_revision !== "string")) {
+        throw new ActionError("actions.input_invalid", "保存需要请求编号，修订版本如提供须为字符串");
       }
+      const result = await actions.invoke(runtimeSettingsActions.write, { key: PROJECT_RUNTIME_KEY, layer: "project",
+        change: runtimeId === null ? { inherit: true } : { set: runtimeId }, request_id,
+        ...(expected_revision !== undefined ? { expected_revision } : {}) });
+      setting = result.values[0]!;
     } else {
       setting = await read();
     }
@@ -141,8 +137,9 @@ export const projectRuntimeRoute: WebRoute<ProjectRuntimeContext> = { id: "proje
     const selected = setting.state === "ok" && typeof setting.layers?.project === "string" ? setting.layers.project : null;
     const resolved = resolveProjectRuntime(runtimes, selected);
     sendJson(response, 200, { runtimes: runtimes.filter(hostsAgentSessions).map(({ runtime_id, display_name }) => ({ runtime_id, display_name })),
-      selected, revision: setting.revision, problem: resolved.picked && !resolved.runtime ? resolved.reason : null });
-  } catch (error) { const refusal = actionErrorResponse(error); sendJson(response, refusal.status, refusal.body); }
+      selected, revision: setting.revision, problem: resolved.picked && !resolved.runtime
+        ? uiText.text("workbench.project-settings.runtime-offline", { name: runtimes.find(item => item.runtime_id === selected)?.display_name ?? selected ?? "" }) : null });
+  } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 } };
 
@@ -150,7 +147,7 @@ export const projectRuntimeRoute: WebRoute<ProjectRuntimeContext> = { id: "proje
 export const workspaceMembershipRoute: WebRoute<ProjectRuntimeContext> = { id: "workspace-membership", handle: ({ request, response, url, options, localHost, hostReference, composition, serverOptions }) =>
   handleProjectWorkspaceHttp({ method: request.method, pathname: url.pathname, hasProject: Boolean(options.project),
     actions: bindLocalWebActions(localHost, hostReference, ["projects:settings"]),
-    readBody: () => readBody(request), respond: (status, body) => sendJson(response, status, body),
+    readBody: () => readBody(request), respond: (status, body) => writeLocalJson(response, status, body),
     pickDirectory: () => pickLocalDirectory(),
     defaultOutput: read => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => defaultOutputOf(catalog, options.project!.project_id, read)) }) };
 
@@ -184,7 +181,7 @@ export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: 
     sendJson(response, 200, request.method === "POST"
       ? await actions.invoke<unknown, AgentWriteCheckerList>(agentWriteCheckerActions.save, await readBody(request))
       : await actions.invoke(agentWriteCheckerActions.list, {}));
-  } catch (error) { const refusal = actionErrorResponse(error); sendJson(response, refusal.status, refusal.body); }
+  } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 } };
 
@@ -208,7 +205,7 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
     if (options.project) enabled = await composition.withCatalog({ homeDirectory: home }, catalog =>
       projectReachState(catalog, options.project!.project_id, home, directory)(id) !== "outside");
   }
-  if (!enabled) { const refusal = actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件")); sendJson(response, refusal.status, refusal.body); return true; }
+  if (!enabled) { sendLocalWebRefusal(response, new ActionError("actions.plugin_disabled", "此项目未启用该插件")); return true; }
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };
 

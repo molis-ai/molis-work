@@ -110,9 +110,7 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
       const view: ActionView = rawView.provider_id ? rawView : { ...rawView, provider_id: plugin.id };
       views.push(view);
       pluginHandlers.set(exactKey(view), { plugin, view });
-      if (!pluginHandlers.has(baseKey(view))) {
-        pluginHandlers.set(baseKey(view), { plugin, view });
-      }
+
     }
   }
 
@@ -123,23 +121,21 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
     }
     views.push(stub.view);
     stubHandlers.set(kExact, stub);
-    if (!stubHandlers.has(baseKey(stub.view))) {
-      stubHandlers.set(baseKey(stub.view), stub);
-    }
+
   }
 
   const actions: ActionClient = fakeActionClient({
     discover: async () => views.map((view) => ({ ...view })),
     invoke: async (caller, reference, input) => {
-      const kExact = exactKey(reference);
-      const kBase = reference.provider_id ? kExact : baseKey(reference);
-      const mounted = pluginHandlers.get(kExact) ?? pluginHandlers.get(kBase);
-      if (mounted && (!reference.provider_id || mounted.view.provider_id === reference.provider_id)) {
+      const selected = actionViewFor(views, reference);
+      const kExact = exactKey(selected ?? reference);
+      const mounted = selected && pluginHandlers.get(kExact);
+      if (mounted) {
         const runtime = runtimeFor(mounted.plugin.id, caller);
         return await mounted.plugin.invoke(reference, input, caller, runtime);
       }
-      const stub = stubHandlers.get(kExact) ?? stubHandlers.get(kBase);
-      if (stub && (!reference.provider_id || stub.view.provider_id === reference.provider_id)) {
+      const stub = selected && stubHandlers.get(kExact);
+      if (stub) {
         return await stub.invoke(input, caller);
       }
       throw new IsolatedHostBoundaryError(

@@ -1,8 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
-import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { homeConnectorDirectory } from "../connectors/directory.js";
 import { listConnectorConnectionViews } from "../connectors/access.js";
 
@@ -73,13 +71,25 @@ function placeholder(category: string): RegExp {
   return new RegExp(`~~${words.join("[ _-]")}(?![A-Za-z0-9])`, "giu");
 }
 
+const CATEGORY_NOTE_COPY = {
+  sep: ", ",
+  single: (category: string, account: string, id: string) => `“${category}” uses ${account} (connection ID: ${id}).`,
+  candidateTag: (category: string, choices: string) => `${category} (one of: ${choices})`,
+  multiple: (category: string, choices: string) => `“${category}” has several connected accounts: ${choices}. Before using one, ask the person once which to use, and use only that one for this work; do not mix or merge them.`,
+  question: (id: string, options: string) => `Call ask-user with a questionnaire containing only one required single-choice question with id ${id}. Use these exact labels in order and use the matching connection ID: ${options}. Ask again if their former account is no longer available.`,
+  readParam: (category: string) => `On connectors.records.read, set connector_category to ${category}.`,
+  heading: "Connections (from Molis Work):",
+  close: "Name the service and account actually used in the result.",
+} as const;
+
 /**
  * The body as the model reads it: each declared category's placeholder filled, and a closing note when a category has several accounts
  * (ask once, keep it for this work, do not mix them) or to say which service and account to name in the result (ASC-40). Categories the
- * skill does not declare are left as written. The note is in the reader's language; the body stays as the author wrote it otherwise.
+ * skill does not declare are left as written. The platform note has a single model-facing form; the body stays as the author wrote it otherwise.
  */
-export function resolveCategoryPlaceholders(body: string, declared: readonly string[], accounts: CategoryAccounts, locale: string | undefined): string {
+export function resolveCategoryPlaceholders(body: string, declared: readonly string[], accounts: CategoryAccounts): string {
   if (!declared.length) return body;
+  const copy = CATEGORY_NOTE_COPY;
   const work = workConnections.getStore();
   let text = body;
   const lines: string[] = [];
@@ -92,19 +102,19 @@ export function resolveCategoryPlaceholders(body: string, declared: readonly str
     const selected = chosen ? found.find(account => account.connection_id === chosen) : found.length === 1 ? found[0] : undefined;
     if (selected) {
       text = text.replace(placeholder(category), () => name(selected));
-      lines.push(readWorkbenchText("workbench.skill-connections.single", locale, textArgs({ category, account: name(selected), id: selected.connection_id })));
+      lines.push(copy.single(category, name(selected), selected.connection_id));
     } else {
-      const choices = listArg(found.map(name));
-      text = text.replace(placeholder(category), () => readWorkbenchText("workbench.skill-connections.candidates", locale, textArgs({ category, choices })));
-      lines.push(readWorkbenchText("workbench.skill-connections.multiple", locale, textArgs({ category, choices })));
+      const choices = found.map(name).join(copy.sep);
+      text = text.replace(placeholder(category), () => copy.candidateTag(category, choices));
+      lines.push(copy.multiple(category, choices));
       if (work) {
         const question = accountQuestion(category, found);
         const options = JSON.stringify(question.choices);
-        lines.push(readWorkbenchText("workbench.skill-connections.question", locale, textArgs({ id: question.id, options })));
+        lines.push(copy.question(question.id, options));
       }
     }
-    if (work) lines.push(readWorkbenchText("workbench.skill-connections.read-param", locale, textArgs({ category })));
+    if (work) lines.push(copy.readParam(category));
   }
   if (!lines.length) return text;
-  return `${text}\n\n---\n${readWorkbenchText("workbench.skill-connections.heading", locale)}\n${lines.map(line => `- ${line}`).join("\n")}\n- ${readWorkbenchText("workbench.skill-connections.close", locale)}\n`;
+  return `${text}\n\n---\n${copy.heading}\n${lines.map(line => `- ${line}`).join("\n")}\n- ${copy.close}\n`;
 }

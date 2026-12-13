@@ -1,58 +1,58 @@
 ---
 name: work-build-change
-summary: "从可观察结果反推能力、基础和交付闭环。"
-description: "从可观察结果反推能力、基础和交付闭环。工作类型；适用于：开发产品、建立能力、改变现有系统。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「构建与改变」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Work backward from an observable outcome to capabilities, foundations and delivery. Type of work; for: Build products, Create capability, Change existing systems. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Work backward from an observable outcome to capabilities, foundations and delivery. Type of work; for: Build products, Create capability, Change existing systems. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Build and change” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 构建与改变
+# Build and change
 
-从可观察结果反推能力、基础和交付闭环。
+Work backward from an observable outcome to capabilities, foundations and delivery.
 
-适用于：开发产品、建立能力、改变现有系统。
+For: Build products, Create capability, Change existing systems.
 
-## 规划路径
+## Planning path
 
-1. 定义最终结果和使用流程
-2. 分离核心能力与支撑基础
-3. 按独立交付和验收划分 Goal
-4. 补齐验证、发布与恢复
+1. Define outcome and use
+2. Separate main capability from supporting foundations
+3. Split Goals by independent delivery and acceptance
+4. Complete validation, release and recovery
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| final_outcome | 最终结果 | 最终交付什么、由谁使用、成功后发生什么变化？ |
-| operating_flow | 实际流程 | 结果如何被产生、使用、维护，关键角色怎样协作？ |
-| core_capabilities | 核心能力 | 完成主任务必须具备哪些业务或专业能力？ |
-| foundation_infrastructure | 基础能力与基建 | 核心能力消费哪些数据、资产、工具、权限或环境？ |
-| quality_continuous_delivery | 质量与持续交付 | 如何验证、交付、监控、恢复并持续改进？ |
+| final_outcome | Outcome | What ships, who uses it and what changes? |
+| operating_flow | Real flow | How is the result made, used and maintained; how do roles work together? |
+| core_capabilities | Core capabilities | What business or professional capabilities must work? |
+| foundation_infrastructure | Foundations | What data, assets, tools, permissions and environment do those capabilities consume? |
+| quality_continuous_delivery | Quality and delivery | How do we verify, deliver, observe, recover and improve? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| capability-after-foundation | 核心能力只有在真实消费基础设施、数据、权限或契约时才依赖对应基础 Goal。 | capability depends_on consumed foundation |
-| delivery-after-capability | 交付、发布和验收依赖可运行的核心能力及其验证证据。 | delivery depends_on validated capability |
+| capability-after-foundation | Core capabilities depend on foundations only when they consume infrastructure, data, privileges or contracts. | capability depends_on consumed foundation |
+| delivery-after-capability | Delivery, release and acceptance need runnable core capability and verification. | delivery depends_on validated capability |
 
-## 完成证据
+## Completion evidence
 
-- 可运行或可使用的产物
-- 完成条件对应的检查证据
+- Runnable or usable output
+- Evidence tied to acceptance
 
-## 收口检查
+## Closeout checks
 
-- 用户结果可观察
-- 每条叶子只有一个主要验收结果
-- 基础结果被核心能力真实消费
+- User outcome is observable
+- One main acceptance outcome per leaf
+- Core capabilities actually consume the foundation
 
-## 常见误拆
+## Common mistakes
 
-- 按文件或技术层机械拆分
-- 只列功能不列运行和交付
-- 把讨论顺序当执行顺序
+- Mechanical split by file or layer
+- Listing features without operations and delivery
+- Treating discussion order as execution
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

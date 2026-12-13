@@ -115,7 +115,7 @@ export function recoverySections(say: Say = t): string {
     footer: { title: say("workbench.catalog-recovery.materials-footer-title"), detail: say("workbench.catalog-recovery.materials-footer-detail") },
   });
 
-  return section("recovery-closures", say("workbench.catalog-recovery.section-title"), `<div class="mw-catalog__specimens">
+  return section("recovery-closures", say, `<div class="mw-catalog__specimens">
     ${mark("env-checklist", specimen(say("workbench.catalog-recovery.specimen-env"), envChecklist))}
     ${mark("task-attempt-budget", specimen(say("workbench.catalog-recovery.specimen-attempt"), attemptBudget))}
     ${mark("round-report-card", specimen(say("workbench.catalog-recovery.specimen-report"), reportCard))}

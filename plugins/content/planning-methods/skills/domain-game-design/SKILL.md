@@ -1,58 +1,58 @@
 ---
 name: domain-game-design
-summary: "围绕核心循环、系统内容、玩家旅程和反馈建立可玩闭环。"
-description: "围绕核心循环、系统内容、玩家旅程和反馈建立可玩闭环。领域；适用于：游戏设计、玩法系统、游戏内容。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「游戏设计」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Close a playable loop across core play, systems, content, player journey and feedback. Domain; for: Game design, Gameplay systems, Game content. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Close a playable loop across core play, systems, content, player journey and feedback. Domain; for: Game design, Gameplay systems, Game content. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Game design” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 游戏设计
+# Game design
 
-围绕核心循环、系统内容、玩家旅程和反馈建立可玩闭环。
+Close a playable loop across core play, systems, content, player journey and feedback.
 
-适用于：游戏设计、玩法系统、游戏内容。
+For: Game design, Gameplay systems, Game content.
 
-## 规划路径
+## Planning path
 
-1. 定义幻想、玩家动机和核心循环
-2. 建立系统规则与内容供给
-3. 设计玩家旅程和反馈
-4. 制作可玩切片并测试节奏与平衡
+1. Define fantasy, player motivation and core loop
+2. Set system rules and content supply
+3. Design journey and feedback
+4. Build a playable slice and test pacing and balance
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| core_gameplay | 核心玩法 | 玩家反复做什么，为什么愿意继续？ |
-| game_systems_content | 游戏系统与内容 | 规则、资源和内容怎样支持循环？ |
-| player_journey | 玩家旅程 | 学习、成长、挑战和长期目标怎样展开？ |
-| interaction_ui | 交互与 UI | 输入、反馈和信息怎样保护可玩性？ |
-| audiovisual | 视听表现 | 视听怎样传达状态并强化情绪？ |
+| core_gameplay | Core play | What does the player repeatedly do and why continue? |
+| game_systems_content | Systems and content | How do rules, resources and content support the loop? |
+| player_journey | Player journey | How do learning, growth, challenge and long-term goals unfold? |
+| interaction_ui | Interaction and UI | How do controls, feedback and information keep it playable? |
+| audiovisual | Art and sound | How do they signal state and reinforce emotion? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| systems-after-loop-intent | 系统规则和内容供给依赖已经明确的玩家动机与核心循环假设。 | systems depend_on core loop intent |
-| production-after-loop | 大规模内容和视听生产依赖已验证的核心可玩循环。 | production depends_on playable loop |
+| systems-after-loop-intent | Rules and content supply need a clear motivation and loop hypothesis. | systems depend_on core loop intent |
+| production-after-loop | Large-scale content and audiovisual production needs a proven playable loop. | production depends_on playable loop |
 
-## 完成证据
+## Completion evidence
 
-- 可玩切片
-- 玩家行为观察
-- 规则和数值检查
+- Playable slice
+- Observed player behavior
+- Rules and tuning checks
 
-## 收口检查
+## Closeout checks
 
-- 核心循环实际可玩
-- 内容与系统服务同一体验
+- Core loop is actually playable
+- Systems and content serve the same experience
 
-## 常见误拆
+## Common mistakes
 
-- 堆设定不做循环
-- 先生产大量内容
-- 只拆技术层不拆体验结果
+- Building lore without a loop
+- Making lots of content first
+- Dividing by technical layer rather than experience outcome
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

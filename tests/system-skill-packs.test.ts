@@ -14,8 +14,7 @@ import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 // Batch 41, 41-2 (用户 2026-11-14 定, specs/prologue-strategies/skill.md §10): the planning and breakdown methods are a Skill pack
 // that comes with the system — `plugins/content/planning-methods`, whose pack-content.json writes `system` — not a library of the
 // Goals plugin. Every Home has its Skills in the catalog with no install, each `auto` until the person changes it; switching one off
-// is kept. A Skill's body may be written in more than one language (`SKILL.<locale>.md`, declared in `locales`) and is read in the
-// caller's.
+// is kept. The system ships one English body. Other publishers may declare translated bodies.
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "plugins/content/planning-methods");
@@ -23,33 +22,35 @@ const PLUGIN_ID = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const publisher = { publisher_id: "molis-work" };
 
-test("SKL-41-2 the planning and breakdown pack: every skill folder passes contentDraftFromFolder, targets Assistant, has no Goals-only section, and has frontmatter-free English", async () => {
+test("SKL-41-2 the planning and breakdown pack: every skill folder passes contentDraftFromFolder, targets Assistant, has no Goals-only section, and has one English body", async () => {
   const skills = readdirSync(join(PACK, "skills")).sort();
   assert.ok(skills.length > 0, "the planning-methods pack contains at least one skill directory");
   const draft = await contentDraftFromFolder(join(PACK, "skills"), await readBundledPackOptions(PACK));
   const methods = draft.manifest.methods as Array<{ skill_id: string; locales?: string[] }>;
   assert.deepEqual(methods.map(method => method.skill_id).sort(), skills, "contentDraftFromFolder loads every skill directory");
   for (const id of skills) {
-    const body = readFileSync(join(PACK, "skills", id, "SKILL.md"), "utf8"), english = readFileSync(join(PACK, "skills", id, "SKILL.en.md"), "utf8");
+    const body = readFileSync(join(PACK, "skills", id, "SKILL.md"), "utf8");
     assert.match(body, new RegExp(`^---\\nname: ${id}\\n`), id);
     assert.match(body, /\napplies_to: assistant\n/, id);
-    assert.doesNotMatch(body + english, /## (事件类型|事件字段|默认要求|Event types|Event fields|Default requirements)/, `${id}: what Goals records about a Goal is not a method's`);
-    assert.doesNotMatch(english, /^---/, `${id}: a translation is the body alone`);
+    assert.doesNotMatch(body, /## (事件类型|事件字段|默认要求|Event types|Event fields|Default requirements)/, `${id}: what Goals records about a Goal is not a method's`);
+    assert.doesNotMatch(body, /\p{Script=Han}/u, id);
   }
 });
 
 test("SKL-41-2 a Skill's translations are declared (`locales`) and packed beside its body; a missing one, the default language, or a language the package does not have refuses the package", async () => {
   const draft = await contentDraftFromFolder(join(PACK, "skills"), await readBundledPackOptions(PACK));
   const methods = draft.manifest.methods as Array<{ skill_id: string; locales?: string[] }>;
-  assert.ok(methods.every(method => method.locales?.join() === "en"));
-  assert.ok(draft.files.some(file => file.path === "skills/work-analyze-decide/SKILL.en.md"));
+  assert.ok(methods.every(method => !method.locales?.length));
+  assert.ok(!draft.files.some(file => file.path.endsWith("/SKILL.en.md")));
   completeContentPackagePayload(draft, publisher);
   const declaring = (locales: string[], files = draft.files) => () => completeContentPackagePayload({ manifest: { ...draft.manifest,
     methods: methods.map((method, index) => index ? method : { ...method, locales }) }, files }, publisher);
+  const translated = [...draft.files, { path: "skills/" + methods[0]!.skill_id + "/SKILL.en.md", content_base64: Buffer.from("A translated method").toString("base64") }];
+  assert.doesNotThrow(declaring(["en"], translated));
   assert.throws(declaring(["zh"]), /只列译文/u);
   assert.throws(declaring(["fr"]), /不在 ui\.locales\.available/u);
   assert.throws(declaring(["en"], draft.files.filter(file => file.path !== `skills/${methods[0]!.skill_id}/SKILL.en.md`)), { code: "plugin.declaration_invalid" });
-  assert.throws(() => completeContentPackagePayload({ manifest: { ...draft.manifest, methods: methods.map((method, index) => index ? method : { ...method, locales: undefined }) }, files: draft.files }, publisher),
+  assert.throws(() => completeContentPackagePayload({ manifest: { ...draft.manifest, methods: methods.map((method, index) => index ? method : { ...method, locales: undefined }) }, files: translated }, publisher),
     { code: "plugin.declaration_invalid" }, "an undeclared translation is a file the declaration does not have");
 });
 
@@ -71,7 +72,8 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);
     const text = (result: SkillBodyReadResult) => result.ok ? result.body : assert.fail(`refused: ${result.reason}`);
-    assert.match(text(await body("zh")), /## 怎样用这份方法/);
+    assert.equal(text(await body("zh")), text(await body("en")));
+    assert.equal(text(await body("ja")), text(await body("en")));
     assert.match(text(await body("en")), /^# Analyze and decide\n[\s\S]*## How to use this method/);
 
     const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };

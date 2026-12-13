@@ -381,11 +381,10 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
   assert.ok(contentsBefore.data.entries.some((entry) => entry.subject.id === heldGoalId && entry.state === "ok" && entry.title === "被放进的参考目标"));
 
   // Convert light item into a real Goal -> held objects remain intact (MLN-14).
-  const converted = await post<MainlineItemResult>("/api/mainline/items/convert", {
-    item_id: lightId,
-    kind: "goal",
-    request_id: "req-convert-goal-1",
-  });
+  const convert = (request_id: string) => post<MainlineItemResult>("/api/mainline/items/convert", { item_id: lightId, kind: "goal", request_id });
+  const races = await Promise.all([convert("req-convert-goal-1"), convert("req-convert-goal-2")]);
+  const converted = races.find(reply => reply.status === 200)!;
+  assert.equal(races.filter(reply => reply.status === 200).length, 1);
   assert.equal(converted.status, 200);
   assert.equal(converted.data.item.source?.kind, "goal");
   const backingGoalId = converted.data.item.source!.id;

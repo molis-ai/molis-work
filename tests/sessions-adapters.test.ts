@@ -268,6 +268,39 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
   });
 });
 
+test("external discovery reads the last Claude turn, retains skipped files and reconciles missing files on a complete rescan", async () => {
+  await withRoot(async root => {
+    const home = path.join(root, "home"), userHome = path.join(root, "user");
+    const dir = path.join(userHome, ".claude", "projects", "project");
+    await mkdir(home, { recursive: true });
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, "project-notes.jsonl");
+    const turn = (timestamp: string, content: string) => JSON.stringify({ sessionId: "project-notes", timestamp, message: { role: "user", content } });
+    const last = "2026-11-10T05:00:00.000Z";
+    await writeFile(file, [turn("2026-01-01T00:00:00Z", "First"), turn("2026-02-01T00:00:00Z", "x".repeat(2 * 1024 * 1024)), turn(last, "Latest")].join("\n") + "\n");
+    const service = new SessionsService(home, createHostSessionsPorts(home, () => undefined, () => {}, { homeRoot: userHome, env: {} }));
+    const scan = async () => {
+      await service.discoveryRun({ entry_id: "claude-code" }, PERSON);
+      await service.waitForDiscoveryIdle();
+      return service.list({ view: "all" }, PERSON);
+    };
+    try {
+      await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await service.waitForDiscoveryIdle();
+      const original = await service.list({ view: "all" }, PERSON);
+      assert.equal(original.sessions[0]?.last_activity_at, last);
+      await writeFile(file, "incomplete");
+      const skipped = await scan();
+      assert.equal(skipped.sessions[0]?.session_key, original.sessions[0]?.session_key);
+      assert.equal(skipped.sources.find(item => item.entry_id === "claude-code")?.state, "failed");
+      await rm(file);
+      const complete = await scan();
+      assert.equal(complete.sessions.length, 0);
+      assert.equal(complete.sources.find(item => item.entry_id === "claude-code")?.state, "complete");
+    } finally { service.close(); }
+  });
+});
+
 test("external session readers explain the file size limit and keep complete JSONL turns", async () => {
   await withRoot(async root => {
     const home = path.join(root, "home"), userHome = path.join(root, "user");
@@ -600,6 +633,14 @@ test("SRB-01 SRB-02 Kimi Code reads state.json + wire.jsonl as well as context.j
       assert.equal(row.directory, repoDir);
       const history = await svc.historyRead({ session_key: row.session_key }, PERSON);
       assert.deepEqual(history.entries.map(entry => entry.text), ["Wire question", "Wire answer"]);
+      const primary = path.join(sessionDir, "context.jsonl");
+      await writeFile(primary, "");
+      const reread = async () => (await svc.historyRead({ session_key: row.session_key }, PERSON)).entries.map(entry => entry.text);
+      assert.deepEqual(await reread(), ["Wire question", "Wire answer"]);
+      await writeFile(path.join(sessionDir, "wire.jsonl"), JSON.stringify({ role: "user", content: "Changed wire" }) + "\n");
+      assert.deepEqual(await reread(), ["Changed wire"]);
+      await writeFile(primary, JSON.stringify({ role: "user", content: "Restored primary" }) + "\n");
+      assert.deepEqual(await reread(), ["Restored primary"]);
     } finally {
       svc.close();
     }

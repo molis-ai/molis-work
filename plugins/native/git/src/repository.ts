@@ -5,7 +5,7 @@ import { parsePorcelainStatus } from "./porcelain.js";
 import type { GitFileMode, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
 import { gitErrors } from "./errors.js";
 import { gitSays } from "./review-text.js";
-import { deniedByPlatform, folder, notRepository, optionalGit, ref, runFailure, runGit, type GitReadContext } from "./vcs.js";
+import { deniedByPlatform, folder, gitRunFailed, notRepository, optionalGit, ref, runFailure, runGit, type GitReadContext } from "./vcs.js";
 
 const TEXT_LIMIT = 256 * 1024;
 type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "pr-support" | "conflict-file">;
@@ -22,7 +22,6 @@ function readOutcome(error: unknown): ReadOutcome | undefined {
 /** Whether a byte string is text a review can show. The executor answers text; a NUL in it is binary content. */
 function plainText(text: string): string {
   if (text.includes("\0")) failure("binary", "git.error.diff.binary");
-  if (text.includes("�")) failure("unsupported", "git.error.diff.not-utf8");
   return text;
 }
 /** HEAD's commit, or null on an unborn branch. */
@@ -61,7 +60,10 @@ export async function blobText(vcs: PluginVcsClient, directory: Parameters<typeo
   if (!["100644", "100755"].includes(entry.mode)) failure("unsupported", "git.error.diff.not-file");
   const size = Number(await runGit(vcs, directory, ["cat-file", "-s", "--end-of-options", entry.oid]));
   if (!Number.isSafeInteger(size) || size > TEXT_LIMIT) failure("too-large", "git.error.diff.too-large");
-  return plainText(await runGit(vcs, directory, ["cat-file", "blob", "--end-of-options", entry.oid]));
+  const result = await vcs.run({ program: "git", directory, args: ["cat-file", "blob", "--end-of-options", entry.oid] });
+  if (result.exit_code !== 0) throw gitRunFailed(result);
+  if (result.stdout_utf8_invalid) failure("unsupported", "git.error.diff.not-utf8");
+  return plainText(result.stdout);
 }
 
 /**

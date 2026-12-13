@@ -33,7 +33,7 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
 function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number;
-  authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; maxPageSize?: number; onList?: (cursor: string | null) => void; onRead?: () => void } = {}): BoundActionClient {
+  authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; maxPageSize?: number; onList?: (cursor: string | null) => void; onHistory?: () => void } = {}): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
@@ -53,7 +53,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
       const session = sessions.find(one => one.key === input.session_key)!;
       if (options.stopAfter !== undefined && options.reads?.length === options.stopAfter) throw sessionsErrors.scope_changed("读取范围已经变化");
       options.reads?.push(session.key);
-      options.onRead?.();
+      options.onHistory?.();
       // Newest page first, two entries a page, so the reader goes back through older pages.
       const end = input.from ? session.entries.findIndex(one => one.position === input.from!.before) : session.entries.length;
       const page = session.entries.slice(Math.max(0, end - 2), end);
@@ -84,6 +84,44 @@ function existingRound(dir: string, projectId = "project-existing") {
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }] });
   return id;
 }
+
+test("SRB-09 cancellation during the last history page discards the result and reads no other sessions", async () => {
+  const controller = new AbortController();
+  const reads: string[] = [];
+  const client = sessionsClient([DB_SESSION, { ...DB_SESSION, key: "another" }], {
+    reads,
+    onHistory() { if (reads.length === 2) controller.abort(); },
+  });
+  await assert.rejects(readOnboardingSessions(client, controller.signal), { name: "AbortError" });
+  assert.deepEqual(reads, [DB_SESSION.key, DB_SESSION.key]);
+});
+
+test("SRB-09 an interrupted session without available entries is accounted for", async () => {
+  const read = await readOnboardingSessions(sessionsClient([{ key: "unread", title: "Partial", entries: [], partial: true }]));
+  assert.ok(!("refused" in read));
+  assert.equal(read.files.length, 1);
+  assert.equal(read.files[0]!.path, "sessions/unread.md");
+  assert.match(read.files[0]!.reason!, /中断/);
+  assert.equal(read.files[0]!.bytes, undefined);
+});
+
+test("SRB-09 the last session and the beginning of a long message survive both paging boundaries", async () => {
+  const sessions = Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, (_, i) => ({ ...DB_SESSION, key: "session-" + i }));
+  const pieces = ["消息开头", "消息中间", "消息结尾"];
+  const parts = pieces.map((text, index) => ({ ...entry("first#" + index, "you", null, text), part: { of: "first", index, count: pieces.length } }));
+  const receipt = "文".repeat(6000) + "🙂最后一行";
+  sessions[EXTERNAL_SESSION_LIST_MAX] = { key: "session-last", title: "长".repeat(200) + "标题末尾", entries: [
+    ...parts, ...Array.from({ length: 400 }, (_, i) => entry("line-" + i, "tool", null, "ok")), entry("last", "tool", null, receipt),
+  ] };
+  const read = await readOnboardingSessions(sessionsClient(sessions));
+  assert.ok(!("refused" in read));
+  assert.deepEqual(read.files.map(file => file.path), sessions.map(session => "sessions/" + session.key + ".md"));
+  const text = read.files.at(-1)!.bytes!.toString("utf8");
+  assert.ok(text.includes(sessions.at(-1)!.title!));
+  assert.equal(text.split(pieces.join("")).length, 2);
+  assert.ok(text.indexOf(receipt) > text.indexOf(pieces.join("")));
+  assert.doesNotMatch(text, /只读到一部分|更早的记录没有读进来/);
+});
 
 test("SRB-09 each filed session is one material: the person's words, the tool's replies and its receipts in order, with when they happened", async () => {
   const read = await readOnboardingSessions(sessionsClient([DB_SESSION, { ...DB_SESSION, key: "sess-partial", title: "Half read", entries: DB_SESSION.entries.slice(0, 1), partial: true }]));
@@ -576,7 +614,7 @@ test("M3: AbortSignal stops immediately while listing sessions or reading histor
     readOnboardingSessions(
       sessionsClient(allSessions.slice(0, 50), {
         reads: partialHistoryReads,
-        onRead: () => {
+        onHistory: () => {
           if (partialHistoryReads.length === 4) historyAbort.abort();
         },
       }),

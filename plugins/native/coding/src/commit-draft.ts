@@ -14,28 +14,17 @@ function fileDiff(review: { before_text: string | null; after_text: string }): s
   return lines.join("\n");
 }
 
-/** How many of the latest rounds that changed files a commit message is drafted from. */
-export const COMMIT_DRAFT_ROUNDS = 6;
-const LIMIT = 58_000, PER_FILE = 4_000;
-
-/**
- * The plan, the person's requests, conclusions, and applied diffs. The person's requests go whole (decision 91): past the
- * size the oldest rounds give way first, then the diffs of the round left, never a cut through what the person asked.
- */
+/** The Host supplies oversized input as on-demand material. Keep every applied round of this workspace. */
 export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: CodingRunView; change: CodingChangeSet }> }): { material: string; rounds: number[] } {
-  const clip = (text: string, max: number) => text.length > max ? text.slice(0, max) + "\n… (rest omitted)" : text;
-  const round = ({ number, run, change }: { number: number; run: CodingRunView; change: CodingChangeSet }, diffs = true) => {
+  const round = ({ number, run, change }: { number: number; run: CodingRunView; change: CodingChangeSet }) => {
     const answer = run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text.trim() ?? "";
     const files = change.files.filter(file => file.review.execution === "applied").map(file =>
-      `#### ${file.path} (${file.kind}, +${file.added_lines} −${file.removed_lines})${diffs ? `\n${clip(fileDiff(file.review), PER_FILE)}` : ""}`);
-    return [`### Round ${number}`, `Request: ${roundTask(run).trim()}`, `Conclusion: ${clip(answer, 500)}`, "Changes:", ...files].join("\n");
+      `#### ${file.path} (${file.kind}, +${file.added_lines} −${file.removed_lines})\n${fileDiff(file.review)}`);
+    return [`### Round ${number}`, `Request: ${roundTask(run).trim()}`, `Conclusion: ${answer}`, "Changes:", ...files].join("\n");
   };
   const head = input.planTitle ? [`Plan: ${input.planTitle}`] : [];
   const included = input.rounds.map(entry => ({ number: entry.number, text: round(entry) }));
-  const joined = () => [...head, ...included.map(entry => entry.text)].join("\n\n");
-  while (included.length > 1 && joined().length > LIMIT) included.shift();
-  if (included.length && joined().length > LIMIT) included[0]!.text = round(input.rounds.at(-1)!, false);
-  return { material: joined(), rounds: included.map(entry => entry.number) };
+  return { material: [...head, ...included.map(entry => entry.text)].join("\n\n"), rounds: included.map(entry => entry.number) };
 }
 
 export const COMMIT_DRAFT_OUTPUT = {

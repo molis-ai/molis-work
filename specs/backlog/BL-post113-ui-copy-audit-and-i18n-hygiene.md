@@ -17,5 +17,5 @@
   6. `en.title-case-cta`（1）：`apps/workbench/resources/locales/en.json`（`workbench.native-tray.open-logs`: `"Open Log Folder"` 改 Sentence case）。
 - **英文 `round` → `turn` 用词核查**：`apps/workbench/resources/locales/en.json` 值中仍含 11 处 `round`/`rounds`（扣除 1 处面试轮次标本 `workbench.navigation-specimens.second-interview-round-notes`，余 10 处为会话／任务轮次文案，如 `workbench.authorization.session-end`、`workbench.context-onboarding.round-n`、`workbench.kit.tool-description.{board-read,board-report,list-mcp-resources,read-mcp-resource}`、`workbench.subtask-conversation.{round-ended,phase.completed}`、`workbench.settings-work-records.cause-image-refs`、`workbench.agent-review.bad-remember`）。
 - **未引用词条键清理（127-4c 已完成）**：原基线的 2,957 个未引用键和 384 处动态调用已清零，两项均由仓库翻译门禁持续检查。
-- **关联已有条目（不重复建设）**：共用词典键主人边界见 [BL-1021](BL-1021.md)；其余硬编码日期／导出 `lang` 残余见 [BL-b16-language-hardcoding-residual](BL-b16-language-hardcoding-residual.md)。
+- **关联已有条目（不重复建设）**：共用词典键归属已随 [#2952](https://github.com/molis-ai/molis-work/pull/2952) 核销；其余硬编码日期／导出 `lang` 残余见 [BL-b16-language-hardcoding-residual](BL-b16-language-hardcoding-residual.md)。
 - **CI 接入评估**：上述 10 项清零后，评估是否将 `node scripts/audit-ui-copy.mjs --strict` 纳入 `.github/workflows/ci.yml`（**改动门禁/CI 需先经用户确认**）。

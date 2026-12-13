@@ -1,10 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorManagementActions } from "./connectors/actions.js";
 import { connectorUsagesAction } from "./connectors/actions.js";
 import { connectorUsagesSwitchAction } from "./connectors/actions.js";
-import { readLocalWebBody, sendLocalWebJson as json } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson as json } from "./web-http.js";
 
 /**
  * Settings checks use the common owner action for both Home and project connections. Where a connection is used, and moving those uses
@@ -32,6 +31,6 @@ export async function handleConnectionActionsHttp(request: IncomingMessage, resp
       const connection = (await actions.invoke(connectorManagementActions.list, {})).connections.find(row => row.connection_id === connection_id);
       json(response, connection ? 200 : 404, connection ? { connection, ...(connection.source === "project_mcp" ? { tools: connection.tools } : {}) } : { error: "没有这条项目 MCP 连接" });
     } else json(response, 405, { error: "不支持的连接操作" });
-  } catch (error) { const failure = actionErrorResponse(error); json(response, failure.status, failure.body); }
+  } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 }

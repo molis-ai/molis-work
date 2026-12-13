@@ -5,12 +5,12 @@
 - 装完在同一处就地选「在这个项目里用哪些」，每项三档，默认关。
 - 「技能」目录是左边列表、右边详情。
 
-决定写进[技能包 spec](../../../specs/skill-packs/spec.md) §9 的决策记录。原型默认打开的就是定下的组合（方案「已定 A＋C」）；A、B、C 三个原方案留着对照，不实现。
+决定写进[技能包 spec](../../../../specs/skill-packs/spec.md) §9 的决策记录。原型默认打开的就是定下的组合（方案「已定 A＋C」）；A、B、C 三个原方案留着对照，不实现。
 
 这是参考原型，不是产品界面。
 
-- 需求见[技能包](../../../specs/skill-packs/spec.md)（SKP-01、02、07、08、10）。
-- 排期见[第 08 批](../../../specs/post-anticorruption-roadmap/reference/batches/08.md)。
+- 需求见[技能包](../../../../specs/skill-packs/spec.md)（SKP-01、02、07、08、10）。
+- 排期见[第 08 批](../../../../specs/post-anticorruption-roadmap/reference/batches/08.md)。
 - 字段照 C 轨的合同设计稿 `specs/skill-packs/contract-design.md` §5～§10（PR #1794，第 10 节已按本定样重写）：
   - 安装预览每项是 `SkillInstallPreview`；
   - 目录每行是 `SkillCatalogEntry`；

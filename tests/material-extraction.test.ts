@@ -143,10 +143,15 @@ test("read, revoked and aborted uploads return the text or stop, and simultaneou
     }), /已取消/);
     const revoked = new Error("permission revoked");
     await assert.rejects(extractUploadedMaterial(upload, { beforeEffect() { throw revoked; } }), error => error === revoked);
-    const simultaneous = await Promise.all(Array.from({ length: 8 }, () => extractUploadedMaterial({
-      file_name: "simultaneous.txt", data_base64: Buffer.from("same concurrent content").toString("base64"),
-    })));
-    assert.ok(simultaneous.every(result => result.text === "same concurrent content"));
+    const stores = Array.from({ length: 8 }, (_, index) => `门店 ${index}：独立账本 ${index * 101}`);
+    const gates = stores.map(() => Promise.withResolvers<void>());
+    const reads = stores.map((text, index) => extractUploadedMaterial({
+      file_name: "simultaneous.txt", data_base64: Buffer.from(text).toString("base64"),
+    }, { beforeEffect: () => gates[index]!.promise }));
+    for (const index of [7, 1, 5, 2, 0, 6, 3, 4]) {
+      gates[index]!.resolve();
+      assert.equal((await reads[index]!).text, stores[index], `the right store at input ${index}`);
+    }
   }
 });
 test("native cancellation kills the child and cleans its actual temporary input and run directory", async () => {

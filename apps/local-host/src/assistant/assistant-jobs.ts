@@ -163,15 +163,15 @@ export class AssistantJobs {
     return [...keys];
   }
 
-  /**
-   * What the round about to start hears of the work's jobs: those still running, and those that ended since its latest
-   * round began. A round is recorded only once it has started, so a job's end reaches exactly the first round that
-   * starts after it.
-   */
-  async material(work: StoredWork): Promise<string | undefined> {
-    const since = this.ports.store.rounds(work.work_id).at(-1)?.started_at ?? "";
-    const told = (await this.#own(work)).filter(step => !step.job.ended || (step.job.ended_at ?? "") > since);
+  /** Delivery is part of the started round. A failed graph read leaves every unseen ending eligible. */
+  async material(work: StoredWork, delivered: string[] = []): Promise<string | undefined> {
+    const seen = new Set(this.ports.store.rounds(work.work_id).flatMap(round => round.delivered_jobs ?? []));
+    const graph = AssistantJobs.graphOf(work);
+    if (!graph) return undefined;
+    const told = (await this.#steps(graph)).filter(step => step.node_id.startsWith(`job.${work.work_id}.`)
+      && (!step.job.ended || !seen.has(step.node_id)));
     if (!told.length) return undefined;
+    for (const step of told) if (step.job.ended) delivered.push(step.node_id);
     return told.map(step => `- 「${step.title}」（任务 ${step.job.job_id}）：${step.job.ended ? { done: "已完成", failed: "没有完成", expired: "已到跟进期限", unchecked: "不再跟进" }[step.job.ended] : "仍在进行"}`).join("\n");
   }
 

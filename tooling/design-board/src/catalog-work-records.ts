@@ -51,7 +51,7 @@ export function kindMarkSection(say: Say): string {
     + itemRow(renderKindMark({ icon: "database" }), say("workbench.settings-work-records.gap-all-sources"), say("workbench.catalog-work-records.gap-all-sources-meta"), cleared + expand)
   }</ul>`;
 
-  return section("kind-mark", say("workbench.catalog-work-records.kind-mark"), `<div class="mw-catalog__specimens">
+  return section("kind-mark", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-work-records.five-kinds-in-list"), list)}
     ${specimen(say("workbench.catalog-work-records.in-gap-rows"), gaps)}
   </div>`);
@@ -82,7 +82,7 @@ export function categoryBarSection(say: Say): string {
     renderCategoryBar({ label: say("workbench.settings-work-records.usage-by-kind"), segments: emptySegments })
   }</article>`;
 
-  return section("category-bar", say("workbench.catalog-work-records.category-bar"), `<div class="mw-catalog__specimens">
+  return section("category-bar", say, `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-work-records.in-stat-card"), fullCard)}
     ${specimen(say("workbench.catalog-work-records.sparse-and-empty"), edges)}
   </div>`);

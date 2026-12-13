@@ -4,7 +4,7 @@ import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-
 import { mcpErrors } from "./mcp-errors.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { renderMcpAccessRows } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readText } from "./web-locale.js";
@@ -137,7 +137,7 @@ export async function handleMcpActionSettingsHttp(request: IncomingMessage, resp
     }
     sendJson(response, 200, await changeMcpActionAccess(homeDirectory, host, caller, readActionChange(input), control, project));
   } catch (error) {
-    respondLocalWebRefusal({ respond: (status, body) => sendJson(response, status, body) }, error);
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }

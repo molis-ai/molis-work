@@ -132,7 +132,7 @@ test("APR-11: no automatic hand-back after stop; the next round with a renewed p
   assert.equal((await root()).continuation?.state, "cancelled", "the person's stop ends the work's wait");
   await until(async () => (await service.read(children[0]!.work_id)).work.state === "stopped" && (await service.read(children[1]!.work_id)).work.state === "stopped", "both sub-tasks stopped");
   release("开头"); release("结尾");
-  await pause(600);
+  await service.subtaskReports.idle();
   assert.equal(rounds().length, 1, "nothing starts after the person stopped it");
   assert.equal(later.length, 0);
   assert.equal((await root()).continuation?.state, "cancelled");
@@ -157,7 +157,8 @@ test("a sub-task someone stopped is not news enough to move its delegating work 
   const { service, parentId, children, rounds, later, root } = await fixture(t, "child-stopped", ["开头"]);
   await service.control(children[0]!.work_id, { kind: "stop" });
   await until(async () => (await service.read(children[0]!.work_id)).work.state === "stopped", "sub-task stopped");
-  await pause(600);
+  await until(async () => (await root()).continuation?.state === "eligible", "the parent has heard about the stopped child");
+  await service.subtaskReports.idle();
   assert.equal(rounds().length, 1);
   assert.equal(later.length, 0);
   assert.equal((await service.read(parentId)).work.state, "completed");

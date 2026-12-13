@@ -184,6 +184,9 @@ test("TSA-04 --skip-macos-only runs mixed files, skips declared files, and keeps
   const empty = execute(native);
   assert.equal(empty.status, 0, empty.stdout + empty.stderr);
   assert.match(empty.stdout, /0 of 0 files/);
+  const strict = execute("--fail-on-all-skipped", native);
+  assert.notEqual(strict.status, 0);
+  assert.match(strict.stderr, /no applicable files.*macOS/);
   assert.deepEqual(readFileSync(seen, "utf8").trim().split("\n").sort(), ran);
 });
 
@@ -232,6 +235,17 @@ test("TSA-04 --with-macos-cases adds once every file with a test only macOS runs
   const both =execute("--with-macos-cases", "--skip-macos-only", mixed);
   assert.equal(both.run.status, 2, both.run.stdout + both.run.stderr);
   assert.deepEqual(both.ran, [], "nothing runs when the two options are given together");
+});
+
+test("a loaded file without a single registered case fails alone and in the pool", () => {
+  const made = directory(), empty = path.join(made, "empty.test.mjs"), registered = path.join(made, "ok.test.mjs");
+  writeFileSync(empty, "export const value = 1;");
+  writeFileSync(registered, 'import test from "node:test"; test("ok", () => {});');
+  for (const files of [[empty], [registered, empty]]) {
+    const result = spawnSync(process.execPath, [runner, ...files], { encoding: "utf8", timeout: 120_000 });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout + result.stderr, /No tests registered/);
+  }
 });
 
 test("TSA-04 a skipped file is reported separately and an empty retry cannot erase a failure", () => {

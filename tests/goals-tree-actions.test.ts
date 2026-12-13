@@ -143,7 +143,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec(`CREATE TRIGGER reject_tree_decision BEFORE INSERT ON events
       WHEN NEW.type = '${GOALS_PLUGIN_ID}:goal_tree_proposal.decided'
       BEGIN SELECT RAISE(ABORT, 'injected tree decision failure'); END`));
-    await assert.rejects(review.submit(command), /injected tree decision failure/);
+    // The page gets the code's shared words; the driver's own text stays in the diagnostics (decision 97).
+    await assert.rejects(review.submit(command), (error: Error & { code?: string }) =>
+      error.code === "actions.execution_failed" && !error.message.includes("injected tree decision failure"));
     assert.deepEqual(await snapshot(), before, "failed decision rolls back materialized Goals, relations and audits");
     await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_tree_decision"));
     const { record, result: approved } = await review.submit<GoalTreeProposalDecisionResult<never>>(command);

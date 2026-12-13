@@ -58,7 +58,6 @@ export interface RuntimeOverviewPorts {
 
 /** The runs the panel lists: what comes in the next two days, and what the next day holds for the quit confirmation (the desktop asks for 24 hours). */
 const UPCOMING_HOURS = 48;
-const UPCOMING_SHOWN = 20;
 
 const SURFACE = /^[a-zA-Z0-9_-]{1,64}$/u;
 const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
@@ -116,7 +115,8 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
   const take = (output: unknown, scope: string | null, providerId: string) => {
     const rows = rowsOf(output, scope, providerId);
     if (!rows) { unavailable.push({ project_id: scope, provider_id: providerId, code: "actions.output_invalid" }); return; }
-    upcoming.push(...rows.upcoming); missed.push(...rows.missed); owners.push(expiredOwnerKey(scope, providerId));
+    upcoming.push(...rows.upcoming); missed.push(...rows.missed);
+    if (rows.expired) owners.push(expiredOwnerKey(scope, providerId));
     if (rows.expired) expired.set(rows.title, (expired.get(rows.title) ?? 0) + rows.expired);
   };
   // The partitions' runs from the overview, and the Home's own owners, at the same time.
@@ -141,15 +141,15 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
     for (const run of projects.upcoming) if (allowed.has(run.owner.project_id)) upcoming.push({ run_id: run.run_id, title: run.title, due_at: run.due_at, project_id: run.owner.project_id, open: run.open, needs: run.needs, source: sourceOf(run.owner) });
     for (const run of projects.missed) if (allowed.has(run.owner.project_id)) missed.push({ run_id: run.run_id, title: run.title, due_at: run.due_at, project_id: run.owner.project_id, open: run.open, needs: run.needs,
       missed_at: run.missed_at!, source: sourceOf(run.owner) });
-    for (const owner of projects.owners) if (allowed.has(owner.project_id)) owners.push(expiredOwnerKey(owner.project_id, owner.plugin_id));
+    for (const [owner, count] of projects.expired) if (count && allowed.has(owner.project_id)) owners.push(expiredOwnerKey(owner.project_id, owner.plugin_id));
     for (const [owner, count] of projects.expired) if (allowed.has(owner.project_id)) expired.set(owner.title, (expired.get(owner.title) ?? 0) + count);
   }
   const waiting = { network: !ports.online(), model: !ports.model() };
   return {
     state: "running", ...(projects?.refreshing?.some(id => allowed.has(id)) && { updating: true }), waiting, gaps: ports.gaps(),
-    upcoming: upcoming.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, UPCOMING_SHOWN)
+    upcoming: upcoming.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
       .map(run => ({ ...run, waiting: run.needs.some(need => need === "network" ? waiting.network : waiting.model) })),
-    missed: missed.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => b.due_at.localeCompare(a.due_at)),
+    missed: missed.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(b.due_at) - Date.parse(a.due_at)),
     expired: { count: [...expired.values()].reduce((sum, count) => sum + count, 0), through: now.toISOString(),
       sources: [...expired].map(([title, count]) => ({ title, count })).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title)), owners: owners.sort() },
     unavailable_sources: unavailable,

@@ -1,15 +1,15 @@
 # 定时任务能读的数据：可点的定样（路线书第 18 批 P1）
 
-状态：用户已定（2026-11-04，第二轮）：**F 开关即生效**；决定写进[主动助理 §5.4.1](../../../specs/proactive-assistant/spec.md) 的决策记录与[实施方案 §3.7](../../../specs/proactive-assistant/schedule-task-reads.md)。D、E 留在原型里对照，不实现。
+状态：用户已定（2026-11-04，第二轮）：**F 开关即生效**；决定写进[主动助理 §5.4.1](../../../../specs/proactive-assistant/spec.md) 的决策记录与[实施方案 §3.7](../../../../specs/proactive-assistant/schedule-task-reads.md)。D、E 留在原型里对照，不实现。
 
 - **第一轮**：三个弹出式方案（对话框、侧板、弹层）。用户说「不希望有弹窗」，要更优雅的样子。第一轮的原型在 Git 历史里（提交 `4d471c666e`）。
 - **第二轮**：三个方案都留在页面里：D 就地展开、E 平台侧栏、F 开关即生效。
 
 这是参考原型，不是产品界面。
 
-- 需求见[主动助理 §5.4.1](../../../specs/proactive-assistant/spec.md)（PWA-148～153）。
-- 实施方案见[定时任务按任务授权读取业务数据](../../../specs/proactive-assistant/schedule-task-reads.md)（§3.7 与 §5 的 P1）。
-- 排期见[第 18 批](../../../specs/post-anticorruption-roadmap/reference/batches/18.md)。
+- 需求见[主动助理 §5.4.1](../../../../specs/proactive-assistant/spec.md)（PWA-148～153）。
+- 实施方案见[定时任务按任务授权读取业务数据](../../../../specs/proactive-assistant/schedule-task-reads.md)（§3.7 与 §5 的 P1）。
+- 排期见[第 18 批](../../../../specs/post-anticorruption-roadmap/reference/batches/18.md)。
 
 已定的不再问：
 

@@ -1,56 +1,56 @@
 ---
 name: work-analyze-decide
-summary: "从问题、证据和备选方案走到可追溯决定。"
-description: "从问题、证据和备选方案走到可追溯决定。工作类型；适用于：数据分析、市场判断、方案选择。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「分析与决策」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Turn questions, evidence and alternatives into a traceable decision. Type of work; for: Data analysis, Market decisions, Choosing an approach. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Turn questions, evidence and alternatives into a traceable decision. Type of work; for: Data analysis, Market decisions, Choosing an approach. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Analyze and decide” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 分析与决策
+# Analyze and decide
 
-从问题、证据和备选方案走到可追溯决定。
+Turn questions, evidence and alternatives into a traceable decision.
 
-适用于：数据分析、市场判断、方案选择。
+For: Data analysis, Market decisions, Choosing an approach.
 
-## 规划路径
+## Planning path
 
-1. 定义决策和成功标准
-2. 确认数据与证据边界
-3. 形成可比较选项
-4. 记录决定、理由和复盘触发条件
+1. Define the decision and success criteria
+2. Set data and evidence boundaries
+3. Develop comparable choices
+4. Record decision, reasons and review triggers
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| decision_question | 决策问题 | 这次分析最终要支持哪个决定？ |
-| evidence_base | 证据基础 | 数据和证据的来源、质量与限制是什么？ |
-| alternatives | 备选方案 | 有哪些真正不同的选项和取舍？ |
+| decision_question | Decision | Which decision must this analysis support? |
+| evidence_base | Evidence | What are sources, quality and limits? |
+| alternatives | Alternatives | Which options genuinely differ, and how? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| evidence-after-question | 证据收集依赖明确的决策问题和口径，避免无目的堆资料。 | evidence plan depends_on decision question |
-| decision-after-evidence | 决定消费分析证据，分析不依赖预设结论。 | decision depends_on evidence |
+| evidence-after-question | Evidence collection needs a clear question and definitions; avoid aimless accumulation. | evidence plan depends_on decision question |
+| decision-after-evidence | Decisions use analytical evidence; analysis does not depend on a preset result. | decision depends_on evidence |
 
-## 完成证据
+## Completion evidence
 
-- 来源和口径
-- 关键假设
-- 反证或敏感性检查
+- Sources and definitions
+- Key assumptions
+- Counterevidence or sensitivity check
 
-## 收口检查
+## Closeout checks
 
-- 结论能追溯到证据
-- 限制和不确定性可见
+- Conclusion traces to evidence
+- Limits and uncertainty are visible
 
-## 常见误拆
+## Common mistakes
 
-- 先有结论再找数据
-- 堆资料但不形成选项
-- 把相关性写成因果
+- Deciding before finding data
+- Collecting without options
+- Treating correlation as causation
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

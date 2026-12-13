@@ -157,13 +157,14 @@ test("FIX-4 a page that declares runtimes queries once and renders the returned 
   assert.equal(fixture.runtimeQuery.mock.callCount(), 1);
 });
 
-async function assertSettingsFailure(t: TestContext, get: () => Promise<Response>) {
+// A Host refusal without words keeps its sentence until batch 104-2 gives it a key; its diagnostic is logged under the answered id.
+async function assertSettingsFailure(t: TestContext, get: () => Promise<Response>, message: string) {
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
   const response = await get();
   assert.equal(response.status, 500);
   const body = await response.json() as { error: string; code: string; diagnostic_id: string };
-  assert.deepEqual({ error: body.error, code: body.code }, { error: pageText("zh")("common.error.internal"), code: "actions.execution_failed" });
+  assert.deepEqual({ error: body.error, code: body.code }, { error: message, code: "actions.execution_failed" });
   assert.ok(body.diagnostic_id, "the existing HTTP error chain supplies a diagnostic id");
   const diagnostic = entries.find(item => item.call_id === body.diagnostic_id && item.area === "web" && item.event === "request_failed");
   assert.deepEqual(diagnostic?.error, { name: "ActionError", code: body.code });
@@ -171,7 +172,7 @@ async function assertSettingsFailure(t: TestContext, get: () => Promise<Response
 
 test("FIX-4 runtime failure on a dependent page remains a visible HTTP action error", { timeout: 20_000 }, async t => {
   const fixture = await runtimeSettingsServer(t, async () => { throw new ActionError("actions.execution_failed", "runtime directory unavailable"); });
-  await assertSettingsFailure(t, () => fixture.get(builtinPluginUuid("coding")));
+  await assertSettingsFailure(t, () => fixture.get(builtinPluginUuid("coding")), "runtime directory unavailable");
   assert.equal(fixture.readyQuery.mock.callCount(), 1);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
 });
@@ -181,7 +182,7 @@ test("FIX-4 a settings data action's own failure is still visible without a runt
   const client = fixture.host.homeActionClient();
   t.mock.method(client, "invoke", async () => { throw new ActionError("actions.execution_failed", "settings data unavailable"); });
   t.mock.method(fixture.host, "homeActionClient", () => client);
-  await assertSettingsFailure(t, () => fixture.get(SHELF_PLUGIN_ID));
+  await assertSettingsFailure(t, () => fixture.get(SHELF_PLUGIN_ID), "settings data unavailable");
   assert.equal(fixture.readyQuery.mock.callCount(), 0);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
 });

@@ -33,14 +33,14 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
 function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number;
-  authorize?: (keys: string[]) => string; onList?: () => void } = {}): BoundActionClient {
+  authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; onList?: () => void } = {}): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
       if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { next_step: "open_project_ai_read" });
       if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) {
         assert.ok(input.session_keys && input.session_keys.length <= EXTERNAL_SESSION_LIST_MAX);
-        return { scope_revision: "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
+        return { scope_revision: options.scope?.(input.session_keys) ?? "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
       }
       if (definition.capability_id === sessionsActions.list.capability_id) {
         options.onList?.();
@@ -117,6 +117,12 @@ test("onboarding reads the last session page and rechecks its authority before s
   assert.deepEqual(failed.sources.find(source => source.kind === "sessions")?.references?.map(ref => ref.session_key), reads);
   assert.ok(lastChecks > 1);
   assert.equal(failed.phase, "failed");
+  assert.equal(modelCalls, 0);
+  // On a cached retry even the first authorization must not combine pages from different scopes.
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
+    sessions: async () => sessionsClient(sessions, { reads, scope: keys => keys.includes(sessions.at(-1)!.key) ? "changed" : "permit-1" }),
+    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("App", "Review", ["S1"]); } }) });
+  assert.equal((await waitContextJourney(dir, id)).phase, "failed");
   assert.equal(modelCalls, 0);
   const checked = new Set<string>();
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,

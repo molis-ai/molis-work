@@ -1,4 +1,4 @@
-import type { PluginFileHandlerDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { browserSiteDeclarations, type PluginFileHandlerDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFrameStyleFeature, TextRef, UiIconDeclaration, UiRecordRowDeclaration, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginTextOwner, resolveManifestText, sanitizeSvgDataUri, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -41,6 +41,8 @@ export interface PluginDirectoryEntry {
   readonly uses?: readonly string[];
   /** Projected file open / import / export handler declarations (S07). */
   readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
+  /** Approved `http:`/`https:` origins declared under `surface:browser` for the market card. */
+  readonly browser_sites?: readonly string[];
   readonly ui: {
     readonly icon?: string;
     /** Sanitized packaged SVG icon rendered only via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
@@ -136,13 +138,14 @@ function projectFileHandlers(handlers: PluginManifest["file_handlers"]): PluginF
  * running, stopped or only listed (a bundled package, a preview): its own keys by its Manifest's prefix (`pluginTextOwner`), its words only from
  * `resolve`, built from that plugin's own language files (S-84).
  */
-export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "dependency_reasons" | "file_handlers"> {
+export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "dependency_reasons" | "file_handlers" | "browser_sites"> {
   const owner = pluginTextOwner(manifest), copy: WordCopier = (original, ref) => resolveManifestText(owner, original, ref, resolve);
   // A plugin's blank intake is placed on its first navigator or island view: where 「从目标新建…」 opens it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
   const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0);
   const uses = declaredUses(manifest);
   const fileHandlers = projectFileHandlers(manifest.file_handlers);
+  const browserSites = manifest.permissions ? browserSiteDeclarations({ permissions: manifest.permissions }) : [];
   const uiIcon = projectIcon(manifest.ui.icon, icons);
   const views = (manifest.ui.views ?? []).map(declared => {
     const { title_text, icon, toolbar_actions, ...view } = declared, own = declared === launch;
@@ -166,6 +169,7 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
   return { ...nameWords(manifest, copy),
     ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
     ...(fileHandlers ? { file_handlers: fileHandlers } : {}),
+    ...(browserSites.length ? { browser_sites: browserSites } : {}),
     ui: {
       ...uiIcon,
       views,

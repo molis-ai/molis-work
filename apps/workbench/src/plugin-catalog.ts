@@ -57,7 +57,7 @@ function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefi
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.manifest.plugin_uuid === projectPluginId);
 }
 
-function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui">): PluginDirectory {
+function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "browser_sites">): PluginDirectory {
   return BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, ...words(entry.manifest) }));
 }
 
@@ -242,8 +242,7 @@ export function manifestFor(projectPluginId: ProjectPluginId): PluginManifest | 
 }
 
 function declaredSitesFor(entry: PluginDirectory[number], builtinManifest: PluginManifest | undefined): readonly string[] {
-  const runtimeSites = (entry as { readonly browser_sites?: unknown; readonly sites?: unknown }).browser_sites
-    ?? (entry as { readonly sites?: unknown }).sites;
+  const runtimeSites = entry.browser_sites ?? (entry as { readonly sites?: unknown }).sites;
   if (Array.isArray(runtimeSites)) {
     const clean: string[] = [];
     for (const item of runtimeSites) {

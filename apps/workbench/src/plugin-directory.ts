@@ -81,6 +81,19 @@ function sanitizeFileHandlers(value: unknown): PluginFileHandlerDeclaration[] | 
   return handlers.length ? handlers : undefined;
 }
 
+function sanitizeBrowserSites(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const clean: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    try {
+      const parsed = new URL(item);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === item && !clean.includes(item)) clean.push(item);
+    } catch { /* ignore malformed origin */ }
+  }
+  return clean.length ? clean : undefined;
+}
+
 function sanitizeView(view: DirectoryView): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
@@ -130,9 +143,11 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const uiIcon = knownIcon(entry.ui.icon) ? entry.ui.icon : undefined;
     const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
     const file_handlers = sanitizeFileHandlers(entry.file_handlers);
+    const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
       ...(file_handlers ? { file_handlers } : {}),
+      ...(browser_sites ? { browser_sites } : {}),
       ...directoryMarks(entry),
       ui: {
         ...(uiIcon ? { icon: uiIcon } : {}),

@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { lstat, mkdtemp, open, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -67,7 +68,7 @@ export interface VcsProcessRequest {
   /** `probe`: the platform's own read (version, top level, remotes, filters, object format); `run`: what the plugin asked for. */
   readonly purpose: "probe" | "run";
 }
-export interface VcsProcessResult { readonly exit_code: number; readonly stdout: string; readonly stderr: string }
+export interface VcsProcessResult { readonly stdout_utf8_invalid?: true; readonly exit_code: number; readonly stdout: string; readonly stderr: string }
 /** Starts one program, without a shell; the default is `spawnVcsProcess`. Tests count what starts through this port. */
 export type VcsProcessPort = (request: VcsProcessRequest) => Promise<VcsProcessResult>;
 
@@ -163,7 +164,8 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
     if (stopped === "timeout") return reject(vcsErrors.timeout("运行超时，已停止"));
     if (stopped === "size") return reject(vcsErrors.output_too_large(`子进程输出超过本机 ${limit} 字节的内存缓冲容量，已停止`, { max_bytes: limit }));
     if (stopped === "cancelled") return reject(vcsErrors.cancelled("调用已取消，已停止"));
-    resolve({ exit_code: exitCode ?? -1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
+    const stdout = Buffer.concat(out);
+    resolve({ exit_code: exitCode ?? -1, stdout: stdout.toString("utf8"), ...(!isUtf8(stdout) ? { stdout_utf8_invalid: true as const } : {}), stderr: Buffer.concat(err).toString("utf8") });
   }));
   child.stdin!.end(request.stdin ?? "");
 });
@@ -702,7 +704,7 @@ class VcsExecutor {
       };
       const result = effecting ? await this.effect(call, start) : await start();
       this.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });
-      return Object.freeze({ exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr });
+      return Object.freeze({ exit_code: result.exit_code, stdout: result.stdout, ...(result.stdout_utf8_invalid ? { stdout_utf8_invalid: true as const } : {}), stderr: result.stderr });
     } catch (error) {
       const mode = plan?.mode ?? call.mode;
       // A writing run stopped after it started (deadline, size, a cancelled call) may have changed the repository: its outcome is uncertain.

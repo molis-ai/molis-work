@@ -450,6 +450,41 @@ test("WRB-03 a report that cannot start yet has the whole batch wait, and what e
   assert.equal(asked.length, 2, "and each only once");
 });
 
+test("report recovery reuses the stored round and preserves the full task facts after a lost notice", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const store = new AssistantStore(db);
+    const title = "原始材料".repeat(110) + "甲稿";
+    const step = "进度".repeat(180) + "已批准";
+    const batch: TaskReport = { project_id: "p", tasks: [{ row: ended("a", { title, step: { text: step } }), end: "done" }] };
+    let runs = 0;
+    const make = (on: AssistantStore) => new AssistantReportRounds({
+      store: on, actorId: "user", open: opener(on), followed: async () => new Set(),
+      firstRun: async () => assert.fail("the Host already saved the first round"),
+      start: async (work, text, report) => {
+        runs++;
+        assert.equal(text, title);
+        assert.deepEqual(report.map(task => [task.title, task.detail]), [[title, step]]);
+        on.addRound(work.work_id, { run_id: "started", text, materials: [], context: null,
+          started_at: new Date().toISOString(), written_by: "host", report_only: true, opening: { kind: "report", tasks: report } });
+      },
+    });
+    store.raiseNotice = () => { throw new Error("notice interrupted"); };
+    await assert.rejects(make(store).report(batch, P), /notice interrupted/);
+    const restored = new AssistantStore(db);
+    const reopened = make(restored);
+    const seen = restored.rounds(restored.list("user")[0]!.work_id);
+    assert.equal(seen.length, 1);
+    const event = seen[0]!.opening;
+    assert.ok(event?.kind === "report");
+    assert.deepEqual(event.tasks.map(task => [task.title, task.detail]), [[title, step]]);
+    assert.equal(await reopened.report(batch, P), "noticed");
+    assert.equal(await reopened.report(batch, P), "none");
+    assert.equal(runs, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM assistant_notices").get()?.n, 1);
+  } finally { db.close(); }
+});
+
 test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot start waits whole, a retry tells each task once, and another project stays apart", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let refuse: Error | undefined;
@@ -530,7 +565,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
                 node_id: `job.${oldestWorkId}.0123456789abcdef`,
                 title: "旧后台任务",
                 state: "done",
-                job: { job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
+                job: { action: SOURCE, job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
               }];
             }
             return [];
@@ -603,8 +638,8 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
   }
 });
 
-test("WRB-06 transient failures retry via pending, batches stay bounded, permanent refusals still raise notice, and executorDispatch rejects report_only", async () => {
-  // 1. AssistantTaskReports retries after transient #lookAt failure and caps batch size at 20.
+test("WRB-06 transient failures retry via pending, each project read stays together, permanent refusals still raise notice, and executorDispatch rejects report_only", async () => {
+  // 1. AssistantTaskReports retries after transient #lookAt failure and keeps a single read together.
   let listener: ((projectId: string | null) => void) | undefined;
   let failTableOnce = true;
   const many = Array.from({ length: 25 }, (_, i) => ended(`batch-${i}`));
@@ -632,14 +667,14 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
   listener?.("p");
   await watcher.idle();
   assert.deepEqual(seenBatches, [], "transient table error deferred project to pending");
-  // Next store change retries the pending project and sends first bounded batch of 20.
+  // Next store change retries the pending project and sends all tasks from that read.
   listener?.(null);
   await watcher.idle();
-  assert.deepEqual(seenBatches, [20], "first batch capped at 20");
-  // Next store change reports the remaining 5.
+  assert.deepEqual(seenBatches, [25], "one project read starts one round");
+  // The next store change must not duplicate that round.
   listener?.(null);
   await watcher.idle();
-  assert.deepEqual(seenBatches, [20, 5], "remaining 5 tasks reported in follow-up batch");
+  assert.deepEqual(seenBatches, [25], "a repeated read is silent");
   watcher.close();
 
   // 2. AssistantReportRounds propagates transient start errors without writing notices, while permanent refusals still raise notices.
@@ -701,7 +736,7 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
 });
 
 test("WRB-07 notice-only overflow batches drain all 25 notices without stalling, transient failures self-retry via backoff timer, and close cancels pending timers", async () => {
-  // 1. 25 ended tasks + agent.model_not_configured: all 25 notices are emitted across two batches without stalling in #pending.
+  // 1. 25 ended tasks + agent.model_not_configured: all 25 notices are emitted together without stalling in #pending.
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   try {
@@ -729,7 +764,7 @@ test("WRB-07 notice-only overflow batches drain all 25 notices without stalling,
     listener?.("p");
     await noticeWatcher.idle();
     noticeWatcher.close();
-    assert.deepEqual(answers, [{ size: 20, answer: "noticed" }, { size: 5, answer: "noticed" }], "overflow notice-only batches re-queue directly instead of stalling");
+    assert.deepEqual(answers, [{ size: 25, answer: "noticed" }], "no second report is needed");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM assistant_notices").get() as { n: number }).n, 25, "all 25 notices raised");
   } finally {
     db.close();

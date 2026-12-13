@@ -7,6 +7,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillAuthoredSource, type SkillCase, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // Batches 41 and 42 and decision 70 (定样 docs/design/skill-authoring scheme B; docs/design/skill-improvement scheme B): on 「能力包」 a
@@ -47,6 +48,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const size = (width: number, height: number) => page.command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await size(1440, 900);
   const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
     await mkdir(SHOTS, { recursive: true });
     const image = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
     await writeFile(join(SHOTS, `${name}.png`), Buffer.from(image.data, "base64"));

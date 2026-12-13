@@ -1,7 +1,6 @@
-import { readTodoPages } from "./request.js";
 import { dateOf, monthDay, STATUS_RINGS, todayOf, weekday } from "./detail-head.js";
 import { isoDay, make, pad } from "./dom.js";
-import type { TodoPage, TodoRow } from "./types.js";
+import type { ListPayload, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -150,6 +149,7 @@ export function installPops(page: TodoPage): void {
     page.$("[data-todo-date-clear]").hidden = !date;
   };
 
+  let nextLinkPage: string | null = null;
   const paintLinks = () => {
     const item = state.selected, box = page.$("[data-todo-link-list]"), query = linkSearch.value.trim().toLowerCase();
     box.replaceChildren();
@@ -171,7 +171,12 @@ export function installPops(page: TodoPage): void {
       button.append(ring, text, make("small", "", page.statusName(other.status)));
       box.append(button);
     }
-    if (!pool.length) box.append(make("p", "todo-none", uiText.text(query ? "todo.link.no-match" : "todo.link.nothing-to-link")));
+    if (nextLinkPage) {
+      const more = make("button", "mw-menu__item", uiText.text("todo.action.load-more"));
+      more.type = "button";
+      more.addEventListener("click", () => { if (nextLinkPage) loadChoices(nextLinkPage); });
+      box.append(more);
+    } else if (!pool.length) box.append(make("p", "todo-none", uiText.text(query ? "todo.link.no-match" : "todo.link.nothing-to-link")));
     host.querySelectorAll<HTMLElement>("[data-todo-link-relation]").forEach((button) => {
       const on = button.dataset.todoLinkRelation === state.linkRelation;
       button.classList.toggle("is-current", on);
@@ -180,18 +185,22 @@ export function installPops(page: TodoPage): void {
   };
 
   let poolRead = 0;
-  page.refreshLinkPool = async (signal) => {
+  const readPool = async (signal?: AbortSignal, cursor?: string) => {
     const selected = state.selected, ticket = ++poolRead;
     if (!selected) return;
-    const items = await readTodoPages<TodoRow>(page.request, "/items?view=all", signal);
-    if (signal?.aborted || ticket !== poolRead || state.selected?.id !== selected.id) return;
-    const unchanged = items.length === state.linkPool.length && items.every((item, i) => {
-      const other = state.linkPool[i]!;
-      return item.id === other.id && item.title === other.title && item.status === other.status;
-    });
-    state.linkPool = items;
-    if (!unchanged && open?.name === "link") paintLinks();
+    const query = new URLSearchParams({ view: "all", q: linkSearch.value.trim() });
+    if (cursor) query.set("cursor", cursor);
+    const data = await page.request<ListPayload>("GET", "/items?" + query, undefined, signal);
+    if (signal?.aborted || ticket !== poolRead || state.selected?.id !== selected.id || open?.name !== "link") return;
+    state.linkPool = cursor ? state.linkPool.concat(data.items) : [...data.items];
+    nextLinkPage = data.next_cursor;
+    paintLinks();
+    place();
   };
+  const loadChoices = (cursor?: string) => {
+    void readPool(page.host.scope.signal, cursor).catch(error => { if (!page.host.scope.signal.aborted) page.detailHint(error.message, true); });
+  };
+  page.refreshLinkPool = async signal => { if (open?.name === "link") await readPool(signal); };
 
   const show = (anchor: HTMLElement) => {
     const name = anchor.dataset.todoPopOpen ?? "";
@@ -205,8 +214,10 @@ export function installPops(page: TodoPage): void {
       paintDate(name);
     } else if (name === "link") {
       linkSearch.value = "";
-      paintLinks();
-      void page.refreshLinkPool(page.host.scope.signal).catch(error => { if (!page.host.scope.signal.aborted) page.detailHint(error.message, true); });
+      state.linkPool = [];
+      nextLinkPage = null;
+      page.$("[data-todo-link-list]").replaceChildren();
+      loadChoices();
     }
     open = { pop, anchor, name };
     pop.hidden = false;
@@ -298,8 +309,10 @@ export function installPops(page: TodoPage): void {
     page.closePop(true);
   } });
   linkSearch.addEventListener("input", () => {
-    paintLinks();
-    place();
+    state.linkPool = [];
+    nextLinkPage = null;
+    page.$("[data-todo-link-list]").replaceChildren();
+    loadChoices();
   });
   host.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !open) return;

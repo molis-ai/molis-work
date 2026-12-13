@@ -2,13 +2,14 @@
 export function matches(needle: string, ...hay: unknown[]): boolean {
   const word = needle.toLowerCase().trim();
   if (!word) return true;
+  const characters = [...word];
   return hay.some(text => {
     const value = String(text || "").toLowerCase();
     if (value.includes(word)) return true;
     let at = 0;
     for (const char of value) {
-      if (char === word[at]) at++;
-      if (at === word.length) return true;
+      if (char === characters[at]) at++;
+      if (at === characters.length) return true;
     }
     return false;
   });

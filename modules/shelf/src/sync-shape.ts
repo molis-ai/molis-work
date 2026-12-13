@@ -60,7 +60,7 @@ export function validateShelfPortableRecord(input: unknown): ShelfPortableRecord
   for (const value of row.children) {
     const child = shelfSyncObject(value,['relative','name','kind','size_bytes']);
     if (!shelfSyncRelative(child.relative) || !filename(child.name) || child.name !== child.relative.split('/').at(-1)
-      || !kinds.includes(String(child.kind)) || child.kind === 'folder' || !size(child.size_bytes) || child.size_bytes === 0 || paths.has(child.relative)) return invalid();
+      || !kinds.includes(String(child.kind)) || child.kind === 'folder' || !size(child.size_bytes) || paths.has(child.relative)) return invalid();
     paths.add(child.relative); total += child.size_bytes;
   }
   if (row.kind === 'folder' && (!row.children.length || total !== row.size_bytes)) return invalid();

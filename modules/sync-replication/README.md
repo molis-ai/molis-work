@@ -66,6 +66,6 @@ Personal and team registrations name every collection by the same `[plugin_uuid,
 
 同步注册可提供 `locate(key)`，仅由可信 owner 绑定产生本机导航；冲突与恢复检查一并返回位置。比较界面显示变化字段并保留完整版本导出，原内容定位只接受同源地址；不通过导航授予编辑或执行权限。
 
-可信注册的可选 `prepareUploads` 仅在用户已选择集合、下载处理后、冻结上传值前执行；返回的失败 key 保留队列并独立跳过，本轮其他 key 与下载继续。`refresh` 仅刷新被动目录，不初始化 Agent Runtime 或导出正文。Coding 原 SDK 派生历史使用此端口；终态变更保留未结算日志，不能在完整历史未导出时删除项目。
+可信注册的可选 `prepareUploads` 仅针对用户已选择的集合，在回放上轮延迟项后、处理本轮普通下载及冻结上传值前执行；返回的失败 key 保留队列并独立跳过，本轮其他 key 与下载继续。`refresh` 仅刷新被动目录，不初始化 Agent Runtime 或导出正文。Coding 原 SDK 派生历史使用此端口；终态变更保留未结算日志，不能在完整历史未导出时删除项目。
 
 已选集合在正常轮次完成上传处理后可通过 `SyncReplicaAdapter.maintain()` 执行 owner 的有界文件清理；未选择的集合不调用。共同层不扫描目录或启动任务，owner 保留当前与恢复引用，Runtime 与分区包装仍执行原账号/安装/激活检查。此端口不代表全局运维演练。

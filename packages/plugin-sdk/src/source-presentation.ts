@@ -20,7 +20,7 @@ export function checkedSourcePresentationInput(value: unknown): SourcePresentati
 export function checkedSourcePresentation(value: unknown): SourcePresentation {
   if (!record(value) || Object.keys(value).some(key => !["scope_options", "conditional_request", "home_url"].includes(key))) return invalid();
   const { scope_options: options, conditional_request: conditional, home_url: home } = value;
-  if (options !== undefined && (!Array.isArray(options) || options.length > 32 || options.some(option => !record(option)
+  if (options !== undefined && (!Array.isArray(options) || options.some(option => !record(option)
     || Object.keys(option).some(key => key !== "value" && key !== "label") || !text(option.value, 200) || !text(option.label, 200))
     || new Set(options.map(option => option.value)).size !== options.length)) return invalid();
   if (conditional !== undefined && (typeof conditional !== "string" || !["etag", "last-modified", "unvalidated", "not-fetched"].includes(conditional))) return invalid();

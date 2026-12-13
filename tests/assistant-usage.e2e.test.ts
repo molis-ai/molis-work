@@ -16,8 +16,8 @@ test("Assistant settings show today's reported tokens, while work details show t
   const full = create("Full receipt"), partial = create("Partial receipt");
   const ended_at = new Date().toISOString();
   const input = 1240, output = 81, partialOutput = 36;
-  store.usage.record(LOCAL_PERSON_ACTOR_ID, { work_id: full.work_id, run_id: "full", ended_at, input, output, cached: 12, complete: true });
-  store.usage.record(LOCAL_PERSON_ACTOR_ID, { work_id: partial.work_id, run_id: "partial", ended_at, input: null, output: partialOutput, cached: null, complete: false });
+  store.usage.record(LOCAL_PERSON_ACTOR_ID, { work_id: full.work_id, run_id: "full", ended_at, input, output, cached_input: 12, coverage: { input: "reported", output: "reported", cached_input: "reported" } });
+  store.usage.record(LOCAL_PERSON_ACTOR_ID, { work_id: partial.work_id, run_id: "partial", ended_at, input: 0, output: partialOutput, cached_input: 0, coverage: { input: "unknown", output: "reported", cached_input: "unknown" } });
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   try {
@@ -35,8 +35,9 @@ test("Assistant settings show today's reported tokens, while work details show t
       await page.wait(`${today}?.includes(${JSON.stringify(total)})`);
       const line = await page.evaluate<string>(today);
       assert.ok(line.includes(text("workbench.assistant-usage.unreported-rounds", { count: 1 })), locale);
-      assert.ok(line.includes(text("workbench.settings-assistant.token-breakdown", { input, output: output + partialOutput })), locale);
-      assert.ok(line.includes(text("workbench.settings-assistant.cached-count", { count: 12 })), locale);
+      const subtotal = text("workbench.assistant-side-context.coverage-mark", { mark: text("workbench.assistant-side-context.partial") });
+      assert.ok(line.includes(text("workbench.settings-assistant.token-breakdown", { input: input.toLocaleString(locale) + subtotal, output: output + partialOutput })), locale);
+      assert.ok(line.includes(text("workbench.settings-assistant.cached-count", { count: "12" + subtotal })), locale);
       assert.equal(await page.evaluate("document.querySelector('[data-assistant-usage]')?.querySelector('form, input, select, button') === null"), true);
     }
 
@@ -51,6 +52,7 @@ test("Assistant settings show today's reported tokens, while work details show t
       if (!await page.evaluate(`${box}.open`)) await page.click("[data-assistant-usage] summary");
       const details = await page.evaluate<string>(`${box}.innerText`);
       assert.ok(details.includes(text("workbench.assistant-usage.rounds", { count: 1 })));
+      assert.equal(details.includes(text("workbench.assistant-side-context.unavailable")), incomplete);
       assert.equal(details.includes(text("workbench.assistant-usage.unreported-rounds", { count: 1 })), incomplete);
       assert.equal(await page.evaluate(`${box}.querySelector('form, input, select, button') === null`), true);
     }

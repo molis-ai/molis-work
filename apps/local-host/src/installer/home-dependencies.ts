@@ -24,8 +24,8 @@ export async function removedByOverrides(sourceDirectory: string): Promise<Set<s
   const removed = new Set<string>();
   let inOverrides = false;
   for (const line of text.split("\n")) {
-    if (/^\S/u.test(line)) inOverrides = line.trimEnd() === "overrides:";
-    const pair = inOverrides ? line.match(/^\s+['"]?([^'"\s>]+)>([^'"\s:]+)['"]?:\s*['"]-['"]\s*$/u) : null;
+    if (/^\S/u.test(line)) inOverrides = /^overrides:\s*(?:#.*)?$/u.test(line);
+    const pair = inOverrides ? line.match(/^\s+['"]?([^'"\s>]+)>([^'"\s:]+)['"]?:\s*['"]-['"](?:\s+#.*)?\s*$/u) : null;
     if (pair) removed.add(`${pair[1]}>${pair[2]}`);
   }
   return removed;

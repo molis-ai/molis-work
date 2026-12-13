@@ -65,11 +65,12 @@ export interface PrologueCheckPorts {
  */
 const JOB_QUERY = "molis-job-query:";
 export const jobQueryTool = (ref: ExactActionReference) => `${JOB_QUERY}${JSON.stringify([ref.provider_id, ref.capability_id])}`;
-const jobQueryRef = (tool: unknown): ExactActionReference | undefined => {
+export const jobQueryRef = (params: unknown): { tool: string; action: ExactActionReference } | undefined => {
+  const tool = object(params) ? params.tool : undefined;
   if (typeof tool !== "string" || !tool.startsWith(JOB_QUERY)) return undefined;
   try {
     const [provider_id, capability_id] = JSON.parse(tool.slice(JOB_QUERY.length)) as unknown[];
-    return typeof provider_id === "string" && typeof capability_id === "string" ? { provider_id, capability_id } : undefined;
+    return typeof provider_id === "string" && typeof capability_id === "string" ? { tool, action: { provider_id, capability_id } } : undefined;
   } catch { return undefined; }
 };
 
@@ -291,8 +292,8 @@ export function createPrologueConditionCheckers(deps: {
     if (!authority) return refused(REFUSED);
     const tools = new Map<string, ExactActionReference>();
     for (const one of wait.on) {
-      const tool = one.kind === "external" && object(one.check.params) ? one.check.params.tool : undefined, ref = jobQueryRef(tool);
-      if (ref) tools.set(tool as string, ref);
+      const query = one.kind === "external" ? jobQueryRef(one.check.params) : undefined;
+      if (query) tools.set(query.tool, query.action);
     }
     return { session_id: wait.session.id, ...authority, tools: Promise.resolve(tools), started_at_ms: wait.createdAtMs, anyOtherPending: true };
   };

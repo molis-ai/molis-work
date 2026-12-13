@@ -86,7 +86,7 @@ export function roundGateway(
       if (!attempt) throw new Error("Missing catalog read attempt.");
       (attempt.skill_read_pages ??= {})[id] = page;
     });
-  }, feedback);
+  }, feedback, input);
   const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));

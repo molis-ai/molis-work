@@ -89,7 +89,8 @@ export function toRiskReview(task: ScheduleTask, now = Date.now()): RiskReview {
   const failed = task.turns.at(-1)?.kind === "system" && task.last_error ? task.turns.at(-1)!.text : null;
   const due = task.run_at ? Date.parse(task.run_at) : Number.NaN;
   // Off before its time is paused, whatever ran earlier (a review run, rescheduled, then paused, can still resume); off after its time is done only if it ran or failed.
-  const neverRan = !task.last_run_at && !failed;
+  const last = task.last_run_at ?? (failed ? task.turns.at(-1)?.created_at : undefined);
+  const neverRan = !last || (Number.isFinite(due) && !(Date.parse(last) >= due));
   const waiting = Number.isNaN(due) ? neverRan : due > now;
   // A one-off task switched off before its time and left past it never ran: it is paused (and can be rescheduled), not "reviewed".
   const state = task.enabled ? "scheduled" : waiting || neverRan ? "paused" : "done";

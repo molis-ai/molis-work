@@ -114,6 +114,8 @@ export const GATEWAY_FEEDBACK = {
     "The action contract changed; start a new run with its current version"),
   pointerBudget: internalPrompt("system:agent-host", "tool.feedback.pointer-budget",
     "The observation budget cannot hold a result reference."),
+  roleUnavailable: internalPrompt("system:agent-host", "tool.feedback.role-unavailable",
+    "The selected role changed or is no longer available. Discard earlier pages. Read the current role again only if available."),
   catalogAuthority: internalPrompt("system:agent-host", "tool.feedback.catalog-authority",
     "A paged catalog result needs its original authority and tool call."),
   rangeBudget: internalPrompt("system:agent-host", "tool.feedback.range-budget",

@@ -240,6 +240,15 @@ test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside our
   assert.deepEqual(conflictBlocks(tabbed)[0]!.theirs, ["theirs"]);
   assert.equal(hasConflictBlock(tabbed), true, "tab after 7 equals inside a conflict block is recognized");
 
+  const wide = [
+    "<<<<<<<<<<< HEAD", "ours", "<<<<<<< example", "||||||||||| parent", "base", "===========", "theirs", ">>>>>>>>>>> incoming",
+  ].join("\n");
+  assert.deepEqual(conflictBlocks(wide), [
+    { start: 0, end: 7, ours: ["ours", "<<<<<<< example"], base: ["base"], theirs: ["theirs"] },
+  ]);
+  assert.equal(hasConflictBlock(wide.replace("===========", "=======")), false, "a mismatched divider cannot close the block");
+  assert.equal(hasConflictBlock("< example\n" + tabbed), true, "a stray opener does not mask the next complete block");
+
   // Verify backend readConflictFile + prepareGitOperation enforce the exact same parser contract on a real conflict repo.
   const root = await realpath(await mkdtemp(join(tmpdir(), "git-conflict-parser-")));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -251,10 +260,12 @@ test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside our
   assert.equal(read.conflicts, 1);
   await prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content: pickedOurs });
   await prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content: "=======\t\n" });
-  await assert.rejects(
-    prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content: tabbed }),
-    /git\.error\.resolution-has-markers|还有冲突标记/u,
-  );
+  for (const content of [tabbed, wide]) {
+    await assert.rejects(
+      prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content }),
+      /git\.error\.resolution-has-markers|还有冲突标记/u,
+    );
+  }
 });
 
 test("QEA-34: read-only conflict directory refuses resolve without writing, and after becoming writable requires disk reload before approving a resolution", { timeout: 60_000 }, async t => {

@@ -141,7 +141,7 @@ export interface AcceptanceView {
   review_reference?: ReviewReference<ReviewOwner>;
 }
 
-export interface AcceptanceSetRequest { /** Retry of a producer attaching the initial list. */ initialize_only?: boolean; subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
+export interface AcceptanceSetRequest { /** Retry of a producer attaching the initial list. */ initialize_only?: boolean; /** Update only listed requirement IDs. */ merge?: boolean; subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
 export interface AcceptanceDeliverRequest {
   subject: AcceptanceSubject;
   version: string;
@@ -203,9 +203,9 @@ const VIEW = { type: "object", properties: { subject: SUBJECT, version: { type: 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 export const acceptanceActions = {
   set: { capability_id: "acceptance.requirements.set", operation: "command", action: { ...metadata,
-    title: "写下交付要满足的各项要求", description: "Set requirements on a work subject. Give each a sentence, optional expected outcome and target part, and whether personal acceptance is needed. Changing the description for an ID creates a revision and invalidates its checks and acceptance. Omitted requirements are withdrawn. After first delivery only the person may change requirements.",
+    title: "写下交付要满足的各项要求", description: "Set requirements on a work subject. Give each a sentence, optional expected outcome and target part, and whether personal acceptance is needed. Changing the description for an ID creates a revision and invalidates its checks and acceptance. Omitted requirements are withdrawn unless merge is true. With merge, update only the listed requirements. After first delivery only the person may change requirements.",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { initialize_only: { type: "boolean" }, subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
+    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { initialize_only: { type: "boolean" }, merge: { type: "boolean" }, subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
       required: ["subject", "requirements"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,
   deliver: { capability_id: "acceptance.deliveries.record", operation: "command", action: { ...metadata,
     title: "记下交付了哪个版本", description: "Record the exact delivered revision. Never use latest. On redelivery, identify the changed requirements and describe the changes. Carry forward checks and acceptance only for untouched requirements. Delivery alone does not pass any check.",

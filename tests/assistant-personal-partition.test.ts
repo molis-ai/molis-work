@@ -1,3 +1,4 @@
+import type { RoundMaterials } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -174,7 +175,7 @@ test("the round keeps personal and project facts stable across display languages
   store.addRound(work.work_id, { run_id: "with-picture", started_at: at, text: "", context: null,
     materials: [{ kind: "image", material_id: "image", title: picture, explicit: true }] });
   for (const locale of ["en", "ja", "zh"] as const) {
-    const round = await runWithLocale(locale, () => service["materials"].roundMaterials(work, [], null, [], [], false));
+    const round: RoundMaterials = await runWithLocale(locale, () => service["materials"].roundMaterials(work, [], null, [], [], false));
     const situation = JSON.parse(round.materials.find(item => item.material_id === "situation")!.text);
     assert.deepEqual(situation, { timestamp: "2026-12-10T12:34:00+00:00", zone: "UTC", work: work.title,
       scope: { kind: "personal" }, page: "Notes", previous_images: [picture] });

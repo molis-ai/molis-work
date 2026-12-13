@@ -259,7 +259,10 @@ async function open(t: TestContext, locale: "zh" | "en" = "zh") {
   // These pages test a plugin's own composer. Since K3 the bar carries the Assistant's composer too (tests/assistant-composer.e2e.test.ts):
   // it is taken off the page once it is there, so `.mw-composer…` names the plugin's and nothing of the bar sits under its stage.
   const load = async (keepAssistant = false) => {
-    await Promise.all([browser.event("Page.loadEventFired"), page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(path) })]);
+    await Promise.all([
+      browser.event("Page.loadEventFired", (_, sessionId) => sessionId === page.sessionId),
+      page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(path) }),
+    ]);
     await page.wait("typeof window.molisComposer === 'function' && typeof window.molisWorkRequest === 'function' && Boolean(document.querySelector('[data-assistant-composer] .mw-composer'))");
     if (!keepAssistant) await page.evaluate("document.querySelector('[data-assistant-composer]').remove()");
   };
@@ -435,6 +438,7 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   assert.equal(mount.sent.length, beforeAbort, "the canceled request never reaches the plugin");
   // UIC-10: removing the plugin from the project leaves none of its drafts on this machine.
   await page.evaluate("globalThis.composerHandle.insert('！')");
+  assert.notEqual((await state()).state, "failed", "inserting is an edit after a failed send");
   await page.wait(`localStorage.getItem(${JSON.stringify(draftKey)}) !== null`);
   await page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { came: [], gone: [${JSON.stringify(mount.id)}], next: document, failed: false } }))`);
   assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null);
@@ -455,13 +459,36 @@ const SEARCH_STUB = `(() => {
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
     if (!url.endsWith("/api/search/query")) return real(input, init);
-    globalThis.searchAsked.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ status: "ready", hits: globalThis.searchHits, next_cursor: null, sources: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    const request = JSON.parse(init.body);
+    globalThis.searchAsked.push(request);
+    const start = Number(request.cursor || 0), end = start + request.limit;
+    return new Response(JSON.stringify({ status: "complete", hits: globalThis.searchHits.slice(start, end), next_cursor: end < globalThis.searchHits.length ? String(end) : null, sources: [] }), { status: 200, headers: { "content-type": "application/json" } });
   };
 })()`;
 const searchHit = (id: string, title: string, plugin: string) => ({ hit_id: id, subject: { kind: NOTE_KIND, id }, project_id: null, partition_label: null, plugin_id: "db41f773-76ba-4174-b2fd-d4cb20ae785b", plugin_title: plugin,
   source: { capability_id: "composernotes.search", provider_id: "composernotes" }, title, snippet: title, highlights: [], revision: "r7", updated_at: null, open: null,
   locator: { field: "title", offset: 0, length: title.length, text: title } });
+
+test("The ninth same-name mention can be selected from a later search page", { timeout: 120_000 }, async t => {
+  const c = await open(t);
+  if (!c) return;
+  const { page } = c;
+  await page.evaluate(SEARCH_STUB);
+  await c.mountPlain();
+  const hits = Array.from({ length: 9 }, (_, i) => searchHit("hit" + i, "访谈", "测试笔记"));
+  await page.evaluate("globalThis.searchHits = " + JSON.stringify(hits));
+  await page.click(".mw-composer__input");
+  await c.type("@");
+  await c.type("访谈");
+  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 9");
+  await page.click('[data-composer-mention="8"]');
+  await page.wait("document.querySelector('.mw-composer__input').value === ''");
+  assert.equal(await page.evaluate("globalThis.searchAsked.at(-1).cursor"), "8");
+  await c.type("对照");
+  await page.click("[data-composer-send]");
+  await page.wait("document.querySelector('.mw-composer__input').value === ''");
+  assert.equal((c.mount.sent.at(-1)!.materials![0] as { ref: { subject: { id: string } } }).ref.subject.id, "hit8");
+});
 
 test("UIV-14 §3.3: `@` in the text is the system search inside the component; a hit goes to the strip with its plugin and the `@words` come out", { timeout: 120_000 }, async (t) => {
   await mkdir(EVIDENCE, { recursive: true });

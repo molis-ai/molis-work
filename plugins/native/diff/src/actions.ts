@@ -33,7 +33,7 @@ export const diffActions = {
     title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },
     description: "比较提供的两段文本，保留原行尾；超出计算预算时返回完整删除与新增，不改文件或保存成果", description_text: { key: "diff.cap.compare.description" },
     permissions: [],
-  }, object({ before: { type: "string", maxLength: 2_000_000 }, after: { type: "string", maxLength: 2_000_000 } }),
+  }, object({ before: { type: "string" }, after: { type: "string" } }),
     object({ identical: boolean, empty: boolean, coarse: boolean,
       ops: { type: "array", items: { oneOf: [
         object({ kind: { const: "equal" }, line: object({ text, ending: text }), before: version, after: version }),

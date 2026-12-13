@@ -138,11 +138,11 @@ export interface AgentBoardCell {
   /** What goes on after the step's wait (the root's, while the work waits for its parts): the key its round starts under. */
   continuation?: { request_key: string; state: AgentContinuationState };
   /**
-   * A job the work started (`follow`): its id at its owner, when it began to be followed, the owner's latest word for
-   * its state, and, once its step has ended, how and when: done, failed, past its deadline, or no longer checkable (the
+   * A job the work started (`follow`): the exact owner and status action from its query, its id there, when it began to be followed,
+   * and, once its step has ended, how and when: done, failed, past its deadline, or no longer checkable (the
    * work's authority refused the query, it failed too often in a row, or the step was ended otherwise).
    */
-  job?: { job_id: string; started_at: string; ended?: "done" | "failed" | "expired" | "unchecked"; ended_at?: string };
+  job?: Pick<AgentWorkJobQuery, "action"> & { job_id: string; started_at: string; ended?: "done" | "failed" | "expired" | "unchecked"; ended_at?: string };
 }
 
 /**

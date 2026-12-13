@@ -10,7 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { MolisWorkLocalHost, createHostPermissions, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
@@ -471,6 +471,45 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
   });
 });
 
+test("history authorization detects an earlier page losing its project while checking the next page", async () => {
+  await withTempDir("molis-sessions-paged-auth-", async root => {
+    const home = path.join(root, "home"), user = path.join(root, "user"), folder = path.join(root, "project");
+    await mkdir(home);
+    await mkdir(path.join(folder, ".git"), { recursive: true });
+    const now = "2026-11-10T10:00:00.000Z";
+    for (let i = 0; i <= EXTERNAL_SESSION_LIST_MAX; i++) {
+      await writeClaudeSession(user, "project", "session-" + i, folder, "Conversation " + i, now);
+    }
+    const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "p", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+    const service = new SessionsService(home, buildTestPorts(home, user, { searchEvents: 0, nowIso: now, snapshot: {
+      projects: [{ project_id: "p", display_name: "Project" }], bindings: [],
+      directories: [{ workspace_id: "ws", canonical_path: folder, realpath_verified: true, display_name: "project",
+        project_ids: ["p"], person_project_ids: ["p"], created_at: now, updated_at: now }],
+    } }));
+    try {
+      await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await service.waitForDiscoveryIdle();
+      await service.projectAiReadSet({ allowed: true }, personInProject("p"));
+      const page = await service.list({ view: "project", limit: EXTERNAL_SESSION_LIST_MAX }, agent);
+      assert.equal(page.sessions.length, EXTERNAL_SESSION_LIST_MAX);
+      assert.ok(page.next_cursor);
+      const last = await service.list({ view: "project", cursor: page.next_cursor }, agent);
+      assert.equal(last.sessions.length, 1);
+      const first = { session_keys: page.sessions.map(row => row.session_key) };
+      const rest = { session_keys: last.sessions.map(row => row.session_key) };
+      const checked = await service.historyAuthorize(first, agent);
+      assert.equal((await service.historyAuthorize(rest, agent)).scope_revision, checked.scope_revision);
+      const changed = await service.historyAuthorize(rest, { ...agent, beforeEffect: async () => {
+        await service.attributionSet({ session_key: first.session_keys[0]!, decision: { kind: "leave_unfiled" } }, PERSON_CALLER);
+      } });
+      await assert.rejects(service.historyAuthorize(first, agent), { code: "sessions.not_found" });
+      assert.notEqual(changed.scope_revision, checked.scope_revision);
+    } finally {
+      service.close();
+    }
+  });
+});
+
 test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_projects and root-exact modes from persisted ws_* workspace cache", async () => {
   await withTempDir("molis-sessions-cold-auth-", async root => {
     const homeDir = path.join(root, "home");
@@ -522,6 +561,7 @@ test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_project
       };
       const auth2 = await svc2.historyAuthorize({ session_keys: [sessionKey] }, agentCaller);
       assert.ok(auth2.revision.length > 0 && auth2.revision !== auth1.revision);
+      assert.notEqual(auth2.scope_revision, auth1.scope_revision);
 
       // Unlinking the root-exact directory still revokes automatic attribution (ws_* never clobbered dir_* session row).
       state.snapshot = { ...state.snapshot, directories: [] };

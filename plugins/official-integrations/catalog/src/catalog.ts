@@ -179,7 +179,7 @@ const CATALOG = [
     token_label: { key: "dropbox.connection.token-label" },
     token_placeholder: "sl.…",
     auth_help: { key: "dropbox.connection.auth-help" },
-    permission_host: "api.dropboxapi.com",
+    permission_host: "api.dropboxapi.com", additional_permission_hosts: ["content.dropboxapi.com"],
     identity: {
       request: (ctx) => post("https://api.dropboxapi.com/2/users/get_current_account", bearer(ctx), null),
       read: (json) => text(nestedText(asRecord(json), ["email"]), nestedText(asRecord(json), ["name", "display_name"])),
@@ -198,7 +198,7 @@ const CATALOG = [
     token_label: { key: "box.connection.token-label" },
     token_placeholder: "E…",
     auth_help: { key: "box.connection.auth-help" },
-    permission_host: "api.box.com",
+    permission_host: "api.box.com", additional_permission_hosts: ["upload.box.com", "dl.boxcloud.com"],
     identity: {
       request: (ctx) => get("https://api.box.com/2.0/users/me", bearer(ctx)),
       read: (json) => text(asRecord(json)?.login, asRecord(json)?.name),

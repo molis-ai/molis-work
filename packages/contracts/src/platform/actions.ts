@@ -293,7 +293,7 @@ export interface ServiceSelection {
   readonly delivery?: {
     readonly method: string;
     readonly url: string;
-    readonly content: string | { name: string; bytes: number; content_type: string; sha256: string };
+    readonly content: string | { name: string; bytes: number; content_type: string; sha256: string; metadata?: Record<string, unknown> };
   };
 }
 
@@ -354,16 +354,29 @@ export interface ActionAccount {
   readonly response?: "text" | "empty" | { readonly material: string };
   readonly response_header?: string;
   readonly cursor?: { readonly link: string } | { readonly header: string };
-  /** One fixed POST read. The only variable keys are named in parameters. */
-  readonly post?: { readonly path: string; readonly parameters: readonly string[] } & (
-    { readonly graphql: string; readonly fixed?: never } | { readonly fixed: Readonly<Record<string, unknown>>; readonly graphql?: never }
+  /** Each path field is a required input encoded as one segment. Only named parameters may vary. */
+  readonly post?: { readonly path: string; readonly origin?: string; readonly parameters: readonly string[] } & (
+    { readonly graphql: string; readonly fixed?: never } |
+    { readonly fixed: Readonly<Record<string, unknown>>; readonly graphql?: never;
+      /** A separate continuation endpoint accepts only the bound cursor. */
+      readonly cursor_path?: string;
+      /** Carry the JSON arguments in a protocol header instead of the request body. */
+      readonly json_header?: string }
   );
   /** Path fields are not included in the JSON body. A file replaces the body entirely. */
   readonly send?: {
     readonly method: "POST" | "PUT" | "PATCH";
     readonly path: string;
+    readonly origin?: string;
     readonly query?: Readonly<Record<string, string>>;
-    readonly upload?: { readonly field: string; readonly content_type: string };
+    readonly encoding?: "rfc5322";
+    readonly upload?: {
+      readonly field: string;
+      readonly content_type: string;
+      /** Reviewed non-file fields travel as JSON in a header or before the file in a multipart form. */
+      readonly json_header?: string;
+      readonly metadata_part?: string;
+    };
     /** Provider codes that guarantee no delivery, mapped to the refusal the caller can act on. */
     readonly definite_failures?: Readonly<Record<string, typeof SERVICE_SEND_FAILURES[number]>>;
   };

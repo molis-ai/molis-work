@@ -195,7 +195,8 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const origin = reachable(service, dispatch.url, "检查账号");
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
       refuseCredentialHeaders(service, dispatch);
-      if (connection && !delivery && !action?.declaration.post) checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection.connection_id, dispatch);
+      const read = connection && !delivery && !action?.declaration.post;
+      const checkRead = read ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection.connection_id, dispatch) : undefined;
       if (cli) {
         const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
         const body = await response.text();
@@ -227,7 +228,9 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         }
         const secrets = [parts.token, ...(exchanged ? [exchanged] : []), ...Object.values(headers).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
         const signal = reader === "recent_mail" ? AbortSignal.any([dispatch.signal, AbortSignal.timeout(20_000)]) : dispatch.signal;
-        const reply = await sendOnce({ ...dispatch, url, signal }, headers, undefined, {}, secrets, reader, action);
+        // Only GET/HEAD actions may follow. Identity checks and declared POSTs stay at their exact destination.
+        const redirect = action && read ? followWithin(service, pinned, url, "Service action", checkRead) : undefined;
+        const reply = await sendOnce({ ...dispatch, url, signal }, headers, redirect, {}, secrets, reader, action);
         if (identity && exchange?.as_query && reply.status === 200) {
           let result;
           try { result = JSON.parse(reply.body); } catch { return { ...reply, status: 502, body: "" }; }

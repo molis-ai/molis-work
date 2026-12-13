@@ -46,4 +46,48 @@ const read = serviceAction("clickup.task.read", {
     comments: comments.map(({ id, date, comment_text }) => ({ id, date, comment_text })), next_cursor: next ? cursor.next(String(next)) : null };
 });
 
-export default { actions: [search, read] } satisfies ServiceActions;
+// Access is granted per workspace. ClickUp does not issue scope strings.
+const writer = { ...account, scopes: [] };
+const definite_failures = { 400: "invalid", 401: "reauth_required", 403: "forbidden", 404: "not_found", 429: "rate_limited" } as const;
+const headers = { "content-type": "application/json" };
+const users = arraySchema({ type: "integer" });
+const fields = { name: str, status: str, due_date: { type: "integer" }, due_date_time: { type: "boolean" } } as const;
+const receipt = objectSchema({ id: str });
+const add = { method: "POST", path: "/api/v2/list/{list_id}/task", definite_failures } as const;
+const create = serviceAction("clickup.task.create", {
+  title: "ClickUp · Create a task", description: "Create a task in a list. Supply due_date in Unix milliseconds.",
+  title_text: { key: "clickup.task.create" }, description_text: { key: "clickup.task.create.help" },
+  account: { ...writer, send: add }, effect: "external_send",
+  input: objectSchema({ list_id: segment, ...fields, assignees: users }, ["list_id", "name"]), output: receipt,
+}, async ({ list_id, ...body }, { request }) => {
+  const { data } = await request(add.path, { method: add.method, headers, body: JSON.stringify(body), response: receipt });
+  return { id: data.id };
+});
+
+const edit = { method: "PUT", path: "/api/v2/task/{task_id}", definite_failures } as const;
+const update = serviceAction("clickup.task.update", {
+  title: "ClickUp · Update a task", description: "Change the name, status, assignees or due date in Unix milliseconds.",
+  title_text: { key: "clickup.task.update" }, description_text: { key: "clickup.task.update.help" },
+  account: { ...writer, send: edit }, effect: "external_send",
+  input: objectSchema({ task_id: segment, ...fields, assignees: { ...objectSchema({ add: users, rem: users }, []),
+    minProperties: 1, additionalProperties: false } }, ["task_id"]), output: receipt,
+}, async ({ task_id, ...body }, { request, refuse }) => {
+  if (!Object.keys(body).length) return refuse("invalid");
+  const { data } = await request(edit.path, { method: edit.method, headers, body: JSON.stringify(body), response: receipt });
+  if (data.id !== task_id) return refuse();
+  return { id: data.id };
+});
+
+const comments = { method: "POST", path: "/api/v2/task/{task_id}/comment", definite_failures } as const;
+const post = serviceAction("clickup.task.comment", {
+  title: "ClickUp · Comment on a task", description: "Post a plain-text comment and choose whether to notify the task creator.",
+  title_text: { key: "clickup.task.comment" }, description_text: { key: "clickup.task.comment.help" },
+  account: { ...writer, send: comments }, effect: "external_send",
+  input: objectSchema({ task_id: segment, comment_text: str, notify_all: { type: "boolean" } }), output: receipt,
+}, async ({ task_id, ...body }, { request, refuse }) => {
+  const { data } = await request(comments.path, { method: comments.method, headers, body: JSON.stringify(body), response: objectSchema({}) });
+  if (!("id" in data) || !(typeof data.id === "string" && data.id || Number.isSafeInteger(data.id))) return refuse();
+  return { id: String(data.id) };
+});
+
+export default { actions: [search, read, create, update, post] } satisfies ServiceActions;

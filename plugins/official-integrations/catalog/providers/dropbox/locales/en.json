@@ -5,7 +5,7 @@
   "messages": {
     "dropbox.file.rename": "Rename a Dropbox file",
     "dropbox.file.rename.description": "Rename an item in the same Dropbox folder using its full old and new paths.",
-    "dropbox.connection.auth-help": "Use an access token from a Dropbox app. The integration lists the root folder without modifying it.",
+    "dropbox.connection.auth-help": "Paste a Dropbox app access token. Uploading and renaming require file write access.",
     "dropbox.connection.inbound": "Project sources can read Dropbox files",
     "dropbox.connection.summary": "Cloud files.",
     "dropbox.connection.token-label": "Dropbox access token",
@@ -15,7 +15,13 @@
     "dropbox.guide.oauth-link": "View Dropbox OAuth guide",
     "dropbox.guide.token-note": "Create an app in the Dropbox App Console and paste its access token here.",
     "dropbox.setup.open-dropbox-app-console": "Open Dropbox App Console",
-    "dropbox.permission.network.reason": "Read Dropbox files and, with permission, rename them in the same folder",
-    "dropbox.permission.secret.reason": "Use your securely stored Dropbox connection credentials"
+    "dropbox.permission.network.reason": "Search and download Dropbox files and, with permission, upload and rename them",
+    "dropbox.permission.secret.reason": "Use your securely stored Dropbox connection credentials",
+    "dropbox.file.search": "Search Dropbox files",
+    "dropbox.file.search.description": "Find files by name or content. Dropbox returns up to 10,000 matches including folders.",
+    "dropbox.file.read": "Read a Dropbox file",
+    "dropbox.file.read.description": "Get a Dropbox file as a material by path or file ID.",
+    "dropbox.file.upload": "Upload to Dropbox",
+    "dropbox.file.upload.description": "Upload the selected file to a new Dropbox path including its file name."
   }
 }

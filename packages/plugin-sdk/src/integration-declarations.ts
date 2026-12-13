@@ -55,6 +55,8 @@ function validActionTransport(account: ActionAccount, service: PluginConnectionS
   const { headers, cursor, response, response_header } = account;
   if (headers !== undefined && (!isRecord(headers) || !Object.entries(headers).every(([key, value]) =>
     header(key) && typeof value === "string" && !HEADER_VALUE_INVALID.test(value)))) return false;
+  const argument = account.send?.upload?.json_header ?? (account.post?.graphql === undefined ? account.post?.json_header : undefined);
+  if (argument !== undefined && (!header(argument) || Object.keys(headers ?? {}).some(key => key.toLowerCase() === argument.toLowerCase()))) return false;
   if (response_header !== undefined && !header(response_header)) return false;
   if (cursor !== undefined && (!isRecord(cursor) || Object.keys(cursor).length !== 1 ||
     !("link" in cursor ? text(cursor.link) : header(cursor.header)))) return false;
@@ -67,15 +69,18 @@ function fixedPath(path: unknown): path is string {
     !path.split("/").some(segment => /^(?:\.|%2e){1,2}$/iu.test(segment));
 }
 
-function validPost(post: NonNullable<ActionAccount["post"]>) {
-  if (!fixedPath(post.path) || /[{}]/u.test(post.path) || !Array.isArray(post.parameters) ||
+function validPost(post: NonNullable<ActionAccount["post"]>, query: unknown) {
+  if (!Array.isArray(post.parameters) ||
     !post.parameters.every(name => typeof name === "string" && /^[_a-zA-Z][_a-zA-Z0-9]*$/u.test(name))) return false;
   if (post.graphql !== undefined) {
     return post.fixed === undefined && isGraphqlRead(post.graphql);
   }
-  // C-08: a JSON search cannot carry an executable GraphQL envelope or override the method.
-  return isRecord(post.fixed) && post.parameters.every(key => !Object.hasOwn(post.fixed, key)) &&
-    [...Object.keys(post.fixed), ...post.parameters].every(key => !["query", "operationName", "extensions", "_method"].includes(key));
+  if (post.cursor_path !== undefined && (!fixedPath(post.cursor_path) || /[{}]/u.test(post.cursor_path) ||
+    post.cursor_path === post.path || post.json_header !== undefined)) return false;
+  // C-08: a search term or filter must come from the action input, never a worker-supplied document.
+  if (post.parameters.includes("query") && (!isRecord(query) || query.type !== "string" && query.type !== "object")) return false;
+  return isRecord(post.fixed) && !Object.hasOwn(post.fixed, "query") && post.parameters.every(key => !Object.hasOwn(post.fixed, key)) &&
+    [...Object.keys(post.fixed), ...post.parameters].every(key => !["operationName", "extensions", "_method"].includes(key));
 }
 
 /** Only a service's own plugin can provide its account actions. Writes identify the reviewed request up front. */
@@ -88,22 +93,20 @@ export function validServiceAction(definition: ActionDefinition, services: reado
     method !== "oauth" && method !== "token" || service.request_credential && !service.request_credential[method])) return false;
   if (input?.type !== "object" || !isRecord(input.properties) || !isRecord(input.properties.account) ||
     input.properties.account.type !== "string" || Array.isArray(input.required) && input.required.includes("account")) return false;
-  if (account.scopes !== undefined) {
-    const declared = new Set<string>(Array.isArray(service.additional_scopes) ? service.additional_scopes : []);
-    for (const method of Array.isArray(service.auth?.methods) ? service.auth.methods : []) {
-      if (method?.kind !== "oauth" || !Array.isArray(method.scopes)) continue;
-      for (const value of method.scopes) if (typeof value === "string") for (const scope of value.split(/[,\s]+/u)) declared.add(scope);
-    }
-    if (!Array.isArray(account.scopes) || account.scopes.some(scope => !declared.has(scope))) return false;
+  const declared = new Set<string>(Array.isArray(service.additional_scopes) ? service.additional_scopes : []);
+  for (const method of Array.isArray(service.auth?.methods) ? service.auth.methods : []) {
+    if (method?.kind !== "oauth" || !Array.isArray(method.scopes)) continue;
+    for (const value of method.scopes) if (typeof value === "string") for (const scope of value.split(/[,\s]+/u)) declared.add(scope);
   }
+  if (account.scopes !== undefined && (!Array.isArray(account.scopes) || account.scopes.some(scope => !declared.has(scope)))) return false;
   if (!validActionTransport(account, service)) return false;
-  const send = account.send;
-  if (!send) return send === undefined && (account.post === undefined || isRecord(account.post) && validPost(account.post)) && effect === "read" && definition.operation === "query" &&
-    Array.isArray(definition.action.audiences) && definition.action.audiences.every(audience => ACCOUNT_READ_AUDIENCES.some(allowed => allowed === audience));
-  if (account.post !== undefined || !fixedPath(send.path)) return false;
+  const { send, post } = account;
   const { properties, required } = input;
   const field = (name: string) => name !== "account" && Object.hasOwn(properties, name) && Array.isArray(required) && required.includes(name);
-  const segments = send.path.split("/");
+  const request = send ?? post;
+  if (request !== undefined && (!isRecord(request) || !fixedPath(request.path) ||
+    request.origin !== undefined && !service.origins?.includes(request.origin))) return false;
+  const segments = request?.path.split("/") ?? [];
   for (const part of segments) {
     if (!/[{}]/u.test(part)) continue;
     const name = /^\{([a-zA-Z_]\w*)\}$/u.exec(part)?.[1];
@@ -111,14 +114,24 @@ export function validServiceAction(definition: ActionDefinition, services: reado
     const schema = properties[name];
     if (!isRecord(schema) || schema.type !== "string" && schema.type !== "integer") return false;
   }
+  if (!send) return send === undefined && (post === undefined || validPost(post, field("query") && properties.query)) &&
+    effect === "read" && definition.operation === "query" && Array.isArray(definition.action.audiences) &&
+    definition.action.audiences.every(audience => ACCOUNT_READ_AUDIENCES.some(allowed => allowed === audience));
+  if (post !== undefined || !account.scopes || declared.size && !account.scopes.length) return false;
+  if (send.encoding !== undefined && (send.encoding !== "rfc5322" || send.upload !== undefined ||
+    !["to", "subject", "text"].every(field) || Object.hasOwn(properties, "raw") ||
+    Object.values(properties).some(schema => !isRecord(schema) || schema.type !== "string"))) return false;
   if (send.query !== undefined && (!isRecord(send.query) || Object.values(send.query).some(value => typeof value !== "string"))) return false;
   const file = send.upload;
   if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
-    !/^[\w.+-]+\/[\w.+-]+$/u.test(file.content_type) || Object.keys(properties).some(name =>
+    !/^[\w.+-]+\/[\w.+-]+$/u.test(file.content_type) ||
+    file.metadata_part !== undefined && (file.json_header !== undefined || typeof file.metadata_part !== "string" ||
+      !/^\w+$/u.test(file.metadata_part) || file.metadata_part === file.field) ||
+    file.metadata_part === undefined && file.json_header === undefined && Object.keys(properties).some(name =>
       name !== "account" && name !== file.field && !segments.includes("{" + name + "}")))) return false;
   return effect === "external_send" && definition.operation === "command" && delegation === "confirmation-only" &&
     (send.definite_failures === undefined || isRecord(send.definite_failures) && Object.values(send.definite_failures).every(reason => SERVICE_SEND_FAILURES.includes(reason))) &&
-    Boolean(account.scopes?.length) && ["POST", "PUT", "PATCH"].includes(send.method);
+    ["POST", "PUT", "PATCH"].includes(send.method);
 }
 
 export function integrationDeclarationProblems(manifest: { permissions?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {

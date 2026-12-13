@@ -24,7 +24,9 @@
     "intercom.guide.token-note": "仅连接自己的 Private App；公共应用应按官方要求使用 OAuth。",
     "intercom.oauth.note": "Intercom 应用要求已注册的 HTTPS 回调；可在下方填写回调并粘贴授权返回地址。",
     "intercom.setup.open-intercom-developer-hub": "打开 Intercom Developer Hub",
-    "intercom.permission.network.reason": "读取 Intercom 账号信息与最新动态",
-    "intercom.permission.secret.reason": "使用已安全保存的 Intercom 连接凭据"
+    "intercom.permission.network.reason": "搜索和读取 Intercom 会话及联系人，经授权后回复或更改会话状态",
+    "intercom.permission.secret.reason": "使用已安全保存的 Intercom 连接凭据",
+    "intercom.conversation.search": "搜索会话",
+    "intercom.conversation.search.description": "按主题、正文中的单词或状态搜索 Intercom 会话。"
   }
 }

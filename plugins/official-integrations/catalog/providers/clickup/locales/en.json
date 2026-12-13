@@ -16,7 +16,13 @@
     "clickup.guide.mcp-note": "The official ClickUp MCP service is in public beta. Molis Work hasn’t integrated it yet.",
     "clickup.guide.oauth-link": "View ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "Open ClickUp Apps settings",
-    "clickup.permission.network.reason": "Read your ClickUp account info and latest updates",
-    "clickup.permission.secret.reason": "Use your securely stored ClickUp connection credentials"
+    "clickup.permission.network.reason": "Read, create, update and comment on tasks in authorized ClickUp workspaces",
+    "clickup.permission.secret.reason": "Use your securely stored ClickUp connection credentials",
+    "clickup.task.create": "ClickUp · Create a task",
+    "clickup.task.create.help": "Create a task in a list. Supply due_date in Unix milliseconds.",
+    "clickup.task.update": "ClickUp · Update a task",
+    "clickup.task.update.help": "Change the name, status, assignees or due date in Unix milliseconds.",
+    "clickup.task.comment": "ClickUp · Comment on a task",
+    "clickup.task.comment.help": "Post a plain-text comment and choose whether to notify the task creator."
   }
 }

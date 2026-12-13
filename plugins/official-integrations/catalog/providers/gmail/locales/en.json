@@ -10,7 +10,7 @@
     "gmail.draft.create": "Save a Gmail draft",
     "gmail.draft.create.description": "Save the selected .eml message to Gmail Drafts without sending it.",
     "gmail.connection.inbound": "Feed reads mail without modifying it",
-    "gmail.connection.outbound": "Grant access to save drafts. Send them in Gmail.",
+    "gmail.connection.outbound": "Grant access to save drafts and send or reply in plain text.",
     "gmail.connection.send-mail": "Send mail",
     "gmail.connection.summary": "Connect your account on this computer. Feed reads mail without modifying it.",
     "gmail.connection.purpose": "Bring email into a project to organize conversations and tasks.",
@@ -18,12 +18,12 @@
     "gmail.guide.mcp-link": "View the official Gmail MCP (Developer Preview)",
     "gmail.guide.mcp-note": "Access to the Google Workspace Developer Preview is required. Molis Work hasn’t integrated this service yet.",
     "gmail.guide.oauth-link": "Create Google OAuth client",
-    "gmail.guide.oauth-note": "Set up your Google Cloud client and local callback. The initial connection is read-only. Saving drafts needs additional permission.",
+    "gmail.guide.oauth-note": "Set up your Google Cloud client and local callback. The initial connection is read-only. Saving drafts and sending mail require extra permission.",
     "gmail.guide.token-note": "Get a gmail.readonly user access token from OAuth Playground and paste it here. Replace it when it expires.",
     "gmail.setup.create-oauth-client": "Create an OAuth client",
     "gmail.setup.enable-the-gmail-api": "Enable the Gmail API",
     "gmail.setup.get-a-token-in-oauth-playground": "Get a token in OAuth Playground",
-    "gmail.permission.network.reason": "Read Gmail messages and, with permission, save drafts",
+    "gmail.permission.network.reason": "Read Gmail messages and, with permission, save drafts, send and reply",
     "gmail.permission.secret.reason": "Use your Gmail connection credentials stored separately per account",
     "gmail.mail.no-body": "No readable email body; attachments aren’t read.",
     "gmail.mail.no-subject": "Untitled email",
@@ -37,6 +37,10 @@
     "gmail.scope.starred": "Starred mail",
     "gmail.scope.starred-description": "Reads only mail starred in Gmail",
     "gmail.scope.important": "Important mail",
-    "gmail.scope.important-description": "Reads only mail Gmail marks as important"
+    "gmail.scope.important-description": "Reads only mail Gmail marks as important",
+    "gmail.message.send": "Send a Gmail message",
+    "gmail.message.send.description": "Send a plain-text email to the listed recipients, with optional Cc.",
+    "gmail.message.reply": "Reply in Gmail",
+    "gmail.message.reply.description": "Use the original subject, threadId and the message_id header as in_reply_to for a plain-text reply."
   }
 }

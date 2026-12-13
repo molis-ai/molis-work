@@ -286,3 +286,80 @@ test("application tokens stay at the Host, including query credentials, scope re
     }
   }
 });
+
+test("Manifest binds reads and sends to declared origins and only scope-free services may send with empty scopes", () => {
+  const other = "https://files.example.org";
+  const manifest = integrationPackage(undefined, { connectionsUse: true, origins: ["https://api.example.org", other] }).payload.manifest;
+  const service = manifest.connection_services![0]!;
+  const account = { service_id: service.service_id, methods: ["token"] } as const;
+  const write = (origin: string) => serviceAction("example.send", {
+    effect: "external_send", title: "Send", description: "Send an item", input: objectSchema({}), output: objectSchema({}),
+    account: { ...account, scopes: [], send: { method: "POST", path: "/items", origin } },
+  }, async () => ({})).definition;
+  const read = (origin: string) => reader({ ...account, post: { path: "/find", parameters: [], fixed: {}, origin } });
+  assert.doesNotThrow(() => parsePluginManifest({ ...manifest, actions: [read(other), write(other)] }));
+  for (const action of [read, write]) {
+    assert.throws(() => parsePluginManifest({ ...manifest, actions: [action("https://other.example.org")] }), { code: "plugin.declaration_invalid" });
+  }
+  assert.throws(() => parsePluginManifest({ ...manifest, actions: [write(other)],
+    connection_services: [{ ...service, scope_upgrade: "reconnect", additional_scopes: ["publish"] }] }), { code: "plugin.declaration_invalid" });
+  const post = { path: "/find", parameters: ["path"], fixed: {} };
+  assert.throws(() => parsePluginManifest({ ...manifest, actions: [reader({ ...account, post: { ...post, json_header: "Authorization" } })] }),
+    { code: "plugin.declaration_invalid" });
+});
+
+test("a Box file follows confirmed hops without forwarding the bearer, and refuses a later unlisted hop", async t => {
+  const { call, home, token, person } = await setup(t);
+  const account = token("box");
+  const { withConnectorProtocols } = await import("../apps/local-host/dist/connectors/store.js");
+  withConnectorProtocols(home, store => store.save({ connectionId: account, serviceId: "box", protocol: "token", grantedScopes: ["root_readonly"] }));
+  const source = "https://api.box.com/2.0/files/123/content", download = "https://dl.boxcloud.com/d/1/file/download";
+  let outside = false;
+  const sent = oauthNetwork(t, (url, init) => {
+    if (url === source) {
+      assert.equal(init.headers.authorization, "Bearer private-key-box");
+      return Response.redirect(download);
+    }
+    assert.equal(url, download);
+    assert.equal(init.headers.authorization, undefined);
+    return outside ? Response.redirect("https://unlisted.example.org/next") : new Response(new Uint8Array([3, 255, 0]));
+  });
+  const read = () => call("box.file.read", { fileId: "123" });
+  const result = await read() as { file: import("@molis-ai/molis-work-contracts/platform/project-materials").MaterialRef };
+  const { materialOwner } = await import("../apps/local-host/dist/connectors/action-files.js");
+  const held = await readConversationAttachment(home, materialOwner(person), result.file, { as: "original" });
+  assert.deepEqual(Array.from(held.original!), [3, 255, 0]);
+  outside = true;
+  await assert.rejects(read(), { code: "service.upstream" });
+  assert.deepEqual(sent, [source, download, source, download]);
+});
+
+test("upload review binds the selected original and destination metadata to the declared upload origin", async t => {
+  const { home, token, call, host, agent, project, view } = await setup(t);
+  token("box");
+  const owner = { plugin_id: "fixture-owner", install_id: "test", project_id: project.project_id };
+  const original = "First line\r\n  second line";
+  const file = await attachConversationFile(home, owner, { file_name: "original.txt", data_base64: Buffer.from(original).toString("base64") });
+  const caller = { ...agent, selected_files: { owner, refs: [file.ref] } };
+  const id = "box.file.upload", target = "https://upload.box.com/api/2.0/files/content";
+  const metadata = { name: "報告.txt", parent: { id: "32" } };
+  const input = { file: file.ref, ...metadata };
+  const sent = oauthNetwork(t, async (url, init) => {
+    assert.equal(url, target);
+    assert.equal(init.headers.authorization, "Bearer private-key-box");
+    const form = await new Response(init.body, { headers: { "content-type": init.headers["content-type"]! } }).formData();
+    assert.deepEqual([...form.keys()], ["attributes", "file"]);
+    assert.deepEqual(JSON.parse(String(form.get("attributes"))), metadata);
+    assert.equal(await (form.get("file") as File).text(), original);
+    return Response.json({ entries: [{ id: "51", name: metadata.name }] });
+  });
+  const held = host.prepareActionReview(caller, view(id), input, project.reference);
+  const card = actionToolReview(view(id), id, input, held.accountSelection);
+  assert.ok(card.fields.some(row => row.value.includes(target)));
+  assert.ok(card.fields.some(row => row.value.includes("original.txt") && row.value.includes(metadata.name) && row.value.includes("32")));
+  const reviewed = { ...caller, reviewed_account: held.reviewedAccount };
+  await assert.rejects(call(id, { ...input, parent: { id: "44" } }, reviewed), { code: "actions.offer_changed" });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await call(id, input, reviewed), { id: "51", name: metadata.name });
+  assert.deepEqual(sent, [target]);
+});

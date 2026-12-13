@@ -21,7 +21,11 @@
     "box.guide.token-note": "Create an app and a temporary developer token in the Box Developer Console. Developer tokens expire.",
     "box.oauth.note": "Set read permissions in the Box app dashboard.",
     "box.setup.open-box-developer-console": "Open Box Developer Console",
-    "box.permission.network.reason": "Search Box files and, with permission, rename them",
-    "box.permission.secret.reason": "Use your securely stored Box connection credentials"
+    "box.permission.network.reason": "Search and download Box files and, with permission, upload and rename them",
+    "box.permission.secret.reason": "Use your securely stored Box connection credentials",
+    "box.file.read": "Read a Box file",
+    "box.file.read.description": "Download the selected Box file as a material.",
+    "box.file.upload": "Upload to Box",
+    "box.file.upload.description": "Upload the selected file under a new name in the specified Box folder."
   }
 }

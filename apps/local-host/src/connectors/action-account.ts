@@ -48,7 +48,7 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
       const unknownScopes = method === "token" && granted === undefined;
       const missing = unknownScopes && use.send ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
-      return [{ row, uses, problem, missing, unknownScopes, origin: store.targetOrigin(row.connection_id) ?? profile.origins[0],
+      return [{ row, uses, problem, missing, unknownScopes, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];
     });
   }, true) ?? [];
@@ -59,15 +59,18 @@ export function listActionAccounts(home: string, caller: ActionCallContext, use:
   return candidates(home, caller, use, permissions).rows.filter(item => !item.problem).map(item => item.choice);
 }
 
-function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: string) {
+function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: string, query: unknown) {
   if (typeof body !== "string") refuse("forbidden", id);
   let value: unknown;
   try { value = JSON.parse(body); } catch { refuse("forbidden", id); }
   if (!isRecord(value)) refuse("forbidden", id);
-  if (post.graphql) {
+  if (post.graphql !== undefined) {
     if (!isRecord(value.variables) || !Object.keys(value.variables).every(key => post.parameters.includes(key)) ||
       !isDeepStrictEqual(value, { query: post.graphql, variables: value.variables })) refuse("forbidden", id);
   } else {
+    // C-08: veto operation documents even when a JSON API calls its search input "query".
+    if (post.parameters.includes("query") && (!isDeepStrictEqual(value.query, query) ||
+      typeof query === "string" && /(?:^[\s,\uFEFF]*(?:#[^\n\r]*[\r\n][\s,]*)*\{|\b(?:mutation|subscription|query|fragment)\b[^{}]*\{)/u.test(query))) refuse("forbidden", id);
     const fixed = Object.fromEntries(Object.entries(value).filter(([name]) => !post.parameters.includes(name)));
     if (!isDeepStrictEqual(fixed, post.fixed)) refuse("forbidden", id);
   }
@@ -75,9 +78,9 @@ function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: 
   return JSON.stringify(value);
 }
 
-function writeTarget(send: NonNullable<ActionAccount["send"]>, fields: Record<string, unknown>, origin: string, id: string) {
+function actionTarget(template: string, fields: Record<string, unknown>, origin: string, id: string) {
   const content = { ...fields };
-  const path = send.path.replace(/\{(\w+)\}/gu, (_, key: string) => {
+  const path = template.replace(/\{(\w+)\}/gu, (_, key: string) => {
     const value = fields[key];
     if (typeof value !== "string" && !Number.isSafeInteger(value)) refuse("forbidden", id);
     const segment = String(value);
@@ -85,9 +88,42 @@ function writeTarget(send: NonNullable<ActionAccount["send"]>, fields: Record<st
     delete content[key];
     return encodeURIComponent(segment);
   });
-  const url = new URL(path, origin);
-  if (send.query) url.search = new URLSearchParams(send.query).toString();
-  return { url, body: send.upload ? undefined : JSON.stringify(content) };
+  return { url: new URL(path, origin), content };
+}
+
+// RFC 2047: each encoded word fits a 76-character header line and ends on a UTF-8 character boundary.
+function encodedSubject(subject: string) {
+  const words: string[] = [];
+  let part = "";
+  for (const character of subject) {
+    if (Buffer.byteLength(part + character) > 39) {
+      words.push(part);
+      part = "";
+    }
+    part += character;
+  }
+  words.push(part);
+  return words.map(word => "=?UTF-8?B?" + Buffer.from(word).toString("base64") + "?=").join("\r\n ");
+}
+
+function plainMessage(fields: Record<string, unknown>, id: string) {
+  const { to, cc, subject, text, in_reply_to, ...envelope } = fields;
+  if (typeof to !== "string" || typeof subject !== "string" || typeof text !== "string" ||
+    [to, cc, subject, in_reply_to].some(value => value !== undefined && (typeof value !== "string" || /[\r\n]/u.test(value)))) refuse("forbidden", id);
+  const headers = ["To: " + to];
+  if (cc) headers.push("Cc: " + cc);
+  headers.push("Subject: " + encodedSubject(subject));
+  if (in_reply_to) headers.push("In-Reply-To: " + in_reply_to, "References: " + in_reply_to);
+  headers.push("MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64");
+  // RFC 2045: fold the transfer encoding, preserving the reviewed bytes including their line endings.
+  const body = Buffer.from(text).toString("base64").replace(/.{76}(?=.)/gu, "$&\r\n");
+  const raw = Buffer.from(headers.join("\r\n") + "\r\n\r\n" + body).toString("base64url");
+  return JSON.stringify({ ...envelope, raw });
+}
+
+function jsonHeader(name: string, json: string) {
+  // HTTP field values carry ASCII. Escape both halves of a surrogate pair as JSON code units.
+  return { [name]: json.replace(/[^\x20-\x7e]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0")) };
 }
 
 /** RFC 8288. A next link provides a value, never a destination or a header for the worker. */
@@ -125,18 +161,24 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const first = resolve();
   const { row, service, origin } = first;
   const direct = caller.audience === "user" && isDirectHuman(caller) && !setOffByPluginPage(caller);
-  const send = use.send;
-  const target = send && writeTarget(send, fields, origin, id);
+  const { send, post } = use;
+  const request = send ?? post;
+  const target = request && actionTarget(request.path, fields, origin, id);
+  if (send?.query) target!.url.search = new URLSearchParams(send.query).toString();
+  if (send?.upload) delete target!.content[send.upload.field];
+  const reviewed = target && JSON.stringify(target.content);
+  const message = send?.encoding && plainMessage(target!.content, id);
   const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], stores);
   const destination = () => {
-    if (!target) return;
+    if (!send || !target) return;
     const tenant = first.profile.tenant;
     return tenant?.gateway && row.auth_method === "oauth"
       ? gatewayUrl(tenant, id, target.url, origin, apiOAuthContext(home, row.connection_id))?.href ?? refuse("forbidden", id)
       : target.url.href;
   };
   const selection = { ...first.choice, ...(send && target ? { delivery: { method: send.method, url: destination()!,
-    content: file ? { name: file.name, bytes: file.bytes, sha256: file.sha256, content_type: send.upload!.content_type } : target.body! } } : {}) };
+    content: file ? { name: file.name, bytes: file.bytes, sha256: file.sha256, content_type: send.upload!.content_type,
+      ...(Object.keys(target.content).length ? { metadata: target.content } : {}) } : reviewed! } } : {}) };
   let lifetime: ReturnType<typeof createExecutionLifetime> | undefined;
   let dispatched = false, scopeDenied = false;
   const scopeRefused = (): never => {
@@ -177,22 +219,47 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
           current();
           if (typeof path !== "string" || !/^\/(?!\/)/u.test(path) || /[\\#\u0000-\u001f]/u.test(path)) refuse("forbidden", id);
           const method = init.method ?? "GET";
-          const url = target?.url ?? new URL(path, origin);
+          const continuationPath = post && post.graphql === undefined && post.cursor_path === path;
+          const url = target && !continuationPath ? target.url : new URL(path, origin);
           if (url.origin !== origin) refuse("forbidden", id);
           let body = init.body, headers = init.headers;
-          if (send || use.post) {
-            const content = file ? undefined : { "content-type": "application/json" };
-            if (!isDeepStrictEqual(headers, content)) refuse("forbidden", id);
-            if (send) {
-              if (method !== send.method || path !== send.path || body !== target!.body) refuse("forbidden", id);
-              if (send.upload) headers = { "content-type": send.upload.content_type };
-            } else if (use.post) {
-              if (method !== "POST" || path !== use.post.path ||
-                !use.post.graphql && service.sendRequests.some(request => request.method === "POST" && matchesDeliveryPath(request.path, url))) refuse("forbidden", id);
-              body = checkPost(use.post, body, id);
+          if (send) {
+            const json = file || message ? undefined : { "content-type": "application/json" };
+            if (method !== send.method || path !== send.path || !isDeepStrictEqual(headers, json) ||
+              body !== (json ? reviewed : undefined)) refuse("forbidden", id);
+            if (message) {
+              headers = { "content-type": "application/json" };
+              body = message;
+            }
+          } else if (post) {
+            if (method !== "POST" || !isDeepStrictEqual(headers, { "content-type": "application/json" }) ||
+              !continuationPath && path !== post.path ||
+              post.graphql === undefined && service.sendRequests.some(request => request.method === "POST" && matchesDeliveryPath(request.path, url))) refuse("forbidden", id);
+            if (continuationPath) {
+              const position = page.decode(cursor as string | null)?.[0];
+              if (!position || body !== JSON.stringify({ cursor: position })) refuse("forbidden", id);
+            } else {
+              body = checkPost(post, body, id, fields.query);
+              if (post.graphql === undefined && post.json_header) {
+                headers = jsonHeader(post.json_header, body);
+                body = undefined;
+              }
             }
           } else if (method !== "GET" && method !== "HEAD") refuse("forbidden", id);
-          const upload = file && await file.read(control.signal);
+          let upload = file && await file.read(control.signal);
+          if (upload && send?.upload) {
+            const { content_type, json_header, metadata_part, field } = send.upload;
+            if (metadata_part) {
+              const form = new FormData();
+              form.append(metadata_part, reviewed!);
+              form.append(field, new Blob([new Uint8Array(upload)], { type: content_type }), file!.name);
+              const encoded = new Response(form);
+              headers = { "content-type": encoded.headers.get("content-type")! };
+              upload = Buffer.from(await encoded.arrayBuffer());
+            } else {
+              headers = { "content-type": content_type, ...(json_header && jsonHeader(json_header, reviewed!)) };
+            }
+          }
           current();
           if (send) {
             if (dispatched) refuse("forbidden", id);

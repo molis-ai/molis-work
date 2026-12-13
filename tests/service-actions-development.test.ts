@@ -252,12 +252,25 @@ test("development and task actions reach the provider through the selected accou
     assert.deepEqual(asana.calls, [{ method: "POST", url: "https://app.asana.com/api/1.0/batch", body: { data: { actions: [comment] } } }]);
   });
 
-  await t.test("ClickUp forwards a tag filter", async context => {
+  await t.test("ClickUp forwards a tag filter and writes with workspace authorization", async context => {
     const clickup = connect(context, "clickup", "https://api.clickup.com");
     const task = { id: "one", name: "One", url: "https://app.clickup.com/t/one" };
     await clickup.read("clickup.task.search", { workspace: "7", tag: "a & b" }, [], [
       ["/api/v2/team/7/task?page=0&include_closed=true&tags%5B%5D=a+%26+b", { tasks: [{ ...task, status: { status: "open" } }], last_page: true }],
     ], { items: [{ ...task, status: "open" }], next_cursor: null });
+    const update = { status: "active", assignees: { add: [7], rem: [8] }, due_date: 1799193600000 };
+    const comment = { comment_text: "Review\n  next", notify_all: false };
+    await clickup.invalid("clickup.task.update", { task_id: "../other", ...update });
+    await assert.rejects(clickup.invoke("clickup.task.update", { task_id: task.id }), { code: "service.invalid" });
+    clickup.replies.push(task, task, { id: 42 });
+    assert.deepEqual(await clickup.invoke("clickup.task.create", { list_id: "7", name: task.name }), { id: task.id });
+    assert.deepEqual(await clickup.invoke("clickup.task.update", { task_id: task.id, ...update }), { id: task.id });
+    assert.deepEqual(await clickup.invoke("clickup.task.comment", { task_id: task.id, ...comment }), { id: "42" });
+    assert.deepEqual(clickup.calls, [
+      { method: "POST", url: "https://api.clickup.com/api/v2/list/7/task", body: { name: task.name } },
+      { method: "PUT", url: "https://api.clickup.com/api/v2/task/one", body: update },
+      { method: "POST", url: "https://api.clickup.com/api/v2/task/one/comment", body: comment },
+    ]);
   });
 
   await t.test("monday posts an update to the selected item", async context => {

@@ -47,7 +47,7 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   const account = { service_id: "hubspot", methods: ["oauth"] } as const;
   const scope = "crm.objects." + plural;
   const read = { ...account, scopes: [scope + ".read"] };
-  const post = { path: path + "/search", fixed: { properties: fields }, parameters: ["filterGroups", "after"] };
+  const post = { path: path + "/search", fixed: { properties: fields }, parameters: ["query", "after"] };
   const create = { method: "POST", path, definite_failures } as const;
   const change = { method: "POST", path: path + "/batch/update", definite_failures } as const;
   const write = { ...account, methods: ["oauth", "token"], scopes: [scope + ".write"] } as const;
@@ -59,8 +59,7 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
       output: objectSchema({ items: arraySchema(record), next_cursor: cursor, total, incomplete: { type: "boolean" } }),
     }, async ({ query }, { request, cursor }) => {
       const after = cursor.read();
-      const filterGroups = fields.map(propertyName => ({ filters: [{ propertyName, operator: "CONTAINS_TOKEN", value: query }] }));
-      const { data } = await request(post.path, { parameters: { filterGroups, ...(after && { after }) }, response: page });
+      const { data } = await request(post.path, { parameters: { query, ...(after && { after }) }, response: page });
       // HubSpot stops paging at 10,000 matches.
       const next = data.paging?.next.after;
       return { items: data.results.map(({ id, properties }) => ({ id, properties })), total: data.total,

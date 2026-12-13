@@ -387,6 +387,8 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
   const store = new AssistantStore(db);
   let failGraphRead = false;
   let oldestWorkId = "";
+  const releaseFollow = Promise.withResolvers<void>();
+  let followedNode = "";
   const host = {
     adapter: () => ({
       readSession: async () => ({ latest_run: null }),
@@ -394,6 +396,9 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
         boards: {
           read: async (graphId: string) => {
             if (failGraphRead) throw new Error("graph read failed");
+            if (graphId === "graph-other" && followedNode) {
+              return [{ taskboard_id: graphId, node_id: followedNode, job: { job_id: "job-claimed" } }];
+            }
             if (graphId === "graph-oldest") {
               return [{
                 taskboard_id: "graph-oldest",
@@ -405,7 +410,12 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
             }
             return [];
           },
-          follow: async ({ key }: { key: string }) => ({ node_id: `job.${key}` }),
+          follow: async ({ key, job_id }: { key: string; job_id: string }) => {
+            if (job_id === "job-unclaimed") throw new Error("graph follow failed");
+            await releaseFollow.promise;
+            followedNode = `job.${key}`;
+            return { node_id: followedNode };
+          },
         },
       },
     }),
@@ -508,6 +518,28 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
       tasks: [{ row: ended("job-other"), end: "done" }],
     }, P), /graph read failed/);
     assert.equal(started.length, 2, "work-graph read error never misreports");
+    failGraphRead = false;
+
+    // A failed registration left no job step. The general report is the only remaining delivery path.
+    const withGraph = store.update("user", preGraph.work_id, null, { taskboard_id: "graph-other" });
+    await assert.rejects(service.jobs.follow(withGraph, bgActionView, { job_id: "job-unclaimed" }), /graph follow failed/);
+    assert.equal(await service.reports.report({
+      project_id: "p",
+      tasks: [{ row: ended("job-unclaimed"), end: "done" }],
+    }, P), "reported", "a rejected graph registration cannot claim the task");
+    assert.equal(started.length, 3);
+
+    // A completion can arrive while the graph is still registering the follow.
+    const registration = service.jobs.follow(withGraph, bgActionView, { job_id: "job-claimed" });
+    const duringRegistration = service.reports.report({
+      project_id: "p",
+      tasks: [{ row: ended("job-claimed"), end: "done" }],
+    }, P);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    releaseFollow.resolve();
+    await registration;
+    assert.equal(await duringRegistration, "none", "a successfully registered job returns to its own work");
+    assert.equal(started.length, 3);
   } finally {
     service.continuations.close();
     db.close();

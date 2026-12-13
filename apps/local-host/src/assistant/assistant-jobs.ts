@@ -63,8 +63,7 @@ export class AssistantJobs {
 
   /**
    * Follow the job `output` names, when the action declares one: the same job is followed once, whoever reports it.
-   * Records `(provider_id, job_id)` synchronously on the work first so a job finishing before the work's graph opens
-   * (or while `graphs.follow` is still in flight) is never double-reported as an unowned task.
+   * Before the graph opens, keep the job's identity on the work so an early completion is not reported twice.
    */
   async follow(given: StoredWork, view: ActionView, output: unknown): Promise<{ taskboard_id: string; node_id: string } | null> {
     const declared = view.action.background_job, jobId = declared ? actionDotPathValue(output, declared.id) : undefined;
@@ -74,9 +73,11 @@ export class AssistantJobs {
     if (!work) return null;
     const action = { capability_id: declared.status.capability_id, provider_id: view.provider.provider_id };
     const tag = followedJobKey(action.provider_id, String(jobId));
-    this.#recordFollowedKey(work.work_id, tag);
     const taskboard_id = AssistantJobs.graphOf(work);
-    if (!taskboard_id) return null;
+    if (!taskboard_id) {
+      this.#recordFollowedKey(work.work_id, tag);
+      return null;
+    }
     const key = `${work.work_id}.${tag}`;
     let following = this.#following.get(key);
     if (!following) {
@@ -149,13 +150,18 @@ export class AssistantJobs {
   }
 
   /**
-   * Exact `(provider_id, job_id)` keys this work follows (recorded synchronously at `follow` and present on its graph),
+   * Exact `(provider_id, job_id)` keys this work follows (before the graph opened or recorded on it),
    * for report deduplication: skips cards storage and propagates graph read failures so unreadable graphs are retried.
    */
   async followedJobKeys(work: StoredWork): Promise<string[]> {
     const keys = new Set<string>(this.#storedFollowedKeys(work.work_id));
     const graph = AssistantJobs.graphOf(work);
     if (!graph) return [...keys];
+    // After registration settles, the graph says which jobs this work actually follows.
+    if (this.#following.size) {
+      const pending = [...this.#following].filter(([key]) => key.startsWith(`${work.work_id}.`));
+      await Promise.allSettled(pending.map(([, registration]) => registration));
+    }
     const prefix = `job.${work.work_id}.`;
     for (const step of await this.#steps(graph)) {
       if (step.node_id.startsWith(prefix)) keys.add(step.node_id.slice(prefix.length));

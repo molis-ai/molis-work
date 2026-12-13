@@ -303,6 +303,7 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
 /** Guidance for an authorized agent tool and the original input fields its owner asks the person to review. */
 export interface AgentActionScenario {
   readonly id: string;
+  /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };

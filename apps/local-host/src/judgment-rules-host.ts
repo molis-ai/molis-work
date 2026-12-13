@@ -17,7 +17,6 @@ import {
   hashChoiceConfig,
   type DeclaredRuleSubject,
   type DeclaredSceneRule,
-  type FunctionsServiceOptions,
   type TypeSafeProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
@@ -121,16 +120,31 @@ export const resolveJoinedRule = (home: string, declaration: DeclaredSceneRule):
 
 export const isJoinedHomeDock = (record: JudgmentRuleRecord) => record.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY && record.declared_by === HOME_PROVIDER_ID;
 
-/** Resolve declarations independently of caller permissions. Binding still checks every target against the caller's directory. */
-export function projectDockChoices(home: string, projectId: string, offers: readonly SubjectOfferSource[], pinned: JudgmentRuleSceneMap) {
-  const rule = homeDockDefaultRule(effectivePluginManifests(projectId, home));
-  const scene_map = declaredRuleTargets({ function_key: rule.function_key, scene_id: HOME_DOCK_SCENE_ID, recommendation_source: "subject-offers",
-    subject_kinds: rule.subject_kinds, option_keys: rule.options.map(option => option.key) }, offers.filter(offer => !offer.project_id || offer.project_id === projectId), pinned);
-  return { criteria: rule.options, subject_kinds: rule.subject_kinds, scene_map };
+/** The first declaration owns samples and action targets. The running installation supplies the question and its choices. */
+function sceneOf(record: JudgmentRuleRecord, manifests: readonly PluginManifest[]) {
+  return manifests.find(manifest => manifest.plugin_uuid === record.declared_by)?.action_scenes
+    ?.find(scene => scene.scene_id === record.scene_id && scene.default_rule?.function_key === record.function_key)?.default_rule;
 }
 
-export function projectDockRecord(record: JudgmentRuleRecord, choices: ReturnType<typeof projectDockChoices>): JudgmentRuleRecord {
-  return { ...record, primitive: "choice", ...choices, config_hash: hashChoiceConfig({ ...record, criteria: choices.criteria }) };
+/** One manifest read for a whole directory. A call takes a fresh view, independently of directory caching. */
+export function projectRules(home: string, projectId: string, offers: readonly SubjectOfferSource[]) {
+  let snapshot: readonly PluginManifest[] | undefined;
+  return (record: JudgmentRuleRecord): JudgmentRuleRecord | null => {
+    if (!record.declared_by || record.primitive !== "choice") return record;
+    const manifests = snapshot ??= effectivePluginManifests(projectId, home);
+    if (isJoinedHomeDock(record)) {
+      const rule = homeDockDefaultRule(manifests);
+      const scene_map = declaredRuleTargets({ function_key: rule.function_key, scene_id: HOME_DOCK_SCENE_ID, recommendation_source: "subject-offers",
+        subject_kinds: rule.subject_kinds, option_keys: rule.options.map(option => option.key) }, offers.filter(offer => !offer.project_id || offer.project_id === projectId), record.scene_map);
+      return { ...record, instructions: rule.instructions, criteria: rule.options, subject_kinds: rule.subject_kinds, scene_map,
+        config_hash: hashChoiceConfig({ model: record.model, instructions: rule.instructions, criteria: rule.options }) };
+    }
+    const rule = sceneOf(record, manifests);
+    const keys = new Set(record.criteria.map(item => item.key));
+    if (!rule || rule.options.length !== keys.size || rule.options.some(item => !keys.has(item.key))) return null;
+    return { ...record, name: rule.name, instructions: rule.instructions, criteria: rule.options,
+      config_hash: hashChoiceConfig({ model: record.model, instructions: rule.instructions, criteria: rule.options }) };
+  };
 }
 
 /**
@@ -167,30 +181,32 @@ export function functionsConnectionStatus(home: string, options: FunctionsHostOp
 
 /** A service and its database connection, owned and closed by the calling Host resource. */
 export function openFunctionsService(homeDirectory: string, options: FunctionsHostOptions = {},
-  projectRule?: FunctionsServiceOptions["projectRule"]) {
+  offers: () => readonly SubjectOfferSource[] = () => []) {
   const selected = () => typeSafeSource(homeDirectory, options.env);
   const credential = options.credential ?? (() => selected().resolveCredential());
   const service = createFunctionsService({
     home: homeDirectory,
-    credential, projectRule,
+    credential, projectRules: id => projectRules(homeDirectory, id, offers()),
     provider: options.provider ?? createPrologueTypeSafeProvider(homeDirectory, {
       resolveRule(record, projectId) {
-        if (isJoinedHomeDock(record)) return preparePrompt(homeDirectory, { ...HOME_DOCK_INSTRUCTIONS,
-          declared: [HOME_DOCK_INSTRUCTIONS], caller: "judgment.evaluate", data: "" });
+        if (isJoinedHomeDock(record)) {
+          const prepared = preparePrompt(homeDirectory, { ...HOME_DOCK_INSTRUCTIONS,
+            declared: [HOME_DOCK_INSTRUCTIONS], caller: "judgment.evaluate", data: "" });
+          return { system: prepared.system, recordUse: prepared.recordUse, assertCurrent() {
+            if (projectId && projectRules(homeDirectory, projectId, offers())(record)?.config_hash !== record.config_hash) {
+              throw new Error("The project's judgment choices changed.");
+            }
+          } };
+        }
         if (!record.declared_by || record.primitive !== "choice") return;
-        // The first declaration owns the library row, samples and action mappings. Its text does not
-        // identify a running version. Resolve that version in the caller's partition, never by name.
         const owner_id = record.declared_by;
-        const activeRule = () => effectivePluginManifests(projectId, homeDirectory)
-          .find(manifest => manifest.plugin_uuid === owner_id)?.action_scenes
-          ?.find(scene => scene.scene_id === record.scene_id && scene.default_rule?.function_key === record.function_key)?.default_rule;
+        const activeRule = () => sceneOf(record, effectivePluginManifests(projectId, homeDirectory));
         const rule = activeRule();
-        const keys = new Set(record.criteria.map(item => item.key));
-        if (!rule || rule.options.length !== keys.size || rule.options.some(item => !keys.has(item.key))) return;
+        if (!rule || rule.instructions !== record.instructions || !isDeepStrictEqual(rule.options, record.criteria)) return;
         const prompt = sceneRulePrompt(rule.function_key, rule.instructions);
         const prepared = preparePrompt(homeDirectory, { owner_id, prompt_id: prompt.prompt_id,
           declared: [prompt], caller: "judgment.evaluate", data: "" });
-        return { system: prepared.system, recordUse: prepared.recordUse, criteria: rule.options, assertCurrent() {
+        return { system: prepared.system, recordUse: prepared.recordUse, assertCurrent() {
           if (!isDeepStrictEqual(activeRule(), rule)) throw new Error("The calling installation's judgment rule changed.");
           homePrompts(homeDirectory).inForce(owner_id, prompt.prompt_id, prompt);
         } };

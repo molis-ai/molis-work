@@ -1,6 +1,8 @@
+import { actionRefusalText } from "../action-availability.js";
+
 /** Functions workbench, part of FUNCTIONS_CLIENT_FACTORY_SCRIPT joined in place: the palette, the map, criteria, route, samples, preview and uses painters. */
 export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
-  const unavailableText = (availability) => availability.text_key ? say(availability.text_key, availability.text_args) : availability.reason;
+  const unavailableText = (availability) => (${actionRefusalText.toString()})(availability, say);
   const sourceLabel = (source) => source === "mcp" ? "MCP" : source === "plugin" ? say("workbench.client-render.plugin") : say("workbench.client-render.system");
   const addPalette = (beh, parent) => {
     const row = document.createElement("div");
@@ -338,9 +340,9 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
   /** A rule is live once saved; a trial run is optional, so not having one is only mentioned here, never asked for (D-16). */
   const paintTrial = (rec) => {
     if (!trialHint) return;
-    const key = !saysWhatItDecides(rec) ? "workbench.client-render.not-in-effect-yet" : rec?.last_preview ? "" : "workbench.client-render.not-tried-yet";
-    trialHint.hidden = !key;
-    trialHint.textContent = key ? say(key) : "";
+    const hint = !saysWhatItDecides(rec) ? say("workbench.client-render.not-in-effect-yet") : rec?.last_preview ? "" : say("workbench.client-render.not-tried-yet");
+    trialHint.hidden = !hint;
+    trialHint.textContent = hint;
   };
   const ruleRequest = (rec, suffix, method = "GET", body) => {
     return write(method, "/api/functions/" + encodeURIComponent(rec.id) + "/" + suffix, body);
@@ -372,10 +374,10 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         const active = own && aim.binding.enabled;
         const section = document.createElement("div"); section.className = "functions-usage-target";
         const summary = document.createElement("p"); title(summary, aim);
-        const state = own ? (active ? "workbench.client-render.enabled" : "workbench.client-render.switched-off") : aim.binding?.enabled ? "workbench.client-render.another-rule-use" : "workbench.client-render.check-not-enabled-yet";
+        const state = say(own ? (active ? "workbench.client-render.enabled" : "workbench.client-render.switched-off") : aim.binding?.enabled ? "workbench.client-render.another-rule-use" : "workbench.client-render.check-not-enabled-yet");
         section.append(summary);
         const detail = document.createElement("p");
-        const badge = document.createElement("span"); badge.textContent = say(state);
+        const badge = document.createElement("span"); badge.textContent = state;
         detail.append(destTitle({ scene_id: aim.scene_id, scene_version: aim.scene_version, scene_provider_id: aim.provider_id }), " · ", badge);
         section.append(detail);
         const availability = active ? aim.configuration_availability : aim.availability;

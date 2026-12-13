@@ -320,6 +320,6 @@ export async function desktopActionCard(
     reviewField("应用", appName, "app"), reviewField("动作", DESKTOP_VERBS[action] ?? action, "action", { value: actionWords }),
     reviewField("详情", detail.raw, "detail", { value: detail.words }),
     ...(action === "upload" || action === "download" ? [reviewField("注意", "这会在这台电脑和应用之间传文件，确认前请核对是哪个文件", "warning",
-      { value: [reviewText("surface.app-transfer-warning")] })] : []),
-  ], [reviewText("surface.in-app"), " ", appName, " · ", ...actionWords]) };
+      { value: [reviewText("workbench.assistant-review.surface.app-transfer-warning")] })] : []),
+  ], [reviewText("workbench.assistant-review.surface.in-app"), " ", appName, " · ", ...actionWords]) };
 }

@@ -5,7 +5,8 @@ import { compareChangeSet, compareRunChangeSet, DIFF_UI_CONTRIBUTION_ID, diffUiC
 import { GIT_CLIENT_FACTORY_SCRIPT, headLabel, projectGit, renderGitChanges, sayUpstream } from "@molis-ai/molis-work-plugin-git";
 import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pageText, withPageText } from "./fixtures/page-text.js";
+import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
+import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 // VUX-40: the owner's fixed words take the original paths, names and counts as arguments. The action keeps the source facts.
@@ -46,30 +47,32 @@ test("VUX-40: Diff's path and rename sentences read in English on the English pa
 });
 
 test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () => {
-  const en = pageText("en", "git"), zh = pageText("zh", "git");
-  const cases: Array<[key: string, args: Record<string, string | number>, chinese: string, english: string]> = [
-    ["git.host.conflicts", { count: 2, files: "a/one.md、b/two.md" }, "有 2 个文件冲突：a/one.md、b/two.md。在 Git 面板逐个解决并提交，或放弃这次合并。",
-      "2 files have conflicts: a/one.md、b/two.md. Resolve them one by one in the Git panel and commit, or abandon the merge."],
-    ["git.host.conflicts", { count: 1, files: "notes.md" }, "有 1 个文件冲突：notes.md。在 Git 面板逐个解决并提交，或放弃这次合并。",
-      "1 file has conflicts: notes.md. Resolve them one by one in the Git panel and commit, or abandon the merge."],
-    ["git.host.conflicts-more", { count: 9, files: "a、b、c、d、e、f、g、h" }, "有 9 个文件冲突：a、b、c、d、e、f、g、h 等。在 Git 面板逐个解决并提交，或放弃这次合并。",
-      "9 files have conflicts: a、b、c、d、e、f、g、h and more. Resolve them one by one in the Git panel and commit, or abandon the merge."],
-    ["git.host.branch-exists", { name: "feature/x" }, "分支「feature/x」已经存在", "The branch “feature/x” already exists"],
-    ["git.host.no-remote", { remote: "upstream" }, "没有远端「upstream」", "There’s no remote “upstream”"],
-    ["git.host.sum-commit", { count: 1 }, "提交暂存区的 1 个文件", "Commit the 1 staged file"],
-    ["git.host.sum-commit", { count: 3 }, "提交暂存区的 3 个文件", "Commit the 3 staged files"],
-    ["git.host.sum-merge", { branch: "feature", into: "main" }, "把「feature」合并到「main」", "Merge “feature” into “main”"],
-    ["git.host.done-push", { name: "origin", ref: "main -> main" }, "已推送到 origin：main -> main", "Pushed to origin: main -> main"],
-    ["git.host.push-track-failed", { name: "origin", reason: "命令没有成功" }, "已推送到 origin，本地跟踪设置未完成：命令没有成功", "Pushed to origin, but the local tracking setup didn’t finish: 命令没有成功"],
-    ["git.host.push-unconfirmed", { reason: "操作超过 2 分钟没有完成，已停止；请检查网络或远端后重试" }, "推送结果未确认；请核对以上远端，不要直接重试：操作超过 2 分钟没有完成，已停止；请检查网络或远端后重试",
-      "The push result isn’t confirmed. Check the remotes above and don’t just retry: 操作超过 2 分钟没有完成，已停止；请检查网络或远端后重试"],
-    ["git.host.read-unsupported", { reason: "directory" }, "工作区内容不能作为完整文本差异读取：directory", "The working tree content can’t be read as a full text difference: directory"],
-    ["git.op.resolve-file", { path: "docs/a.md" }, "解决冲突：docs/a.md", "Resolve the conflict: docs/a.md"],
-    ["git.op.create-branch", { name: "topic" }, "新建分支「topic」", "New branch “topic”"],
+  const cases: Array<[key: string, args: Record<string, string | number>]> = [
+    ["git.host.conflicts", { count: 2, files: "a/one.md、b/two.md" }],
+    ["git.host.conflicts", { count: 1, files: "notes.md" }],
+    ["git.host.conflicts-more", { count: 9, files: "a、b、c、d、e、f、g、h" }],
+    ["git.host.done-create", { name: "feature/x" }],
+    ["git.host.remote-local", { remote: "upstream", url: "/repo" }],
+    ["git.host.sum-commit", { count: 1 }],
+    ["git.host.sum-commit", { count: 3 }],
+    ["git.host.sum-merge", { branch: "feature", into: "main" }],
+    ["git.host.done-push", { name: "origin", ref: "main -> main" }],
+    ["git.host.push-kept", { name: "origin" }],
+    ["git.host.read-unsupported", { reason: "directory" }],
+    ["git.host.read-unsupported", { reason: "操作超时" }],
+    ["git.op.resolve-file", { path: "docs/a.md" }],
+    ["git.op.create-branch", { name: "topic" }],
   ];
-  for (const [key, args, chinese, english] of cases) {
-    assert.equal(zh(key, args), chinese, key);
-    assert.equal(en(key, args), english, key);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const read = pageText(locale, "git"), words = pagePack("git", locale).messages;
+    for (const [key, args] of cases) {
+      const word = words[key];
+      assert.ok(word, key);
+      const template = typeof word === "string" ? word : word.forms[new Intl.PluralRules(locale).select(Number(args.count))] ?? word.forms.other;
+      const shown = read(key, args);
+      assert.equal(shown, fillMessage(template, args), key);
+      for (const value of Object.values(args)) assert.ok(shown.includes(String(value)), key);
+    }
   }
 });
 

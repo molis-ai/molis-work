@@ -2,16 +2,52 @@ import { lstatOrNull } from "../file-reads.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { acquireStorageOwner, homeSqlitePath, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
-import { SCHEMA_VERSION, INSTALLER_ID } from "./home-contract.js";
-import type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep, TextMutation, PromotedRelease, InstallManifest, InspectedSource } from "./home-contract.js";
+import { SCHEMA_VERSION, INSTALLER_ID, LAUNCHER_NAMES, type InspectedSource } from "./home-contract.js";
+import { installerErrors } from "./errors.js";
+import type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep, TextMutation, PromotedRelease, InstallManifest } from "./home-contract.js";
 import { inspectSource, safeReleaseName } from "./home-source.js";
 import { inspectRelease, createRelease, promoteRelease, rollbackPromotedRelease } from "./home-release.js";
-import { ensureDirectory, writeOwnedText, readInstalledRelease, replaceOwnedJson, rollbackTextMutations } from "./home-files.js";
+import { ensureDirectory, writeOwnedText, readInstalledRelease, readOwnedJson, replaceOwnedJson, rollbackTextMutations } from "./home-files.js";
 import { launcherSource } from "./home-launcher.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { prepareMemoryHome } from "../memory/memory-initialization.js";
+import { installerDirectory, isUninitializedInstall } from "./first-run.js";
+import { prepareMemoryForInstall } from "../memory/memory-initialization.js";
+import { beginRefresh, recoverRefresh } from "./home-refresh.js";
+
+/** One writer for the program, independent of the running Host's data owner.
+ * The OS releases the storage lock on process exit. A pending receipt alone never proves an exit. */
+async function withInstallWriter<T>(home: string, operation: (writer: StorageOwner) => Promise<T>): Promise<T> {
+  await ensureDirectory(home);
+  const run = path.join(home, "run");
+  // Refuse an unknown receipt before creating any runtime directory (IMETA-02).
+  if (!await lstatOrNull(run)) await readOwnedJson(path.join(home, "config", "installation.json"));
+  await ensureDirectory(run);
+  let writer: StorageOwner;
+  try { writer = acquireStorageOwner(installerDirectory(home)); }
+  catch (error) {
+    if (!(error instanceof ActionError) || error.code !== "storage.owner.busy") throw error;
+    throw installerErrors["installer.home.busy"]("Another installation owns this Home", undefined, { key: "workbench.cli.install-busy" });
+  }
+  try { return await operation(writer); }
+  finally { writer.release(); }
+}
+
+function prepareFirstRun(home: string, writer: StorageOwner, previous: Awaited<ReturnType<typeof readInstalledRelease>>) {
+  const embedded = previous?.release.node_runtime === "embedded" ? previous.installation : null;
+  return prepareMemoryForInstall(home, entries => isUninitializedInstall(home, embedded, writer, entries));
+}
+
+/** Build selection cannot determine whether the first Home was initialized.
+ * Existing storage, including invalid storage, goes straight to the ordinary Host preflight. */
+export async function prepareDesktopHome(home: string): Promise<void> {
+  if (await lstatOrNull(homeSqlitePath(home, MEMORY_LEDGER_STORE))) return;
+  await withInstallWriter(home, async writer => {
+    prepareFirstRun(home, writer, await readInstalledRelease(home));
+  });
+}
 
 /** Installs App-owned files and initializes a new Home's memory prefs; external Runtime configuration is separate. */
 
@@ -21,6 +57,12 @@ export async function installMolisWorkHome(
   const homeDirectory = resolveConfiguredHome(options.homeDirectory);
   const sourceDirectory = path.resolve(options.sourceDirectory);
   const source = await inspectSource(sourceDirectory, options.version);
+  return withInstallWriter(homeDirectory, writer => installProgram(homeDirectory, writer, source, options));
+}
+
+async function installProgram(
+  homeDirectory: string, writer: StorageOwner, source: InspectedSource, options: MolisWorkHomeInstallOptions,
+): Promise<MolisWorkHomeInstallResult> {
   const releaseName = safeReleaseName(source.version);
   const releasesDirectory = path.join(homeDirectory, "releases");
   const releaseDirectory = path.join(releasesDirectory, releaseName);
@@ -29,16 +71,27 @@ export async function installMolisWorkHome(
   const projectDirectory = path.join(homeDirectory, "projects");
   const logsDirectory = path.join(homeDirectory, "logs");
   const installManifestPath = path.join(configDirectory, "installation.json");
-  const { previousInstall, existingRelease } = await inspectExistingHomeInstall(homeDirectory, releaseDirectory, source);
+  await recoverRefresh(homeDirectory);
+  const previous = await readInstalledRelease(homeDirectory);
+  const previousInstall = previous?.installation ?? null;
+  if (options.ifInstalled !== undefined) {
+    const current = previousInstall ? `${previousInstall.version}@${previousInstall.content_digest}` : "absent";
+    if (current !== options.ifInstalled) {
+      throw installerErrors["installer.release.conflict"]("Installed program changed since selection", undefined, { key: "workbench.cli.install-changed" });
+    }
+  }
+  const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);
   const writtenPaths: string[] = [];
   const preservedPaths: string[] = [];
   const removedPaths: string[] = [];
   const mutations: TextMutation[] = [];
   let promoted: PromotedRelease | null = null;
+  let refreshing = false;
   let initializedMemory = false;
 
   try {
-    initializedMemory = await prepareInstallHome(homeDirectory, [releasesDirectory, configDirectory, binDirectory, projectDirectory, logsDirectory]);
+    initializedMemory = prepareFirstRun(homeDirectory, writer, previous);
+    await Promise.all([releasesDirectory, configDirectory, binDirectory, projectDirectory, logsDirectory].map(ensureDirectory));
     if (initializedMemory) writtenPaths.push(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE));
 
     let releaseChanged = false;
@@ -46,11 +99,16 @@ export async function installMolisWorkHome(
       preservedPaths.push(releaseDirectory);
     } else {
       await runStep(options, "before_stage_release");
-      const stagingDirectory = path.join(releasesDirectory, `.staging-${releaseName}-${randomUUID()}`);
+      const id = randomUUID();
+      const stagingDirectory = path.join(releasesDirectory, `.staging-${releaseName}-${id}`);
       try {
         await createRelease(stagingDirectory, source, source.version);
         await runStep(options, "before_activate_release");
-        promoted = await promoteRelease(stagingDirectory, releaseDirectory, existingRelease !== "missing");
+        const backup = previousInstall?.version === source.version
+          ? await beginRefresh(homeDirectory, previousInstall, source.contentDigest, id) : undefined;
+        refreshing = backup !== undefined;
+        promoted = await promoteRelease(stagingDirectory, releaseDirectory, existingRelease !== "missing",
+          backup ? { backup, afterBackup: () => runStep(options, "after_backup_release") } : undefined);
         releaseChanged = true;
         writtenPaths.push(releaseDirectory);
       } catch (error) {
@@ -60,9 +118,9 @@ export async function installMolisWorkHome(
     }
 
     const launchers = {
-      cli: path.join(binDirectory, "molis-work"),
-      mcp: path.join(binDirectory, "molis-work-mcp"),
-      web: path.join(binDirectory, "molis-work-web"),
+      cli: path.join(binDirectory, LAUNCHER_NAMES.cli),
+      mcp: path.join(binDirectory, LAUNCHER_NAMES.mcp),
+      web: path.join(binDirectory, LAUNCHER_NAMES.web),
     };
     for (const [name, launcherPath] of Object.entries(launchers)) {
       const sourceText = launcherSource(
@@ -96,11 +154,18 @@ export async function installMolisWorkHome(
         mutations,
       );
       writtenPaths.push(installManifestPath);
+      await runStep(options, "after_write_install_manifest");
     } else {
       preservedPaths.push(installManifestPath);
     }
 
-    if (promoted?.backupDirectory) {
+    if (refreshing) {
+      // Commit is durable. A cleanup failure must never roll back the receipt
+      // after the old directory has already been retired.
+      mutations.length = 0;
+      promoted = null;
+      await recoverRefresh(homeDirectory);
+    } else if (promoted?.backupDirectory) {
       await fs.rm(promoted.backupDirectory, { recursive: true, force: true });
     }
 
@@ -120,12 +185,12 @@ export async function installMolisWorkHome(
     const status: MolisWorkHomeInstallStatus = releaseChanged
       ? existingRelease === "refreshable"
         ? "refreshed"
-        : promoted?.backupDirectory
+        : refreshing || promoted?.backupDirectory
           ? "repaired"
         : previousInstall
           ? "upgraded"
           : "installed"
-      : installChanged
+      : writtenPaths.length > 0
         ? "repaired"
         : "unchanged";
 
@@ -154,22 +219,9 @@ export async function installMolisWorkHome(
   } catch (error) {
     await rollbackTextMutations(mutations);
     if (promoted) await rollbackPromotedRelease(promoted);
+    if (refreshing) await recoverRefresh(homeDirectory);
     throw error;
   }
-}
-
-async function inspectExistingHomeInstall(homeDirectory: string, releaseDirectory: string, source: InspectedSource) {
-  const previous = await readInstalledRelease(homeDirectory);
-  const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);
-  return { previousInstall: previous?.installation ?? null, existingRelease };
-}
-
-/** A failed installation keeps complete Home prefs; only the program files belong to release rollback. */
-async function prepareInstallHome(homeDirectory: string, directories: readonly string[]): Promise<boolean> {
-  await ensureDirectory(homeDirectory);
-  const initializedMemory = (await fs.readdir(homeDirectory)).length === 0 && prepareMemoryHome(homeDirectory);
-  await Promise.all(directories.map(ensureDirectory));
-  return initializedMemory;
 }
 
 async function runStep(options: MolisWorkHomeInstallOptions, step: MolisWorkHomeInstallStep): Promise<void> {

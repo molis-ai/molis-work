@@ -29,18 +29,24 @@ export function codingComposerLabels(readText: (key: string) => string, mac: boo
 }
 
 /** The ways of working, in the bar's order, with their words (and, for writing and running, the words while they are not there yet). */
-const INTENT_WORDS: readonly (readonly [string, string, string?])[] = [
-  ["discuss", "coding.intent.discuss"], ["plan", "coding.intent.plan"], ["collaborate", "coding.intent.collaborate"], ["parallel", "coding.intent.parallel"],
-  ["edit", "coding.intent.edit", "coding.intent.edit-pending"], ["execute", "coding.intent.execute", "coding.intent.execute-pending"], ["review", "coding.intent.review"],
-];
+const INTENT_WORDS: Record<string, string> = {
+  discuss: "coding.intent.discuss",
+  plan: "coding.intent.plan",
+  collaborate: "coding.intent.collaborate",
+  parallel: "coding.intent.parallel",
+  edit: "coding.intent.edit",
+  execute: "coding.intent.execute",
+  review: "coding.intent.review",
+};
+const PENDING_WORDS: Record<string, string> = { edit: "coding.intent.edit-pending", execute: "coding.intent.execute-pending" };
 
 /**
  * The ways of working as the bar's select lists them: one this session's runtime has no role for (`offered` false) is listed and
  * cannot be chosen, writing and running saying they are not there yet. The first screen offers what every runtime has.
  */
 export function codingIntentOptions(readText: (key: string) => string, offered: (intent: string) => boolean): { value: string; label: string; disabled?: boolean }[] {
-  return INTENT_WORDS.map(([value, word, pending]) => {
+  return Object.keys(INTENT_WORDS).map(value => {
     const on = offered(value);
-    return { value, label: readText(!on && pending ? pending : word), ...(on ? {} : { disabled: true }) };
+    return { value, label: readText(!on && PENDING_WORDS[value] ? PENDING_WORDS[value]! : INTENT_WORDS[value]!), ...(on ? {} : { disabled: true }) };
   });
 }

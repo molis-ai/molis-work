@@ -256,7 +256,7 @@ export class AssistantReportRounds {
         // Reported: the notice opens the conversation. Told by notice only: there is no conversation; it opens the task's own place.
         ...(startedRound ? { work_id: work.work_id, work_title: work.title }
           : { work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
-        text: assistantWords(`workbench.assistant-notice.task-report-${end}`, { title: row.title, from: row.origin.title }),
+        text: assistantWords(end === "done" ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", { title: row.title, from: row.origin.title }),
       }, key);
     }
     return startedRound ? "reported" : "noticed";

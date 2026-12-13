@@ -1,6 +1,6 @@
 /** The timeline of a Goal's event document: the rows a later page of records adds. */
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { relationWordKey } from "../relation-words.js";
+import { relationWord } from "../relation-words.js";
 
 /** One record of the timeline, as `/event-timeline` lists it. */
 export interface TimelineItem {
@@ -104,7 +104,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     const time = validDate ? pad(date.getHours()) + ":" + pad(date.getMinutes()) : "--:--";
     const hasTypeKey = Boolean(item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key));
     const typeLabel = hasTypeKey ? globalThis.t.text(HISTORY_TYPE_KEYS[item.type_key!]!) : (item.type_label || "");
-    const relationLabel = item.relation?.type && RELATION_TYPES.has(item.relation.type) ? globalThis.t.text(relationWordKey(item.relation.type, "out")) : (item.relation?.label || "");
+    const relationLabel = item.relation?.type && RELATION_TYPES.has(item.relation.type) ? relationWord(item.relation.type, "out", globalThis.t.text) : (item.relation?.label || "");
     const title = item.relation && item.relation.from_title && item.relation.to_title
       ? item.relation.from_title + " → " + relationLabel + " → " + item.relation.to_title
       : (item.source === "journal" && item.title === item.type_label && hasTypeKey ? typeLabel : (item.title || ""));

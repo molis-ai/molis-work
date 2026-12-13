@@ -22,24 +22,21 @@ import {
 
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
-type Plugin = { readonly glyph: PluginIconName; readonly hue: string }
-  & ({ readonly name: string } | { readonly nameKey: string });
+type Plugin = { readonly glyph: PluginIconName; readonly hue: string; readonly name: string };
 /** Sample plugins with a glyph and a hue as a Manifest declares them. They are made up (44C, D8=A): the board names no real plugin. */
 const P = {
   roadmap: { name: "Roadmap", glyph: "target", hue: "blue" }, notebook: { name: "Notebook", glyph: "note", hue: "cyan" },
   workshop: { name: "Workshop", glyph: "code", hue: "purple" }, digest: { name: "Digest", glyph: "rss", hue: "brown" },
-  talk: { nameKey: "workbench.side-panel-tab.discussion", glyph: "message", hue: "steel" }, spark: { name: "Spark", glyph: "idea", hue: "yellow" },
-  shelf: { name: "Shelf", glyph: "library", hue: "slate" }, materials: { nameKey: "workbench.side-panel-tab.materials", glyph: "folder-tree", hue: "gray" },
-  tasks: { nameKey: "workbench.side-panel-tab.background-tasks", glyph: "activity", hue: "gray" }, agenda: { name: "Agenda", glyph: "calendar", hue: "mint" },
+  talk: { get name() { return uiText.text("workbench.side-panel-tab.discussion"); }, glyph: "message", hue: "steel" }, spark: { name: "Spark", glyph: "idea", hue: "yellow" },
+  shelf: { name: "Shelf", glyph: "library", hue: "slate" }, materials: { get name() { return uiText.text("workbench.side-panel-tab.materials"); }, glyph: "folder-tree", hue: "gray" },
+  tasks: { get name() { return uiText.text("workbench.side-panel-tab.background-tasks"); }, glyph: "activity", hue: "gray" }, agenda: { name: "Agenda", glyph: "calendar", hue: "mint" },
   checklist: { name: "Checklist", glyph: "list", hue: "green" }, reader: { name: "Reader", glyph: "book", hue: "blue" },
-  receipts: { nameKey: "workbench.navigation-specimens.receipts", glyph: "package", hue: "gray" },
+  receipts: { get name() { return uiText.text("workbench.navigation-specimens.receipts"); }, glyph: "package", hue: "gray" },
 } as const satisfies Record<string, Plugin>;
 type PluginId = keyof typeof P;
 
 function pluginName(id: PluginId): string {
-  const plugin = P[id];
-  if ("name" in plugin) return plugin.name;
-  return uiText.text(plugin.nameKey);
+  return P[id].name;
 }
 
 const hueVars = (hue: string) => `--group-color:var(--hue-${hue});--group-fill:var(--hue-${hue}-fill)`;

@@ -5,6 +5,7 @@ mod error;
 mod http;
 mod im;
 pub(crate) mod sync;
+mod team_access;
 mod team_approvals;
 mod team_memory;
 mod validation;

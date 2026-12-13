@@ -1,7 +1,7 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { relationWordKey } from "./relation-words.js";
+import { relationWord } from "./relation-words.js";
 
-export { relationWordKey };
+export { relationWord };
 
 export const GOALS_RELATION_LABELS: Record<string, { out: string; in: string }> = {
   part_of: { out: "属于", in: "包含" },
@@ -17,5 +17,5 @@ export const GOALS_RELATION_LABELS: Record<string, { out: string; in: string }> 
 
 
 export function goalRelationLabel(type: string, part: "out" | "in"): string | undefined {
-  if (Object.hasOwn(GOALS_RELATION_LABELS, type)) return t.text(relationWordKey(type, part));
+  if (Object.hasOwn(GOALS_RELATION_LABELS, type)) return relationWord(type, part, t.text);
 }

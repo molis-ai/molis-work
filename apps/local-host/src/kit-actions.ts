@@ -54,45 +54,52 @@ function systemPackWords(locale?: string) {
 
 export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", "Agent 工具的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-tools.title" } });
 
-const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  "ask-user": "workbench.kit.tool-description.ask-user",
-  "await-commands": "workbench.kit.tool-description.await-commands",
-  "await-subagents": "workbench.kit.tool-description.await-subagents",
-  "board-read": "workbench.kit.tool-description.board-read",
-  "board-report": "workbench.kit.tool-description.board-report",
-  "board-wait": "workbench.kit.tool-description.board-wait",
-  "change-capability": "workbench.kit.tool-description.change-capability",
-  "change-reversible": "workbench.kit.tool-description.change-reversible",
-  "check-delegated-work": "workbench.kit.tool-description.check-delegated-work",
-  "command-output": "workbench.kit.tool-description.command-output",
-  "command-stop": "workbench.kit.tool-description.command-stop",
-  "context-remaining": "workbench.kit.tool-description.context-remaining",
-  "delegate-work": "workbench.kit.tool-description.delegate-work",
-  "dispatch-subagent": "workbench.kit.tool-description.dispatch-subagent",
-  "edit-file": "workbench.kit.tool-description.edit-file",
-  "find-capabilities": "workbench.kit.tool-description.find-capabilities",
-  "find-tools": "workbench.kit.tool-description.find-tools",
-  "follow-up-delegated-work": "workbench.kit.tool-description.follow-up-delegated-work",
-  "erase-from-memory": "workbench.kit.tool-description.erase-from-memory",
-  "forget-memory": "workbench.kit.tool-description.forget-memory",
-  list: "workbench.kit.tool-description.list",
-  "list-mcp-resources": "workbench.kit.tool-description.list-mcp-resources",
-  "list-memories": "workbench.kit.tool-description.list-memories",
-  "read-capability": "workbench.kit.tool-description.read-capability",
-  "read-file": "workbench.kit.tool-description.read-file",
-  "read-mcp-resource": "workbench.kit.tool-description.read-mcp-resource",
-  remember: "workbench.kit.tool-description.remember",
-  "run-command": "workbench.kit.tool-description.run-command",
-  search: "workbench.kit.tool-description.search",
-  "session-send": "workbench.kit.tool-description.session-send",
-  "start-command": "workbench.kit.tool-description.start-command",
-  "steer-subagent": "workbench.kit.tool-description.steer-subagent",
-  "stop-delegated-work": "workbench.kit.tool-description.stop-delegated-work",
-  "suggest-action": "workbench.kit.tool-description.suggest-action",
-  "suggest-memory": "workbench.kit.tool-description.suggest-memory",
-  "update-todo": "workbench.kit.tool-description.update-todo",
-  write: "workbench.kit.tool-description.write",
-} as const;
+const TOOL_WORDS: Readonly<Record<string, { title: string; description: string }>> = {
+  "ask-user": { title: "workbench.kit.tool-title.ask-user", description: "workbench.kit.tool-description.ask-user" },
+  "await-commands": { title: "workbench.kit.tool-title.await-commands", description: "workbench.kit.tool-description.await-commands" },
+  "await-subagents": { title: "workbench.kit.tool-title.await-subagents", description: "workbench.kit.tool-description.await-subagents" },
+  "board-open": { title: "workbench.kit.tool-title.board-open", description: "workbench.kit.tool-description.board-open" },
+  "board-plan": { title: "workbench.kit.tool-title.board-plan", description: "workbench.kit.tool-description.board-plan" },
+  "board-read": { title: "workbench.kit.tool-title.board-read", description: "workbench.kit.tool-description.board-read" },
+  "board-report": { title: "workbench.kit.tool-title.board-report", description: "workbench.kit.tool-description.board-report" },
+  "board-revise": { title: "workbench.kit.tool-title.board-revise", description: "workbench.kit.tool-description.board-revise" },
+  "board-wait": { title: "workbench.kit.tool-title.board-wait", description: "workbench.kit.tool-description.board-wait" },
+  "change-capability": { title: "workbench.kit.tool-title.change-capability", description: "workbench.kit.tool-description.change-capability" },
+  "change-reversible": { title: "workbench.kit.tool-title.change-reversible", description: "workbench.kit.tool-description.change-reversible" },
+  "check-delegated-work": { title: "workbench.kit.tool-title.check-delegated-work", description: "workbench.kit.tool-description.check-delegated-work" },
+  "command-output": { title: "workbench.kit.tool-title.command-output", description: "workbench.kit.tool-description.command-output" },
+  "command-stop": { title: "workbench.kit.tool-title.command-stop", description: "workbench.kit.tool-description.command-stop" },
+  "context-remaining": { title: "workbench.kit.tool-title.context-remaining", description: "workbench.kit.tool-description.context-remaining" },
+  "delegate-work": { title: "workbench.kit.tool-title.delegate-work", description: "workbench.kit.tool-description.delegate-work" },
+  "dispatch-subagent": { title: "workbench.kit.tool-title.dispatch-subagent", description: "workbench.kit.tool-description.dispatch-subagent" },
+  "edit-file": { title: "workbench.kit.tool-title.edit-file", description: "workbench.kit.tool-description.edit-file" },
+  "erase-from-memory": { title: "workbench.kit.tool-title.erase-from-memory", description: "workbench.kit.tool-description.erase-from-memory" },
+  "find-capabilities": { title: "workbench.kit.tool-title.find-capabilities", description: "workbench.kit.tool-description.find-capabilities" },
+  "find-symbol": { title: "workbench.kit.tool-title.find-symbol", description: "workbench.kit.tool-description.find-symbol" },
+  "find-tools": { title: "workbench.kit.tool-title.find-tools", description: "workbench.kit.tool-description.find-tools" },
+  "follow-up-delegated-work": { title: "workbench.kit.tool-title.follow-up-delegated-work", description: "workbench.kit.tool-description.follow-up-delegated-work" },
+  "forget-memory": { title: "workbench.kit.tool-title.forget-memory", description: "workbench.kit.tool-description.forget-memory" },
+  "list": { title: "workbench.kit.tool-title.list", description: "workbench.kit.tool-description.list" },
+  "list-mcp-resources": { title: "workbench.kit.tool-title.list-mcp-resources", description: "workbench.kit.tool-description.list-mcp-resources" },
+  "list-memories": { title: "workbench.kit.tool-title.list-memories", description: "workbench.kit.tool-description.list-memories" },
+  "read-capability": { title: "workbench.kit.tool-title.read-capability", description: "workbench.kit.tool-description.read-capability" },
+  "read-file": { title: "workbench.kit.tool-title.read-file", description: "workbench.kit.tool-description.read-file" },
+  "read-mcp-resource": { title: "workbench.kit.tool-title.read-mcp-resource", description: "workbench.kit.tool-description.read-mcp-resource" },
+  "remember": { title: "workbench.kit.tool-title.remember", description: "workbench.kit.tool-description.remember" },
+  "report-delivery": { title: "workbench.kit.tool-title.report-delivery", description: "workbench.kit.tool-description.report-delivery" },
+  "run-command": { title: "workbench.kit.tool-title.run-command", description: "workbench.kit.tool-description.run-command" },
+  "search": { title: "workbench.kit.tool-title.search", description: "workbench.kit.tool-description.search" },
+  "session-send": { title: "workbench.kit.tool-title.session-send", description: "workbench.kit.tool-description.session-send" },
+  "start-command": { title: "workbench.kit.tool-title.start-command", description: "workbench.kit.tool-description.start-command" },
+  "steer-subagent": { title: "workbench.kit.tool-title.steer-subagent", description: "workbench.kit.tool-description.steer-subagent" },
+  "step-progress": { title: "workbench.kit.tool-title.step-progress", description: "workbench.kit.tool-description.step-progress" },
+  "stop-delegated-work": { title: "workbench.kit.tool-title.stop-delegated-work", description: "workbench.kit.tool-description.stop-delegated-work" },
+  "submit-result": { title: "workbench.kit.tool-title.submit-result", description: "workbench.kit.tool-description.submit-result" },
+  "suggest-action": { title: "workbench.kit.tool-title.suggest-action", description: "workbench.kit.tool-description.suggest-action" },
+  "suggest-memory": { title: "workbench.kit.tool-title.suggest-memory", description: "workbench.kit.tool-description.suggest-memory" },
+  "update-todo": { title: "workbench.kit.tool-title.update-todo", description: "workbench.kit.tool-description.update-todo" },
+  "write": { title: "workbench.kit.tool-title.write", description: "workbench.kit.tool-description.write" },
+};
 
 /**
  * Every Agent tool as a kit entry, from the Agent Host's one set (§5.1): in Molis Work's own pack, never switched, with no cheap last use.
@@ -100,13 +107,15 @@ const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = {
  */
 export function agentToolsKitEntries(caller: ActionCallContext): KitReport {
   const { owner } = workbenchPlatformText, { text } = workbenchDisplayReader(caller.locale);
-  return { entries: AGENT_TOOLS.map((tool): KitReportedEntry => ({ kind: "tool", entry_id: tool.name, name: tool.name,
-    description: TOOL_DESCRIPTIONS[tool.name] ? text({ owner, key: TOOL_DESCRIPTIONS[tool.name], fallback: tool.description }) : tool.description,
-    version: { label: tool.runtime_name ? `${AGENT_RUNTIME.package} ${AGENT_RUNTIME.version}` : PRODUCT_VERSION },
-    declares: { tools: [], permissions: [], connector_categories: [] }, scope: "home", where: [], availability: { available: true }, usage: { kind: "not_counted" },
-    export: "reference", ref: { tool: tool.name }, tool: { origin: tool.origin, writes: tool.writes },
-    source: tool.runtime_name ? { kind: "runtime", package: AGENT_RUNTIME.package, version: AGENT_RUNTIME.version } : { kind: "system", module: "agent-host", title: text({ owner, key: "workbench.kit.agent-host" }) },
-    pack: "system:builtin" })) };
+  return { entries: AGENT_TOOLS.map((tool): KitReportedEntry => {
+    const words = TOOL_WORDS[tool.name]!;
+    return { kind: "tool", entry_id: tool.name, name: text({ owner, key: words.title }), description: text({ owner, key: words.description }),
+      version: { label: tool.runtime_name ? `${AGENT_RUNTIME.package} ${AGENT_RUNTIME.version}` : PRODUCT_VERSION },
+      declares: { tools: [], permissions: [], connector_categories: [] }, scope: "home", where: [], availability: { available: true }, usage: { kind: "not_counted" },
+      export: "reference", ref: { tool: tool.name }, tool: { origin: tool.origin, writes: tool.writes },
+      source: tool.runtime_name ? { kind: "runtime", package: AGENT_RUNTIME.package, version: AGENT_RUNTIME.version } : { kind: "system", module: "agent-host", title: text({ owner, key: "workbench.kit.agent-host" }) },
+      pack: "system:builtin" };
+  }) };
 }
 
 export function agentToolsKitProvider(): ActionProviderRegistration {

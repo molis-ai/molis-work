@@ -1,7 +1,7 @@
 import type { Runtime, ScenarioPack, ToolRunner } from "@prologue/sdk";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createCodeIntelligence, unavailableSymbolIndex, unconfiguredSymbolIndex } from "../code-intelligence/index.js";
-import { FIND_SYMBOL_HOST_TOOL, FIND_SYMBOL_TOOL, withSymbolTool } from "../code-intelligence/symbol-tools.js";
+import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, withSymbolTool } from "../code-intelligence/symbol-tools.js";
 import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { registerWriteChecks } from "./prologue-write-checks.js";
@@ -11,7 +11,8 @@ export interface RoundExtensionPrepareContext {
   readonly runtime: Runtime;
   readonly state: RoundState;
   readonly options: PrologueNodeAdapterOptions;
-  readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "character" | "root_path" | "session_id">;
+  readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "root_path" | "session_id">
+    & { character: Pick<PrologueStartInput["character"], "tools"> };
   readonly none: boolean;
   readonly hasGateway: boolean;
   readonly packScope: string | undefined;
@@ -112,7 +113,7 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
       for (const unhook of hooks) unhook();
       await codeIntelligence?.close();
     };
-    const symbolToolName = `${FIND_SYMBOL_TOOL}-${packScope}`;
+    const symbolToolName = SYMBOL_TOOL_PREFIX + packScope;
     const symbolIndex = codeProblem !== undefined
       ? unavailableSymbolIndex(codeProblem)
       : codeIntelligence === undefined

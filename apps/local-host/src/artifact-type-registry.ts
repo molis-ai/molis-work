@@ -3,7 +3,7 @@ import { intakeMaterial, isArtifactLinkSubjectsAction, isArtifactReferrersAction
 import { ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
 export { artifactLinkKindKey };
 import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { effectiveManifestText, effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
 
 // The platform's table of 成果 types, read from what each producer's Manifest declares (PG-079, PG-064 in
@@ -80,7 +80,7 @@ export const HOST_ARTIFACT_PRODUCERS: readonly HostArtifactProducer[] = [
 ];
 
 export const artifactManifestSource = (manifest: PluginManifest): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid,
-  name: pluginDisplayName(manifest), surface: manifest.plugin_uuid,
+  name: pluginDisplayName(manifest, effectiveManifestText(manifest)), surface: manifest.plugin_uuid,
   artifacts: manifest.artifacts, ...manifest.process_items ? { process_items: manifest.process_items } : {}, actions: manifest.actions ?? [] });
 
 /**

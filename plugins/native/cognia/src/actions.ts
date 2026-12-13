@@ -38,7 +38,7 @@ export const cogniaActions = {
   updateSource: define<{ source: Source }>()("source.update", "重命名导入来源", "修改导入来源显示名称；手工与知识库内置来源不可修改", "local_write", objectSchema({ id: s.id, name: { ...s.text, minLength: 1 } }), objectSchema({ source: s.source })),
   deleteSource: define<{ deleted: true }>()("source.delete", "删除导入来源", "删除来源及当前资料和预览；保留已引用的固定资料版本", "destructive", objectSchema({ id: s.id }), s.deleted),
   createMaterial: define<{ material: Material }>()("material.create", "新建手工资料", "在原知识库保存一份手工文本资料，建立第一个版本", "local_write", s.createMaterialInput, objectSchema({ material: s.material })),
-  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "修改资料并新增版本（默认以最后写入为准并返回修改前版本供撤销，etag 仅作可选观察基线）；导入的资料改后标为本机已改，再次导入时保留本机版本", "local_write", s.updateMaterialInput, objectSchema({ material: s.material, previous: s.material })),
+  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "修改资料并新增版本（以最后写入为准，返回修改前的版本供撤销）；导入的资料改后标为本机已改，再次导入时保留本机版本", "local_write", s.updateMaterialInput, objectSchema({ material: s.material, previous: s.material })),
   deleteMaterial: define<{ deleted: true }>()("material.delete", "删除当前资料", "删除当前资料，已保存的固定版本引用仍有效", "destructive", objectSchema({ id: s.id }), s.deleted),
   preview: define<{ preview: Preview }>()("import.preview", "预览文件导入", "校验上传的原始文件 Base64 并保存导入预览；locator 仅用于来源标识，不读取本机路径", "local_write", s.previewInput, objectSchema({ preview: s.preview })),
   scan: define<Scan>()("directory.scan", "读取已授权的本机资料目录", "读取人在 Host 里授权过的目录下的相对路径；跳过符号链接、隐藏及不支持的文件，遵守文件与批次大小限制", "query", objectSchema({ grant_id: { ...s.id, maxLength: 200 }, path: { ...s.id, maxLength: 2000 } }, ["grant_id", "path"]), objectSchema({ locator: s.text, name: s.text, files: s.files }), ["directory:read"], true, undefined, undefined, ["user"]),
@@ -88,7 +88,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.createMaterial, (input, caller) => ports.write(caller, store => ({ material: store.createMaterial(input) }))),
     bindActionHandler(cogniaActions.updateMaterial, (input, caller) => ports.write(caller, store => {
       const previous = store.read(input.id);
-      const material = store.updateMaterial(input.id, input, input.etag);
+      const material = store.updateMaterial(input.id, input);
       return { material, previous };
     })),
     bindActionHandler(cogniaActions.deleteMaterial, (input, caller) => ports.write(caller, store => { store.deleteMaterial(input.id); return { deleted: true }; })),

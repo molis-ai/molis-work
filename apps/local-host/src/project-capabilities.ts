@@ -131,7 +131,7 @@ export function registerProjectCapabilities(
   const current = async (projectId: string) => ports.workspacesFor ? await ports.workspacesFor(projectId) : [await workspaceFor!(projectId)].filter((item): item is ProjectWorkspaceRef => item !== null);
   /** A default location that is not made yet reads as an empty folder; nothing here makes it. */
   const made = async (projectId: string, workspaceId: string) => !ports.prepareDirectory || (await ports.prepareDirectory(projectId, workspaceId, "read")).exists;
-  const readFile = bindActionHandler(workspaceReadActions.file, async (query: WorkspaceFileQuery, caller): Promise<WorkspaceFileResult> => {
+  const readFile = bindActionHandler(workspaceReadActions.file, async (query, caller): Promise<WorkspaceFileResult> => {
     // Only the trusted plugin provenance can read a whole file for preview.
     if (query.kind === "bytes" && !caller.host_plugin) throw new ActionError("actions.forbidden", "整份文件只供宿主运行的插件预览，请读取目录或文本");
     const projectId = caller.project_id!;
@@ -145,7 +145,7 @@ export function registerProjectCapabilities(
     return readWorkspaceFile(query, selected, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller) });
   });
   // The project's commands (Coding A2): one call for a folder of the current project, read with the same walk as the person's own.
-  const readCommands = bindActionHandler(projectPromptCommandsCapability, async (query: { workspace_id: string }, caller) => {
+  const readCommands = bindActionHandler(projectPromptCommandsCapability, async (query, caller) => {
     const projectId = caller.project_id!;
     const selected = await current(projectId);
     const folder = selected.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);

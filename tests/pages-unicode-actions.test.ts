@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pagesActions as actions, pagesContentActions as content } from "@molis-ai/molis-work-plugin-pages";
@@ -91,7 +92,7 @@ test("RAC-1689: the synthesis offered for several documents hands over every doc
     assert.ok(synthesize, "several documents offer a synthesis");
     const input = synthesize.input as { title: string; inputs: { body: string }[] };
     assert.deepEqual(input.inputs.map((item) => item.body), texts, "all ten documents, each whole");
-    const listed = new Intl.ListFormat("zh", { style: "narrow" }).format(titles.slice(0, 3));
+    const listed = listArg(titles.slice(0, 3));
     assert.equal(input.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles: listed }), "the title keeps each title it names whole");
     for (const title of titles) assert.ok(synthesize.summary!.includes(`「${title}」`), "the card names every document whole");
   });

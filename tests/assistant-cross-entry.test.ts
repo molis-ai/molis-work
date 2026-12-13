@@ -93,9 +93,21 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   assert.deepEqual([refused[0]!.ok, refused[0]!.code, refused[0]!.refused, refused[0]!.actor_id, refused[0]!.audience], [false, subject.missing.code, undefined, "web-user", "agent"]);
   assert.deepEqual(home.host.callLog!.find(refusedId.slice(0, 8)), home.host.callLog!.find(refusedId));
   assert.ok(isCrossEntryObject(network[3]));
-  // GATEWAY-MODEL-CODE-01: the real SDK model sees the same owner code and reason as the Host row.
-  assert.match(JSON.stringify(network[3]), /schedule\.task_not_found/u);
-  assert.match(JSON.stringify(network[3]), /定时任务不存在/u);
+  // GATEWAY-MODEL-CODE-01: the last tool result must report the owner's refusal code.
+  // The keyed diagnostic belongs to the original action, never to the model's next turn.
+  const messages = network[3].messages;
+  assert.ok(Array.isArray(messages));
+  const last = messages.at(-1);
+  assert.ok(isCrossEntryObject(last) && Array.isArray(last.content));
+  const receipt = last.content.find((block: unknown) => isCrossEntryObject(block) && block.type === "tool_result");
+  assert.ok(isCrossEntryObject(receipt));
+  const request = messages.at(-2);
+  assert.ok(isCrossEntryObject(request) && Array.isArray(request.content));
+  const tool = request.content.find((block: unknown) => isCrossEntryObject(block) && block.type === "tool_use");
+  assert.ok(isCrossEntryObject(tool) && tool.name === "change-capability" && typeof tool.id === "string");
+  assert.equal(receipt.tool_use_id, tool.id);
+  assert.equal(receipt.content, `HOST_RESPONSE_INVALID: ${subject.missing.code}`);
+  assert.ok(!JSON.stringify(network[3]).includes(subject.missing.message));
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), facts, "the owner refusal leaves every persisted task unchanged");
   assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, 1);
 });

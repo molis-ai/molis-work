@@ -1,4 +1,5 @@
 import { lingguangManifest } from "../plugins/native/lingguang/dist/manifest.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pageText, withPageText } from "./fixtures/page-text.js";
@@ -172,6 +173,8 @@ test("decision 91: the selection, titles, headings, text around, recent actions 
   assert.equal(data.surroundings.before, long);
   assert.equal(data.surroundings.after, long);
   assert.equal(data.parent.title, long);
+  assert.equal(data.parent.kind, "goal");
+  assert.ok(!Object.hasOwn(data.parent, "noun"), "the localized noun is not an authored title or a stable kind");
   assert.deepEqual(data.recent, recent);
   assert.deepEqual(data.memory, memory);
 });
@@ -403,7 +406,7 @@ test("Pages prepares complete writing-assistant inputs for a fragment and a gene
   const synthesize = objects.find(item => item.offer_id === "synthesize")!.input as { request_id: string; inputs: { item_id: string; revision: number }[]; title: string };
   assert.equal(synthesize.request_id, "r2");
   assert.deepEqual(synthesize.inputs.map(item => [item.item_id, item.revision]), [["d1", 2], ["d2", 5]]);
-  const titles = new Intl.ListFormat("zh", { style: "narrow" }).format(["A", "B"]);
+  const titles = listArg(["A", "B"]);
   assert.equal(synthesize.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles }));
 }));
 
@@ -557,7 +560,7 @@ for (const locale of ["zh", "en", "ja"] as const) test("Pages prepares valid inp
     assert.doesNotThrow(() => assertActionInput(definition.action.input_schema, offer.input), `${offer.offer_id} → ${offer.action.capability_id}`);
   }
   const words = pageText(locale, "pages");
-  const names = new Intl.ListFormat(locale, { style: "narrow" }).format(["A", "B"].map(title => words("pages.offer.item-name", { title })));
+  const names = listArg(["A", "B"].map(title => words("pages.offer.item-name", { title })));
   assert.equal(documents.find(offer => offer.offer_id === "synthesize")!.summary, words("pages.offer.synthesize-summary", { count: 2, names }));
   assert.equal(documents.find(offer => offer.offer_id === "compare")!.summary, words("pages.offer.compare-summary", { count: 2, names }));
 }));
@@ -698,16 +701,19 @@ test("decision 97: the bar says a destination's button and its provider's name i
     return body.plan.candidates.find(item => item.origin === "intake")!;
   };
   try {
-    const declared = create.action.intake!.describe;
+    const intake = create.action.intake, provider = lingguang.title_text, description = create.action.description_text;
+    assert.ok(intake && "describe" in intake && intake.verb_text && "key" in intake.verb_text);
+    assert.ok(provider && "key" in provider && "key" in description);
+    const declared = intake.describe;
     const seen = new Set<string>();
     const hints = new Set<string>();
     for (const locale of ["zh", "en", "ja"] as const) {
       const words = (JSON.parse(readFileSync(new URL(`../plugins/native/lingguang/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
       for (const route of ["candidates", "judge"] as const) {
         const item = await entry(locale, route);
-        assert.equal(item.title, words[create.action.intake!.verb_text!.key]);
-        assert.equal(item.provider_title, words[lingguang.title_text!.key]);
-        assert.equal(item.hint, words[create.action.description_text!.key]);
+        assert.equal(item.title, words[intake.verb_text.key]);
+        assert.equal(item.provider_title, words[provider.key]);
+        assert.equal(item.hint, words[description.key]);
         seen.add(item.key);
         hints.add(item.hint);
       }
@@ -795,6 +801,17 @@ const subjectDirectory = (available = true): ActionView[] => [
 ];
 const wholeItem = focus({ context_id: "start:feed_item:i1:", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", activity: "browsing", granularity: "object",
   object: { kind: "feed_item", id: "i1", title: "一条新闻" }, targets: [{ kind: "object", role: "object", text: "一条新闻" }] });
+
+test("subject offers keep display labels out of a judgment when the target has no description", () => {
+  const views = subjectDirectory();
+  const target = views.find(item => item.capability_id === "feed.items.todo")!;
+  const directory = views.map(item => item === target ? { ...item, action: { ...item.action, description: "" } } : item);
+  const choice = contextualCandidates(directory, wholeItem).find(item => item.offer_id === "todo")!;
+  assert.equal(choice.title, FEED_CHOICES[0]!.title);
+  const data = selectionData(judgmentState(wholeItem, { options: [choice] }).text);
+  assert.equal(data.options[0].key, choice.key);
+  assert.ok(!JSON.stringify(data.options).includes(choice.title));
+});
 
 test("an object's subject offers are its candidates too, under the keys the Home / Dock rules already use", () => {
   const candidates = contextualCandidates(subjectDirectory(), wholeItem);

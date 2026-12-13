@@ -6,8 +6,8 @@ import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { contextWords } from "./assistant-context-words.js";
 import { methodKey, roleData, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PERSONAL_SPACE_PROJECT_ID, findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-rule-actions.js";
@@ -24,18 +24,18 @@ import { landingMaterials } from "./assistant-landing.js";
 import { formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial } from "./assistant-external-sessions.js";
 import { readPickedPiece } from "./assistant-send-materials.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { belongsElsewhere, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import { MATERIAL_PART_UNITS, chunked, roundTextMaterial } from "./assistant-material-parts.js";
+import { MATERIAL_PART_UNITS, chunked } from "./assistant-material-parts.js";
 
 /** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
 function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
   let remaining = budgets.materialCharsPerSend;
   return materials.filter(material => material.method?.kind !== "role").map(material => {
     const formatted = formatSentMaterialBlock(material);
-    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
+    const item = planTextMaterial({ material_id: `material-${material.material_id}`, ...formatted }, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
     if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });
@@ -52,7 +52,7 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
   const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
-  return roundTextMaterial(part.material_id, part.title, part.text, maxChars);
+  return planTextMaterial(part, maxChars);
 }
 
 /**
@@ -148,7 +148,7 @@ export class AssistantRoundMaterials {
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     const situation = { timestamp, zone, work: work.title, scope: where, page: work.origin?.title ?? work.origin?.surface,
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
-    const situationMaterial = roundTextMaterial("situation", "Current round", JSON.stringify(situation));
+    const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
@@ -190,9 +190,9 @@ export class AssistantRoundMaterials {
       ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
-    if (selected.length) dynamic.push(roundTextMaterial("page-selection", "Selections for action cards",
-      JSON.stringify(selected.map(card => ({ source: card.from!.title ?? card.from!.surface, card: card.title,
-        materials: card.materials!.map(({ title, text }) => ({ title, text })) }))), budgets.untrustedChars));
+    if (selected.length) dynamic.push(planTextMaterial({ material_id: "page-selection", title: "Selections for action cards",
+      text: JSON.stringify(selected.map(card => ({ source: card.from!.title ?? card.from!.surface, card: card.title,
+        materials: card.materials!.map(({ title, text }) => ({ title, text })) }))) }, budgets.untrustedChars));
     // What the person asked to be remembered reaches the round as Prologue memory-recall data (memoryForRound), not here;
     // only what did not come along is said, so the round can tell the person honestly.
     const left = this.chosenMemory.get(work.work_id)?.omitted ?? [];
@@ -202,7 +202,7 @@ export class AssistantRoundMaterials {
         JSON.stringify({ budget, conflicts, preferred: "person-stated" })));
     }
     if (!work.delegated_by && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
-      dynamic.push(roundTextMaterial("memory-off", "Memory settings", JSON.stringify({ formation: false, suggestions: false })));
+      dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false }) }, budgets.untrustedChars));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
@@ -270,7 +270,7 @@ export class AssistantRoundMaterials {
       for (const [index, rows] of methodChunks.entries()) {
         const id = methodChunks.length === 1 ? "methods" : `methods.${index + 1}`;
         const title = methodChunks.length === 1 ? "Methods" : `Methods (${index + 1}/${methodChunks.length})`;
-        semiStatic.push(roundTextMaterial(id, title, `${methodsHeader}\n${JSON.stringify(rows)}`, budgets.untrustedChars));
+        semiStatic.push(planTextMaterial({ material_id: id, title, text: `${methodsHeader}\n${JSON.stringify(rows)}` }, budgets.untrustedChars));
       }
       const rolesCatalog = await rolesText, choosable = rolesCatalog ? choosableRoles(rolesCatalog) : [];
       if (choosable.length) semiStatic.push(...chunked({ title: "Available delegates" }, "roles",
@@ -283,36 +283,18 @@ export class AssistantRoundMaterials {
       }
       if (context) {
         const page = formatPageContextLines(context);
-        dynamic.push(roundTextMaterial("page", page.title, page.text, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
+        dynamic.push(planTextMaterial({ material_id: "page", ...page }, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
       }
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       const instructions = [ROUND_CONTEXT];
       if (handed.length) instructions.push(HANDBACK);
       if (methodChunks.length || chosen.size) instructions.push(ROUND_METHODS);
       if (needsBindings) instructions.push(SKILL_BINDINGS);
-      if (bindings) dynamic.push(roundTextMaterial("skill-bindings", "Skill connections", bindings, budgets.untrustedChars));
+      if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       if (directory.text) instructions.push(ROUND_KNOWLEDGE);
       return { instructions, materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
-  }
-
-  private async readSubjectFromViews(actions: PersonActions, views: readonly ActionView[], kind: string, id: string, owner?: { plugin_id?: string; provider_id?: string }): Promise<ActionSubjectContext | "missing" | null> {
-    const lookup = findSubjectReader(views, kind, owner);
-    if (lookup.found !== "one" && lookup.found !== "ambiguous") return null;
-    const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
-    const found: ActionSubjectContext[] = [];
-    let allMissing = true;
-    for (const reader of candidates) {
-      try {
-        const context = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext;
-        if (context.subject.kind === kind && context.subject.id === id) found.push(context);
-      } catch (error) {
-        if (!/not_found|missing|deleted/.test((error as { code?: string }).code ?? "")) allMissing = false;
-      }
-    }
-    if (found.length === 1) return found[0]!;
-    return found.length === 0 && allMissing ? "missing" : null;
   }
 
   /** One object as its owner has it now: its context, "missing" when the owner says it is gone, null when unreadable. */
@@ -321,7 +303,8 @@ export class AssistantRoundMaterials {
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { return null; }
     if (!actions) return null;
     const views = await actions.discover().catch(() => [] as ActionView[]);
-    return this.readSubjectFromViews(actions, views, subject.kind, subject.id);
+    const found = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id);
+    return found === "moved" ? null : found;
   }
 
   /** One object as its owner has it now, with the Goals and other works it belongs to; null when it cannot be read. */
@@ -331,12 +314,11 @@ export class AssistantRoundMaterials {
     if (!actions) return null;
     const offered = await actions.discover().catch(() => [] as ActionView[]);
     const read = async (kind: string, id: string): Promise<ActionSubjectContext | null> => {
-      const outcome = await this.readSubjectFromViews(actions!, offered, kind, id);
-      return outcome === "missing" ? null : outcome;
+      const outcome = await readWorkSubject(workPartition(work), actions!, offered, kind, id);
+      return typeof outcome === "string" ? null : outcome;
     };
-    const found = await read(object.kind, object.id);
-    if (isExternalSessionObject(object)) return found ? JSON.stringify({ source: "external-session", content: found.content, truncated: found.truncated }) : null;
-    const context = found && belongsElsewhere(workPartition(work), found) ? null : found;
+    const context = await read(object.kind, object.id);
+    if (isExternalSessionObject(object)) return context ? JSON.stringify({ source: "external-session", content: context.content, truncated: context.truncated }) : null;
     if (!context) {
       const moved = await whereNow(work, actions, object);
       return moved ? JSON.stringify({ title: moved.title, moved_to: moved.to }) : null;
@@ -385,7 +367,11 @@ export class AssistantRoundMaterials {
       }
       const subject = opened.subject;
       const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
-      const readOutcome = await this.readSubjectFromViews(actions, views, subject.kind, subject.id, owner);
+      const readOutcome = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id, owner);
+      if (readOutcome === "moved") {
+        throw assistantErrors.invalid(words.text("referenceCannotCheck", { title }), undefined,
+          { key: "workbench.assistant-reference.cannot-check", args: { title } });
+      }
       const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
       out.push({ ...material, title: opened.title || material.title,
         object: { kind: subject.kind, id: subject.id, version: context?.revision ?? opened.revision, title: opened.title || material.title },

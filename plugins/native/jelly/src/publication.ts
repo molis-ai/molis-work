@@ -53,7 +53,8 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Je
       preview: value => ({ media_type: "text/plain", text: [value.title, value.start_date, value.end_date, value.time_zone,
         value.start_time, value.end_time, value.notes, ...("weekdays" in value
           ? [value.weekdays.join(", "), value.until, ...Object.entries(value.exceptions).map(([day, change]) =>
-              day + " " + (change.deleted ? "×" : Object.values(change.patch ?? {}).join(" ")))]
+              day + " " + (change.deleted ? "×" : Object.values(change.patch ?? {}).join(" "))),
+            ...Object.keys(value.completions).sort().map(day => `✓ ${value.exceptions[day]?.patch?.start_date ?? day} · ${value.completions[day]}`)]
           : [value.completed_at]),
       ].filter(part => part != null).join("\n") }),
       save: (value, caller, id) => stores.write(caller, store => {

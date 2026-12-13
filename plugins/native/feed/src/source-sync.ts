@@ -8,7 +8,7 @@ import type { FeedSourceRecord, FeedSourceRunRecord } from "./projection.js";
 import type { FeedSourcePorts, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { createFeedSourceSyncGuard } from "./source-sync-guard.js";
 import { sourcePullRequestFor } from "./source-request.js";
-import { normalizeIdempotencyKey, stableId } from "./source-input.js";
+import { stableId } from "./source-input.js";
 import { receiptContentRefs, withReceiptContentRefs } from "./source-history.js";
 import { resolveSourceFaults, safeErrorCode, interruptedMessage, rssFailureAction, sourceDedupeScope, cursorForMaterials, safeRssReceipt, terminalErrorCode } from "./source-sync-result.js";
 import { journalReason } from "./journal-reason.js";
@@ -26,12 +26,11 @@ export class PublicSourceSync {
     if (!source.enabled || source.status === "paused" || source.status === "disconnected") {
       throw feedErrors.source_paused("来源已暂停，请先恢复");
     }
-    const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     const beforeEffect = createFeedSourceSyncGuard(this.feed, source, input);
     // Every write of this pull checks the source again inside its transaction: one changed while the commit waited gets nothing (FI-C-05).
     const write = <T>(operation: () => T): Promise<T> => this.commit(() => { beforeEffect.check(); return operation(); });
     await beforeEffect();
-    const operationId = stableId("feed-operation", `${source.source_id}\u0000${idempotencyKey}`);
+    const operationId = stableId("feed-operation", `${source.source_id}\u0000${input.idempotencyKey}`);
     const pull = this.ports.sourcePull;
     if (!pull?.plan || !pull.pull) throw new ActionError("actions.dependency_missing", "Feed 没有取得公开来源的权限");
     const request = sourcePullRequestFor(source, operationId, this.ports.providers);
@@ -41,7 +40,7 @@ export class PublicSourceSync {
     if (prior?.phase === "terminal") {
       const storedFingerprint = prior.receipt?.intent_fingerprint;
       if (storedFingerprint && storedFingerprint !== planFingerprint) {
-        throw feedErrors.source_idempotency_conflict("同一幂等键对应的来源配置已经变化");
+        throw feedErrors.source_idempotency_conflict("这次拉取开始之后，来源配置已经变化");
       }
       return {
         source: this.feed.sources.get(this.projectId, sourceId),

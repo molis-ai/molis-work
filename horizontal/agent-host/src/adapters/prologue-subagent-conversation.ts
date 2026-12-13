@@ -61,7 +61,7 @@ function recoveredAnswerOrigin(event: ModelEvent) {
   }
 }
 
-async function readConversationAttempt(runtime: Runtime, session: Session, { ref: attempt, events }: PrologueSubagentProjection["attempts"][number], person: string | undefined, task: string | undefined) {
+async function readConversationAttempt(runtime: Runtime, session: Session, { ref: attempt, events }: PrologueSubagentProjection["attempts"][number], person: string | undefined, task: string | undefined, display?: string) {
   const latest = emptyPrologueStreamState();
   const messages: AgentSubagentConversation["messages"] = [];
   const canonical = canonicalCallerOpening(events);
@@ -84,7 +84,8 @@ async function readConversationAttempt(runtime: Runtime, session: Session, { ref
     const original = turn.steer?.original;
     const shown = original ? { kind: "user" as const, text: original.text }
       : !isOpening ? {} : turn.turn_id !== openingTurn ? { kind: "notice" as const, text: "", notice: "task-unavailable" as const }
-      : { kind: personal ? "user" as const : "notice" as const };
+      : personal ? { kind: "user" as const }
+      : { kind: "notice" as const, text: display ?? turn.text };
     messages.push({ ...turn, ...shown, turn_id: `${attempt.id}:${turn.turn_id}`, run: ref });
   }
   if (latest.streaming) messages.push({ turn_id: `${attempt.id}:assistant-${latest.turns.length + 1}`, kind: "assistant", text: latest.streaming, at: latest.streaming_at, run: ref });
@@ -109,8 +110,13 @@ export function subagentConversation(
     let latest = emptyPrologueStreamState();
     for (const attempt of attempts) {
       const person = attempt === attempts[0] ? undefined : personOpenings?.[attempt.ref.id];
-      const task = view.continuation_task?.status === "available" ? (attempt === attempts[0] ? view.continuation_task.text : retryOpenings?.[attempt.ref.id]) : undefined;
-      const projected = await readConversationAttempt(runtime, session, attempt, person, task);
+      const base = view.continuation_task?.status === "available" ? view.continuation_task.text : undefined;
+      const retry = attempt !== attempts[0] && base !== undefined ? retryOpenings?.[attempt.ref.id] : undefined;
+      const task = attempt === attempts[0] ? base : retry?.text;
+      // Show the proven delegation and feedback only after matching the exact SDK opening. Keep the
+      // Host's retry protocol and evidence frame out of the person's chat, even after reopening.
+      const display = retry?.kind === "retry" ? [base, retry.reason].filter(Boolean).join("\n\n") : undefined;
+      const projected = await readConversationAttempt(runtime, session, attempt, person, task, display);
       latest = projected.latest;
       for (const turn of projected.messages) messages.push(turn);
     }

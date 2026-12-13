@@ -169,25 +169,27 @@ export function selectContextSources(home: string, id: string, input: Record<str
 /**
  * Records the person's explicit choice (`strip` | `raw` | `exclude`) for a held secret-like file (`C2`, `S-onboarding-secret-hold`).
  * Unapproved secret-like files never enter `references` or model synthesis; `"strip"` stages variable names without values; `"raw"`
- * approves only that exact `(kind, path, sha256)` digest.
+ * approves only that exact `(kind, path, sha256)` digest. `guard` is the original call: it is asked again once every wait is over, right
+ * before the first thing that changes (the pass that is running, then the journey), so a call cancelled or withdrawn meanwhile changes
+ * neither (C-09).
  */
 export async function decideContextSecret(
   home: string,
   id: string,
   input: SecretDecision,
   ports: ContextOnboardingPorts,
-  guard?: { readonly signal?: AbortSignal; readonly beforeEffect?: () => Promise<void> | void },
+  guard: { readonly signal?: AbortSignal; readonly beforeEffect: () => Promise<void>; readonly assertCurrent: () => void },
 ): Promise<ContextJourney> {
-  guard?.signal?.throwIfAborted();
+  guard.assertCurrent();
   const { key: sKey, decision } = input;
   if (!isStagedDigest(sKey)) throw new Error("密钥处理选项无效");
   const snapshot = readContextJourney(home, id);
   if (snapshot.requires_reselection) throw new Error(snapshot.error!);
   if (snapshot.adoption || snapshot.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
-  const { prepared } = await prepareHeldSecretDecision(home, snapshot, sKey, decision, guard?.signal);
-  guard?.signal?.throwIfAborted();
-  await guard?.beforeEffect?.();
-  const staged = prepared ? await stageHeldSecretDecision(home, id, prepared) : undefined;
+  const { prepared } = await prepareHeldSecretDecision(home, snapshot, sKey, decision, guard.signal);
+  await guard.beforeEffect();
+  const staged = prepared ? await stageHeldSecretDecision(home, id, prepared, guard.assertCurrent) : undefined;
+  guard.assertCurrent();
   const k = key(home, id);
   const wasRunning = running.has(k);
   if (wasRunning) {
@@ -224,13 +226,14 @@ export async function decideContextSecret(
 /**
  * One file the person chose, sent as the raw body while the round is still being chosen: staged in the journey under its digest,
  * any size. The selection then names it by that digest; its bytes never pass through the selection or the journey's row.
+ * `assertCurrent` is the original call, asked again once the whole file is here (C-09).
  */
-export async function stageContextFile(home: string, id: string, path: unknown, body: Readable | Buffer): Promise<{ path: string; staged: string; size_bytes: number }> {
+export async function stageContextFile(home: string, id: string, path: unknown, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ path: string; staged: string; size_bytes: number }> {
   const journey = readContextJourney(home, id);
   if (journey.requires_reselection) throw new Error(journey.error!);
   if (journey.phase !== "selecting" || journey.adoption) throw new Error("整理已经开始；请返回清单调整范围");
   const name = contextFilePath(path);
-  const staged = await stageContextUpload(home, id, body).catch(error => {
+  const staged = await stageContextUpload(home, id, body, assertCurrent).catch(error => {
     throw diskFull(error) ? new Error("磁盘空间不足，这份文件没有存下。腾出空间后再上传。") : error;
   });
   return { path: name, staged: staged.sha256, size_bytes: staged.size_bytes };

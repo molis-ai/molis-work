@@ -129,13 +129,12 @@ test("CU-G09: the Window menu names the app's other windows, and the typed menu 
     calls,
   }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.match(text, /"window_menu":"窗口"/);
-  assert.match(text, /Notes/);
-  assert.match(text, /Ideas/);
+  const menu = JSON.parse(text.split("\n").at(-1)!);
+  assert.deepEqual(menu, { window_menu: "窗口", windows: ["Notes", "Ideas"] });
   assert.doesNotMatch(text, /Minimize/);
   const receipt = await acted(driver);
   assert.match(receipt.tree, /unchanged_repeats/, "the menu hint is not part of the tree the step compares against");
-  await performSurface(driver.surface(), { what: "menu", path: ["窗口", "Ideas"] }, TEST_CONTEXT);
+  await performSurface(driver.surface(), { what: "menu", path: [menu.window_menu, menu.windows[1]] }, TEST_CONTEXT);
   assert.deepEqual(calls.find(call => call.op === "input.menu")?.payload?.path, ["窗口", "Ideas"]);
   // A window that shows Molis Work is neither offered nor reachable by menu: S-25, tests/security-invariants-computer-driver.test.ts.
 });
@@ -194,6 +193,7 @@ test("CU-G10: a tree cut by the text budget also gets OCR", async () => {
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
   assert.equal(calls.some(call => call.op === "observe.ocr"), true);
   assert.match(text, /OCR/);
+  assert.ok(text.includes('"确定" @(6,6)'));
 });
 
 test("CU-G10: OCR failing leaves the accessibility look intact", async () => {
@@ -241,8 +241,11 @@ test("CU-G09: a long window title is offered in full, because the menu path matc
 
 test("the Japanese window menu carries the entire list and an exact menu path", async () => {
   const windows = Array.from({ length: 24 }, (_, index) => "資料 " + index);
-  const driver = new ComputerDriver(desk({ windows, menus: ["ウインドウ"], windowMenuItems: windows.map(title => ({ title })) }));
+  const calls: Call[] = [];
+  const driver = new ComputerDriver(desk({ calls, windows, menus: ["ウインドウ"], windowMenuItems: windows.map(title => ({ title })) }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
-  assert.ok(text.includes("資料 23"));
-  assert.ok(text.includes(JSON.stringify(["ウインドウ", "資料 0"])));
+  const menu = JSON.parse(text.split("\n").at(-1)!);
+  assert.deepEqual(menu, { window_menu: "ウインドウ", windows });
+  await performSurface(driver.surface(), { what: "menu", path: [menu.window_menu, menu.windows[0]] }, TEST_CONTEXT);
+  assert.deepEqual(calls.filter(call => call.op === "input.menu").map(call => call.payload?.path), [["ウインドウ", "資料 0"]]);
 });

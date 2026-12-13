@@ -1,4 +1,4 @@
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -74,7 +74,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
     return parentStep < parentScript.length ? parentScript[parentStep++]!() : reply(undefined, "已核对子任务的结果。");
   });
   const modelEndpoint = await loopbackModel(t, (url, init) => modelFetch(url, init));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "4d1dec48-f36e-46c7-9a1a-c416c26df93c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -116,7 +116,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.equal(afterFirst.round, 1, "the refused report left no delivery behind");
   const told = requests.filter(request => request.child).map(request => request.raw);
   assert.ok(!told.some(raw => raw.includes("does not accept")), "the object a report names is dropped, not argued about");
-  assert.ok(told.some(raw => raw.includes("清单里没有「r9」这一项")), "a report of a requirement that is not on the list is refused");
+  assert.ok(told.some(raw => raw.includes("requirements do not include one of these IDs")), "a report of a requirement that is not on the list is refused");
   assert.deepEqual((await readOf(OTHER)).requirements, [], "nothing was written on the object the report named");
   assert.deepEqual(afterFirst.requirements.map(item => [item.id, item.statement, item.requires_person]), [["r1", "有三档价格", false], ["r2", "年付有折扣", false], ["r3", "文案由本人看过", true]]);
   // D-35: r1 was reported as supports without tier downgrading; r2 contradicts; r3 was not reported and requires_person.
@@ -178,8 +178,16 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.deepEqual(v2Review.requirements.find(req => req.id === "r3")?.evidence.find(ev => ev.kind === "person_decision")?.decision,
     { reference: v1Review.reference, decision_id: v1Decided.record.decision_id });
   assert.equal(v2Review.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.kind === "person_decision"), false);
-  const refused = requests.filter(request => request.child).map(request => request.raw).find(raw => raw.includes("这不是第一次交付"));
+  const refused = requests.filter(request => request.child).map(request => request.raw).find(raw => raw.includes("include touched on a later delivery"));
   assert.ok(refused, "the sub-task was told why its first report of the round wrote nothing");
+  const receipts = requests.filter(request => request.child).map(request => request.raw);
+  assert.ok(receipts.some(raw => raw.includes("Checks recorded: 1. Submitted checks skipped because their requirements were unchanged: 1.")));
+  assert.ok(!receipts.some(raw => /这不是第一次交付|清单里没有「r9」|已记下交付版本/.test(raw)));
+  const prompts = homePrompts(home);
+  for (const [id, count] of [["tool.delivery", 2], ["tool.feedback.delivery-recorded", 2],
+    ["tool.feedback.delivery-requirement", 1], ["tool.feedback.delivery-touched", 1]] as const) {
+    assert.equal(prompts.uses(`system:agent-host/${id}`).length, count, id);
+  }
 });
 
 test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only on its own required object", { timeout: 90_000 }, async t => {
@@ -203,7 +211,7 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only 
     }
     return child ? reply(undefined, "清单：两件事。") : step < script.length ? script[step++]!() : reply(undefined, "好了。");
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "6f59641e-24aa-4a90-b554-3d7207ae09cd", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);

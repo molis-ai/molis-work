@@ -151,7 +151,7 @@ test("FSS-58 a language directory's files parse, are the row's owner's, and agre
       const catalogDir = path.join(directory, "catalog");
       const catalogPacks = readPacks(catalogDir, readdirSync(catalogDir).sort());
       assert.deepEqual(catalogPacks.map(pack => pack.locale), locales);
-      const boardKey = /^workbench\.(?:catalog[.-]|collab-specimens\.)/u;
+      const boardKey = /^workbench\.(?:catalog[.-]|collab-specimens\.|assistant-board-(?:frame|samples|specimens)\.)/u;
       for (const key of startupKeys) assert.ok(!boardKey.test(key), `${key}: absent from the startup pack`);
       for (const pack of catalogPacks) {
         for (const key of Object.keys(pack.messages)) {

@@ -2,7 +2,7 @@
 
 状态：执行中（2026-12-08 更新：第 `113` 批已合入 `main`，第 `113.1` 批按[决定 87](reference/decisions.md#decision-87)在 `batch/113.1-fixes` 完成全量审校整改收口，正式解锁 `110` 及后续批次）。按[决定 85](reference/decisions.md#decision-85)与[决定 86](reference/decisions.md#decision-86)推进：每批开工前强制执行 Step 0 实码拆解与模式评估，按单插件／单独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR），允许对互不重叠目录派并发写手子代理；日常 PR 走 T0/T1 精准测试＋Merge Queue 批合并（摘除日常 `full-suite`），废除手工双刷旧认领板 `#1743`，实时进展以开放／合入的 PR 与自动全景图为准（[泳道并行执行手册](reference/batch-runbook.md)）。各批合入记录见下表与对应批次页，本人验收见各批关联待办。
 
-**当前入口：[批次 01～129 详情](reference/batches/) · [泳道并行执行手册](reference/batch-runbook.md) · [本人试用单](reference/acceptance-01.md)。** 批次文件说明排期、前置和验收要求，在途工作看开放 PR。
+**当前入口：[本期 01～129](reference/batches/) · [后续独立批次](#later-batches) · [泳道并行执行手册](reference/batch-runbook.md) · [本人试用单](reference/acceptance-01.md)。** 批次文件说明排期、前置和验收要求，在途工作看开放 PR。
 
 **从当前已解锁的前置往下做。** 同一批次下，每个独立交付各占一行；点内容看该项产出和前置，点批次号看共同约束、来源、并行和 UI 要求。批次号保持不变；同批无关的子项不互相等待，有先后的写在该项前置里。每批一个文件：开头「给人讲清楚」用大白话说这批做什么、为什么做，末尾「Goal Prompt」可整段交给执行会话。每项开始前按[需求开发流程](reference/development-workflow.md#kickoff-brief)与[决定 86](reference/decisions.md#decision-86) Step 0 先核实实码并拆小，再切工作树写代码。
 
@@ -32,7 +32,7 @@
 
 2026-11-30 按模块重整后续批次（[决定 73](reference/decisions.md#decision-73)）：平台底座批照原排；原来一批里混着几个主人、几件不相干事的产品功能，按模块收成 12 条专项 [115](reference/batches/115.md) Coding 、[116](reference/batches/116.md) 记忆、[117](reference/batches/117.md) 个人助理、[118](reference/batches/118.md) 引导与场景包、[119](reference/batches/119.md) 情境与 Shelf 、[120](reference/batches/120.md) 输入与回执、[121](reference/batches/121.md) 智能呈现、[122](reference/batches/122.md) 主线、[123](reference/batches/123.md) 文稿与数据、[124](reference/batches/124.md) 资料与外部连接、[125](reference/batches/125.md) 日程待办与提醒、[126](reference/batches/126.md) 外观与语言，每条一个主会话从头做到尾，第一步体检与定样、末步整项验收，跨专项只等写明的那一步。原批保留编号与原文，行尾标出现在归哪一步；[57](reference/batches/57.md)、[76](reference/batches/76.md) 两次阶段验收照留；`86-B` 并入 114 作 `114-9`；第 90 批对账范围改为 01～127。对照表见[依赖图 11-30](reference/dependencies.md#deps-2026-11-30-module-lines)。
 
-2026-11-30 按提示词与文案资产治理拍板（[决定 74](reference/decisions.md#decision-74)）：新增 [127](reference/batches/127.md)，`113` 全部合入后开工，与 `110`、`111` 并行（`127-5` 排在 `111-3` 后）；`104-1`、`123` 与 `126-2` 等 `127-1`，`62-1A`/`62-4B`/`115-2`/`116-3`/`117-2`/`118-2`/`119-2`/`124-3`/`70-10` 等 `127-2`，`115-2`/`119-5` 等 `127-3`（`127-3` 独占 `recipes.ts → Skill`），`126-3` 等 `127-4`，`114-1` 等 `127-1` 起步、就绪后接 `127-3` 技能并在 `114-8` 收官前对齐 `127` 全量（决定 86 ③ / 决定 87）。
+2026-11-30 按提示词与文案资产治理拍板（[决定 74](reference/decisions.md#decision-74)）：新增 [127](reference/batches/127.md)，`113` 全部合入后开工，与 `110`、`111` 并行（`127-5` 排在 `111-3` 后）；`104-1`、`123` 与 `126-2` 等 `127-1`，`62-1A`/`62-4B`/`115-2`/`116-3`/`117-2`/`118-2`/`119-2`/`124-3` 等 `127-2`，`115-2`/`119-5` 等 `127-3`（`127-3` 独占 `recipes.ts → Skill`），`126-3` 等 `127-4`，`114-1` 等 `127-1` 起步、就绪后接 `127-3` 技能并在 `114-8` 收官前对齐 `127` 全量（决定 86 ③ / 决定 87）。
 
 2026-12-01 按第 115～127 批逐批产品逻辑、生命周期与跨批架构终审拍板（[决定 76](reference/decisions.md#decision-76)）：上游 `molis-prologue` 窗口 B3（[`62-0`](reference/batches/62.md#batch-62-item-0)）顺车补通用 **Goal 长跑原语**（`SessionObjective` `verifier` 回调 + `Clean Handoff` 携带活跃目标）；在底座批设 [`62-4`](reference/batches/62.md#batch-62-item-4)（按[决定 78](reference/decisions.md#decision-78) 拆为并行 [`62-4A`](reference/batches/62.md#batch-62-item-4a)／[`62-4B`](reference/batches/62.md#batch-62-item-4b)，排在 `114`/`115`/`117` 及各产品专项消费步之前）；同步校准 [115](reference/batches/115.md)～[127](reference/batches/127.md) 全部 13 个专项（Coding 重排 16 步［含 `115-2A`］／删 AI 低风险代批／公开基准评测、记忆方案 B 三层卡片与唯一真值多选范围、个人助理去观察试用加轻量 Goal、情境去材料篮旧称与触控板手势、120/121 交互控件划界、主线升级跨主线关联发现、Schedule 收纯定时触发器／人用日程归 Jelly／全平台通用 `notifications.channels` Manifest、126 精简掉本地字体导入、127 定名 `horizontal/prompts` 并升 `127-4` 死词条为 CI 报错）。
 
@@ -234,7 +234,7 @@
 | [70](reference/batches/70.md) | [`70-2/3` · Gmail 全文安全清洗与附件 + `rss` 驱动内 YouTube 纯文本字幕轨提取（零音视频下载，PR B）](reference/batches/70.md#batch-70-item-2) （**→ [`124-5`](reference/batches/124.md#batch-124-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`70-4/5/6/9` · PPT 图片图表（接 `43-2`）、Pages 个人空间模板、固定版逐段差异与后端轻量导出 Word（PR C）](reference/batches/70.md#batch-70-item-4) （**→ [`123-3`](reference/batches/123.md#batch-123-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`70-7/8` · 生成内容可追溯出处与 Cognia 材料更新结论重看清单（PR D）](reference/batches/70.md#batch-70-item-7) （**→ [`123-5`](reference/batches/123.md#batch-123-item-5)、[`124-6`](reference/batches/124.md#batch-124-item-6)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`70-10` · 规划方法系统技能扩充行业覆盖（写入 `plugins/content` 英文单份 `SKILL.md`＋三语界面元信息，等 `113-5`、`127-2a` 和 `127-2c`，PR E）](reference/batches/70.md#batch-70-item-10) |
+|  | [`70-10` · 行业规划技能](reference/batches/70.md#batch-70-item-10)（移交后续 [`130-1`](reference/batches/130.md#batch-130-item-1)，本期暂停） |
 | [71](reference/batches/71.md) | [`71-1` · 外观自定义、纯数学可读性弱提示＋一键恢复默认（对齐决定 70 `D-33` 去暖色禁应用与无头 Chrome）、中日文 `0` 字距与助理制作 D 段（串行 2 PR，PR 1）](reference/batches/71.md#batch-71-item-1) （**→ [`126-2`](reference/batches/126.md#batch-126-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`71-2` · 隔离 Home 全入口中 / 英 / 日三语 × 全部内置与自定义外观无刷新交付 E 段（PR 2，保模型工具说明稳定单语；字体分发核对在 [REL-2](#release-batch)）](reference/batches/71.md#batch-71-item-2) （**→ [`126-3`](reference/batches/126.md#batch-126-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 | [72](reference/batches/72.md) | [复杂场景设计定稿 → 并入 77](reference/batches/72.md#batch-72-item-1)（2026-11-18） |
@@ -435,6 +435,16 @@
 |  | [`129-4` · 授了联网权限的插件改走宿主转发口，守住 `C-04`（macOS 与 Linux 各一条回归；2026-12-11 新增，只等 `110`，[决定 94](reference/decisions.md#decision-94)；**2026-12-12 已合入** #3059、#3063、#3066）](reference/batches/129.md#batch-129-item-4) |
 |  | [`129-5` · 插件只认 UUID，删掉内置插件的短名（2026-12-12 新增，只等 `110`，[决定 95](reference/decisions.md#decision-95)）](reference/batches/129.md#batch-129-item-5) |
 |  | [`129-6` · 内置插件也是标准插件包，删掉内置专用的登记与装配（2026-12-12 新增，等 `129-1`、`129-2`、`129-5`）](reference/batches/129.md#batch-129-item-6) |
+
+<a id="later-batches"></a>
+
+## 后续独立批次
+
+以下批次保留需求，本期不排入开发，也不计入第 90 批对账。见[暂缓事项](reference/deferred.md#later-industry-planning)。
+
+| 批次 | 独立交付项 |
+| --- | --- |
+| [130](reference/batches/130.md) | [`130-1` · 行业规划技能、工具使用指引与现有插件协作](reference/batches/130.md#batch-130-item-1)（原 `70-10`，含增量评测与三语验收） |
 
 <a id="server-batch"></a>
 

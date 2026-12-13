@@ -566,6 +566,19 @@ const PENDING_INDIRECT: Readonly<Record<string, string>> = {
   "plugins/native/workflows/src/browser/click.ts · chain · instructions": "127-2b(workflows)",
 };
 
+test("the tool port cannot return a fixed refusal from a nested executor", () => {
+  const path = "horizontal/example/src/tools.ts";
+  for (const example of [
+    'function make(): AgentDelivery | undefined { return { report: async () => { throw assistantErrors.invalid(note); } } }',
+    'class Owner { of(): AgentDelegation { return { status() { throw new ActionError(code, note); } } } }',
+    'const handlers: Record<string, ToolRunner> = { check: async () => { throw new ActionError(code, note) } };',
+  ]) assert.equal(inlineInstructions(path, `const note = "Use another account"; ${example}`).length, 1);
+  assert.deepEqual(inlineInstructions(path, `
+    function view() { throw assistantErrors.invalid("Only for the person"); }
+    function tool(): ToolRunner { return async () => { throw new ActionError(code, feedback("role")) } }
+  `), []);
+});
+
 test("Host, modules and plugins carry no undeclared text at indirect instruction entry points", () => {
   const owners = SHIPPED_PARTS.map(({ directory, manifest }) => ({ root: relative(ROOT, directory) + "/src/", manifest }));
   const found = RUNTIME_SOURCES.flatMap(path => inlineInstructions(path, read(path), owners.find(entry => path.startsWith(entry.root))?.manifest));

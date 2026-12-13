@@ -1,9 +1,8 @@
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { hostErrors } from "./host-errors.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebRefusal } from "./web-http.js";
 
 /** The reference as the address carries it; an escape that does not decode is a reference that cannot be opened, not a failure of the Host. */
 function decodedReference(encoded: string): string {
@@ -27,8 +26,7 @@ export async function handleLocalProjectReferenceHttp(request: IncomingMessage, 
       });
       response.end(Buffer.from(opened.content_base64, "base64"));
     } catch (error) {
-      const failure = actionErrorResponse(error);
-      sendJson(response, failure.status, failure.body);
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }

@@ -249,7 +249,7 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
   const surfaceHost = deps.surfaces();
   if (!(business && surfaceHost && input.browser !== false)) return emptySurfaceAttachment();
   return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution === "read-only",
-    control, goal: input.task, projectId: index.owner.project_id })
+    control, goal: input.task, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
       if (error instanceof AggregateError) throw error;

@@ -28,7 +28,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -98,7 +98,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
-      (view, call) => service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
+      (view, call) => service.dispatcher.trackUnsettled(work, view, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" };
   const service: AssistantService = new AssistantService(store, ports, "web-user", options.now);
   return { home, service, ports, store, host, adapter, queue, notes, seen, calls, requests, project, local, unregister, async close() { service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); } };
@@ -772,6 +772,120 @@ test("gateway corrections travel only on the next request, independently of repl
   } finally { await f.close(); }
 });
 
+for (const coded of [true, false]) test(`a system action's local diagnostic stays out of the next request, action error code present=${coded}`, { timeout: 60_000 }, async t => {
+  const identity = { provider_id: "system.notes", capability_id: "fixture.notes.original" };
+  const action: ActionDefinition = { ...count, capability_id: identity.capability_id };
+  const locales = ["zh", "en", "ja"] as const, attempts: string[] = [];
+  const f = await fixture(t, locales.flatMap(() => [
+    () => reply({ name: "read-capability", input: { ...identity, input: {} } }),
+    () => reply(undefined, "I could not read the original."),
+  ]));
+  let diagnostic = "";
+  const off = f.local.actionRegistry(f.project).registerProvider({
+    provider: { kind: "system", provider_id: identity.provider_id, title: "Notes" }, definitions: [action],
+    handlers: [{ ...action, handle() {
+      attempts.push(diagnostic);
+      if (!coded) throw new Error(diagnostic);
+      throw new ActionError("actions.subject_unavailable", diagnostic);
+    } }],
+  });
+  try {
+    for (const reply_locale of locales) {
+      diagnostic = "LOCAL_ONLY_" + reply_locale;
+      const offset = f.requests.length;
+      const sent = await f.service.send({ text: "Read the note.", request_id: `private-error-${reply_locale}` }, { project_ref: f.project, reply_locale });
+      const view = await until(async () => {
+        const current = await f.service.read(sent.work.work_id);
+        return ["completed", "failed"].includes(current.work.state) ? current : undefined;
+      }, "system action refusal");
+      assert.equal(view.work.state, "completed");
+      assert.equal(f.requests.length, offset + 2);
+      assert.equal(view.reviews.length, 0);
+      const last = JSON.stringify(f.requests[offset + 1].messages.at(-1));
+      assert.ok(!last.includes("LOCAL_ONLY_"), "a local diagnostic became a tool result");
+      const code = coded ? "actions.subject_unavailable" : "actions.execution_failed";
+      assert.deepEqual(view.rounds[0]!.activity.map(item => item.error_code), [code]);
+      assert.ok(last.includes(code));
+    }
+    assert.deepEqual(attempts, locales.map(locale => "LOCAL_ONLY_" + locale));
+  } finally { off(); await f.close(); }
+});
+
+test("an authorized system change losing its receipt cannot repeat or pass its diagnostic to a model", { timeout: 60_000 }, async t => {
+  const identity = { provider_id: "system.notes", capability_id: "fixture.notes.save" };
+  const action: ActionDefinition = { ...write, capability_id: identity.capability_id };
+  const f = await fixture(t, [() => reply({ name: "change-capability", input: { ...identity, input: { text: "one note" } } })]);
+  const off = f.local.actionRegistry(f.project).registerProvider({
+    provider: { kind: "system", provider_id: identity.provider_id, title: "Notes" }, definitions: [action],
+    handlers: [{ ...action, async handle(context, input) {
+      await context.beforeEffect?.();
+      f.notes.prepare("INSERT INTO notes VALUES (?, ?, ?, ?)").run((input as { text: string }).text, context.project_id, context.actor_id, "once");
+      throw new Error("LOCAL_ONLY_AFTER_WRITE");
+    } }],
+  });
+  try {
+    const sent = await f.service.send({ text: "Save the note.", request_id: "receipt-test-1" }, { project_ref: f.project });
+    const work = () => f.service.read(sent.work.work_id);
+    const review = await until(async () => (await work()).reviews[0], "review before saving");
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    await f.service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" });
+    const end = await until(async () => {
+      const view = await work();
+      return ["completed", "failed", "needs-check"].includes(view.work.state) ? view : undefined;
+    }, "missing system receipt");
+    assert.equal(end.work.state, "needs-check");
+    assert.equal(end.rounds[0]!.phase, "reconcile-required");
+    assert.deepEqual(end.rounds[0]!.activity.map(item => item.state), ["unknown"]);
+    assert.deepEqual(f.notes.prepare("SELECT * FROM notes").all().map(row => row.body), ["one note"]);
+    assert.equal(f.requests.length, 1);
+    assert.ok(!JSON.stringify(f.requests).includes("LOCAL_ONLY_AFTER_WRITE"));
+    assert.deepEqual(homePrompts(f.home).uses("system:agent-host/tool.feedback.unknown"), []);
+  } finally { off(); await f.close(); }
+});
+
+test("the SDK distinguishes a mismatched provider from a capability withdrawn after lookup", { timeout: 60_000 }, async t => {
+  const identity = { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
+  const other = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
+  const write = (provider_id: string) => reply({ name: "change-capability", input: { ...identity, provider_id, input: { text: "never write" } } });
+  const f = await fixture(t, [
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => write(other),
+    () => { f.store.setActionEnabled("web-user", actionKey(identity), false); return write(identity.provider_id); },
+    () => reply(undefined, "The capability was withdrawn."),
+  ]);
+  try {
+    const registry = homePrompts(f.home);
+    const sent = await f.service.send({ text: "Write a note", request_id: "gateway-provider-identity" }, { project_ref: f.project, reply_locale: "ja" });
+    const done = await until(async () => {
+      const value = await f.service.read(sent.work.work_id);
+      return ["completed", "failed"].includes(value.work.state) ? value : undefined;
+    }, "both provider outcomes");
+    assert.equal(done.work.state, "completed");
+    assert.equal(f.requests.length, 4);
+    assert.equal(done.reviews.length, 0);
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "change").map(item => item.error_code), [
+      "actions.missing", "actions.unavailable",
+    ]);
+    const last = (n: number) => JSON.stringify(f.requests[n].messages.at(-1));
+    assert.ok(last(1).includes(identity.capability_id));
+    assert.ok(last(2).includes(identity.provider_id));
+    assert.ok(last(2).includes(other));
+    assert.ok(last(2).includes("find-capabilities"));
+    const calls: string[] = [];
+    for (const [part, turn] of [["provider-mismatch", 2], ["lookup", 2], ["removed", 3]] as const) {
+      const { body, use } = registry.inForce("system:agent-host", "tool.feedback." + part);
+      assert.ok(!last(1).includes(body));
+      assert.ok(last(turn).includes(body), part);
+      assert.ok(!last(turn === 2 ? 3 : 2).includes(body));
+      const uses = registry.uses(use.key);
+      assert.equal(uses.length, 1, part);
+      calls.push(uses[0]!.call_id);
+    }
+    assert.equal(new Set(calls).size, 1);
+  } finally { await f.close(); }
+});
+
 // Adoption §6.0g: the gateway no longer reads a wrong shape as what it might mean; the contract refuses it, with the shape.
 test("a JSON-string input is refused like any input that does not match the contract, and a contract error shows the shape to send", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -840,14 +954,21 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
 });
 
 test("APR-07 BL-360: upgrading the provider leaves the old approval unavailable and the next search finds the new version", { timeout: 60_000 }, async t => {
-  const upgraded: ActionDefinition = { ...write, action: { ...write.action, title: "Save a note (v2)" } };
+  const upgraded: ActionDefinition = { ...write, action: { ...write.action,
+    title: "保存笔记（新版）", description: "Store a note with the new project writer" } };
   const reason = "插件已升级，旧调用不要执行";
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "old call" } } }),
     body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply({ name: "find-capabilities", input: {} }); },
     body => {
-      const found = JSON.stringify(body.messages);
-      assert.match(found, /"version\\":2/, "the upgraded capability is found");
+      const result = body.messages.flatMap((message: { content: unknown }) => Array.isArray(message.content) ? message.content : [])
+        .filter((block: { type: string }) => block.type === "tool_result").at(-1);
+      const { capabilities } = JSON.parse(result.content);
+      const matches = capabilities.filter((item: { provider_id: string; capability_id: string }) =>
+        item.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && item.capability_id === write.capability_id);
+      // The live Action contract pins the provider; the changed description identifies the upgraded registration.
+      assert.deepEqual(matches.map((item: { description: string }) => item.description), [upgraded.action.description]);
+      assert.ok(!result.content.includes(upgraded.action.title), "the new display title stays out of the tool result");
       return reply(undefined, "插件已升级，旧的调用没有执行；需要的话我用新版本重新提交。");
     },
   ]);
@@ -911,7 +1032,7 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "completed");
     const work = f.store.get("web-user", sent.work.work_id);
     const tracked: Array<[string, Promise<unknown>]> = [];
-    const authority = assistantRoundActions(f.local, work, () => new Set(), undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call); });
+    const authority = assistantRoundActions(f.local, work, () => new Set(), undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, view, call); });
     const client = await authority.actions!("prologue");
     const stopped = new AbortController(); stopped.abort();
     await assert.rejects(client.invoke({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }, { text: "late" }, stopped.signal), { code: "actions.cancelled" });
@@ -919,6 +1040,7 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
     assert.deepEqual(tracked.map(([id]) => id), ["fixture.notes.write"]);
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "not-run" ? v : undefined; }, "not run");
     assert.equal(settled.unsettled![0]!.title, "Notes · Save a note");
+    assert.ok(!("action" in settled.unsettled![0]!), "the private receipt stays in the host");
   } finally { await f.close(); }
 });
 
@@ -934,7 +1056,10 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
     body => {
       // ADH-12: the round hears how the change ended, as a fact; not sending it again is the role's to say.
       const { data, role } = roundParts(body);
-      assert.match(data, /上一轮停止时仍在执行的修改/); assert.match(data, /「Slow · Save slowly」：停止后已完成/); assert.doesNotMatch(data, /不要再次提交/);
+      assert.deepEqual(roundMaterial(data, "unsettled"), [{
+        action: { provider_id: "4827fbc7-49e1-4763-b1a2-ef33b7036f57", capability_id: "fixture.slow.write" }, state: "completed",
+      }]);
+      assert.doesNotMatch(data, /不要再次提交|never resubmit it|Slow · Save slowly/);
       assert.match(role, /verify what was already done and resume from there without redoing it/);
       return reply(undefined, "上次停止时那条保存后来已完成，不再重复。");
     },
@@ -1178,7 +1303,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "市场" } } }),
     () => reply(undefined, "已开始研究，后台进行中。"),
-    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "jobs"), [{ title: "Research · Start research", job_id: "job-1", state: "done" }]); return reply(undefined, "研究已完成。"); },
+    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "jobs"), [{ action: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", capability_id: "fixture.jobs.status" }, job_id: "job-1", state: "done" }]); return reply(undefined, "研究已完成。"); },
     body => { assert.equal(roundMaterial(JSON.stringify(body.messages), "jobs"), undefined, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
     () => reply(undefined, "给了一个按钮。"),
   ]);
@@ -1244,12 +1369,17 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     const ask = async (round: number) => {
       await f.service.send({ work_id, text: "查看进度", request_id: "jobs-status-" + round }, {});
       await finished(round);
-      return JSON.stringify(f.requests.at(-1).messages);
+      return roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs");
     };
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "completed"), "first result");
     const second = await ask(2);
-    assert.match(second, /Research · Start research」（任务 1）：已完成/);
-    assert.match(second, /Accounting · Start research」（任务 1）：仍在进行/);
+    const job = (provider_id: string, state: string) => ({
+      action: { provider_id, capability_id: "fixture.jobs.status" }, job_id: "1", state,
+    });
+    assert.equal(second.length, 2);
+    assert.deepEqual(new Set(second), new Set([
+      job(research.provider.provider_id, "done"), job(accounting.provider.provider_id, "running"),
+    ]));
     later.value = "failed";
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "failed"), "second result");
     const boards = f.adapter.collaboration!.boards!;
@@ -1257,13 +1387,12 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     let misses = 0;
     try {
       boards.read = async () => { misses++; throw new Error("temporary board failure"); };
-      assert.doesNotMatch(await ask(3), /(?:Research|Accounting) · Start research」（任务 1）/);
+      assert.equal(await ask(3), undefined);
       assert.ok(misses > 0);
     } finally { boards.read = read; }
     const recovered = await ask(4);
-    assert.match(recovered, /Accounting · Start research」（任务 1）：没有完成/);
-    assert.doesNotMatch(recovered, /Research · Start research」（任务 1）/);
-    assert.doesNotMatch(await ask(5), /(?:Research|Accounting) · Start research」（任务 1）/);
+    assert.deepEqual(recovered, [job(accounting.provider.provider_id, "failed")]);
+    assert.equal(await ask(5), undefined);
   } finally { await f.close(); }
 });
 
@@ -1922,12 +2051,21 @@ test("a known capability under a provider or version that offers nothing by that
   const { executors, offered } = prologueActionGateway({ client, operate: true } as never);
   await executors["find-capabilities"]!({ args: {} } as never);
   const call = (args: Record<string, unknown>) => executors["change-capability"]!({ args: { input: { text: "x" }, ...args } } as never);
-  await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }),
-    (error: Error) => /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff"\..*find-capabilities/.test(error.message)
-      && !/any more|Do not use a different capability/.test(error.message));
+  const wrong = { capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" };
+  const checkProvider = (message: string) => {
+    assert.ok(message.startsWith("actions.missing: "));
+    assert.match(message, /offers no capability with that id.*Nothing ran.*find-capabilities/);
+    assert.doesNotMatch(message, /any more|Do not use a different capability/);
+    assert.deepEqual(JSON.parse(message.slice(message.indexOf("{"))), {
+      provider_id: wrong.provider_id, offered_by: [view.provider.provider_id],
+    });
+  };
+  await assert.rejects(call(wrong), (error: Error) => { checkProvider(error.message); return true; });
   // Through the review hook too, with the identities the round has seen.
-  assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } },
-    new Set(), offered))?.why ?? "", /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
+  const denied = await gatewayProblem({ client, operate: true } as never, "change-capability", { ...wrong, input: { text: "x" } },
+    new Set(), offered);
+  assert.equal(denied?.code, "actions.missing");
+  checkProvider(denied.why);
   // An identity the round really saw offered and that is gone keeps "taken away": no stand-in from another provider.
   views = [{ ...view, provider: { ...view.provider, provider_id: "8dde6ab3-5a5b-4a86-a630-59b4f05a4ec8" } } as ActionView];
   await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
@@ -2143,8 +2281,20 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
 // it with, after the usable ones; calling it anyway is refused with that same reason.
 test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery checks and evidence references", async () => {
   const requests: unknown[] = [];
-  const capture = async (value: unknown) => { requests.push(value); return {}; };
-  const { executors } = prologueActionGateway({ client: { discover: async () => [], delegate: { start: capture, status: capture }, deliver: { report: capture } }, operate: true } as never);
+  const work = (work_id: string) => ({ work_id, title: "Review", state: "running", follow_ups: 0 });
+  const deliver: AgentDelivery = { async report(input) {
+    requests.push(input);
+    const items = input.checks.map(({ requirement_id: id }) => ({ id, statement: id, reported: true, verified: false, gap: null, person: "pending" as const }));
+    const counts = { total: items.length, verified: 0, needs_person: items.length, accepted: 0, satisfied: 0 };
+    return [{ version: "submitted", counts, items }, items.length];
+  } };
+  const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("unexpected invocation"), deliver,
+    delegate: {
+      async start(input) { requests.push(input); return work("review"); },
+      async status(input) { requests.push(input); return (input.work_ids ?? []).map(work); },
+      follow_up: async () => assert.fail("unexpected follow-up"), stop: async () => assert.fail("unexpected stop"),
+    } };
+  const { executors } = prologueActionGateway({ client, operate: true });
   const requirements = Array.from({ length: 81 }, (_, i) => ({ statement: `Requirement ${i}`, expected: "expected ".repeat(150).trim() }));
   const start = { title: "Review", brief: "Verify each requirement", acceptance: "All reported", requirements };
   await executors["delegate-work"]!({ args: start } as never);
@@ -2154,8 +2304,14 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
   const delivery = { summary: "reviewed", touched, checks: touched.map(requirement_id => ({
     requirement_id, verdict: "supports", method: "read", observed: "observed ".repeat(300).trim(), artifacts, command_call_ids,
   })) };
-  await executors["report-delivery"]!({ args: delivery } as never);
-  await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never);
+  const receipt = JSON.parse(String(await executors["report-delivery"]!({ args: delivery } as never))).delivery;
+  assert.equal(receipt.version, "submitted");
+  assert.deepEqual(receipt.items.map((item: { id: string }) => item.id), touched);
+  assert.equal(receipt.counts.needs_person, requirements.length);
+  assert.equal(receipt.counts.accepted, 0);
+  assert.ok(receipt.note.includes(`Checks recorded: ${requirements.length}.`));
+  const status = JSON.parse(String(await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never)));
+  assert.deepEqual(status.works, touched.map(work));
   assert.deepEqual(requests, [start, delivery, { work_ids: touched, wait_ms: 0 }]);
 });
 
@@ -2241,7 +2397,9 @@ test("the steps a round keeps for itself reach the work view, the latest list as
 test("a card a page prepared from the person's selection is checked like the Assistant's own, placed once, runs only when clicked, and the next round sees the selection", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [body => {
     // The following round is told what the person selected on that page, as data.
-    assert.match(JSON.stringify(body.messages), /用户在页面上选中的内容[\s\S]*「Pages」页面为操作卡「记到笔记」带来的选中内容[\s\S]*会后 24 小时内发纪要/);
+    assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "page-selection"), [{
+      source: source.title, card: card.title, materials: card.materials,
+    }]);
     return reply(undefined, "好的。");
   }]);
   const card = { title: "记到笔记", summary: "把选中的一句存进项目笔记", reference: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" },

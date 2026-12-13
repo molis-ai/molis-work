@@ -1,3 +1,4 @@
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -155,7 +156,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
     const request = JSON.parse(wire);
     // The SDK may ask the tool-free history selector between steps. Only a builder turn drives the board.
     if (!request.tools?.length) {
-      assert.ok(Array.isArray(JSON.parse(request.messages[0].content).older));
+      assert.ok(Array.isArray(parseFencedMaterials<{ older: unknown[] }>(request.messages[0].content).older));
       return cogniaModelResponse(JSON.stringify({ selections: [] }));
     }
     turn++;

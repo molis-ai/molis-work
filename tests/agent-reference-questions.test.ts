@@ -37,9 +37,16 @@ test("AC-28-2: a reference question is drawn as a search of its own kinds, listi
   assert.ok(labels);
   t.after(installPageClientText("zh", packs));
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const status = { textContent: "" };
-  const search = { id: "goal-search", value: "计划", matches: (selector: string) => selector === "[data-ix-ref-query]", closest: () => box };
-  const list = { hidden: true, replaceChildren() {} };
+  // A new query must clear the previous results and active option before the next search resolves.
+  const status = { textContent: "previous" };
+  const attributes = new Map([["aria-activedescendant", "goal-search-o0"]]);
+  const search = { id: "goal-search", value: "计划", ariaExpanded: "true",
+    matches: (selector: string) => selector === "[data-ix-ref-query]", closest: () => box,
+    removeAttribute(name: string) { attributes.delete(name); } };
+  let offered = ["goal previous"];
+  const list = { hidden: false, replaceChildren(...options: { dataset: { ixRefOption: string } }[]) {
+    offered = options.map(option => option.dataset.ixRefOption);
+  } };
   const row = { content: { firstElementChild: { cloneNode: () => ({ dataset: {}, firstElementChild: {}, lastElementChild: {} }) } } };
   const nodes: Record<string, object> = { "[data-ix-ref-query]": search, "[role=listbox]": list, "[data-ix-ref-status]": status, "template[data-ix-ref-row]": row };
   const box = { dataset: { ixRefLabels: labels, ixRefSource: "goal" }, querySelector: (selector: string) => nodes[selector] };
@@ -48,9 +55,17 @@ test("AC-28-2: a reference question is drawn as a search of its own kinds, listi
     return { items: [{ value: "goal g1", label: "计划一" }, { value: "goal g2", label: "计划二" }] };
   } }, interactionFields(box as never), () => {});
   assert.equal(client.input(search as never), true);
+  assert.equal(attributes.has("aria-activedescendant"), false);
+  assert.equal(search.ariaExpanded, "false");
+  assert.equal(list.hidden, true);
+  assert.deepEqual(offered, []);
+  assert.equal(status.textContent, "");
   t.mock.timers.tick(250);
   await Promise.resolve();
-  assert.equal(status.textContent, "2 个结果", "the browser announces the count in its selected language");
+  assert.equal(search.ariaExpanded, "true");
+  assert.equal(list.hidden, false);
+  assert.deepEqual(offered, ["goal g1", "goal g2"]);
+  assert.equal(status.textContent, say("common.interaction.reference-results", { count: 2 }), "the browser announces the count in its selected language");
 });
 
 test("AC-28-3: a drafted pick is drawn again as a chip; the label is the person's draft only", () => {

@@ -119,7 +119,7 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
   }
   const bindings = read?.skills.flatMap(({ ref, connections }) => connections ? [{ ref, connections }] : []) ?? [];
   // Skill catalog acceptance and use of a role prompt have different lifetimes. Only the runtime knows which pages it sends.
-  const handoff = { assertCurrent() { for (const check of checks) check(); }, accepted() { read?.handoff.accepted(); } };
+  const handoff = { assertCurrent() { for (const check of checks) check(); }, accepted(runId: string) { read?.handoff.accepted(runId); } };
   return { chosen: out, roles, handoff, categories,
     ...(bindings.length ? { bindings: JSON.stringify({ source: "skill-bindings", bindings }) } : {}) };
 }
@@ -152,7 +152,7 @@ export class AssistantRoundMaterials {
       : { kind: "project", project: (await this.ports.projectTitle?.(project).catch(() => null)) ?? project };
     // Pictures are only visible in the round they were attached to.
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
-    const situation = { timestamp, zone, work: work.title, scope: where, page: work.origin?.title ?? work.origin?.surface,
+    const situation = { timestamp, zone, work: work.title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
@@ -173,7 +173,7 @@ export class AssistantRoundMaterials {
     const undone = this.store.undos(this.actorId, work.work_id).filter(item => item.state === "undone" && !item.told);
     if (undone.length) {
       dynamic.push(...chunked({ title: "Changes undone by the person" }, "undone",
-        JSON.stringify(undone.map(({ title, undone_at }) => ({ title, undone_at })))));
+        JSON.stringify(undone.map(({ action, undone_at }) => ({ action, undone_at })))));
       told.undos = undone.map(item => item.undo_id);
     }
     // Sub-tasks the person took back since the last round (the work layer says this work finishes those parts itself).
@@ -215,7 +215,7 @@ export class AssistantRoundMaterials {
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
     if (unsettled.length) {
       dynamic.push(...chunked({ title: "Changes in progress when the round stopped" }, "unsettled",
-        JSON.stringify(unsettled.map(({ title, state, detail }) => ({ title, state, detail })))));
+        JSON.stringify(unsettled.map(({ action, state, detail }) => ({ action, state, detail })))));
       told.unsettled = unsettled.filter(change => change.state !== "pending").map(change => change.change_id);
     }
     const objects = await this.link.workObjects(work);

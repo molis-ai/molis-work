@@ -5,7 +5,7 @@ import { frameUiLanguage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextForOwner, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { pluginPagesFor, type ReadShownProjectPlugins } from "./plugin-page-authority.js";
 import { isWebLocale, webLanguage } from "./web-locale.js";
-import { refuseLocalWebRequest, requestHost, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { refuseLocalWebRequest, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { shellPageRead } from "./web-sessions.js";
 import { readErrorWord } from "./ui-error-words.js";
@@ -56,6 +56,6 @@ export async function handlePageLocales({ request, response, url, serverOptions 
         ...(texts.length ? { texts: surface } : {}) });
     }, shown, texts);
   } catch (error) {
-    if (!response.destroyed) respondLocalWebRefusal({ respond: (status, body) => sendLocalWebJson(response, status, body) }, error);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   } finally { response.off("close", closed); }
 }

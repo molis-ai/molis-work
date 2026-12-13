@@ -901,13 +901,12 @@ export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork 
 // connector-oauth-return.ts
 // ---------------------------------------------------------------------------
 
-/** User-facing expiry notice naming whichever mailbox provider the journey selected. */
+/** A named service or account stays selected even if another mailbox connects. */
 export function selectedMailbox(home: string, source?: ContextJourney["sources"][number]) {
   const boxes = syncIntegrationRegistry(home)?.mailboxes() ?? [];
   if (source?.service_id) return boxes.find(box => box.service_id === source.service_id);
-  const rows = withConnectorConnections(home, store => store.list(), true) ?? [];
-  const matches = boxes.filter(box => rows.some(row => row.service_id === box.service_id
-    && (source?.connection_id ? row.connection_id === source.connection_id : row.enabled && !row.disconnected_at)));
+  const matches = withConnectorConnections(home, store => boxes.filter(box => store.list(box.service_id).some(row =>
+    source?.connection_id ? row.connection_id === source.connection_id : store.state(row) === "connected")), true) ?? [];
   return matches.length === 1 ? matches[0] : !source?.connection_id && boxes.length === 1 ? boxes[0] : undefined;
 }
 

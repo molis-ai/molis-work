@@ -6,7 +6,7 @@ import { createGmailIntegrationPlugin } from "./services/gmail/index.js";
 import { createRssIntegrationPlugin } from "./services/rss/index.js";
 
 /** The catalog's own services: Manifest declarations and test-override provider slot; production runs in `extension-entry.ts`. */
-const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ provider, now }) =>
+const catalogIntegrations: IntegrationDrivers["integrations"] = ({ provider, now }) =>
   CATALOG_CONNECTORS.map(({ id: connectorId }) => createCatalogIntegrationPlugin({ connectorId, now, providerFor: provider(connectorId) }));
 
 export const drivers: IntegrationDrivers = Object.freeze({

@@ -1,3 +1,5 @@
+import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { onHomePermissionRevoked } from "./permission-host.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
 import { extractHomeMaterial } from "./material-home.js";
@@ -41,31 +43,37 @@ function isSourceControlFailure(error: unknown): boolean {
   return code.startsWith("actions.")
     || code.startsWith("plugin.")
     || code === "material.cancelled"
+    || code === "material.source.invalid_limit"
+    || code === "material.source.invalid_url"
     || code === "material.source.private_address"
     || code === "material.source.domain_not_allowed"
     || code === "material.source.cancelled";
 }
 function coverage(issues: string[], sufficient: boolean): UploadedMaterial["coverage"] { return { status: !sufficient ? "insufficient" : issues.length ? "partial" : "sufficient", processed_pages: 1, total_pages: 1, issues }; }
-function fetcher(options: MaterialSourceOptions) {
-  return async (url: string, request: MaterialPublicFetchOptions) => {
-    checkAborted(options); await options.beforeEffect?.(); checkAborted(options);
-    return (options.fetch ?? fetchMaterialPublicBytes)(url, { ...request, ...(options.allowed_hosts ? { allowedHosts: options.allowed_hosts } : {}), beforeDispatch: options.beforeEffect });
-  };
-}
 export async function readMaterialSource(source: string, options: MaterialSourceOptions = {}): Promise<MaterialSourceContent> {
   checkAborted(options);
   const url = validateMaterialPublicURL(source, options.pastedLink === source);
   const locale = sourceLocale();
   const headers = pageHeaders(locale);
-  const response = await fetcher(options)(source, { maxBytes: DEFAULT_SOURCE_BYTES, headers, signal: options.signal, pastedLink: options.pastedLink });
+  const fetch = options.fetch ?? fetchMaterialPublicBytes;
+  await options.beforeEffect?.();
+  checkAborted(options);
+  const response = await fetch(source, { maxBytes: DEFAULT_SOURCE_BYTES, headers, signal: options.signal,
+    allowedHosts: options.allowed_hosts, beforeDispatch: options.beforeEffect, pastedLink: options.pastedLink });
   checkAborted(options);
   const registry = options.home && !response.privateAddress ? await homeIntegrationRegistry(options.home) : undefined;
   const site = registry?.siteReader(url.hostname, options.partitionId);
   if (site) {
     // The first Host refusal ends this read, even if the worker catches it or keeps a port.
     const stop = new AbortController();
-    const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
-    const current = () => { checkAborted(options); signal.throwIfAborted(); site.current(); };
+    let extracting = false;
+    const granted = () => { site.current(); if (extracting) site.current("materials:read"); };
+    const lifetime = createExecutionLifetime({
+      signal: options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal,
+      watch: { check: granted, subscribe: changed => onHomePermissionRevoked(options.home!, changed) },
+    });
+    const { signal } = lifetime;
+    const current = () => { checkAborted(options); lifetime.assertActive(); granted(); };
     const beforeEffect = async () => {
       try { current(); await options.beforeEffect?.(); current(); }
       catch (error) { stop.abort(error); throw error; }
@@ -76,33 +84,35 @@ export async function readMaterialSource(source: string, options: MaterialSource
       catch (error) {
         if (isSourceControlFailure(error)) stop.abort(error);
         current();
-        if (error instanceof ActionError) throw error;
-        throw new Error(localizeWebErrorMessage(error, "common.error.internal"));
+        const message = localizeWebErrorMessage(error, "common.error.internal", locale);
+        if (error instanceof ActionError) throw new ActionError(error.code, message, { kind: error.kind, details: error.details });
+        throw new Error(message);
       }
     }
     try {
       await beforeEffect();
-      const material = await site.reader.read(source, response, {
+      const material = await lifetime.wait(site.reader.read(source, response, {
         locale: webLanguage(locale)?.intl ?? locale, signal,
-        fetch: (target, request) => effect(() => (options.fetch ?? fetchMaterialPublicBytes)(target, {
+        fetch: async (target, request) => effect(() => fetch(target, {
           maxBytes: request?.maxBytes ?? DEFAULT_SOURCE_BYTES, headers: { ...headers, ...request?.headers },
           allowedHosts: options.allowed_hosts, signal, beforeDispatch: beforeEffect,
         })),
-        extract: material => effect(() => {
-          site.current("materials:read");
+        extract: async material => effect(() => {
+          extracting = true;
+          current();
           return (options.extractMaterial ?? extractUploadedMaterial)({
             file_name: material.file_name, data_base64: Buffer.from(material.bytes).toString("base64"),
-          }, { signal, beforeEffect: async () => { await beforeEffect(); site.current("materials:read"); } });
+          }, { signal, beforeEffect });
         }),
         text: (key, args) => readWorkbenchText(key, locale, args),
-      });
+      }));
       await beforeEffect();
       if (material && typeof material.text === "string" && material.coverage) return material;
     } catch (error) {
       current();
       if (error instanceof ActionError && error.code.startsWith("material.source.")) throw error;
       // An unavailable reader leaves the already fetched article to the ordinary parser.
-    } finally { stop.abort(); }
+    } finally { lifetime.dispose(); }
   }
   const material = { source_url: source, status: response.status, provider: "article" };
   const mime = response.type.split(";", 1)[0]!.trim().toLowerCase();

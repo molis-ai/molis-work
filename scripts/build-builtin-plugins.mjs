@@ -256,9 +256,9 @@ for (const dirName of integrationPackageEntries) {
   const drivers = driversModule.drivers;
   if (!drivers) throw new Error(`${pkgJson.name}: ${driversEntry} does not export drivers`);
 
-  const definitions = drivers.integrations?.({
+  const definitions = drivers.integrations({
     provider: () => () => { throw new Error("integration provider is not bound while reading declarations"); },
-  }) ?? [];
+  });
 
   let runtimeAlias = null;
   if (runtimeEntry) {

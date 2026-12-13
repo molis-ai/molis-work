@@ -12,10 +12,10 @@ function matches(url: URL): boolean {
   return url.protocol === "https:" && (url.hostname === "b23.tv" || (domain(url.hostname, "bilibili.com") && url.pathname.startsWith("/video/")));
 }
 function responseJSON(response: SiteResponse): unknown { try { return JSON.parse(new TextDecoder().decode(response.data)); } catch { throw siteErrors.invalid_json("来源返回的数据无法解析；原链接保留"); } }
-function metadata(html: string, property: string, decode: (text: string) => string): string | undefined {
+function metadata(html: string, property: string): string | undefined {
   for (const match of html.matchAll(/<meta\b[^>]*>/giu)) {
     const tag = match[0]; const key = tag.match(/(?:property|name)\s*=\s*["']([^"']+)["']/iu)?.[1];
-    if (key?.toLowerCase() === property.toLowerCase()) { const content = tag.match(/content\s*=\s*["']([^"']+)["']/iu)?.[1]; return content ? decode(content) : undefined; }
+    if (key?.toLowerCase() === property.toLowerCase()) { const content = tag.match(/content\s*=\s*["']([^"']+)["']/iu)?.[1]; return content ? decodeMaterialHTMLEntities(content) : undefined; }
   }
   return undefined;
 }
@@ -61,7 +61,7 @@ export const bilibili: SiteReader = {
           ? [ports.text("workbench.material.subtitles-truncated", [{ name: "count", kind: "number", number: subtitlesPolicy.maxSegments }])] : [];
         return {
           text: segments.map(segment => `[${segment.start_seconds}–${segment.end_seconds} 秒] ${segment.text}`).join("\n"),
-          title: typeof video.title === "string" ? video.title : metadata(html, "og:title", decodeMaterialHTMLEntities),
+          title: typeof video.title === "string" ? video.title : metadata(html, "og:title"),
           source_url: source, status: response.status, provider: "bilibili", extractor: "bilibili-public-subtitles", segments,
           coverage: { processed_pages: 1, total_pages: 1, status: issues.length ? "partial" : "sufficient", issues },
         };

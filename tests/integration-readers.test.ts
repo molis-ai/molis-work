@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -14,6 +14,15 @@ import { payloadOf } from "./fixtures/code-package.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
+
+function documentPorts(t: TestContext) {
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES('personal');");
+  createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
+  const artifacts = new ArtifactsModule({ db: db as unknown as ArtifactsSqliteDatabase, appendEvent: () => 1, eventCursor: () => 1 });
+  return { projectId: PERSONAL_SPACE_PROJECT_ID, actorId: "fixture", ownerActorId: "fixture", routePrefix: "", artifacts };
+}
 
 const code = `
 export default { start() {
@@ -74,12 +83,7 @@ test("installed readers use the selected account and public fetch, and cannot ov
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer private-reader");
     return new Response(new URL(url).pathname);
   });
-  const db = openTestSqlite(":memory:");
-  t.after(() => db.close());
-  db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES('personal');");
-  createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
-  const artifacts = new ArtifactsModule({ db: db as unknown as ArtifactsSqliteDatabase, appendEvent: () => 1, eventCursor: () => 1 });
-  const ports = { projectId, actorId: "fixture", ownerActorId: "fixture", routePrefix: "", artifacts };
+  const ports = documentPorts(t), { artifacts } = ports;
   const input = { source: "book", url: "https://essay.example/book" };
   await runWithMolisWorkHome(home, async () => {
     const add = () => withConnectorConnections(home, store => store.createToken({ serviceId, displayName: "Me", token: "private-reader" }));
@@ -117,4 +121,81 @@ test("installed readers use the selected account and public fetch, and cannot ov
   await web.post(trust + "/installed/disable", { plugin_id: manifest.plugin_uuid });
   assert.throws(captured.current, { code: "plugin.integration_unavailable" });
   assert.equal((await read(url, more)).provider, "article");
+});
+
+test("shipped document workers receive signed responses and a revoked grant stops the second request", { timeout: 90_000 }, async t => {
+  const { home, host } = await openTestHome(t);
+  const registry = await homeIntegrationRegistry(home);
+  const projectId = PERSONAL_SPACE_PROJECT_ID;
+  const ports = documentPorts(t), { artifacts } = ports;
+  const id = "Document1234567";
+  const google = { source: "google-docs", url: "https://docs.google.com/document/d/" + id + "/edit" };
+  const revoke = async () => host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: "plugin:" + registry.integration("google-docs")!.plugin_id, capability: "service:connections:use", enabled: false,
+  });
+  let withdraw = false;
+  const seen = oauthNetwork(t, async (url, init) => {
+    const auth = new Headers(init.headers).get("authorization");
+    if (url.startsWith("https://www.googleapis.com/")) {
+      assert.equal(auth, "Bearer private-reader-google");
+      if (withdraw) await revoke();
+      if (url.includes("/export?")) return new Response("Plain text");
+      return Response.json({ id, name: "Google", mimeType: "application/vnd.google-apps.document" });
+    }
+    assert.equal(new URL(url).origin, "https://open.feishu.cn");
+    if (url.endsWith("/internal")) {
+      assert.deepEqual(JSON.parse(init.body), { app_id: "app", app_secret: "private-reader-secret" });
+      return Response.json({ code: 0, tenant_access_token: "private-reader-access" });
+    }
+    assert.equal(auth, "Bearer private-reader-access");
+    return Response.json({ code: 0, data: url.endsWith("/raw_content") ? { content: "Document body" } : { document: { document_id: id, title: "Feishu" } } });
+  });
+  await runWithMolisWorkHome(home, async () => {
+    withConnectorConnections(home, store => {
+      store.createToken({ serviceId: "google-drive", displayName: "Google", token: "private-reader-google" });
+      store.createToken({ serviceId: "feishu", displayName: "Feishu", token: "app:private-reader-secret" });
+    });
+    for (const [input, content] of [[google, "Plain text"], [{ source: "feishu", url: "https://team.feishu.cn/docx/" + id }, "Document body"]] as const) {
+      const saved = await importLocalArtifactDocument(input, ports);
+      const version = artifacts.query.getArtifactVersion(projectId, saved)!;
+      assert.partialDeepStrictEqual(version.payload, { content, source_id: id, format: "text" });
+      assert.ok(!JSON.stringify(version).includes("private-reader"));
+    }
+    const before = artifacts.query.listArtifacts(projectId);
+    withdraw = true;
+    seen.length = 0;
+    await assert.rejects(importLocalArtifactDocument(google, ports), error =>
+      ["actions.forbidden", "plugin.grant_denied"].includes((error as { code: string }).code));
+    assert.equal(seen.length, 1);
+    assert.deepEqual(artifacts.query.listArtifacts(projectId), before);
+  });
+});
+
+test("shipped site workers follow public subtitles and note images through the same guarded fetch", { timeout: 90_000 }, async t => {
+  const { home } = await openTestHome(t);
+  const video = "https://www.bilibili.com/video/BVexample", note = "https://www.xiaohongshu.com/explore/abc";
+  const subtitles = "https://cdn.example/subtitles";
+  const read = (url: string, image: string) => readMaterialSource(url, { home, allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
+    async fetch(target, request) {
+      const page = (text: string, type = "text/html") => ({ data: Buffer.from(text), type, status: 200, final_url: target });
+      if (target === video) return page('<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123}}</script>');
+      if (target.startsWith("https://api.bilibili.com/")) return page(JSON.stringify({ data: { subtitle: { subtitles: [{ subtitle_url: subtitles }] } } }), "application/json");
+      if (target === subtitles) return page(JSON.stringify({ body: Array.from({ length: 40 }, (_, i) => ({ from: i, to: i + 1, content: "Transcript " + i })) }), "application/json");
+      if (target === note) {
+        const entry = { noteId: "abc", desc: "A note", imageList: [{ urlDefault: image }] };
+        return page("<script>window.__INITIAL_STATE__=" + JSON.stringify({ noteDetailMap: { abc: { note: entry } } }) + ";</script>");
+      }
+      if (target === "https://cdn.example/image.png") return page("image", "image/png");
+      return fetchMaterialPublicBytes(target, request);
+    },
+    async extractMaterial() {
+      return { file_name: "note.png", text: "Image text", extractor: "image", pages: [{ number: 1, text: "Image text", method: "test", confidence: null }],
+        coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+    },
+  });
+  assert.match((await read(video, "")).text, /Transcript 39/u);
+  assert.match((await read(note, "https://cdn.example/image.png")).text, /Image text/u);
+  await assert.rejects(read(note, "https://127.0.0.1/image.png"), { code: "material.source.private_address" });
+  await assert.rejects(read(note, "https://other.example/image.png"), { code: "material.source.domain_not_allowed" });
 });

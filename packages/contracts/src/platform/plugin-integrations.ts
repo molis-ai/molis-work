@@ -44,10 +44,7 @@ export interface IntegrationConnectionGuide {
   readonly links: readonly PluginConnectionLink[];
 }
 
-/**
- * What an integration does with a service's account: a Feed pulls from it, the 成果库 imports a document through it, or the platform's
- * web search (`web_search.query@1`, specs/assistant-service-connections §13.7) asks it when the person made it the default source.
- */
+/** The reads a plugin can declare. Site readers work on public pages without an account. */
 export const INTEGRATION_KINDS = ["source", "document_import", "web_search", "recent_mail", "site_reader"] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 

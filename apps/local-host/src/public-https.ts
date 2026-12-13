@@ -27,6 +27,9 @@ import { isPublicAddress } from '@molis-ai/molis-work-contracts/platform/public-
 
 // L5-16 / S-57: bound both the wire body and the decoded body buffered by the Host.
 const MAX_BODY = 1024 * 1024;
+export const DOCUMENT_RESPONSE_BYTES = 2 * 1024 * 1024;
+// A UTF-16 code unit occupies at most three bytes in a valid UTF-8 response.
+const MAIL_RESPONSE_CHARS = 4_000_000;
 const NO_BODY_STATUSES = new Set([101, 204, 205, 304]);
 /** How many redirects one request follows. It stops a loop between sites; it is not a quota (the WHATWG fetch value). */
 const MAX_REDIRECTS = 20;
@@ -371,7 +374,7 @@ function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<P
 
 // L5-16: the Host chooses the buffer for the operation. Slots and OAuth retain the S-57 ceiling.
 export async function sendPublicHttps(request: PublicHttpsRequest, reader?: "document_import" | "recent_mail"): Promise<PublicHttpsResponse> {
-  const limit = reader === "document_import" ? 2 * 1024 * 1024 : reader === "recent_mail" ? 3 * 4_000_000 : MAX_BODY;
+  const limit = reader === "document_import" ? DOCUMENT_RESPONSE_BYTES : reader === "recent_mail" ? 3 * MAIL_RESPONSE_CHARS : MAX_BODY;
   const { url, method, body, signal, failure } = request;
   const outcome = new Outcome();
   const problem = (reason: PublicHttpsFailure, detail: string) => failure(reason, detail, outcome.of(reason));
@@ -407,7 +410,7 @@ export async function sendPublicHttps(request: PublicHttpsRequest, reader?: "doc
     const { 'content-encoding': _encoding, 'content-length': _length, ...decodedHeaders } = response.headers;
     const encoded = encoding.trim() !== '' && encoding.trim().toLowerCase() !== 'identity';
     const text = reader === "document_import" ? new TextDecoder("utf-8", { fatal: true }).decode(data) : data.toString('utf8');
-    if (reader === "recent_mail" && text.length > 4_000_000) throw problem('too_large', 'Response exceeds the reader limit');
+    if (reader === "recent_mail" && text.length > MAIL_RESPONSE_CHARS) throw problem('too_large', 'Response exceeds the reader limit');
     return { status: response.statusCode ?? 0, headers: encoded ? decodedHeaders : response.headers, body: text };
   } finally { signal.removeEventListener('abort', abort); }
 }

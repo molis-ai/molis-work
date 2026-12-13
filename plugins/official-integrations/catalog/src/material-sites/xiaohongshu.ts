@@ -22,7 +22,7 @@ function walk(root: unknown, accept: (value: Record<string, unknown>) => unknown
   return visit(root, 0);
 }
 interface MaterialXiaohongshuPayload { id: string; title?: string; body?: string; tags: string[]; images: string[]; kind: "image" | "video" }
-function parseNote(html: string, expectedID: string, https: typeof publicHttps): MaterialXiaohongshuPayload {
+function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload {
   const root = materialSourceEmbeddedJSON(html, "__INITIAL_STATE__");
   // Xiaohongshu sometimes returns only a login/challenge page. Both outcomes refuse extraction.
   // R8: classify third-party login/challenge text only when no structured state was returned.
@@ -38,14 +38,14 @@ function parseNote(html: string, expectedID: string, https: typeof publicHttps):
   const title = firstString(chosen, ["title", "displayTitle"])?.trim();
   const body = firstString(chosen, ["desc", "description"])?.trim().slice(0, notePolicy.bodyChars);
   const tags = [...new Set(array(chosen.tagList ?? chosen.tags).map(value => typeof value === "string" ? value : firstString(object(value), ["name", "title"])).filter((value): value is string => !!value).map(value => value.trim().slice(0, notePolicy.tagChars)))];
-  const images = [...new Set(array(chosen.imageList ?? chosen.images).map(value => https(firstString(object(value), ["urlDefault", "urlPre", "url"]))).filter((value): value is string => !!value))];
+  const images = [...new Set(array(chosen.imageList ?? chosen.images).map(value => publicHttps(firstString(object(value), ["urlDefault", "urlPre", "url"]))).filter((value): value is string => !!value))];
   // Videos are not transcribed; all that matters is whether the note carries one: an https address under one of a video's stream keys
   // (a cover image's address elsewhere in the block does not count).
   const streamKeys = new Set(["masterurl", "backupurls", "streamurl", "urldefault", "urlpre", "url"]);
   let visited = 0;
   function hasVideoURL(value: unknown, key = "", depth = 0): boolean {
     if (depth > notePolicy.depth || ++visited > notePolicy.nodes) return false;
-    if (typeof value === "string") return streamKeys.has(key.toLowerCase()) && !!https(value);
+    if (typeof value === "string") return streamKeys.has(key.toLowerCase()) && !!publicHttps(value);
     if (Array.isArray(value)) return value.some(child => hasVideoURL(child, key, depth + 1));
     return Object.entries(object(value)).some(([name, child]) => hasVideoURL(child, name, depth + 1));
   }
@@ -72,7 +72,7 @@ export const xiaohongshu: SiteReader = {
     if (!expected) return null;
     const html = pageHtml(response);
     if (noteId(new URL(response.final_url)) !== expected) throw siteErrors.note_mismatch("小红书跳转后的笔记 ID 不一致；未读取其他笔记");
-    const payload = parseNote(html, expected, publicHttps); const parts = [payload.title, payload.body, payload.tags.length ? `话题：${payload.tags.map(tag => `#${tag}`).join(" ")}` : undefined].filter((text): text is string => !!text);
+    const payload = parseNote(html, expected); const parts = [payload.title, payload.body, payload.tags.length ? `话题：${payload.tags.map(tag => `#${tag}`).join(" ")}` : undefined].filter((text): text is string => !!text);
     const issues: string[] = []; const pages: NonNullable<MaterialSourceContent["pages"]> = []; let acquired = 0; let bytes = 0; let hasMaterial = !!payload.body;
     if (payload.kind === "video") issues.push(ports.text("workbench.material.video-note-text"));
     else {

@@ -260,6 +260,7 @@ test('the person\'s versions of both onboarding instructions are what the model 
 test('local scope → grounded summary → one real project and editable source documents; retries preserve edits', async t => {
   const dir=await home(t), folder=join(dir,'selected');
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  await startService(dir, "gmail");
   await mkdir(folder);await writeFile(join(folder,'brief.md'),'# Brief\nLaunch October 8');await writeFile(join(folder,'.secret.txt'),'private hidden');await symlink(join(folder,'brief.md'),join(folder,'link.md'));
   const id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'directory',selected:true,files:[await staged(dir,id,'brief.md','# Brief\nLaunch October 8')]},{kind:'mail',service_id:'gmail',selected:true,days:7}]});
@@ -413,9 +414,9 @@ test('failed source read retains input and retry stages exactly one immutable sn
 
 test('Gmail reads only chosen account/time with real MIME body parsing; network requests stay on Gmail',async t=>{
   const dir=await home(t);
+  await startService(dir, "gmail");
   await runWithMolisWorkHome(dir,async()=>{
     const connection=withConnectorConnections(dir,s=>s.createToken({serviceId:'gmail',displayName:'Fixture account',token:'fixture-token',accountLabel:'fixture@example.com'}));
-    await startService(dir, 'gmail');
     const calls:string[]=[];
     oauthNetwork(t,async(input,init)=>{
       const url=new URL(String(input));calls.push(url.href);assert.equal(url.origin,'https://gmail.googleapis.com');assert.equal(new Headers(init.headers).get('authorization'),'Bearer fixture-token');

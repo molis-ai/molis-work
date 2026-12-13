@@ -119,7 +119,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         const read = async () => {
           const result = await withAccount(home, provider.service.declaration, { kind: "document_import", access }, provider.scope, control,
             call => provider.reader.read({ url: document.url }, call));
-          const { source_id, source_url, title, content, format, warnings } = result;
+          const { source_id, source_url, title, content, format, warnings } = result ?? {};
           if (typeof source_id !== "string" || !source_id || typeof source_url !== "string" || typeof title !== "string"
             || typeof content !== "string" || format !== "text" && format !== "markdown" || !Array.isArray(warnings)
             || warnings.some(warning => typeof warning?.key !== "string")) {

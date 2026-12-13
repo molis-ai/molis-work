@@ -27,7 +27,7 @@ export const externalDocumentErrors = defineErrorCodes("catalog_integration", {
   empty_content: "invalid",
   unsupported_document: "invalid",
 });
-export type ExternalDocumentImportErrorCode = keyof typeof externalDocumentErrors;
+type ExternalDocumentImportErrorCode = keyof typeof externalDocumentErrors;
 
 const DEADLINE_MS = 30_000;
 const NOTION_VERSION = "2026-03-11";
@@ -101,6 +101,19 @@ function documentReference(input: { source: ExternalDocumentSource; url: string 
   return { id, wiki, sourceUrl: url.toString() };
 }
 
+function checkCode(code: unknown): void {
+  if (typeof code === "number" && code !== 0) {
+    if ([99991661, 99991663, 99991664, 99991668].includes(code)) {
+      fail("needs_auth", "连接凭据已失效，请到设置重新连接数据源。");
+    }
+    if ([99991672, 99991679, 1770032, 131006].includes(code)) {
+      fail("permission_denied", "应用没有读取该文档或知识库的权限。请检查开放平台的文档只读权限及文档共享设置。");
+    }
+    if ([1770002, 131005].includes(code)) fail("not_found", "找不到该文档，或应用无权读取。请检查文档链接及共享设置。");
+    fail("provider", "数据源拒绝读取文档，请检查应用权限、文档共享设置后重试。");
+  }
+}
+
 function createReader(control: ConnectorCallControl, lifetime: ExecutionLifetime) {
   async function text(url: string, headers?: Record<string, string>): Promise<string> {
     lifetime.assertActive();
@@ -112,6 +125,11 @@ function createReader(control: ConnectorCallControl, lifetime: ExecutionLifetime
     } catch (error) {
       lifetime.assertActive();
       if (error instanceof ActionError) {
+        if (error.code === "connector.connection.invalid") fail("needs_auth", "请在设置中以 app_id:app_secret 格式连接该数据源的自建应用。");
+        if (error.details?.exchange_refused) {
+          checkCode(error.details.provider_code);
+          fail("needs_auth", "应用凭据无法换取访问令牌，请检查所选数据源和应用凭据。");
+        }
         if (error.code === "connector.plugin_requests.too_large") fail("too_large", "文档超过 2 MB 导入上限，请拆分后导入。");
         if (error.code !== "connector.plugin_requests.upstream") throw error;
       }
@@ -130,16 +148,7 @@ function createReader(control: ConnectorCallControl, lifetime: ExecutionLifetime
     try { value = JSON.parse(content); }
     catch { fail("provider", "数据源没有返回有效文档数据，请稍后重试。"); }
     const result = record(value);
-    if (typeof result.code === "number" && result.code !== 0) {
-      if ([99991661, 99991663, 99991664, 99991668].includes(result.code)) {
-        fail("needs_auth", "连接凭据已失效，请到设置重新连接数据源。");
-      }
-      if ([99991672, 99991679, 1770032, 131006].includes(result.code)) {
-        fail("permission_denied", "应用没有读取该文档或知识库的权限。请检查开放平台的文档只读权限及文档共享设置。");
-      }
-      if ([1770002, 131005].includes(result.code)) fail("not_found", "找不到该文档，或应用无权读取。请检查文档链接及共享设置。");
-      fail("provider", "数据源拒绝读取文档，请检查应用权限、文档共享设置后重试。");
-    }
+    checkCode(result.code);
     return result;
   }
   return { text, json };
@@ -206,7 +215,7 @@ async function googleDocument(id: string, reader: Reader) {
   };
 }
 
-export async function readExternalDocument(input: { source: ExternalDocumentSource; url: string }, control: ConnectorCallControl) {
+async function readExternalDocument(input: { source: ExternalDocumentSource; url: string }, control: ConnectorCallControl) {
   control.signal.throwIfAborted();
   const reference = documentReference(input);
   const lifetime = createExecutionLifetime({ signal: control.signal,

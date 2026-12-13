@@ -23,7 +23,7 @@ import type { AccountIdentity } from "@molis-ai/molis-work-contracts/platform/pl
 import { hostLog } from "../host-log.js";
 import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
-import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
+import { DOCUMENT_RESPONSE_BYTES, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
 import { type WebSearchDefault, readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
 import type { ManagedConnectorView } from "./actions.js";
 import { cliConnectionApi, inspectCliConnection } from "./cli.js";
@@ -181,7 +181,9 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       refuseCredentialHeaders(service, dispatch);
       if (cli) {
         const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
-        return { status: response.status, body: await response.text(), headers: {}, authenticated: true };
+        const body = await response.text();
+        if (Buffer.byteLength(body) > DOCUMENT_RESPONSE_BYTES) throw pluginRequestErrors.too_large("文档超过 2 MB 导入上限，请拆分后导入。");
+        return { status: response.status, body, headers: {}, authenticated: true };
       }
       const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
         current();
@@ -190,7 +192,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         const parts = method === "token" ? tokenParts(id, token, home) : { token };
         if (method === "token" && exchange) {
           if (!exchanged) {
-            const result = await exchangeCredential(dispatch, exchange, parts.username!, parts.token);
+            const result = await exchangeCredential(dispatch, exchange, parts.username!, parts.token, reader);
             if ("status" in result) return result;
             if (!reader) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
             exchanged = result.token;
@@ -221,7 +223,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
     },
   };
   try {
-    await control.beforeEffect();
+    await lifetime.wait(control.beforeEffect());
     const account = createDeclaredSourceAccountClient(port, control, scope.readMethods ?? ["GET", "HEAD"], Boolean(service.tenant));
     try { return await lifetime.wait(read({ ...control, account })); }
     finally { await control.beforeEffect(); }
@@ -230,17 +232,24 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
 
 /** An application credential proves the application id. Neither the exchange reply nor its temporary key belongs to the reader. */
 async function exchangeCredential(dispatch: PluginConnectionDispatch, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
-  username: string, secret: string): Promise<PluginConnectionResponse | { token: string }> {
+  username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
   const url = new URL(exchange.url);
   if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("换取凭据的地址与账号不符");
   const fields = { [exchange.username]: username, [exchange.secret]: secret };
   if (exchange.as_query) url.search = new URLSearchParams(fields).toString();
   const response = await sendOnce({ ...dispatch, url, headers: exchange.as_query ? {} : { "content-type": "application/json" },
-    method: exchange.as_query ? "GET" : "POST", body: exchange.as_query ? undefined : JSON.stringify(fields) }, {}, undefined, {});
+    method: exchange.as_query ? "GET" : "POST", body: exchange.as_query ? undefined : JSON.stringify(fields) }, {}, undefined, {}, [], reader);
   const answer = (status: number, body = "") => ({ status, body, headers: {}, authenticated: true });
   if (response.status !== 200) return answer(response.status);
-  let token: unknown;
-  try { token = JSON.parse(response.body)?.[exchange.result]; } catch { return answer(502); }
+  let result;
+  try { result = JSON.parse(response.body); } catch { return answer(502); }
+  const token = result?.[exchange.result];
+  if (reader === "document_import" && (typeof token !== "string" || !token || typeof result.code === "number" && result.code !== 0)) {
+    // Only the service's numeric refusal may reach the worker. Keep the exchange body and token here.
+    throw pluginRequestErrors.connection_unavailable("Application credential exchange failed", {
+      exchange_refused: true, ...typeof result?.code === "number" ? { provider_code: result.code } : {},
+    });
+  }
   if (typeof token !== "string" || !token) return answer(401);
   if (exchange.as_query) {
     dispatch.url.searchParams.set(exchange.as_query, token);

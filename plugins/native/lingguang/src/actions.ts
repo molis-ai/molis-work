@@ -2,7 +2,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { sparkPublication } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -180,11 +180,9 @@ function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
 }
 /** The current message is the task. Only selected ideas and previous turns belong to this evidence snapshot. */
 function conversationMaterials(state: LingguangConversationState) {
-  const source = "lingguang-conversation";
-  const materials = { source, sparks: state.sparks.map(({ title, body }) => ({ title, body })),
-    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })) };
-  const text = promptCallData({ data: "", materials });
-  if (text.length <= AGENT_TEXT_MATERIAL_CHARS) return { materials };
-  return { materials: { source, material_id: source },
-    text_materials: [{ material_id: source, title: "Selected sparks and conversation", text, delivery: "on-demand" as const }] };
+  return planPromptMaterials({
+    source: "lingguang-conversation",
+    sparks: state.sparks.map(({ title, body }) => ({ title, body })),
+    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })),
+  }, "Selected sparks and conversation", AGENT_TEXT_MATERIAL_CHARS);
 }

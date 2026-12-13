@@ -12,7 +12,7 @@
 
 所有对外读写及对话能力由插件的 `actions.ts` 声明，项目 Runtime 注册，`createLingguangPlugin` 是唯一装配入口。HTTP、工作流内容交接与授权 MCP 适配器共用动作服务；页面通过 `/projects/<id>/api/plugins/<plugin_uuid>/sparks` 的 Manifest 路由调用，项目身份由 Host 绑定。
 
-`lingguang.conversation` 是头脑风暴的登记指令。插件只维护一份英文正文，回复语言由宿主提供。`PromptCall.data` 的 `message` 保留本次消息，超出窗口时由宿主按需提供全文。所选灵光和已有对话中的用户与模型原话按顺序组成 `lingguang-conversation` 资料快照，排除本地占位记录。运行时给 `materials` 加围栏。长资料传来源和 `material_id`，同次调用的 `text_materials` 提供快照全文。灵光创建入口的 `intake.describe` 和 `examples` 用英文给模型说明适用情境，按钮仍从 `lingguang.intake.capture.verb` 取当前语言。
+`lingguang.conversation` 是头脑风暴的登记指令。插件只维护一份英文正文，回复语言由宿主提供。`PromptCall.data` 的 `message` 保留本次消息，超出窗口时由宿主按需提供全文。所选灵光和已有对话中的用户与模型原话按顺序组成 `lingguang-conversation` 资料快照，排除本地占位记录。运行时给 `materials` 加围栏。长资料由 `planPromptMaterials` 按原有窗口预算规划。首参的 `materials` 给出来源与 `material_id`，第二参的 `text_materials` 原样保留快照全文和材料声明的位置。宿主按实际发送的内容记入用量，同次对话中的材料声明只记一次。灵光创建入口的 `intake.describe` 和 `examples` 用英文给模型说明适用情境，按钮仍从 `lingguang.intake.capture.verb` 取当前语言。
 
 “交给助理”单独传递用户选中的内容。页面把用户的要求放在请求栏，当前灵光和最近六句真实对话作为标有来源、可预览的资料。资料上的标题和发言人称呼保留界面用语，“只带过去”不会代用户发送。
 

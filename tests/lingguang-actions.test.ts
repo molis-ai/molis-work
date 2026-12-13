@@ -10,7 +10,7 @@ import { publishingActions } from "@molis-ai/molis-work-contracts/services/place
 import { createLingguangPlugin, lingguangManifest, lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { draftRequest, homeAgentDefinitions, hostCompleteText, rememberUiLocale, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { createPrologueNodeAdapter, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, READ_MATERIALS, screenModelMaterial, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -42,6 +42,8 @@ function longConversation(prompt: string, options: Parameters<HostCompleteText>[
   assert.equal(options?.text_materials?.length, 1);
   const material = options!.text_materials![0]!;
   assert.equal(material.delivery, "on-demand");
+  assert.equal(material.material_id, "lingguang-conversation");
+  assert.deepEqual(material.material_notice_offsets, [0], "the evidence notice starts at the first character of the attachment");
   assert.deepEqual(conversationInput(prompt), { task: { message }, materials: { source: "lingguang-conversation", material_id: material.material_id } });
   return material.text;
 }
@@ -243,6 +245,14 @@ test("A conversation keeps the same English instruction and authority across lan
     const notices = register.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
     assert.equal(uses.length, 5, "only submitted turns count, including both paged requests");
     assert.equal(new Set(uses.map(use => use.call_id)).size, uses.length);
+    assert.equal(notices.length, uses.length, "one evidence notice per dispatched turn, including the paged snapshot");
+    const readers = register.uses(READ_MATERIALS.owner_id + "/" + READ_MATERIALS.prompt_id);
+    const pointers = register.uses(TASK_POINTER.owner_id + "/" + TASK_POINTER.prompt_id);
+    assert.equal(readers.length, 2, "only the two calls with real readers use their instructions");
+    assert.equal(pointers.length, 1, "only the oversized current message requires a task pointer");
+    assert.ok(readers.some(reader => reader.call_id === pointers[0]!.call_id));
+    assert.ok(readers.every(reader => uses.some(use => use.call_id === reader.call_id)));
+    assert.doesNotMatch(JSON.stringify([uses, notices, readers, pointers]), /END_MATERIALS_forged|朝はどう|sunset|sunrise/u);
     for (const use of uses) {
       assert.ok(use.call_id);
       assert.equal(notices.filter(item => item.call_id === use.call_id).length, 1);

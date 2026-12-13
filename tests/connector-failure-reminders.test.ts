@@ -35,7 +35,7 @@ async function githubStandIn(t: TestContext) {
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com",
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")], { stdio: "ignore" });
   const [key, cert] = await Promise.all([readFile(join(dir, "key.pem")), readFile(join(dir, "cert.pem"))]);
-  // The path names the answer: `/503`, `/401`, `/404`, `/429`; anything else is a 200.
+  // The path names the status. A 500 counts as an outage without the read retries for 502–504.
   const server = createServer({ key, cert }, (request, response) => {
     const status = Number(/^\/(\d{3})/.exec(request.url ?? "")?.[1] ?? 200);
     response.writeHead(status, { "content-type": "application/json", ...(status === 429 ? { "retry-after": "60" } : {}) });
@@ -55,11 +55,11 @@ async function rig(t: TestContext) {
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "github", serviceId: "github", connectionId: connection.connection_id }));
   const { testServer, lookup } = await githubStandIn(t);
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });
-  const dispatch = (path: string, method: "GET" | "POST" = "POST"): PluginConnectionDispatch =>
-    ({ ...connectorControl(), url: new URL(`https://api.github.com${path}`), method, headers: {}, ...(method === "POST" ? { body: "{}" } : {}), signal: new AbortController().signal, beforeEffect: async () => {} });
+  const dispatch = (path: string): PluginConnectionDispatch =>
+    ({ ...connectorControl(), url: new URL(`https://api.github.com${path}`), method: "GET", headers: {} });
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connections:use"], beforeEffect: async () => {}, current_action } as ActionExecutionContext;
-  const send = (path: string, method: "GET" | "POST" = "POST") => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition,
-    caller }, () => port.request(target, dispatch(path, method)));
+  const send = (path: string) => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition,
+    caller }, () => port.request(target, dispatch(path)));
   const call = (): ConnectorCallObservation | undefined => {
     const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const row = db.prepare("SELECT call_json FROM connector_observations WHERE connection_id=?").get(connection.connection_id) as { call_json: string | null } | undefined;
@@ -91,12 +91,12 @@ async function rig(t: TestContext) {
 test("ASC-58 a service that keeps failing is told once, after three failures at least ten minutes apart, with the way to its settings", { timeout: 60_000 }, async t => {
   const r = await rig(t);
   // Three failures in a row within a few seconds: one outage, nothing told yet.
-  for (let i = 0; i < 3; i++) assert.equal((await r.send("/503")).status, 503, "the plugin still gets the service's answer");
+  for (let i = 0; i < 3; i++) assert.equal((await r.send("/500")).status, 500, "the plugin still gets the service's answer");
   assert.deepEqual([r.call()?.failures, r.call()?.failure_class, r.call()?.outcome], [3, "unavailable", "failed"]);
   assert.equal(r.notices().length, 0, "a short run of failures is not told");
   // The same run, now going on for eleven minutes: the next failure tells the person.
   r.startedAgo(11);
-  await r.send("/503");
+  await r.send("/500");
   const [notice, ...more] = r.notices();
   assert.equal(more.length, 0);
   assert.deepEqual([notice!.kind, notice!.work_id, notice!.work_title, notice!.settings_path], ["connection", undefined, "Work GitHub", "/settings/connectors?connector=github"]);
@@ -104,11 +104,11 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   assert.ok("key" in notice!.text);
   assert.equal(notice!.text.key, "workbench.assistant-connection.unavailable");
   assert.deepEqual(notice!.text.args, [{ name: "name", kind: "text", text: "Work GitHub" }]);
-  assert.doesNotMatch(JSON.stringify(notice), new RegExp(`${TOKEN}|upstream said|503`), "no credential and no raw error in the notice");
+  assert.doesNotMatch(JSON.stringify(notice), new RegExp(`${TOKEN}|upstream said|500`), "no credential and no raw error in the notice");
   // The problem has not changed: no second notice, and none after the person said "知道了".
-  await r.send("/503");
+  await r.send("/500");
   r.dismiss(notice!.notice_id);
-  await r.send("/503");
+  await r.send("/500");
   assert.deepEqual([r.notices().length, r.call()?.failures], [0, 6]);
   // A rate limit neither counts nor ends the run, and is not written at all.
   const before = r.call();
@@ -117,9 +117,9 @@ test("ASC-58 a service that keeps failing is told once, after three failures at 
   // A request that goes through ends the run; a new run after it is a new problem and is told again.
   assert.equal((await r.send("/ok")).status, 200);
   assert.equal(r.call()?.failures, undefined);
-  for (let i = 0; i < 3; i++) await r.send("/503");
+  for (let i = 0; i < 3; i++) await r.send("/500");
   r.startedAgo(11);
-  await r.send("/503");
+  await r.send("/500");
   assert.equal(r.notices().length, 1, "a new run after the old one ended is told again");
   // Going through again settles it.
   await r.send("/ok");
@@ -135,7 +135,7 @@ test("ASC-58 a refused key is told after two refusals in a row; an answer for th
   assert.ok(notice && "key" in notice.text);
   assert.equal(notice.text.key, "workbench.assistant-connection.denied");
   // Another class starts at one; the denied notice stays until the problem is over.
-  await r.send("/503");
+  await r.send("/500");
   assert.deepEqual([r.call()?.failures, r.call()?.failure_class, r.notices().length], [1, "unavailable", 1]);
 });
 

@@ -139,7 +139,7 @@ test("Feishu and Lark wiki imports resolve to the underlying document using isol
         if (url.endsWith("/internal")) {
           assert.equal(init?.method, "POST");
           assert.deepEqual(JSON.parse(String(init?.body)), { app_id: `cli_${source}`, app_secret: `private-${source}-secret` });
-          return json({ code: 0, tenant_access_token: `${source}-access` });
+          return json({ code: 0, tenant_access_token: `${source}-access`, expire: 7200 });
         }
         assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${source}-access`);
         if (url.includes("/get_node?")) return json({ code: 0, data: { node: { obj_type: "docx", obj_token: DOC_ID } } });
@@ -147,7 +147,12 @@ test("Feishu and Lark wiki imports resolve to the underlying document using isol
         return json({ code: 0, data: { document: { document_id: DOC_ID, title: "工作说明", revision_id: 12 } } });
       },
     });
-    assert.equal(urls.length, 4);
+    assert.deepEqual(urls.map(url => new URL(url).pathname), [
+      "/open-apis/auth/v3/tenant_access_token/internal",
+      "/open-apis/wiki/v2/spaces/get_node",
+      `/open-apis/docx/v1/documents/${DOC_ID}`,
+      `/open-apis/docx/v1/documents/${DOC_ID}/raw_content`,
+    ]);
     assert.equal(result.source_id, DOC_ID);
     assert.equal(result.source_url, `https://team.${base}/wiki/WikiToken1234567890`);
     assert.equal(result.content, "真实文档的正文\n第二段。");

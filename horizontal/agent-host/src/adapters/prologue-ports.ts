@@ -127,6 +127,7 @@ export interface PrologueStartInput {
   character: {
     id: string;
     name: string;
+    role: string;
     /** Composed prompt bodies. The composition stages them as a resource. */
     instructions: readonly import("./prologue-role-materials.js").InstructionPart[];
     tools: string[];

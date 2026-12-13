@@ -326,7 +326,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     // changed meanwhile never reaches a round already under way.
     id: `molis-role-${randomUUID()}`,
     name: input.character.name,
-    role: input.character.name,
+    role: input.character.role,
     ...(instructions === undefined ? {} : { instructionsRef: instructions }),
     tools,
     // Reads memory only when the Host chose some for this run; never writes through the runtime's own path.

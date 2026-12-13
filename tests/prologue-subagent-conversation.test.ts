@@ -228,6 +228,9 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     const rule = fillPrompt(register.inForce("system:agent-host", "children.retry").body, { attempt: 3 });
     for (const sent of f.requests.slice(retryStart)) {
       const system = (sent.system as { text: string }[]).map(item => item.text).join("\n");
+      const duty = register.inForce("system:agent-host", "duty.read-only").body;
+      assert.equal(system.split(duty).length, 2, "a reopened child gets its duty just once");
+      assert.ok(!system.includes(`You are ${duty}`));
       assert.equal(system.split(rule).length, 2);
       assert.ok(!userTexts(sent).join("").includes(rule));
       assert.ok(!JSON.stringify(sent.system).includes("BEGIN_fake"));

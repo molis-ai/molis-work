@@ -1,6 +1,6 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
-import { DUTIES, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
+import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -343,7 +343,7 @@ export class AgentHost implements AgentHostApi {
     const register = this.#prompts;
     if (register) adapter.bindChildPromptDispatch?.((pluginId, role) => {
       const dispatch = promptDispatch(register, pluginId);
-      dispatch.select(DUTIES[role.execution]);
+      modelPersona(role.execution, dispatch.select);
       dispatch.select(TASKBOARD_PROMPT);
       for (const { owner_id, prompt_id, layer, hash, user_revision, position } of role.prompts) {
         if (position === "round_tail") { dispatch.select(REPLY_LANGUAGE); continue; }
@@ -532,6 +532,7 @@ export class AgentHost implements AgentHostApi {
     }
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
+    if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
     if (!instructions.includes(SKILL_BINDINGS) && (bindings.length || actions?.tools.some(view =>

@@ -1,3 +1,4 @@
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
@@ -36,6 +37,8 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   const savedSkill = "Report each  finding.\n".repeat(1_000) + "End of Skill, 📚.";
   const skillName = "Review the evidence in detail · ".repeat(10) + "📚";
   const skillDescription = "Keep the original evidence and its  spacing.\n".repeat(220) + "End of description.";
+  const register = homePrompts(root), plugin_id = "9f8aac01-d4ee-4b60-b8ed-3b996c1dcb98";
+  const requests: string[] = [];
   const profile: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "material-profile" }, character_id: "material-profile",
     title: "Verifier", instructions: ownInstructions, host_tools: null, project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z",
     import_snapshot: { runtime_id: "codex", config_root: root, captured_at: "2026-09-22T00:00:00Z",
@@ -46,6 +49,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   let received = "", next: number | null = 0, pages = 0;
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { system: unknown; tools: Array<{ name: string }>; messages: Array<{ content: string | Block[] }> };
+    requests.push(JSON.stringify(body.system));
     const last = body.messages.flatMap(message => typeof message.content === "string" ? [] : message.content).filter(block => block.type === "tool_result").at(-1);
     if (last) {
       const page = JSON.parse(last.content!) as { text: string; next_offset: number | null };
@@ -62,13 +66,14 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     app: { appId: "io.molis.character-material-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
-    const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
+    const host = new AgentHost({ prompts: register, permissions: testPermissionService() }); host.register(adapter);
+    const owner = { project_id: "p", plugin_id, install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
     const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
       prompts: [agentPrompt("base", "Review the evidence.")], authorizedDirectories: [root],
       resolveCharacter: () => profile, readCharacter: () => profile };
+    register.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Import", state: "enabled" }, prompts: [...authority.prompts!] });
     const handle = await host.start("prologue", { ...owner, directory, session, role_id: "reader", character: profile.ref, task: "Use the frozen role.", budget: { max_turns: 20 } }, authority);
     const view = await new Promise<AgentRunView>(resolve => {
       const off = adapter.observe(handle.ref, value => {
@@ -79,6 +84,15 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     assert.ok(pages > 1 && next === null);
     for (const original of [savedRule, savedSkill, skillName, skillDescription, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
     assert.ok(view.frozen.text_materials.some(material => material.delivery === "on-demand"));
+    for (const id of ["character.import", "name.read-only", "duty.read-only"]) {
+      const clause = register.inForce("system:agent-host", id);
+      assert.ok(requests.every(system => system.split(clause.body).length === 2), id);
+      const uses = register.uses(clause.use.key);
+      assert.deepEqual(uses.map(item => item.call_id), [handle.frozen.call_id], id);
+      assert.ok(!JSON.stringify(uses).includes("End of Skill"));
+    }
+    assert.ok(received.includes("SKILL.md") && received.includes("AGENTS.md"));
+    assert.ok(received.includes('"scope":"global"'));
   } finally { await adapter.close(); }
 });
 
@@ -112,6 +126,10 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     });
     assert.equal(view.phase, "completed", view.stop_reason); assert.equal(requests.length, 1);
     const system = JSON.stringify(requests[0].system);
+    const duty = homePrompts(root).inForce("system:agent-host", "duty.read-only").body;
+    assert.equal(system.split(duty).length, 2, "a role's responsibility is spoken once");
+    assert.ok(!system.includes(`You are ${duty}`) && !system.includes(`You are ${original.title}`));
+    assert.ok(!system.includes(homePrompts(root).inForce("system:agent-host", "character.import").body));
     assert.ok(system.includes(expected.instructions), system); assert.ok(!system.includes("LATER_UNPUBLISHED_EDIT"));
     assert.ok(!/\b(list|search)\b/.test(system), "SDK must not prescribe tools outside this frozen read-only scope");
     assert.ok(system.indexOf("BASE_MARKER") < system.indexOf("ROLE_MARKER"));

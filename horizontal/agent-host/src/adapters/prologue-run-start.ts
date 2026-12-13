@@ -15,7 +15,7 @@ import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-
 import { RunMemoryBinding } from "./prologue-run-memory.js";
 import { runStreamState } from "./prologue-stream.js";
 import { promptInstruction } from "./prologue-role-materials.js";
-import { DUTIES, TASK_POINTER, UNMARKED_IMAGES } from "../run-prompts.js";
+import { modelPersona, TASK_POINTER, UNMARKED_IMAGES } from "../run-prompts.js";
 
 /** What starting a round needs from the adapter (prologue.ts). */
 export interface RunStartContext {
@@ -78,7 +78,7 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
 }
 
 /** What the runtime is asked to run: exactly the Host's frozen role, materials and selections, with the round's provenance. */
-function startInput(request: AgentStartRequest, role: FrozenRole, model: PrologueModelConfiguration, mode: "plan" | "build",
+function startInput(request: AgentStartRequest, role: FrozenRole, persona: ReturnType<typeof modelPersona>, model: PrologueModelConfiguration, mode: "plan" | "build",
   materials: Pick<PrologueStartInput, "text_materials" | "image_materials">, provenance: PrologueStartInput["provenance"],
   execution: AgentStartExecution | undefined): PrologueStartInput {
   const instructionBodies = role.character_instructions ? [
@@ -106,7 +106,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     ...(request.model_selection ? { model_selection: structuredClone(request.model_selection) } : {}),
     character: {
       id: role.role_id,
-      name: DUTIES[role.execution].body,
+      ...persona,
       instructions: instructionBodies,
       tools: [...role.host_tools],
       ...(role.host_tools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: role.result_schema } : {}),
@@ -168,12 +168,12 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
     ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
-  const images = await takeImagesIn(runtime, imageMaterials, execution);
   const { check, sent, select, materials: materialDispatch } = dispatchParts(execution?.beforeDispatch);
+  const persona = modelPersona(role.execution, select);
+  const images = await takeImagesIn(runtime, imageMaterials, execution);
   const held = { ...execution, beforeDispatch: check, disposeDispatch: () => { execution?.disposeDispatch?.(); images.release(); } };
   let paged: PrologueStartInput["provenance"]["paged_task"];
   try {
-    select?.(DUTIES[role.execution]);
     if (taskMaterialId) paged = { id: taskMaterialId, use: select?.(TASK_POINTER),
       opening: fillPrompt(TASK_POINTER.body, { reader: ROUND_TEXT_READER, id: taskMaterialId }) };
     else materialDispatch?.select(null);
@@ -183,7 +183,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
     requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, check);
-  const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
+  const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: textMaterials, image_materials: images.materials },
     { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {

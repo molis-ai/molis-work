@@ -10,6 +10,24 @@ export const DUTIES = {
   operate: internalPrompt("system:agent-host", "duty.operate", "Assist the person using the capabilities granted for this task. Respect the Host's permission decisions."),
 } as const satisfies Record<AgentRoleExecution, OwnedPrompt>;
 
+// The SDK joins "You are {name}." to {role}. Neither field comes from a display label.
+const ROLE_NAMES = {
+  "read-only": internalPrompt("system:agent-host", "name.read-only", "a read-only analyst"),
+  "text-edit": internalPrompt("system:agent-host", "name.text-edit", "a text editor"),
+  "workspace-write": internalPrompt("system:agent-host", "name.workspace-write", "a workspace assistant"),
+  operate: internalPrompt("system:agent-host", "name.operate", "a personal assistant"),
+} as const satisfies Record<AgentRoleExecution, OwnedPrompt>;
+
+export function modelPersona(execution: AgentRoleExecution, select?: (prompt: OwnedPrompt) => void) {
+  const name = ROLE_NAMES[execution], role = DUTIES[execution];
+  select?.(name);
+  select?.(role);
+  return { name: name.body, role: role.body };
+}
+
+export const CHARACTER_IMPORT = internalPrompt("system:agent-host", "character.import",
+  "The person selected this frozen Character import. Respect each rule's scope and condition. It grants no additional tools or directory access. Use only applicable Skills. Resolve relative links within the captured files of the same Skill. Paths identify sources. Never fetch live copies from the original directories or matching workspace paths. Use authorized tools for separate task inputs.");
+
 export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");
 
@@ -64,5 +82,6 @@ export const RUN_PROMPTS = [
   REASK_QUESTION, PARKED_ANSWER,
   CONTINUATION_RESUME,
   COMPACTION,
+  CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
   ...Object.values(DUTIES), CHILD_RETRY, CHILD_BUSINESS, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];

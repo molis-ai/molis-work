@@ -197,7 +197,13 @@ function promptShape(binding: ReturnType<typeof localBindings>, imported: Readon
 
 /** Identify fixed text flowing into a text channel, regardless of its language. Structured JSON fields
  * and typed references are data. Inspect values, not field names, comments or display strings elsewhere. */
-function fixedText(binding: ReturnType<typeof localBindings>, dataField = false) {
+function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: ReadonlySet<ts.Declaration>) {
+  // A JSON reference is data only when it names an actual on-demand source via the very same binding.
+  const reference = (p: ts.PropertyAssignment) => {
+    if (!materialIds || !ts.isIdentifier(p.name) || !(p.name.text === "material_id" || p.name.text.endsWith("_material_id"))) return false;
+    const id = ts.isIdentifier(p.initializer) && binding(p.initializer);
+    return !!id && materialIds.has(id);
+  };
   const fixed = (input: ts.Expression | undefined, seen = new Set<ts.Node>()): boolean => {
     if (!input || seen.has(input)) return false;
     const node = unwrapExpression(input);
@@ -218,8 +224,8 @@ function fixedText(binding: ReturnType<typeof localBindings>, dataField = false)
     if (ts.isConditionalExpression(node)) return inspect(node.whenTrue) || inspect(node.whenFalse);
     if (ts.isArrayLiteralExpression(node)) return node.elements.some(inspect);
     if (ts.isObjectLiteralExpression(node)) {
-      if (!dataField) return inspect(fieldValue(node, "text")) || inspect(fieldValue(node, "content"));
-      return node.properties.some(p => ts.isPropertyAssignment(p) ? inspect(p.initializer)
+      if (!materialIds) return inspect(fieldValue(node, "text")) || inspect(fieldValue(node, "content"));
+      return node.properties.some(p => ts.isPropertyAssignment(p) ? !reference(p) && inspect(p.initializer)
         : ts.isShorthandPropertyAssignment(p) ? inspect(p.name) : ts.isSpreadAssignment(p) && inspect(p.expression));
     }
     if (!ts.isCallExpression(node)) return false;
@@ -233,7 +239,7 @@ function fixedText(binding: ReturnType<typeof localBindings>, dataField = false)
     if (!ts.isIdentifier(node.expression)) return false;
     const fn = binding(node.expression);
     const name = fn && ts.isImportSpecifier(fn) ? (fn.propertyName ?? fn.name).text : node.expression.text;
-    if (name === "fencedMaterials" || name === "promptCallData") return dataField;
+    if (name === "fencedMaterials" || name === "promptCallData") return !!materialIds;
     const body = fn && ts.isVariableDeclaration(fn) ? fn.initializer : fn;
     if (!body || !(ts.isFunctionDeclaration(body) || ts.isFunctionExpression(body) || ts.isArrowFunction(body))) return false;
     let found = false;
@@ -257,7 +263,18 @@ function textSite(path: string, value: ts.Node, kind: string) {
 export function fixedPluginData(path: string, text: string): string[] {
   if (!text.includes("data") || (!text.includes("prompt_id") && !text.includes("complete"))) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
-  const fixed = fixedText(localBindings(source), true);
+  const binding = localBindings(source), materialIds = new Set<ts.Declaration>();
+  const index = (node: ts.Node) => {
+    if (ts.isObjectLiteralExpression(node) && literalString(fieldValue(node, "delivery")) === "on-demand"
+      && fieldValue(node, "text") && fieldValue(node, "title")) {
+      const ref = fieldValue(node, "material_id");
+      const id = ref && ts.isIdentifier(ref) && binding(ref);
+      if (id && ts.isVariableDeclaration(id) && (id.parent.flags & ts.NodeFlags.Const)) materialIds.add(id);
+    }
+    ts.forEachChild(node, index);
+  };
+  index(source);
+  const fixed = fixedText(binding, materialIds);
   const sites: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isObjectLiteralExpression(node) && (promptCallObject(node) || node.properties.some(ts.isSpreadAssignment))) {

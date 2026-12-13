@@ -311,6 +311,17 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   const artifactBase = route("/artifacts"), artifactKey = "molis-work-artifact-selection:" + route("/");
   const inArtifactStage = path => path === artifactBase || path?.startsWith(artifactBase + "/");
   let artifactPath = null, artifactRequest = null;
+  // A write belongs to the fragment that submitted it, including in a cloned workspace pane.
+  const refreshArtifactAfterWrite = source => {
+    const holder = source.closest("[data-artifact-detail]");
+    const path = holder?.dataset.artifactFragmentPath, reference = source.dataset.artifactReference;
+    return () => {
+      if (!path || !inArtifactStage(path) || !source.isConnected || source.closest("[data-artifact-detail]") !== holder ||
+        holder.dataset.artifactFragmentPath !== path || source.dataset.artifactReference !== reference) return;
+      if (holder === detail) void loadArtifacts(path, true);
+      else holder.dispatchEvent(new CustomEvent("molis-work:refresh-artifact-pane", { bubbles: true }));
+    };
+  };
   try {
     const storedPath = sessionStorage.getItem(artifactKey);
     if (inArtifactStage(storedPath)) artifactPath = storedPath;

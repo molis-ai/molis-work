@@ -70,7 +70,9 @@ function entities(value: string): string {
     return code > 0 && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF) ? String.fromCodePoint(code) : whole;
   });
 }
-const stripTags = (value: string) => value.replace(/<[^>]*>/g, " ");
+const stripTags = (value: string) => value
+  .replace(/<\/?(?:td|th|table|caption|div|section|article|header|aside|ul|ol|li|blockquote)\b[^>]*>/gi, " ")
+  .replace(/<[^>]*>/g, "");
 /** Local content only. Unclosed active blocks consume the remainder, never their script text. */
 export function extractMaterialHtml(source: string, markdown: boolean): { text: string; title?: string } {
   const clean = source.replace(/<!--[\s\S]*?(?:-->|$)/g, " ")

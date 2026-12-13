@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PLATFORM_SETTINGS_REGISTRY } from "@molis-ai/molis-work-app-workbench";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { layoutFindings } from "./fixtures/layout-audit.js";
 import { TEXT_WRAP_AUDIT, type TextWrapIssue } from "./fixtures/text-wrap-audit.js";
@@ -12,8 +13,8 @@ import { TEXT_WRAP_AUDIT, type TextWrapIssue } from "./fixtures/text-wrap-audit.
 // switch the person is where they were, with the same panes. Which words are still Chinese in English is the language
 // system's to finish (specs/font-and-skin-system §6, its 2026-10-21 notes); this checks the layout they get.
 
-const SECTIONS = ["appearance", "assistant", "characters", builtinPluginUuid("coding"), "connectors", "diagnostics", "functions", "general", "guidance",
-  "mcp", "memory", "models", "planning", "projects", "prompts", "rules", "runtimes", "workspaces"];
+const SECTIONS = [...new Set([...PLATFORM_SETTINGS_REGISTRY.map(section => section.id),
+  builtinPluginUuid("coding"), "general", "guidance", "rules", "workspaces"])];
 const SIZES = [{ name: "desktop", width: 1440, height: 900 }, { name: "narrow", width: 480, height: 800 }];
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -32,6 +33,7 @@ test("VUX-40: every section of Settings fits in English and in Chinese, at a des
       const where = `${lang} ${size.name} ${section}`;
       await waitFor("document.readyState === 'complete' && ![...document.querySelectorAll('[data-settings-panel] .mw-loading')].some((node) => node.checkVisibility())", 20_000)
         .catch(async () => { throw new Error(`${where} never finished reading: ${await evaluate<string>("[...document.querySelectorAll('[data-settings-panel] .mw-loading')].map(n => n.parentElement.outerHTML.slice(0, 400)).join(' || ')")}`); });
+      assert.ok(await evaluate<boolean>("!!document.querySelector('[data-settings-panel]')"), where + " did not open a settings panel");
       await pause(500);
       const layout = (await layoutFindings(evaluate)).filter((finding) => finding.kind !== "tiny-target");
       const spills = (await evaluate<TextWrapIssue[]>(TEXT_WRAP_AUDIT)).filter((issue) => issue.kind === "spill");

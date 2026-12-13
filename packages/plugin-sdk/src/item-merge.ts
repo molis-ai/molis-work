@@ -122,7 +122,9 @@ export function mergeUnseenItems<T extends StampedItem>(input: ItemMergeInput<T>
       continue;
     }
     if (sent.has(theirs.id) || !after(theirs.added_at_version)) continue;
-    following.set(anchor, [...following.get(anchor) ?? [], theirs]);
+    const group = following.get(anchor);
+    if (group) group.push(theirs);
+    else following.set(anchor, [theirs]);
     kept.push(theirs.id);
   }
   const items = [...following.get(null) ?? [], ...placed.flatMap(entry => [...entry.items, ...following.get(entry.id) ?? []])];

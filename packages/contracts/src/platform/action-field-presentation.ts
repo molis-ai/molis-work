@@ -52,25 +52,46 @@ export function actionFieldLabel(key: string, declared?: { title?: string; descr
   return actionFieldLabelSource(key, declared, readText).label;
 }
 
+/** Text keys shared by the declarations and readers of annotated choices. A schema cannot name arbitrary words. */
+export const ACTION_FIELD_CHOICE_KEYS = {
+  "none": "workbench.assistant-choice.once",
+  "daily": "workbench.assistant-choice.daily",
+  "weekly": "workbench.assistant-choice.weekly",
+  "quiet": "workbench.assistant-choice.quiet",
+  "pause": "workbench.assistant-choice.pause",
+  "failed": "workbench.assistant-choice.failed",
+  "needs-decision": "workbench.assistant-choice.needs-decision",
+  "completed": "workbench.assistant-choice.completed",
+  "result": "workbench.assistant-choice.result",
+  "material": "workbench.assistant-choice.material",
+  "reminder": "workbench.assistant-choice.reminder",
+  "connection": "workbench.assistant-choice.connection",
+} as const;
+type ChoiceKey = (typeof ACTION_FIELD_CHOICE_KEYS)[keyof typeof ACTION_FIELD_CHOICE_KEYS];
+const choiceKeys = Object.values(ACTION_FIELD_CHOICE_KEYS);
+
 /**
- * The choices a field declares, each with the words a person reads: `oneOf`/`anyOf` entries `{ const, title }`, or an
- * `enum` whose description names them as `value=label` (e.g. "personal=个人，project=当前项目"). Null when none.
+ * Structured choices carry const, title and an optional text key. A plain enum keeps its values. Descriptions are prose.
  */
-export function actionFieldOptions(declared?: unknown): Array<{ value: string; label: string }> | null {
+export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTextReader): Array<{ value: string; label: string }> | null {
   if (!declared || typeof declared !== "object") return null;
-  const schema = declared as { enum?: unknown; oneOf?: unknown; anyOf?: unknown; description?: unknown };
+  const schema = declared as { enum?: unknown; oneOf?: unknown; anyOf?: unknown };
   const isNull = (item: unknown) => Boolean(item) && typeof item === "object" && (item as { type?: unknown }).type === "null";
   const listedAll = [schema.oneOf, schema.anyOf].find(Array.isArray) as unknown[] | undefined;
   // A nullable field wraps its choices with a null branch: read the choices inside.
   const listed = listedAll?.filter(item => !isNull(item));
-  if (listed?.length === 1 && listed[0] && typeof listed[0] === "object" && (listed[0] as { const?: unknown }).const === undefined) return actionFieldOptions(listed[0]);
+  if (listed?.length === 1 && listed[0] && typeof listed[0] === "object" && (listed[0] as { const?: unknown }).const === undefined) return actionFieldOptions(listed[0], readText);
   if (listed?.length && listed.every(item => item && typeof item === "object" && typeof (item as { const?: unknown }).const === "string")) {
-    return listed.map(item => ({ value: (item as { const: string }).const, label: typeof (item as { title?: unknown }).title === "string" ? (item as { title: string }).title : (item as { const: string }).const }));
+    return listed.map(item => {
+      // The explicit i18n annotation names a label. Other schema comments have no effect on presentation.
+      const { const: value, title, $comment } = item as { const: string; title?: unknown; $comment?: unknown };
+      const key: ChoiceKey | undefined = typeof $comment === "string" ? choiceKeys.find(word => $comment === "i18n:" + word) : undefined;
+      const translated = key ? readText?.(key) : undefined;
+      return { value, label: translated || (typeof title === "string" ? title : value) };
+    });
   }
   if (!Array.isArray(schema.enum) || !schema.enum.length || !schema.enum.every(item => typeof item === "string")) return null;
-  const named = new Map<string, string>();
-  if (typeof schema.description === "string") for (const [, value, label] of schema.description.matchAll(/([A-Za-z0-9_.-]+)\s*=\s*([^，,；;、\n]+)/g)) named.set(value!, label!.trim());
-  return (schema.enum as string[]).map(value => ({ value, label: named.get(value) ?? value }));
+  return (schema.enum as string[]).map(value => ({ value, label: value }));
 }
 
 /**
@@ -98,19 +119,23 @@ const localMoment = (value: string): string | null => {
 /** A field's value as a person reads it: a declared choice by its label, a moment in local time, rich text as its text, minutes-of-day as a time, the rest as it is. */
 export function actionFieldValue(key: string, value: unknown, declared?: unknown, readText?: ActionFieldTextReader): string {
   if (typeof value === "string" && actionFieldInput(declared) === "datetime") return localMoment(value) ?? value;
-  if (typeof value === "string") return actionFieldOptions(declared)?.find(option => option.value === value)?.label ?? value;
+  if (typeof value === "string") return actionFieldOptions(declared, readText)?.find(option => option.value === value)?.label ?? value;
   if (typeof value === "number" && /_time$/.test(key) && Number.isInteger(value) && value >= 0 && value < 1440) {
     return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
   }
   if (value && typeof value === "object" && (value as { type?: unknown }).type === "doc") {
     const inline = (node: unknown): string => !node || typeof node !== "object" ? "" : typeof (node as { text?: unknown }).text === "string" ? (node as { text: string }).text
+      : (node as { type?: unknown }).type === "hard_break" ? "\n"
       : Array.isArray((node as { content?: unknown }).content) ? ((node as { content: unknown[] }).content).map(inline).join("") : "";
-    return ((value as { content?: unknown[] }).content ?? []).map(inline).filter(Boolean).join("\n");
+    return ((value as { content?: unknown[] }).content ?? []).map(inline).join("\n");
   }
   if (Array.isArray(value) && value.every(item => typeof item === "string")) {
+    const options = actionFieldOptions((declared as { items?: unknown } | undefined)?.items, readText);
+    const labels = new Map(options?.map(option => [option.value, option.label]));
+    const items = value.map(item => labels.get(item) ?? item);
     // A caller without a UI reader only has the runtime’s locale.
-    return readText?.("common.generated.formatted", { value: { kind: "list", items: value } })
-      ?? new Intl.ListFormat(undefined, { style: "narrow" }).format(value);
+    return readText?.("common.generated.formatted", { value: { kind: "list", items } })
+      ?? new Intl.ListFormat(undefined, { style: "narrow" }).format(items);
   }
   return typeof value === "boolean"
     ? (readText?.(value ? "common.generated.yes" : "common.generated.no") || (value ? "是" : "否"))

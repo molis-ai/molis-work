@@ -1,8 +1,8 @@
 # 基础首页定样
 
-状态：方案已定（2026-11-04，用户选「B 加插件卡片表」：上面是 B 的「等你」「接着做」，下面是 A 的完整插件卡片表），记入 [`specs/work-brief/spec.md`](../../../specs/work-brief/spec.md) §1.1 末尾的定样决定。原型里的 B 已改成选定的样子。11-04 按组件板实件重做，用户确认：版面不变，零件全部换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。产品没有实现；整页是模拟，不连 Home、不调模型，插件内容、计数和操作结果全是示例。
+状态：方案已定（2026-11-04，用户选「B 加插件卡片表」：上面是 B 的「等你」「接着做」，下面是 A 的完整插件卡片表），记入 [`specs/work-brief/spec.md`](../../../../specs/work-brief/spec.md) §1.1 末尾的定样决定。原型里的 B 已改成选定的样子。11-04 按组件板实件重做，用户确认：版面不变，零件全部换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。产品没有实现；整页是模拟，不连 Home、不调模型，插件内容、计数和操作结果全是示例。
 
-需求出处：[`specs/work-brief/spec.md`](../../../specs/work-brief/spec.md) §1.1～1.4（WBR-21～28）、[`specs/product-flow-governance/spec.md`](../../../specs/product-flow-governance/spec.md) §4.7、[`specs/intelligent-surfaces/spec.md`](../../../specs/intelligent-surfaces/spec.md) §13。排期见[第 15 批](../../../specs/post-anticorruption-roadmap/reference/batches/15.md)，界面要求是「先定样：基础首页、四种形态、跨位置操作与降级」。
+需求出处：[`specs/work-brief/spec.md`](../../../../specs/work-brief/spec.md) §1.1～1.4（WBR-21～28）、[`specs/product-flow-governance/spec.md`](../../../../specs/product-flow-governance/spec.md) §4.7、[`specs/intelligent-surfaces/spec.md`](../../../../specs/intelligent-surfaces/spec.md) §13。排期见[第 15 批](../../../../specs/post-anticorruption-roadmap/reference/batches/15.md)，界面要求是「先定样：基础首页、四种形态、跨位置操作与降级」。
 
 **实现核对（2026-11-08）**：保留已定版面和四形态；Work Brief §1.1 前的 2026-11-04 更正优先：首页归平台，插件只注册卡片。以下原型中「Work Brief 接管首页」是历史模拟，不实现为插件替换首页。安装、停用或局部读取失败不打断当前标签，基础首页仍可用；生成页面的采用与失败恢复由第 20／37 批交付。工作记录第 21／28 批未交时，真实首页不出「接着做」，不以本原型示例冒充读取结果。
 

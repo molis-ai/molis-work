@@ -7,9 +7,8 @@
 //                                 right now. It stays in the list but its result does not count; every entry has an owner and
 //                                 an end date, and the end date is at most 30 days after `since`.
 //
-// This module reads and judges the two files. `readPlan` has no clock, so the runner (scripts/ci-product-subset.mjs) and the
-// security-invariants check (scripts/gates/security-invariants.mjs) read them the same way; the two questions that need a date
-// (`resolvePlan`: has an entry run out, `datingProblems`: does one begin in the future) are asked by the runner with `today`.
+// This module has no clock. The runner and CI selector supply the UTC day to check how many browser smokes count.
+// The runner also checks future start dates with `datingProblems`, before filtering or sharding the complete list.
 // Node built-ins only: it runs before any dependency is installed.
 //
 // A file that starts processes of its own and needs the runner's CPU to itself declares it in its own header with a line
@@ -126,9 +125,11 @@ const owners = (root) => {
 /**
  * Reads both files under `root` and judges them. `applies` is false when neither file exists (a repository without the product
  * subset: the scratch repositories of the other gates' tests). `entries` carry each file's marks; `browser` is whether it is a smoke.
- * No clock is read: whether an entry has run out is `resolvePlan`'s question, asked with a date.
+ * Without a date, only static rules are checked. A dated plan checks the full smoke quota before --only or --shard.
+ * @param {string} root
+ * @param {string} [today]
  */
-export function readPlan(root) {
+export function readPlan(root, today) {
   const problems = [];
   const listPath = path.join(root, LIST_FILE);
   const quarantinePath = path.join(root, QUARANTINE_FILE);
@@ -166,12 +167,14 @@ export function readPlan(root) {
     if (typeof entry.file === "string" && ENTRY.test(entry.file) && hasList && !listedFiles.has(entry.file)) problems.push(`${QUARANTINE_FILE}: ${entry.file} is not in ${LIST_FILE}; an entry for a file the subset does not run is left over, delete it`);
     if (handles && typeof entry.owner === "string" && HANDLE.test(entry.owner) && !handles.has(entry.owner)) problems.push(`${QUARANTINE_FILE}: owner ${entry.owner} of ${entry.file} is not an account in ${CODEOWNERS_FILE}`);
   }
-  const held = new Set(quarantined.entries.map((entry) => entry.file));
-  const counted = smokes.filter((entry) => !held.has(entry.file));
-  if (hasList && smokes.length >= BROWSER_SMOKES.min && counted.length < BROWSER_SMOKES.min) {
-    problems.push(`${QUARANTINE_FILE}: ${smokes.length - counted.length} of ${smokes.length} browser smokes are quarantined, which leaves ${counted.length} that count; at least ${BROWSER_SMOKES.min} must (add a smoke, or fix the quarantined one)`);
+  const plan = { applies: true, entries, quarantine: quarantined.entries, problems };
+  if (today !== undefined && !problems.length) {
+    const counted = resolvePlan(plan, today).counted.filter(entry => entry.browser);
+    if (counted.length < BROWSER_SMOKES.min) {
+      problems.push(`${QUARANTINE_FILE}: ${smokes.length - counted.length} of ${smokes.length} browser smokes are quarantined, which leaves ${counted.length} that count; at least ${BROWSER_SMOKES.min} must (add a smoke, or fix the quarantined one)`);
+    }
   }
-  return { applies: true, entries, quarantine: quarantined.entries, problems };
+  return plan;
 }
 
 /**

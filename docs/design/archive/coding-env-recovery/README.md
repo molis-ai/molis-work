@@ -1,8 +1,8 @@
 # 33 · Coding 任务与环境恢复定样（环境、预算与重试、重启后接着做、本轮结果）
 
-**状态**：用户已选定（2026-11-04：四块都是 A），记在 [Coding 与 Agent 工作流优化需求书 §11](../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。产品代码已随第 33 批（[#2082](https://github.com/molis-ai/molis-work/pull/2082)）合入。里面全是示例数据。
+**状态**：用户已选定（2026-11-04：四块都是 A），记在 [Coding 与 Agent 工作流优化需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。产品代码已随第 33 批（[#2082](https://github.com/molis-ai/molis-work/pull/2082)）合入。里面全是示例数据。
 
-这是路线书[第 33 批](../../../specs/post-anticorruption-roadmap/reference/batches/33.md)第 1 项「先定样：环境、失败、未知结果与恢复」的样张。对应需求：R6 环境准备与临时副本（CHO-13）、R14 子任务预算与重试、CHO-12 重启后接续、R5 本轮结果的五件事。
+这是路线书[第 33 批](../../../../specs/post-anticorruption-roadmap/reference/batches/33.md)第 1 项「先定样：环境、失败、未知结果与恢复」的样张。对应需求：R6 环境准备与临时副本（CHO-13）、R14 子任务预算与重试、CHO-12 重启后接续、R5 本轮结果的五件事。
 
 ## 怎么打开
 
@@ -16,7 +16,7 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 
 - **12（已定）**：目录 C 的文件栏抬头、规则和模式 A、恢复 A 的恢复块、计划卡与任务板 A 的位置编号、「结果未知 → 先核对，不自动重跑」、「本轮结束」不写「完成」。
 - **04（已批准）**：失败与恢复的框架——发生了什么、为什么和怎么办、已经保留的、主次按钮加「先往下走」、「技术细节」折叠。
-- **组件板实件**：按钮、状态环与状态词、徽标、菜单、弹层、提示条、过程折叠都是 [`../kit/`](../kit/README.md) 里的真实渲染函数和样式。
+- **组件板实件**：按钮、状态环与状态词、徽标、菜单、弹层、提示条、过程折叠都是 [`../kit/`](../../kit/README.md) 里的真实渲染函数和样式。
 - **Coding 样张框架**：头部、文件栏、对话列、输入框、弹层、恢复块和原型控制条来自 [`../coding-frame/`](../coding-frame/README.md)。
 
 ## 四块的方案
@@ -82,4 +82,4 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 
 第 33 批 Coding 任务与环境恢复的可点定样：环境与临时副本、预算与重试、重启后接着做、本轮结果；每块 A／B／C，沿用 12 的恢复 A 和 04 的失败框架
 
-用户已选定（2026-11-04：四块都是 A，记在 [Coding 需求书 §11](../../../specs/coding-harness-optimization/spec.md#11-决策记录)）；产品代码已随 #2082 合入；里面是示例数据
+用户已选定（2026-11-04：四块都是 A，记在 [Coding 需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)）；产品代码已随 #2082 合入；里面是示例数据

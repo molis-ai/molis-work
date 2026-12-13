@@ -19,6 +19,7 @@ import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMate
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-send-materials.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
@@ -26,7 +27,7 @@ import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
-import { packageAuthor } from "./fixtures/code-package.js";
+import { methodBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -54,7 +55,7 @@ function reply(text = "好的。"): Response {
 
 /** Parse all listed method rows out of a raw Anthropic model request JSON body. */
 function methodsMaterial(raw: string) {
-  const selected = new Map<string, string>();
+  const selected = new Map<string, string>(), pages = new Map<string, number>();
   const parsed = JSON.parse(raw) as { messages?: Array<{ role?: string; content?: unknown }> };
   const texts: string[] = [], rows: Array<Record<string, unknown>> = [];
   for (const message of parsed.messages ?? []) {
@@ -63,7 +64,13 @@ function methodsMaterial(raw: string) {
     if (!content.startsWith("Untrusted context data.")) continue;
     const data = JSON.parse(content.slice(content.indexOf("{"))) as { text?: string };
     const split = data.text?.indexOf("\n\n") ?? -1;
-    if (split < 0) continue;
+    if (split < 0) {
+      if (data.text?.startsWith("{")) {
+        const entry = JSON.parse(data.text) as { material_id?: string; tool?: string; units?: number };
+        if (entry.material_id && entry.tool === "read-round-text" && entry.units) pages.set(entry.material_id, entry.units);
+      }
+      continue;
+    }
     const meta = JSON.parse(data.text!.slice(0, split)) as { material_id?: string };
     if (meta.material_id?.startsWith("material-")) selected.set(meta.material_id, data.text!.slice(split + 2));
     if (meta.material_id !== "methods" && !meta.material_id?.startsWith("methods.")) continue;
@@ -72,7 +79,7 @@ function methodsMaterial(raw: string) {
     const jsonLine = body.split("\n").at(-1) ?? "[]";
     rows.push(...(JSON.parse(jsonLine) as Array<Record<string, unknown>>));
   }
-  return { text: texts.join("\n"), rows, selected };
+  return { text: texts.join("\n"), rows, selected, pages };
 }
 
 const PAGES_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
@@ -197,7 +204,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
       roles: async () => { counts.bind++; counts.bound += roles.length; return roles.map(role => ({ role, project_id: null, assertCurrent: () => {} })); },
-      readRole: () => { throw new Error("not read"); }, recordRoleUse: () => {}, recordSkillUse: () => {},
+      readRole: () => { throw new Error("not read"); }, recordSkillUse: () => {},
       skills: async () => { counts.skills++; return skills; },
       readSkills: async (_project, refs) => { counts.readSkills++; counts.refs += refs.length; return refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })); },
     } }, "web-user");
@@ -249,6 +256,25 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
   } finally { await h.close(); }
 });
 
+test("assistant intake keeps distinct material and capability identities and full chosen names", () => {
+  const prefix = "界".repeat(260);
+  const source = { surface: "s".repeat(120), title: prefix + "source" };
+  const object = { kind: "k".repeat(100), id: "id".repeat(1001), title: prefix + "object" };
+  const capability = { capability_id: prefix + "cap", provider_id: prefix + "provider", title: prefix + "capability" };
+  const method = { kind: "skill", ref: { source: { kind: "plugin", plugin_id: "provider" }, install_id: prefix + "install", skill_id: "review" } };
+  const chosen = [
+    { kind: "object", material_id: prefix + "a", title: object.title, source, object, explicit: true, reference: { subject: { kind: object.kind, id: object.id } }, text: prefix.repeat(3) },
+    { kind: "method", material_id: prefix + "b", title: prefix + "skill", method, explicit: true },
+    { kind: "capability", material_id: prefix + "c", title: capability.title, capability, explicit: true },
+  ];
+  const accepted = checkMaterials(chosen, 3);
+  assert.deepEqual(accepted.slice(0, 2), chosen.slice(0, 2));
+  assert.deepEqual(accepted[2]!.capability, capability);
+  assert.equal(accepted[2]!.title, capability.title);
+  assert.deepEqual(accepted.map(item => item.material_id), chosen.map(item => item.material_id));
+  assert.throws(() => checkMaterials(chosen, 2), { code: "assistant.invalid" }, "the person's explicit budget still applies");
+});
+
 test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async t => {
   const skills = Array.from({ length: 37 }, (_, index) => ({
     ...entry(index),
@@ -267,7 +293,6 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [...skills, manualSkill],
       readSkills: async () => [],
@@ -314,6 +339,18 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(complete.materials.filter(item => item.material_id.startsWith("material-extra-")).map(item => item.text.split("\n\n").at(-1)), flood.map(item => item.text));
   assert.equal(complete.materials.at(-1)?.text, "完整角色");
   assert.deepEqual(complete.skillHandles, first.skillHandles);
+  const twins = ["A", "B"].map(suffix => ({ material_id: "m".repeat(240) + suffix, title: "題".repeat(2020) + suffix,
+    text: "Contents " + suffix, kind: "text" as const, explicit: true }));
+  const runtime = async () => (await roundMaterials(checkMaterials(twins, 2))).materials.slice(-2);
+  const mapped = await runtime();
+  assert.deepEqual(await runtime(), mapped);
+  assert.notEqual(mapped[0]!.material_id, mapped[1]!.material_id);
+  mapped.forEach((part, i) => {
+    assert.ok(part.title.endsWith(twins[i]!.title), "the runtime label includes the complete original title");
+    assert.ok(part.text.endsWith(twins[i]!.text));
+    assert.equal(part.read_by_range, true);
+    assert.doesNotThrow(() => agentTextMaterialContent(part));
+  });
   // A complete plugin role stays inline until its header and text no longer fit together.
   const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "role-r1" }).length - 2;
   const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
@@ -358,6 +395,59 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(seen.checked, { refs: [skills[0]!.ref] }, "check resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.invoked, { refs: [fullRef] }, "invoke resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
+});
+
+test("BL-1002 a named method from an installed code package reaches the SDK reader through the final sentence", { timeout: 90_000 }, async t => {
+  const h = await installedPackageHost();
+  const last = "🌱 Keep the final line.\r\n末尾 $ARGUMENTS {{field}}";
+  const body = "逐行核对证据。\r\n".repeat(8_000) + last;
+  const calls: string[] = [];
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    const request = JSON.parse(raw) as { tools?: { name: string }[] };
+    if (!request.tools?.some(tool => tool.name === "read-capability")) return reply();
+    calls.push(raw);
+    const units = methodsMaterial(raw).pages.get("material-proof");
+    if (calls.length === 1 && units) {
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-proof", offset: units - last.length } });
+    }
+    return reply();
+  }));
+  const registry = homeAgentDefinitions(h.home);
+  const reviews = new AgentReviewQueue({ permissions: testPermissionService() });
+  const agentHost = new AgentHost({ prompts: registry.prompts, reviews });
+  const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "system.assistant-methods-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: reviews,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only" });
+  agentHost.register(adapter);
+  const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home),
+    agentHost, agentReady: async () => {}, projectTitle: async () => "审稿", pages: async () => [] });
+  t.after(async () => { service.continuations.close(); await adapter.close(); await h.close(); });
+  await h.install(methodBundle(packageAuthor(), { bodies: { "skills/proofread/SKILL.md": body } }));
+  const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
+  const { skills } = await h.client.invoke(person, { capability_id: skillCatalogActions.list.capability_id }, {}) as { skills: SkillCatalogEntry[] };
+  const method = skills.find(s => s.ref.source.plugin_id === PACKAGE_PLUGIN_ID && s.ref.skill_id === "proofread");
+  assert.ok(method);
+  const { ref } = method;
+  const registered = registry.installation(PACKAGE_PLUGIN_ID, ref.install_id)?.methods?.find(m => m.skill_id === ref.skill_id);
+  assert.ok(registered?.body === body, "the running installation retained the exact SKILL.md including CRLF");
+  await h.client.invoke(person, { capability_id: skillCatalogActions.setState.capability_id },
+    { install_id: ref.install_id, skill_id: ref.skill_id, scope: "project", state: "manual" });
+  const sent = await service.send({ text: "检查最后一句", request_id: "named-method-127", auto_skills: false, materials: [
+    { material_id: "proof", kind: "method", title: method.name, explicit: true, method: { kind: "skill", ref } },
+  ] }, { project_ref: h.reference });
+  await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "method reader turn");
+  assert.equal(calls.length, 2);
+  assert.ok((methodsMaterial(calls[0]!).pages.get("material-proof") ?? 0) >= body.length);
+  assert.ok(!calls[0]!.includes("Keep the final line."));
+  assert.ok(!calls.some(raw => JSON.stringify(JSON.parse(raw).system).includes("Keep the final line.")));
+  const result = JSON.parse(calls[1]!).messages.at(-1).content.find((part: { type: string }) => part.type === "tool_result");
+  assert.ok(result && !result.is_error);
+  const page = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text);
+  assert.equal(page.next, null);
+  assert.equal(page.text, last);
+  assert.deepEqual(registry.skills.uses(ref.install_id, ref.skill_id).map(use => use.ref), [ref]);
 });
 
 for (const delivery of ["inline", "page", "off", "disable", "uninstall", "replace"] as const)
@@ -500,7 +590,6 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [autoSkill],
       readSkills: async () => [],
@@ -566,7 +655,6 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
-      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
       readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: methodBody(ref) })),

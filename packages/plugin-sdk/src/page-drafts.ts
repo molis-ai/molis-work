@@ -333,16 +333,27 @@ export interface FormDraft {
 export function formDraft(store: DraftStore, key: string, root: HTMLElement, options: FormDraftOptions = {}): FormDraft {
   const storeKey = FORM_KEY + key, { bases, settled, baselines } = inside.get(store)!;
   const entry = store.entry<SavedForm>(storeKey), listening = new AbortController();
+  // A stable id follows a named control across reorders. Without one, repeated names use form order.
+  const keys = new WeakMap<DraftField, string>();
+  const fieldKey = (field: DraftField) => keys.get(field)!;
   const current = (): DraftField[] => {
     const form = options.form === undefined ? root : root.querySelector(options.form);
-    return form ? fieldsOf(form) : [];
+    const fields = form ? fieldsOf(form) : [];
+    const occurrences = new Map<string, number>();
+    for (const field of fields) {
+      const index = occurrences.get(field.name) ?? 0;
+      const id = field.id || index;
+      keys.set(field, id === 0 && !field.name.startsWith("\0") ? field.name : "\0" + JSON.stringify([field.name, id]));
+      if (!field.id) occurrences.set(field.name, index + 1);
+    }
+    return fields;
   };
   let kept = true, restoring = false, restoredAt: string | null = null;
   const first = baselines.get(storeKey) ?? new Map<string, string>();
   baselines.set(storeKey, first);
   const differs = (field: DraftField): boolean => {
-    if (!first.has(field.name)) first.set(field.name, field.value);
-    return field.value !== first.get(field.name);
+    if (!first.has(fieldKey(field))) first.set(fieldKey(field), field.value);
+    return field.value !== first.get(fieldKey(field));
   };
   // Fields the page drew again have lost the mark, so it is put on every edit as well as when a save settles.
   const mark = () => keepDraft(current(), kept);
@@ -360,8 +371,8 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
     const changed = fields.filter(differs);
     const saved = store.teamRecovery ? changed : fields;
     const value = changed.length
-      ? { at, fields: Object.fromEntries(saved.map(field => [field.name, field.value])),
-        ...(store.teamRecovery ? { original: Object.fromEntries(changed.map(field => [field.name, first.get(field.name)!])) } : {}) }
+      ? { at, fields: Object.fromEntries(saved.map(field => [fieldKey(field), field.value])),
+        ...(store.teamRecovery ? { original: Object.fromEntries(changed.map(field => [fieldKey(field), first.get(fieldKey(field))!])) } : {}) }
       : null;
     if (value || entry.value !== null) void write(value).catch(() => {});
   };
@@ -383,11 +394,11 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
       const back: DraftField[] = [];
       let passed = false;
       for (const field of current()) {
-        const value = saved.fields[field.name];
+        const value = saved.fields[fieldKey(field)];
         if (typeof value !== "string" || value === field.value) continue;
         // Only a field still at its baseline takes the draft: what the person typed since is theirs, even drawn again as its default.
         if (differs(field)) { passed = true; continue; }
-        if (store.teamRecovery && typeof saved.original?.[field.name] === 'string') first.set(field.name,saved.original[field.name]!);
+        if (store.teamRecovery && typeof saved.original?.[fieldKey(field)] === 'string') first.set(fieldKey(field),saved.original[fieldKey(field)]!);
         field.value = value;
         back.push(field);
       }
@@ -400,7 +411,7 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
       restoredAt = saved.at;
       show();
       mark();
-      const fields = current(), same = fields.every(field => field.value === (saved.fields[field.name] ?? first.get(field.name)));
+      const fields = current(), same = fields.every(field => field.value === (saved.fields[fieldKey(field)] ?? first.get(fieldKey(field))));
       if (same) keep(saved.at); else save();
       return true;
     },

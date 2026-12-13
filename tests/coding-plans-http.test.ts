@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerResponse } from "node:http";
 import { serveNativeHttp } from "./fixtures/native-http.js";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, closeHomeExtensionHost, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { ProcessItemsModule, createProcessItemReplication } from "@molis-ai/molis-work-module-artifacts";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -184,7 +184,12 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       const denied = await start({ continue_plan_of: "untrusted-run" });
       assert.equal(denied.status, 503); assert.equal(denied.body.code, "coding.plan_origin_unavailable");
       assert.equal(starts.length, 0, "a synced plan and a guessed continuation cannot start a Run");
-    } finally { await server.release(targetStore); store = originalStore; activeHome = home; targetStore.close(); }
+    } finally {
+      store = originalStore;
+      activeHome = home;
+      try { await server.release(targetStore); }
+      finally { targetStore.close(); await closeHomeExtensionHost(targetHome); }
+    }
     const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
     for (const [revision, schema_version] of [[900, 2], [901, 1]] as const) {
       const line = { artifact_id: `coding-plan:app:${revision}`, version: 1 };
@@ -359,6 +364,12 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     console.error(server.progress(), error);
     throw error;
   } finally {
-    await server.close(); await server.release(store); store.close(); rmSync(home, { recursive: true, force: true });
+    // This fixture owns both Homes without a ProjectHost. Releasing a project alone leaves the Home's relay alive.
+    try { await server.close(); await server.release(store); }
+    finally {
+      store.close();
+      await closeHomeExtensionHost(home);
+      rmSync(home, { recursive: true, force: true });
+    }
   }
 });

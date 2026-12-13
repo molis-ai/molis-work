@@ -61,6 +61,12 @@ export const UNMARKED_IMAGES = internalPrompt("system:agent-host", "vision.unmar
 
 export const COMPACTION = internalPrompt("system:agent-host", "compaction", readFileSync(new URL("../prompts/compaction.md", import.meta.url), "utf8").trimEnd());
 
+export const KEPT_PROSE_NOTE = internalPrompt("system:agent-host", "compaction.prose",
+  "[The compaction model answered in its own words instead of choosing original excerpts; they are kept as given and may leave things out.]");
+
+export const SUMMARY_CUT_NOTE = internalPrompt("system:agent-host", "compaction.cut",
+  "…[summary truncated]");
+
 export const CONTINUATION_RESUME = internalPrompt("system:agent-host", "continuation-resume",
   "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. Do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
 
@@ -86,7 +92,7 @@ export const RUN_PROMPTS = [
   SKILL_BINDINGS,
   REASK_QUESTION, PARKED_ANSWER,
   CONTINUATION_RESUME,
-  COMPACTION,
+  COMPACTION, KEPT_PROSE_NOTE, SUMMARY_CUT_NOTE,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
   ...Object.values(DUTIES), CHILD_RETRY, CHILD_BUSINESS, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];

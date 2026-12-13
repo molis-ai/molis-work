@@ -35,7 +35,7 @@ export function contentStatesSection(say: CatalogSay): string {
     [say("workbench.catalog-board.dp.order-effect"), say("workbench.catalog-board.dp.order-effect-body")],
     [say("workbench.catalog-board.dp.order-way"), say("workbench.catalog-board.dp.order-way-body")],
   ] as const).map(([title, body], at) => `<li><span class="mw-num">${at + 1}</span><strong>${escapeHtml(title)}</strong><span>${escapeHtml(body)}</span></li>`).join("")}</ol>`;
-  return section("content-states", escapeHtml(say("workbench.catalog-board.dp.states-title")), `<div class="mw-catalog__specimens">
+  return section("content-states", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.order-caption")), order)}
       <div class="mw-display-pair">
         ${specimen(escapeHtml(say("workbench.catalog-board.dp.empty-caption")), `<div class="mw-display-stage">${empty}</div>`)}
@@ -60,7 +60,7 @@ export function overflowSection(say: CatalogSay): string {
   const fade = `<div class="mw-display-fit"><div class="mw-display-chips" data-overflow-fade>${chips}</div></div>`;
   const items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(at => `<li${at === 7 ? ' data-failed' : ""}>${renderStateRing({ state: at === 7 ? "failed" : "done" })}<span>${escapeHtml(say(at === 7 ? "workbench.catalog-board.dp.of-item-failed" : "workbench.catalog-board.dp.of-item", { n: at }))}</span></li>`).join("");
   const more = `<ul class="mw-display-rows" data-display-more data-display-more-label="${escapeHtml(say("workbench.catalog-board.dp.of-more-label"))}">${items}</ul>`;
-  return section("overflow", escapeHtml(say("workbench.catalog-board.dp.overflow-title")), `<div class="mw-catalog__specimens">
+  return section("overflow", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-line-caption")), line)}
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-two-caption")), clamp)}
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-fade-caption")), fade)}
@@ -84,7 +84,7 @@ export function diffSection(say: CatalogSay): string {
   };
   const primitives = { escape: (value: unknown) => escapeHtml(String(value ?? "")), text: (key: string, values?: Record<string, string | number>) => say(key, values), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) };
   const draw = (mode: "unified" | "split") => `<div class="mw-display-diff">${renderDiff({ view: { ...view, mode }, primitives, labels })}</div>`;
-  return section("before-after", escapeHtml(say("workbench.catalog-board.dp.diff-title")), `<div class="mw-catalog__specimens">
+  return section("before-after", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-unified-caption")), draw("unified"))}
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-split-caption")), draw("split"))}
     </div>`);

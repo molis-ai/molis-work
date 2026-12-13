@@ -157,8 +157,14 @@ export class CharacterRoles {
     return to === "follow" ? this.saveMember(projectId, memberId, {}, [section]) : this.saveMember(projectId, memberId, { [section]: this.sectionValue(row, section) });
   }
 
-  setMemberState(projectId: string, memberId: string, state: MemberRow["state"]): Extract<CharacterRole, { layer: "project" }> | null {
-    const row = this.liveMember(projectId, memberId);
+  setMemberState(projectId: string, memberId: string, state: MemberRow["state"], restore = false): Extract<CharacterRole, { layer: "project" }> | null {
+    const row = restore ? this.memberRow(projectId, memberId) : this.liveMember(projectId, memberId);
+    if (!row) throw characterErrors.not_found("本项目里没有这个角色");
+    if (restore) {
+      if (row.state !== "removed" || state === "removed" || !this.personalRole(row.character_id)
+        || this.db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'").get(this.actorId, projectId, row.character_id))
+        throw characterErrors.conflict("这个角色已变化，无法撤销移出");
+    }
     if (row.state !== state) this.writeMember(row, row.sections, state);
     return state === "removed" ? null : this.memberRole(projectId, memberId);
   }

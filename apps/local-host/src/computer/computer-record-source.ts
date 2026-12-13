@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { bindActionHandler, defineFileContentAction, defineFileEntriesAction, fileContentOf,
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type BoundActionClient, type FileEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -79,22 +80,26 @@ function renderMarkdown(record: ComputerRecord): string {
  */
 export function computerRecordFileSource(homeDirectory: string): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const records = new ComputerRecords(homeDirectory);
-  const entries = (caller: ActionCallContext): FileEntry[] => recordsOwnedBy(records.list(), caller.project_id).map(record => ({
-    subject: { kind: COMPUTER_RECORD_KIND, id: record.id },
-    revision: record.ended_at ?? record.started_at,
-    title: titleOf(record),
-    folder: [],
-    media_type: "text/markdown",
-    size: 0,
-    updated_at: record.ended_at ?? record.started_at,
-    open: null,
-  }));
+  const file = (record: ComputerRecord) => {
+    const title = titleOf(record), text = renderMarkdown(record);
+    const revision = createHash("sha256").update(JSON.stringify([title, text])).digest("hex");
+    return { title, text, revision };
+  };
+  const entries = (caller: ActionCallContext): FileEntry[] => recordsOwnedBy(records.list(), caller.project_id).map(record => {
+    const { title, text, revision } = file(record);
+    return {
+      subject: { kind: COMPUTER_RECORD_KIND, id: record.id },
+      revision, title, folder: [], media_type: "text/markdown", size: Buffer.byteLength(text),
+      updated_at: record.shots_removed_at ?? record.ended_at ?? record.steps.at(-1)?.at ?? record.started_at,
+      open: null,
+    };
+  });
   const handlers: ActionHandlerBinding[] = [
     bindFileEntriesHandler(computerRecordActions.entries, entries),
     bindActionHandler(computerRecordActions.content, async ({ subject }, caller) => {
       const record = records.get(subject.id);
       if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found(uiText.text("workbench.computer-record.not-found"));
-      return fileContentOf({ subject, revision: record.ended_at ?? record.started_at, title: titleOf(record), media_type: "text/markdown", text: renderMarkdown(record) });
+      return fileContentOf({ subject, ...file(record), media_type: "text/markdown" });
     }),
   ];
   return { definitions: Object.values(computerRecordActions), handlers };

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { FormDraftRequest } from "./action-schema.js";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
-import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { AGENT_QUESTION_ID_PATTERN, type AgentQuestion, type AgentQuestionProblem, type InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
@@ -33,7 +33,7 @@ const TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice
 /** A question it drafted, in Form's terms. A missing title gets the form's own "question n"; options are for the choice types. */
 const replyDrafted = { type: "object", properties: { title: string, type: { enum: TYPES }, required: bool, options: { type: "array", items: string } }, required: ["type"] };
 /** A question it asks first: a choice question the shared card draws. */
-const replyAsked = { type: "object", properties: { id: string, prompt: string, required: bool, multiple: bool, allow_other: bool,
+const replyAsked = { type: "object", properties: { id: { ...string, pattern: AGENT_QUESTION_ID_PATTERN }, prompt: string, required: bool, multiple: bool, allow_other: bool,
   options: { type: "array", items: { type: "object", properties: { label: string, description: string, recommended: bool }, required: ["label"] } } }, required: ["prompt", "options"] };
 /**
  * What the model hands back, through the Host's structured output (hardcoding-remediation Q7: never text Form parses): "done" with

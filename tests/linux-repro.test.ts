@@ -52,6 +52,7 @@ appendFileSync(process.env.REPRO_COMMANDS, "test " + version + " " + JSON.string
   writeFileSync(join(bin, "npm"), '#!/bin/sh\nprintf "npm %s\\n" "$1" >> "$REPRO_COMMANDS"\n', { mode: 0o700 });
   writeFileSync(join(bin, "pnpm"), `#!/bin/sh
 printf "pnpm %s\\n" "$1" >> "$REPRO_COMMANDS"
+if [ "$1" = build ] && [ -n "$REPRO_FAIL_BUILD" ]; then exit 41; fi
 if [ "$1" = build ] && [ -n "$REPRO_REPOINT_HEAD" ]; then
   git checkout -q --detach "$REPRO_REPOINT_HEAD"
 fi
@@ -63,9 +64,10 @@ fi
     git(repo, "init", "-q", "-b", "main");
     git(repo, "fetch", "-q", "--depth=1", "--no-tags", origin, head);
     git(repo, "checkout", "-q", "--detach", head);
+    writeFileSync(join(repo, ".git", "molis-build-ready"), head);
   }
 
-  function run({ checkout = source, rebuild = false, repoint = "" } = {}) {
+  function run({ checkout = source, rebuild = false, repoint = "", failBuild = false } = {}) {
     if (existsSync(commands)) rmSync(commands);
     const result = spawnSync("bash", ["-s", "--", checkout, wanted, ...testArgs], {
       cwd: volume,
@@ -79,6 +81,7 @@ fi
         REBUILD: rebuild ? "1" : "",
         REPRO_COMMANDS: commands,
         REPRO_REPOINT_HEAD: repoint,
+        REPRO_FAIL_BUILD: failBuild ? "1" : "",
       },
     });
     assert.ifError(result.error);
@@ -151,4 +154,17 @@ test("TFLH-04 the pre-test check rejects a HEAD changed by the build", t => {
   assert.equal(result.stderr, `linux-repro: cannot test: expected HEAD ${f.wanted}, found ${f.old}\n`);
   assert.deepEqual(result.phases, buildPhases);
   t.diagnostic((result.stdout + result.stderr).trim());
+});
+
+test("the first failed build and a failed explicit rebuild both require a fresh install before testing", t => {
+  const f = fixture(t);
+  for (const rebuild of [false, true]) {
+    const failed = f.run({ rebuild, failBuild: true });
+    assert.equal(failed.status, 41);
+    assert.deepEqual(failed.phases, buildPhases);
+    const retry = f.run();
+    assert.equal(retry.status, 0, retry.stderr);
+    assert.deepEqual(retry.phases, [...buildPhases, wantedTest]);
+    assert.deepEqual(f.run().phases, [wantedTest]);
+  }
 });

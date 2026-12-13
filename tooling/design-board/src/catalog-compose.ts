@@ -4,7 +4,7 @@ import { renderToggleGroup, renderToolbar, renderDialog, renderMenu, renderMenuI
 import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
 
 export function choiceSection(say: CatalogSay = resolveCatalogSay()): string {
-  return section("choice", escapeHtml(say("workbench.catalog-board.ds.title-choice")), `<div class="mw-catalog__specimens">
+  return section("choice", say, `<div class="mw-catalog__specimens">
     ${mark("choice", specimen(escapeHtml(say("workbench.catalog-board.ds.choice-btn-caption")), `<div class="mw-choice-group" role="group" aria-label="${escapeHtml(say("workbench.catalog-board.ds.choice-theme-aria"))}" data-catalog-choice-group>${renderChoice({ label: say("workbench.context-onboarding.light"), icon: "sun", selected: true })}${renderChoice({ label: say("workbench.context-onboarding.dark"), icon: "moon" })}${renderChoice({ label: say("workbench.catalog-board.ds.choice-follow-system"), icon: "system" })}</div>`))}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.choice-link-caption")), `<div class="mw-choice-group" role="group" aria-label="${escapeHtml(say("workbench.catalog-board.ds.choice-lang-aria"))}">${renderChoice({ label: say("workbench.catalog-board.ds.choice-lang-zh"), href: "#choice", selected: true })}${renderChoice({ label: "English", href: "#choice" })}</div>`)}
   </div>`);
@@ -78,7 +78,7 @@ export function composeSection(say: CatalogSay = resolveCatalogSay()): string {
     <div class="mw-compose__resizable">${renderToolbar({ body: `${renderButton({ label: newLabel, variant: "primary", icon: "plus" })}${renderButton({ label: filterLabel, variant: "secondary", icon: "filter" })}${renderButton({ label: say("workbench.catalog-board.ds.compose-workflow-action"), variant: "ghost", icon: "workflow" })}` })}${renderDirectoryPanel({ pluginId: "compose-narrow", label: goalsLabel, listLabel: goalsLabel, listRole: "none", body: composeRows })}</div>
     <p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-board.ds.compose-narrow-hint"))}</p>
   </div>`;
-  return section("compose", escapeHtml(say("workbench.catalog-board.ds.compose-title")), `<div class="mw-catalog__specimens">
+  return section("compose", say, `<div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.compose-spec-split")), composeSplit)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.compose-spec-toolbar")), composeToolbar)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.compose-spec-form")), composeForm)}

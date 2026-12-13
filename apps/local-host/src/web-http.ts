@@ -9,7 +9,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { hostLog } from "./host-log.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, pageActionErrorResponse, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
 import { activeLocale, resolveWebLocale } from "./web-locale.js";
 
 /**
@@ -114,6 +114,12 @@ export function respondLocalWebRefusal(exit: { respond(status: number, body: unk
  */
 export function sendLocalWebRefusal(response: ServerResponse, error: unknown): void {
   respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, body) }, error);
+}
+
+/** The chosen words must not be localized a second time. */
+export function sendPageActionError(response: ServerResponse, error: unknown): void {
+  const { status, body } = pageActionErrorResponse(error);
+  writeLocalJson(response, status, body);
 }
 
 /** One part of a request path, decoded. A part that is not valid percent-encoding is the caller's mistake, so it is refused as invalid. */

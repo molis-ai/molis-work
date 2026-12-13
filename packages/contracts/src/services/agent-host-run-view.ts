@@ -260,7 +260,7 @@ export interface AgentRunView {
    * The person switched this Run's model: `now` is where its calls go since (`frozen.model_id` stays the start), and
    * `requested` one asked for that takes effect at the next model call. Context tidying keeps the start model.
    */
-  model_switch?: { now?: string; requested?: string };
+  model_switch?: { now?: string; now_provider_id?: string; requested?: string; requested_provider_id?: string };
   /**
    * What this Run suggested to the person from its own frozen actions (`role.host_tools` grants `suggest-action`), in
    * the order it suggested them. Each is the Host's record, checked against the action as it was then; nothing ran.

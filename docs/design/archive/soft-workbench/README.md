@@ -1,6 +1,6 @@
 # Molis Work 高保真交互原型
 
-> **参考原型，不是生产规范。** 2026-09-28 起生产界面已按本原型正式升级，规范见根目录 [DESIGN.md](../../../DESIGN.md)，迁移记录见 [specs/archive/soft-workbench-rollout](../../../specs/archive/soft-workbench-rollout/spec.md)。本目录的数据、截图和本地脚本仅作对照，不要当产品图使用。
+> **参考原型，不是生产规范。** 2026-09-28 起生产界面已按本原型正式升级，规范见根目录 [DESIGN.md](../../../DESIGN.md)，迁移记录见 [specs/archive/soft-workbench-rollout](../../../../specs/archive/soft-workbench-rollout/spec.md)。本目录的数据、截图和本地脚本仅作对照，不要当产品图使用。
 
 本轮验证项目首页、目标、信息流和视频参考的新手引导。保留 Molis Work 的底部统一菜单和对话栏；插件自己的目录属于内容区。原型本身没有改动生产 UI。
 
@@ -27,4 +27,4 @@ node docs/design/soft-workbench/server.mjs
 
 用户认可的 Soft Workbench 高保真原型（首页、目标、信息流、新手引导）
 
-当前视觉语言的**参考原型**；已按 [specs/archive/soft-workbench-rollout](../../../specs/archive/soft-workbench-rollout/spec.md) 落到生产。原型里的数据、AI 回复和 localStorage 都是演示
+当前视觉语言的**参考原型**；已按 [specs/archive/soft-workbench-rollout](../../../../specs/archive/soft-workbench-rollout/spec.md) 落到生产。原型里的数据、AI 回复和 localStorage 都是演示

@@ -37,7 +37,7 @@ export interface Elements {
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
   readonly titleInput: HTMLInputElement;
-  readonly descriptionInput: HTMLInputElement;
+  readonly descriptionInput: HTMLTextAreaElement;
   readonly colorPrimary: HTMLElement;
   readonly colorBackground: HTMLElement;
   readonly colorText: HTMLElement;

@@ -1,11 +1,11 @@
 # 没有 Goals 的项目：新项目首屏与移除、加回（第 44 批定样）
 
-状态：用户 2026-11-17 选定 **首屏 A（一个入口）** 与 **移除 A（就地再点一次）**。本目录是静态交互定样，不是产品实现。需求见[插件同等地位](../../../specs/plugin-equal-standing/spec.md)：
+状态：用户 2026-11-17 选定 **首屏 A（一个入口）** 与 **移除 A（就地再点一次）**。本目录是静态交互定样，不是产品实现。需求见[插件同等地位](../../../../specs/plugin-equal-standing/spec.md)：
 - PEQ-02：移除后再添加，数据都在；
 - PEQ-07：首屏不再默认 Goals；
 - PEQ-11：人工走一遍添加、移除、再添加。
 
-批次设计建议见[路线书第 44 批](../../../specs/post-anticorruption-roadmap/reference/batches/44.md#design-language-44)。
+批次设计建议见[路线书第 44 批](../../../../specs/post-anticorruption-roadmap/reference/batches/44.md#design-language-44)。
 
 ## 两个界面
 
@@ -51,7 +51,7 @@ python3 -m http.server 4439 --bind 127.0.0.1 --directory docs/design
 
 ## 实件与走查
 
-用的是[共享组件板 kit](../kit/README.md) 里的部件：按钮、提示条、空状态、标签、状态标记、输入框、切换组、提示（toast）、骨架。本目录的样式只补布局，颜色只引用 kit 变量。
+用的是[共享组件板 kit](../../kit/README.md) 里的部件：按钮、提示条、空状态、标签、状态标记、输入框、切换组、提示（toast）、骨架。本目录的样式只补布局，颜色只引用 kit 变量。
 
 kit 没有带正文字体，所以 `prototype.css` 照 `system-sans` 基线写了一份字体栈。建议以后由 kit 导出字体角色，不再各写一份。没有提出组件板新增。
 

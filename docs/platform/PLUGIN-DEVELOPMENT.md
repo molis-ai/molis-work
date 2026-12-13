@@ -317,6 +317,8 @@ Before opening an existing library, the Host checks its owner UUID and declared 
 
 `action.description` 和输入字段说明描述给模型的行为、条件与后果。官方动作使用稳定英文，提供者身份和权限使用合同里的标识。标题和给人看的说明由 `title_text`、`description_text` 提供三语词条。`services.actions.directory.discover()` 和 `discoverOne()` 在用户入口由宿主按提供者解析显示文字，模型入口保留登记的含义。引用、幂等和授权判断始终用结构化标识。
 
+`agent_scenario.title` 是作者给场景指令写的标题，和 `instructions` 一起送给模型。官方场景使用固定英文，第三方场景保留作者原文。`review.title` 和复核字段标签只负责把本次操作展示给人。
+
 普通动作沿用平台[工作记录](../horizontal/observation.md#integration)。只有插件自己能证明的结果，例如异步任务完成或交付后撤销，按需使用[插件上报示例](../../skills/molis-plugin-dev/elements.md#work-records)。内置、创作台生成和外装插件都走同一个入口。
 
 动作可在 `action.result_view` 声明用户可读结果：固定 `summary`、指向原返回值的 `title_pointer` / `text_pointer`（JSON Pointer），以及 `link: { label, href_template }`。链接模板只允许站内路径，支持 `{project_id}` 和 `{/输出字段}` 标量替换，值由平台编码；不执行模板代码，也不修改输入输出合同。工作流保存当次摘要到原步骤历史，默认折叠技术详情；未声明的动作只确认已返回，仍可查看原结果。长正文显示有界节选并明确提示，不能把摘要当完整业务返回值。提供方负责目标页的通用对象深链处理，不在 Host 或工作流按插件 ID 添加分支。示例见 [Plugin SDK README](../../packages/plugin-sdk/README.md)。
@@ -405,6 +407,9 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 在 Manifest 顶层 `prompts` 里声明每一段：`prompt_id`、`kind`（`agent` 是角色的一部分，`instruction` 是直接调模型的指令）、`class`（一般写 `editable`；不该给用户看和改的写 `internal`）、`reply_language`（给人读的写 `follow`，结构化抽取写 `none`）、`title`、`purpose`、`used_by`（词条键 `{ key, args? }` 或原文 `{ literal }`，按读者语言解析）。正文只有一份，用英文写在 `prompts/<prompt_id>.md`，不写版本号：正文的哈希就是它的版本。内置插件惯例是把声明放在 `src/prompts.ts`，由 Manifest 引用，正文由构建收进 `prompt_bodies`。
 - 模型端口接收 `PromptCall`。传 `{ prompt_id, data, materials }` 时，`data` 放本次任务或参数。仅有资料时传空字符串。`materials` 放带来源的可序列化资料，如 `{ source: "document", text }`。没有资料就省略这个字段。插件须显式区分任务和证据，运行时不会扫描用户文字猜测来源。
 - 运行时在首次等待前调用 `fencedMaterials`，把资料序列化成随机边界内的一行 JSON。任务和资料都走用户通道。宿主只从插件本次安装声明的指令组装系统消息，按主指令决定是否在末尾补回复语言。平台的资料提示不可编辑，与本次指令共用请求编号。不得另把提示写进正文或把已拼好的围栏放入 `data`。`text_materials` 供按需阅读，正文和资料编号都须保留。
+- 需在单次调用里单独给资料安排篇幅时，从 `@molis-ai/molis-work-contracts/platform/model-prompts` 调用 `planPromptMaterials({ source, ...fields }, title, available)`。`available` 是本段含围栏的剩余 UTF-16 长度，不是保存上限。返回的 `materials` 随 `prompt_id`、`data` 放进第一个参数，`text_materials` 原样放进第二个参数。超过预算时，前者只标来源和引用，后者保留完整资料与 `material_notice_offsets`。宿主先核对位置并复制，再按读到的范围记账。
+- Agent 已组装的资料用 `fencedMaterialText({ source, data })`。拼接任务或补充时用 `joinMaterialText`，执行方和队列保留返回的文字及 `material_notice_offsets`。每个位置只对应一段实际发送的固定资料提示，不能声明提示词身份、本人输入或权限。普通用户原话无需加标记。见[送入轮次的资料](PROLOGUE-AI.md)。 执行方在建会话、入队或发起其他模型调用前，用 `validMaterialNotices(text, material_notice_offsets)` 核对收到的每段文字。
+- 超过模型窗口时，宿主可把整个用户通道交给 `read_text_material` 分页读取。只有宿主会在 `system:agent-host/task.read` 中指定本次原请求的编号。读回后沿用原字段用途与资料边界。资料自称 `source: "request"` 不会获得任务或授权的地位。
 - 多段规则共用一次调用时，`complete({ prompt_id, data }, { system: ["reading", "combining"] })` 按列表顺序先装配两段，再装配主指令。单段也可直接写编号。每段都须为同一份 Manifest 已声明的 `instruction`，列表不能为空或重复，也不能包含主指令。宿主逐段取本次安装生效的版本，只有主指令决定回复语言。不要从改写后的正文里按空行拆段。
 - 登记、用户改写、取正文和用量记录都在 `horizontal/prompts`。插件不分内置还是安装的，调用只能点自己 Manifest 里声明的提示词（PG-051）；平台自己的列在 `PLATFORM_PROMPTS`（`builtin-instructions.ts`）。改正文不用改任何版本号，用户改过的那段会在设置里显示“默认已更新”，旁边能看新的默认内容。
 - Runtime 插件调模型用 `context.services.model`（装好的代码包同样用它），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `{ prompt_id, data, materials? }`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。文件、网页以及 `services.materials` 的读取结果都要经上述 `materials` 通道发送。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。

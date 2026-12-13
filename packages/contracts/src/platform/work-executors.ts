@@ -1,3 +1,4 @@
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA, type MaterialNotices, type MaterialText } from "./model-prompts.js";
 import { inputSchemaFor } from "./action-input.js";
 import { objectSchema as closed } from "./object-schema.js";
 import type { ActionAudience, ActionDefinition, ActionSchema } from "./actions.js";
@@ -56,11 +57,12 @@ export interface WorkExecutorSession {
 }
 export interface WorkExecutorSessionUpdate { session_id: string; mode: string }
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */
-export interface WorkExecutorRunStart {
+export interface WorkExecutorRunStart extends MaterialNotices {
   /** Full text carried with this request, exposed to this run alone through its range reader. */
-  material?: { material_id: string; title: string; text: string };
+  material?: MaterialText & { material_id: string; title: string };
   session_id: string;
   task: string;
+  /** A delegated subtask resumes only its answer: start with queued: [resume_answer.queued_input_id]. */
   resume_answer?: import("../services/agent-host-start.js").AgentStartRequest["resume_answer"];
   /**
    * Skills the delegating round hands this one, as exact references from the shared catalog (`skills.catalog.list@1`). What to load,
@@ -131,15 +133,15 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
       queued_inputs: list({ type: "object", required: ["input_id", "text", "source"] }),
       mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: id, mode: MODE })), closed({ session_id: id, mode: MODE })),
-  "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words,
-    material: closed({ material_id: id, title: words, text: words }),
+  "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA,
+    material: closed({ material_id: id, title: words, text: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA }, ["material_id", "title", "text"]),
     resume_answer: closed({ run_id: id, pending_id: id, queued_input_id: id }),
     skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: id })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl`: the interface says more than `{ type: "object" }` does.
   "run.control": role("run.control", "command", { oneOf: [
     control("answer", { ...answer, text: words, continue_after_answer: { const: false } }, [...Object.keys(answer), "text"]), control("answer", { ...answer, answers: { type: "array", minItems: 1, items: { type: "object" } }, continue_after_answer: { const: false } }, [...Object.keys(answer), "answers"]),
-    control("steer", { text: words, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
+    control("steer", { text: words, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
       mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words }, ["text"]),
     control("withdraw", { input_id: words }), control("stop"), control("pause"), control("resume"),
   ] }, closed({ accepted: { type: "boolean" }, receipt: closed({ input_id: id, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } }) }, ["accepted"])),

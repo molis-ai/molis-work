@@ -1,3 +1,4 @@
+import { scheduledExecutorPrompt } from "./assistant/assistant-executor-input.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { attentionChanged } from "./attention-changes.js";
 import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
@@ -437,11 +438,13 @@ async function startAuthority(
   // Whose attachments a round's pictures are: this installation's, in this project, or in the Home for a Home-level one (as its materials client keeps them).
   const attachmentOwner = caller ? { plugin_id: pluginId, install_id: caller.install_id, project_id: projectRecord ? runtime.project_id : null } : null;
   const named = currentNamedSkills(caller);
+  const scheduled = scheduledExecutorPrompt(caller);
   // The round's number: the call that starts it (agent.run.start), else a new one. The Runtime calls its tools later, in its own loop,
   // outside that call, so the number goes into every tool call's context instead of being read from the scope.
   const callId = currentCallId() ?? newCallId();
   return {
     call_id: callId,
+    ...(scheduled ? { round_instructions: [scheduled] } : {}),
     reply_language: replyLanguage(locale),
     assertBeforeDispatch: () => {
       caller?.assertActive();
@@ -520,12 +523,15 @@ async function startAuthority(
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
           }),
-        invoke: async (action, input, signal, memorySelection, review) => {
+        invoke: async (action, input, signal, memorySelection, review, holdRead) => {
           memorySelection?.assert_current();
           const authorized = await current(signal, action, memorySelection);
-          return authorized.service.invoke({ ...authorized.context, assert_authority_current: (ref, required) => {
-            review?.assertCurrent(); authorized.context.assert_authority_current?.(ref, required);
-          } }, action, input);
+          const { context } = authorized;
+          return authorized.service.invoke({ ...context,
+            ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),
+            assert_authority_current: (ref, required) => {
+              review?.assertCurrent(); context.assert_authority_current?.(ref, required);
+            } }, action, input);
         },
         check: async (action, input) => checkActionInput(await currentOne(action), action, input),
       };

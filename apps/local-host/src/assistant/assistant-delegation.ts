@@ -5,7 +5,6 @@ import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
-import { roundTextMaterial } from "./assistant-material-parts.js";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
 import { format, numberArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -16,7 +15,7 @@ import { deliveryOf, handback, hangRequirements, readStanding, type WorkAcceptan
 export type { WorkAcceptancePort } from "./assistant-delegated-delivery.js";
 import { randomUUID } from "node:crypto";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantCharacter, AssistantCharacterRef, AssistantMaterial, AssistantSavedText, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -369,7 +368,7 @@ export class AssistantDelegations {
     const host = await this.ports.host(), back = await this.#back(host, work);
     if (!back.length) return [];
     const results = await Promise.all(back.map(({ child, state }) => handback(this.ports, child, state)));
-    return [roundTextMaterial("handed-back", "Delegation results", JSON.stringify({ source: "delegate", results }), TEXT_READ_UNITS)];
+    return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results }) }, TEXT_READ_UNITS)];
   }
 
   /** The Host started: works whose parts all came back while it was away go on now (the SDK kept their continuations). */

@@ -1,3 +1,4 @@
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA, type MaterialNotices } from "../platform/model-prompts.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
@@ -44,7 +45,7 @@ export const AGENT_INPUT_KEY_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$";
 export interface AgentInputOriginalText { readonly text: string; readonly source: "person" }
 
 /** A supplement to a round: it reaches the model at its next boundary, beside what it is already doing. */
-export interface AgentInputSend {
+export interface AgentInputSend extends MaterialNotices {
   text: string;
   /** Trusted Host only; excluded from the public Action input schema. Requires source host. */
   original?: AgentInputOriginalText;
@@ -97,6 +98,13 @@ export interface AgentQueuedInput {
   about?: string;
   /** The round that ended without reading it; `applied`: it was in the context, but no reply came. Absent when it was sent straight to the session. */
   left_by?: { run_id: string; applied: boolean };
+}
+
+/** The receipt for one unanswered carry. A stale id, applied answer or ambiguous queue cannot start a new round. */
+export function queuedAnswerFor(inputs: readonly AgentQueuedInput[] | undefined, runId: string, pendingId: string): AgentQueuedInput | undefined {
+  if (!runId || !pendingId) return undefined;
+  const matches = inputs?.filter(input => input.key === `answer.${pendingId}` && input.left_by?.run_id === runId && input.left_by.applied === false);
+  return matches?.length === 1 && matches[0]!.input_id ? matches[0] : undefined;
 }
 
 /** Trusted Host report between two of its own Sessions. It is context data, never a person input or permission. */
@@ -185,7 +193,7 @@ export const agentInputActions = {
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentInputSendRequest>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "text"], properties: {
         runtime_id: id, session_id: id, run_id: id, text: { type: "string", minLength: 1, pattern: "\\S" },
-        source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id,
+        material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN }, mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: id,
         materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: { via: { enum: ["materials.read", "knowledge.read"] }, ref: MATERIAL_REF_SCHEMA, read_revision: id } } } } }),
       output_schema: { type: "object", required: ["input_id", "replayed", "delivered"], properties: {
         input_id: { type: "string" }, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } } } },

@@ -71,7 +71,7 @@ export function renderAssistantSavedText(text: AssistantSavedText, read: UiSayTo
 }
 
 /** The stored owner and facts are the same in any language. Self-contained with the saved text reader for the browser. */
-export function renderAssistantNoticeText(notice: AssistantNotice, read: UiSayTool["text"], saved: typeof renderAssistantSavedText, directory = DIRECTORY_NOTICE_KEYS): string {
+export function renderAssistantNoticeText(notice: AssistantNotice, read: UiSayTool["text"], saved: typeof renderAssistantSavedText, directory: typeof DIRECTORY_NOTICE_KEYS): string {
   const { text, directory_origin: origin, additional_count: count } = notice;
   if (notice.kind === "directory-read") {
     if (!origin || !("key" in text) || !Object.values(directory).some(keys => Object.hasOwn(keys, origin) && keys[origin] === text.key))

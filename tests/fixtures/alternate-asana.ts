@@ -14,6 +14,7 @@ export function alternateAsanaIntegration(): PluginDefinition {
   return { ...definition, manifest: {
     ...manifest, plugin_uuid: "296d2525-b2bf-43fb-bdc6-a908599c22b8", ui,
     permissions: manifest.permissions.map(({ reason_text: _reasonText, ...permission }) => permission),
+    actions: manifest.actions?.map(({ action: { title_text: _title, description_text: _description, ...action }, ...entry }) => ({ ...entry, action })),
     connection_services: [{
       ...service,
       summary: "Asana fixture account",

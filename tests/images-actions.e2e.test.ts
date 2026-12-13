@@ -159,9 +159,27 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
         await click(row);
         await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(label));
       }
-      await click("[data-images-save-copy]");
-      await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(label));
+      // The write invalidates the list before its response reaches the editor. Hold the real receipt until the refresh has redrawn it.
+      const held = Promise.withResolvers<void>();
+      const off = browser.on("Fetch.requestPaused", (_event, session) => { if (session === sessionId) held.resolve(); });
+      await command("Fetch.enable", { patterns: [{ urlPattern: `*/jobs/${open.id}/edit*`, requestStage: "Response" }] }, sessionId);
+      const next = label + " 2";
+      try {
+        await click("[data-images-save-copy]");
+        await held.promise;
+        await click("[data-images-workspace] [data-images-refresh]");
+        await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(label));
+        if (kind === "generated_image") await input("[data-images-copy-text]", next);
+      } finally {
+        off();
+        await command("Fetch.disable", {}, sessionId);
+      }
+      await waitFor("!document.querySelector('[data-images-note]').hidden && !document.querySelector('[data-images-note]').classList.contains('is-error')");
+      if (kind === "image_job") await input("[data-images-copy-text]", next);
+      await reopen(next);
       assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, label);
+      await click("[data-images-save-copy]");
+      await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(next));
       await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
       await click("[data-images-workspace] [data-images-refresh]");
       await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");

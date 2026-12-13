@@ -130,7 +130,7 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
     const status = text("p", "", "images-result-meta");
     status.hidden = true;
     el.result.append(caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"), status);
-    // A late save can clear only the draft read by this editor, even after leaving and reopening the copy.
+    // Each rendering reads its own draft. A save finishing off screen cannot clear a later edit from another rendering.
     s.copyDraft = formDraft(new DraftStore(page.host.drafts), `copy:${s.context}:${job.id}`, el.result, { status });
     void s.copyDraft.restore();
   } else el.result.append(text("p", job.prompt, "images-result-prompt"));

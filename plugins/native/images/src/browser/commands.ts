@@ -76,7 +76,11 @@ async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string)
     field.readOnly = true;
     try {
       const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt: field.value });
-      await draft?.clear();
+      // A refresh can redraw this copy before the save returns. Clear through the visible editor so its next
+      // draft starts from the cleared value. Anything typed after reopening belongs to the next save.
+      const reopened = page.s.context === context && page.s.jobId === id && page.s.copyDraft !== draft;
+      if (!reopened) await draft?.clear();
+      else if (page.field<HTMLTextAreaElement>("copy-text").value === field.value) await page.s.copyDraft?.clear();
       if (!page.life.alive || page.projectId() !== context) return;
       rememberJob(page, job);
       if (page.s.jobId === id) page.say(uiText.text("images.status.saved"));

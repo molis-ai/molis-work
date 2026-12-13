@@ -5,7 +5,7 @@ import type { TranslationFileScan, TranslationSnapshot } from "./types.js";
 
 type Wrappers = Map<string, Set<number>>;
 type ReadModule = (from: string, specifier: string) => ts.SourceFile | null;
-type KeyChoices = { keys: string[]; dynamic: boolean; prefix?: string };
+type KeyChoices = { keys: { key: string; inferred: boolean }[]; dynamic: boolean; prefix?: string };
 
 // Only the repository flags source-language literals in its translation tables.
 const HAN = /\p{Script=Han}/u;
@@ -38,56 +38,237 @@ export const literalText = (node: ts.Expression | undefined): string | null => {
   }
   return null;
 };
-// The literals an argument can be and whether part of it is not static. `prefix` is the literal head of a built key, which
-// stable keys use to name a family (`jelly.status.${state}`).
-const keysOf = (argument: ts.Expression, tables: Map<string, Set<string>>, reference: Reference): KeyChoices => {
+// Use lexical declarations so a local variable cannot inherit another function's table or TextRef.
+function declaration(id: ts.Identifier, readModule?: ReadModule): ts.Declaration | undefined {
+  for (let scope: ts.Node | undefined = id.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLike(scope)) {
+      for (const parameter of scope.parameters) {
+        if (nameOf(parameter.name) === id.text) return parameter;
+        if (ts.isObjectBindingPattern(parameter.name) || ts.isArrayBindingPattern(parameter.name)) {
+          const item = parameter.name.elements.find(item => ts.isBindingElement(item) && nameOf(item.name) === id.text);
+          if (item && ts.isBindingElement(item)) return item;
+        }
+      }
+    }
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+    for (const statement of scope.statements) {
+      if (ts.isVariableStatement(statement)) for (const variable of statement.declarationList.declarations) {
+        if (nameOf(variable.name) === id.text) return variable;
+        if (ts.isObjectBindingPattern(variable.name) || ts.isArrayBindingPattern(variable.name)) for (const item of variable.name.elements) {
+          if (ts.isBindingElement(item) && nameOf(item.name) === id.text) return item;
+        }
+      }
+      if ((ts.isFunctionDeclaration(statement) || ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) && statement.name?.text === id.text) return statement;
+    }
+    if (readModule && ts.isSourceFile(scope)) {
+      const imported = importedName(scope, id.text, readModule);
+      if (imported) for (const statement of imported.source.statements) {
+        if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
+        if ((ts.isFunctionDeclaration(statement) || ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) && statement.name?.text === imported.name) return statement;
+        if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations) if (nameOf(item.name) === imported.name) return item;
+      }
+    }
+  }
+}
+
+// A key type derived from a literal table, e.g. (typeof ERROR_KEYS)[number].
+function keyType(type: ts.TypeNode | undefined, readModule?: ReadModule): boolean {
+  if (!type) return false;
+  if (ts.isUnionTypeNode(type)) return type.types.some(part => ts.isTypeReferenceNode(part)) && type.types.every(part => part.kind === ts.SyntaxKind.UndefinedKeyword
+    || ts.isLiteralTypeNode(part) && (part.literal.kind === ts.SyntaxKind.NullKeyword || ts.isStringLiteral(part.literal) && !part.literal.text) || keyType(part, readModule));
+  if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
+  const alias = declaration(type.typeName, readModule);
+  if (!alias || !ts.isTypeAliasDeclaration(alias) || !ts.isIndexedAccessTypeNode(alias.type)) return false;
+  const base = alias.type.objectType;
+  if (!ts.isParenthesizedTypeNode(base) || !ts.isTypeQueryNode(base.type) || !ts.isIdentifier(base.type.exprName)) return false;
+  const list = declaration(base.type.exprName, readModule);
+  const values = list && ts.isVariableDeclaration(list) && unwrap(list.initializer);
+  return !!values && ts.isArrayLiteralExpression(values) && values.elements.every(item => ts.isStringLiteralLike(item) && STABLE_KEY.test(item.text));
+}
+
+function tableType(type: ts.TypeNode, readModule?: ReadModule): boolean {
+  if (ts.isMappedTypeNode(type) || ts.isTupleTypeNode(type)) return true;
+  if (ts.isTypeOperatorNode(type)) return tableType(type.type, readModule);
+  if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
+  if (type.typeName.text === "Record") return true;
+  if (["Readonly", "Partial"].includes(type.typeName.text) && type.typeArguments?.[0]) return tableType(type.typeArguments[0], readModule);
+  const alias = declaration(type.typeName, readModule);
+  return !!alias && ts.isTypeAliasDeclaration(alias) && (ts.isTypeLiteralNode(alias.type)
+    ? alias.type.members.every(member => ts.isPropertySignature(member) && !!member.type && tableType(member.type, readModule))
+    : ts.isTypeReferenceNode(alias.type) && ["Readonly", "Record"].includes(typeText(alias.type.typeName)) && tableType(alias.type, readModule));
+}
+
+type FieldPath = readonly (string | null)[];
+type Tables = (node: ts.Expression, path?: FieldPath) => string[] | undefined;
+
+// Select before collecting. Only a computed index reads all entries at that level.
+function tableReader(repository: boolean, readModule?: ReadModule): Tables {
+  const visiting = new Set<ts.Node>();
+  const read: Tables = (value, path = []) => {
+    const node = unwrap(value);
+    if (visiting.has(node)) return;
+    visiting.add(node);
+    const result = values(node, path);
+    visiting.delete(node);
+    return result;
+  };
+  function values(node: ts.Expression, path: FieldPath): string[] | undefined {
+    if (ts.isStringLiteralLike(node)) return !path.length && (STABLE_KEY.test(node.text) || repository && HAN.test(node.text)) ? [node.text] : [];
+    if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node)) {
+      const [field, ...rest] = path;
+      const selected = ts.isObjectLiteralExpression(node)
+        ? node.properties.flatMap(item => {
+          if (field != null && field !== nameOf(item.name)) return [];
+          return ts.isPropertyAssignment(item) ? [item.initializer] : ts.isShorthandPropertyAssignment(item) ? [item.name] : [];
+        })
+        : node.elements.filter((_, index) => field == null || field === String(index));
+      if (!selected.length) return ts.isObjectLiteralExpression(node) && !node.properties.length ? [] : undefined;
+      const choices = selected.map(value => read(value, rest));
+      if (choices.includes(undefined)) return;
+      return [...new Set(choices.flatMap(choice => choice ?? []))];
+    }
+    if (ts.isPropertyAccessExpression(node)) {
+      if (repository && node.name.text === "text_key") return [];
+      return read(node.expression, [node.name.text, ...path]);
+    }
+    if (ts.isElementAccessExpression(node)) {
+      const field = ts.isNumericLiteral(node.argumentExpression) ? node.argumentExpression.text : literalText(node.argumentExpression);
+      return read(node.expression, [field, ...path]);
+    }
+    if (ts.isCallExpression(node)) {
+      if (calleeText(node.expression) === "Object.freeze" && node.arguments[0]) return read(node.arguments[0], path);
+      if (!repository) return;
+      if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "find") {
+        const keys = node.expression.expression;
+        if (ts.isCallExpression(keys) && calleeText(keys.expression) === "Object.keys" && keys.arguments[0]) return read(keys.arguments[0], [null]);
+      }
+      if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "trim") return read(node.expression.expression, path);
+      if (!ts.isIdentifier(node.expression)) return;
+      const imported = readModule && importedName(node.getSourceFile(), node.expression.text, readModule);
+      if (imported?.specifier === "@molis-ai/molis-work-contracts/platform/plugin-agent" && imported.name === "skillDisplayKey") return [];
+      const fn = declaration(node.expression, readModule);
+      if (!fn) return;
+      if (ts.isFunctionDeclaration(fn) && keyType(fn.type, readModule)) return [];
+      const body = ts.isFunctionDeclaration(fn) ? fn.body : ts.isVariableDeclaration(fn) && fn.initializer && ts.isArrowFunction(fn.initializer) ? fn.initializer.body : undefined;
+      if (!body) return;
+      if (!ts.isBlock(body)) return read(body, path);
+      const returns = body.statements.filter(ts.isReturnStatement);
+      if (returns.length === 1 && returns[0].expression) return read(returns[0].expression, path);
+    }
+    if (ts.isConditionalExpression(node) || ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
+      const left = read(ts.isConditionalExpression(node) ? node.whenTrue : node.left, path);
+      const right = read(ts.isConditionalExpression(node) ? node.whenFalse : node.right, path);
+      return left && right ? [...left, ...right] : undefined;
+    }
+    if (!ts.isIdentifier(node)) return node.kind === ts.SyntaxKind.NullKeyword ? [] : undefined;
+    if (node.text === "undefined") return [];
+    const item = declaration(node, readModule);
+    if (!item) return;
+    if (ts.isBindingElement(item)) {
+      const pattern = item.parent, variable = pattern.parent;
+      if (ts.isParameter(variable) && variable.type && ts.isTypeLiteralNode(variable.type)) {
+        const member = variable.type.members.find(member => nameOf(member.name) === node.text);
+        if (member && ts.isPropertySignature(member) && keyType(member.type, readModule)) return [];
+      }
+      if (ts.isVariableDeclaration(variable) && variable.initializer) {
+        const field = ts.isArrayBindingPattern(pattern) ? String(pattern.elements.indexOf(item)) : nameOf(item.propertyName ?? item.name);
+        return read(variable.initializer, [field, ...path]);
+      }
+    }
+    if (!ts.isVariableDeclaration(item) && !ts.isParameter(item)) return;
+    if (repository && item.type && path.at(-1) === "key" && textReferenceType(item.type, path.slice(0, -1), readModule)) return [];
+    if (repository && keyType(item.type, readModule)) return [];
+    if (ts.isParameter(item)) {
+      if (path.length && path[0] !== "key" && item.type && tableType(item.type, readModule)) return [];
+      return;
+    }
+    if (!item.initializer || !(item.parent.flags & ts.NodeFlags.Const)) return;
+    const value = unwrap(item.initializer);
+    const selected = read(value, path);
+    if (!selected && repository && path[0] === "key" && ts.isObjectLiteralExpression(value) && value.properties.some(isTextKey)) return [];
+    return selected;
+  }
+  return read;
+}
+
+function keysOf(argument: ts.Expression, table: Tables, inferred: boolean): KeyChoices {
   const node = unwrap(argument);
   const direct = literalText(node);
-  if (direct !== null) return { keys: [direct], dynamic: false };
-  // A constant table of the same file: `L(LABEL[state])`, `L(LABEL.ready)`, or a constant string read through its name.
-  const table = ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node) ? reference(node.expression) : ts.isIdentifier(node) ? reference(node) : null;
-  if (table !== null && tables.has(table)) return { keys: [...tables.get(table)!], dynamic: false };
-  // A key carried by a text reference (a refusal's `text_key`, a `TextRef`'s `key`) was written in full where the reference was
-  // made; the call only passes it on. Where it was made, the word counts as referenced or is reported unreferenced.
-  if (ts.isPropertyAccessExpression(node) && (node.name.text === "text_key" || node.name.text === "key")) return { keys: [], dynamic: false };
+  if (direct !== null) return { keys: [{ key: direct, inferred }], dynamic: false };
   if (ts.isConditionalExpression(node)) {
-    const a = keysOf(node.whenTrue, tables, reference), b = keysOf(node.whenFalse, tables, reference);
+    const a = keysOf(node.whenTrue, table, inferred), b = keysOf(node.whenFalse, table, inferred);
     return { keys: [...a.keys, ...b.keys], dynamic: a.dynamic || b.dynamic, prefix: a.prefix ?? b.prefix };
   }
+  const values = table(node);
+  if (values) return { keys: values.map(key => ({ key, inferred: true })), dynamic: false };
   if (ts.isBinaryExpression(node)) {
     const operator = node.operatorToken.kind;
     if (operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken) {
-      const a = keysOf(node.left, tables, reference), b = keysOf(node.right, tables, reference);
-      return { keys: [...a.keys, ...b.keys], dynamic: true, prefix: a.prefix ?? b.prefix };
+      const a = keysOf(node.left, table, inferred), b = keysOf(node.right, table, inferred);
+      return { keys: [...a.keys, ...b.keys], dynamic: a.dynamic || b.dynamic, prefix: a.prefix ?? b.prefix };
     }
     if (operator === ts.SyntaxKind.PlusToken) return { keys: [], dynamic: true, prefix: literalText(node.left) ?? undefined };
   }
   if (ts.isTemplateExpression(node)) return { keys: [], dynamic: true, prefix: node.head.text };
   return { keys: [], dynamic: true };
-};
-// Collect stable keys from constant tables. Only repository tables also retain Han literals.
-const discoverTables = (tree: ts.SourceFile, reference: Reference, repository: boolean) => {
-  const tables = new Map<string, Set<string>>();
-  const collect = (node: ts.Expression | undefined, into: Set<string>) => {
-    node = unwrap(node);
-    if (!node) return;
-    if (ts.isStringLiteralLike(node)) { if (STABLE_KEY.test(node.text) || (repository && HAN.test(node.text))) into.add(node.text); }
-    else if (ts.isObjectLiteralExpression(node)) node.properties.forEach((property) => { if (ts.isPropertyAssignment(property)) collect(property.initializer, into); });
-    else if (ts.isArrayLiteralExpression(node)) node.elements.forEach((element) => collect(element, into));
-    else if (ts.isCallExpression(node) && calleeText(node.expression) === "Object.freeze") collect(node.arguments[0], into);
-  };
-  const visit = (node: ts.Node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      const into = new Set<string>();
-      collect(node.initializer, into);
-      const name = reference(node.name);
-      if (name && into.size) tables.set(name, new Set([...(tables.get(name) ?? []), ...into]));
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(tree);
-  return tables;
-};
+}
+
+function textReferenceType(type: ts.TypeNode, path: FieldPath = [], readModule?: ReadModule): boolean {
+  if (ts.isUnionTypeNode(type)) return type.types.some(part => textReferenceType(part, path, readModule));
+  if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
+    if (!path.length) return type.typeName.text.endsWith("TextRef") || type.typeName.text === "ActionErrorText";
+    const shape = declaration(type.typeName, readModule);
+    if (!shape || !ts.isInterfaceDeclaration(shape)) return false;
+    const field = shape.members.find(member => nameOf(member.name) === path[0]);
+    return !!field && ts.isPropertySignature(field) && !!field.type && textReferenceType(field.type, path.slice(1), readModule);
+  }
+  return !path.length && ts.isTypeLiteralNode(type) && type.members.some(member => nameOf(member.name) === "key")
+    && type.members.every(member => textFields.has(nameOf(member.name) ?? ""));
+}
+
+function outerExpression(node: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
+  return node;
+}
+
+const textFields = new Set(["owner", "key", "args", "fallback"]);
+function isTextKey(node: ts.Node): node is ts.PropertyAssignment | ts.ShorthandPropertyAssignment {
+  if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return false;
+  const name = nameOf(node.name);
+  if (name === "text_key") return true;
+  const object = node.parent;
+  if (name !== "key" || !ts.isObjectLiteralExpression(object)) return false;
+  const fields = object.properties.filter(field => !ts.isSpreadAssignment(field));
+  if (fields.some(field => !textFields.has(nameOf(field.name) ?? ""))) return false;
+  if (fields.length > 1 || ts.isVariableDeclaration(object.parent) && object.parent.type && textReferenceType(object.parent.type)) return true;
+  // A lone key in a partial update or a request's data argument also names records and resources.
+  if (object.properties.length > 1 || ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) return false;
+  const parent = object.parent;
+  if (ts.isCallExpression(parent)) {
+    if (parent.arguments.length === 1) return ts.isIdentifier(parent.expression) || ts.isPropertyAccessExpression(parent.expression) && parent.expression.name.text === "text";
+    return parent.arguments[2] === object && ts.isPropertyAssignment(node);
+  }
+  if (ts.isReturnStatement(parent)) {
+    const fn = ts.findAncestor(parent, ts.isFunctionLike);
+    return !fn?.type || textReferenceType(fn.type);
+  }
+  if (ts.isConditionalExpression(parent) && (ts.isSpreadAssignment(outerExpression(parent).parent)
+    || ts.isObjectLiteralExpression(parent.whenFalse) && !parent.whenFalse.properties.length)) return false;
+  return ts.isShorthandPropertyAssignment(node) || node.initializer.kind !== ts.SyntaxKind.FalseKeyword;
+}
+
+function importedName(source: ts.SourceFile, name: string, readModule: ReadModule) {
+  for (const node of source.statements) {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteralLike(node.moduleSpecifier)) continue;
+    const bindings = node.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const binding = bindings.elements.find(item => item.name.text === name);
+    if (!binding) continue;
+    const target = readModule(source.fileName, node.moduleSpecifier.text);
+    if (target) return { source: target, specifier: node.moduleSpecifier.text, name: binding.propertyName?.text ?? name };
+  }
+}
+
 // `a.b.c`, `this.t` or `L` as text; null for anything computed.
 const calleeText = (expression: ts.Expression): string | null => {
   if (ts.isIdentifier(expression)) return expression.text;
@@ -156,7 +337,7 @@ function textAliases(tree: ts.SourceFile, names: Set<string>, reference: Referen
 // translates a title and a hint has two keys at every call. `seed` is what the other files of the same browser program have
 // already shown (linkPrograms). A few rounds settle chains (`button` -> `tx` -> `L`) and wrappers that gain a second parameter
 // once the callee they forward to is known.
-const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, reference: Reference, seed?: Wrappers) => {
+const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, reference: Reference, seed?: Wrappers, repository = true) => {
   const binding = (node: ts.Node) => ts.isIdentifier(node) ? reference(node) : nameOf(node);
   const bindings: { name: string; fn: ts.FunctionLikeDeclaration }[] = [];
   const functionLike = (node: ts.Expression | undefined) => { const inner = unwrap(node); return inner && (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner)) ? inner : null; };
@@ -168,31 +349,37 @@ const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, reference:
       const name = binding(node.name), fn = functionLike(node.initializer);
       if (name && fn) bindings.push({ name, fn });
     }
+    if (repository && (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && !ts.isVariableDeclaration(node.parent) && !ts.isPropertyAssignment(node.parent)) {
+      bindings.push({ name: "", fn: node });
+    }
     ts.forEachChild(node, visit);
   };
   visit(tree);
   const localNames = new Set(bindings.map(binding => binding.name));
   const wrappers = new Map([...(seed ?? [])].filter(([name]) => !localNames.has(name)).map(([name, indexes]) => [name, new Set(indexes)])), forwards = new Set<ts.Expression>();
-  for (let round = 0; round < 4; round++) {
+  for (;;) {
     let changed = false;
     for (const { name, fn } of bindings) {
       if (!fn.body) continue;
       const parameters = fn.parameters.map((parameter) => (ts.isIdentifier(parameter.name) ? reference(parameter.name) : null));
       const found = new Set<number>(), handed: ts.Identifier[] = [];
       const inspect = (node: ts.Node) => {
+        const forward = (argument: ts.Expression | undefined) => {
+          if (!argument || !ts.isIdentifier(argument)) return;
+          const name = reference(argument);
+          if (name && parameters.includes(name)) { handed.push(argument); found.add(parameters.indexOf(name)); }
+        };
         if (ts.isCallExpression(node)) {
-          for (const index of argumentIndexes(reference(node.expression), wrappers, declared)) {
-            const argument = unwrap(node.arguments[index]);
-            if (!argument || !ts.isIdentifier(argument)) continue;
-            const name = reference(argument);
-            if (name && parameters.includes(name)) { handed.push(argument); found.add(parameters.indexOf(name)); }
-          }
+          for (const index of argumentIndexes(reference(node.expression), wrappers, declared)) forward(unwrap(node.arguments[index]));
+        } else if (repository && isTextKey(node)) {
+          forward(ts.isPropertyAssignment(node) ? unwrap(node.initializer) : node.name);
         }
         ts.forEachChild(node, inspect);
       };
       inspect(fn.body);
       if (!found.size) continue;
       handed.forEach((argument) => forwards.add(argument));
+      if (!name) continue;
       const known = wrappers.get(name) ?? new Set();
       if ([...found].some((index) => !known.has(index))) { wrappers.set(name, new Set([...known, ...found])); changed = true; }
     }
@@ -225,7 +412,7 @@ const mergeInto = (into: Wrappers, from: Wrappers) => {
  * define differently is a translator for the parameters either one forwards, which is the safe side for a check that looks
  * for Chinese with no English.
  */
-function linkPrograms(scans: Map<string, TranslationFileScan>, read: TranslationSnapshot["read"], readModule: ReadModule) {
+function linkPrograms(scans: Map<string, TranslationFileScan>, rescan: (file: string, shared: Wrappers) => TranslationFileScan) {
   const known = new Set(scans.keys());
   const near = new Map<string, Set<string>>();
   const link = (a: string, b: string) => near.set(a, (near.get(a) ?? new Set()).add(b));
@@ -253,7 +440,7 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, read: Translation
     for (let round = 0; members.length > 1 && round < 4; round++) {
       let grew = false;
       for (const file of members) {
-        const scan = scanFile(file, read(file)!, pool, readModule);
+        const scan = rescan(file, pool);
         scans.set(file, scan);
         grew = mergeInto(pool, scan.scriptWrappers) || grew;
       }
@@ -267,7 +454,7 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, read: Translation
     }
   }
   for (const [file, shared] of seeds) {
-    const scan = scanFile(file, read(file)!, shared, readModule);
+    const scan = rescan(file, shared);
     scans.set(file, scan);
   }
 }
@@ -298,7 +485,7 @@ const sdkTranslators = (source: ts.SourceFile, reference: Reference, repository:
     const bindings = statement.importClause?.namedBindings;
     if (bindings && ts.isNamespaceImport(bindings)) names.add(`${reference(bindings.name)}.t`);
     if (bindings && ts.isNamedImports(bindings)) for (const item of bindings.elements)
-      if ((repository || !item.isTypeOnly) && (item.propertyName?.text ?? item.name.text) === "t") names.add(reference(item.name)!);
+      if ((repository || !item.isTypeOnly) && ["t", "tryUiText"].includes(item.propertyName?.text ?? item.name.text)) names.add(reference(item.name)!);
   }
   return names;
 };
@@ -356,13 +543,20 @@ const scriptPattern = (names?: Wrappers) => new RegExp(String.raw`(?:\bglobalThi
 
 type ReadDeclaration = (source: ts.SourceFile, node: ts.ObjectLiteralExpression) => void;
 
-export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true, readDeclaration?: ReadDeclaration) {
+type ModuleLinks = { imports: Wrappers; exports: Wrappers; bindings: { from: string; name: string; local: string }[] };
+
+export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true, readDeclaration?: ReadDeclaration, links?: ModuleLinks) {
   const source = sourceOf(file, text);
   const reference = repository ? calleeText : pluginReference(source);
   const imports = sdkTranslators(source, reference, repository);
   if (repository) {
     imports.add("globalThis.t");
-    imports.add("readText");
+    // An imported or locally defined readText can also be a file reader. Follow its definition.
+    const bindsReadText = source.statements.some(node => ts.isFunctionDeclaration(node) && node.name?.text === "readText"
+      || ts.isVariableStatement(node) && node.declarationList.declarations.some(item => nameOf(item.name) === "readText")
+      || ts.isImportDeclaration(node) && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)
+        && node.importClause.namedBindings.elements.some(item => item.name.text === "readText"));
+    if (!bindsReadText) imports.add("readText");
     for (const name of declaredTranslators(source, readModule)) imports.add(name);
   }
   const result: TranslationFileScan = { file, calls: [], dynamic: [], retired: [], mentions: new Set(), scripts: 0, scriptWrappers: new Map(),
@@ -378,8 +572,30 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
   }
   function inspect(tree: ts.SourceFile, first: number, embedded = false) {
     const declared = textAliases(tree, imports, reference);
-    const { wrappers, forwards } = discoverWrappers(tree, declared, reference, embedded ? shared : undefined);
-    const tables = discoverTables(tree, reference, repository);
+    const { wrappers, forwards } = discoverWrappers(tree, declared, reference, embedded ? shared : links?.imports, repository);
+    const tables = tableReader(repository, repository ? readModule : undefined);
+    if (!embedded && links) {
+      const publish = (name: string, exported = name) => {
+        const indexes = wrappers.get(name) ?? (declared.has(name) ? FIRST_ARGUMENT : NO_ARGUMENTS);
+        if ([...indexes].length) links.exports.set(exported, new Set(indexes));
+      };
+      for (const statement of tree.statements) {
+        if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier) && !statement.importClause?.isTypeOnly) {
+          const bindings = statement.importClause?.namedBindings;
+          if (bindings && ts.isNamedImports(bindings) && statement.moduleSpecifier.text.startsWith(".")) {
+            for (const item of bindings.elements) if (!item.isTypeOnly) {
+              links.bindings.push({ from: statement.moduleSpecifier.text, name: item.propertyName?.text ?? item.name.text, local: item.name.text });
+            }
+          }
+        }
+        if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+          for (const item of statement.exportClause.elements) publish(item.propertyName?.text ?? item.name.text, item.name.text);
+        }
+        if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
+        if (ts.isFunctionDeclaration(statement) && statement.name) publish(statement.name.text);
+        if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations) if (ts.isIdentifier(item.name)) publish(item.name.text);
+      }
+    }
     if (embedded) {
       result.scripts++;
       for (const [name, indexes] of wrappers) result.scriptWrappers.set(name, new Set([...(result.scriptWrappers.get(name) ?? []), ...indexes]));
@@ -392,11 +608,18 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
         const target = reference(node.expression);
         if (callee) for (const index of argumentIndexes(target, wrappers, declared)) {
           if (!node.arguments[index]) continue;
-          const found = keysOf(node.arguments[index], tables, reference);
           // An optional wrapper can use an empty label to omit the control's words. Direct SDK calls still require a key.
           const direct = argumentIndexes(target, new Map(), declared).length > 0;
-          for (const key of found.keys) if (key || direct) result.calls.push({ file, line, key, callee, embedded });
+          const found = keysOf(node.arguments[index], tables, !direct);
+          for (const choice of found.keys) if (choice.key || direct) result.calls.push({ file, line, ...choice, callee, embedded });
           if (found.dynamic && !forwards.has(unwrap(node.arguments[index]))) result.dynamic.push({ file, line, callee, prefix: found.prefix, embedded });
+        }
+      }
+      if (repository && isTextKey(node)) {
+        const value = ts.isPropertyAssignment(node) ? unwrap(node.initializer) : node.name;
+        if (!forwards.has(value) && !ts.isStringLiteralLike(value)) {
+          const found = keysOf(value, tables, false);
+          if (found.dynamic) result.dynamic.push({ file, line, callee: nameOf(node.name)!, prefix: found.prefix, embedded });
         }
       }
       mention(node);
@@ -422,16 +645,43 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
 export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin: boolean, readDeclaration?: ReadDeclaration) {
   const scans = new Map<string, TranslationFileScan>(), known = new Set(snapshot.files), definitions = new Map<string, ts.SourceFile>();
   const readModule: ReadModule = (from, specifier) => {
-    const file = specifier.startsWith(".") ? resolveModule(from, specifier, known) : null;
+    const contracts = "@molis-ai/molis-work-contracts/";
+    const file = specifier.startsWith(".") ? resolveModule(from, specifier, known)
+      : specifier.startsWith(contracts) ? "packages/contracts/src/" + specifier.slice(contracts.length) + ".ts" : null;
     if (!file) return null;
     if (!definitions.has(file)) definitions.set(file, sourceOf(file, snapshot.read(file) ?? ""));
     return definitions.get(file)!;
   };
+  const modules = new Map<string, ModuleLinks>();
+  const rescan = (file: string, shared?: Wrappers) => {
+    const links = modules.get(file);
+    if (links) links.bindings.length = 0;
+    return scanFile(file, snapshot.read(file)!, shared, readModule, !plugin, readDeclaration, links);
+  };
   for (const file of snapshot.files.filter(isSource)) {
     const text = snapshot.read(file);
-    if (text !== null) scans.set(file, scanFile(file, text, undefined, readModule, !plugin, readDeclaration));
+    if (text === null) continue;
+    if (!plugin) modules.set(file, { imports: new Map(), exports: new Map(), bindings: [] });
+    scans.set(file, scanFile(file, text, undefined, readModule, !plugin, readDeclaration, modules.get(file)));
   }
-  if (!plugin) linkPrograms(scans, file => snapshot.read(file), readModule);
+  if (!plugin) {
+    // A newly linked wrapper can itself be exported under another name.
+    for (;;) {
+      let changed = false;
+      for (const [file, links] of modules) {
+        let grew = false;
+        for (const { from, name, local } of links.bindings) {
+          const target = resolveModule(file, from, known);
+          if (!target || ownerOf(target) !== ownerOf(file)) continue;
+          const indexes = modules.get(target)?.exports.get(name);
+          if (indexes) grew = mergeInto(links.imports, new Map([[local, indexes]])) || grew;
+        }
+        if (grew) { scans.set(file, rescan(file)); changed = true; }
+      }
+      if (!changed) break;
+    }
+    linkPrograms(scans, rescan);
+  }
   return [...scans.values()];
 }
 

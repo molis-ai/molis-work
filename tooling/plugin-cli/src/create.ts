@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { UI_FORMAT_VERSIONS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { reminderActions, samplePluginSource, sampleStateMachine, samplePluginActions, samplePluginPermissions, sampleArtifactType } from "./sample-source.js";
+import { reminderActions, samplePluginSource, sampleStateMachine, samplePluginActions, sampleManifestWords, sampleArtifactType } from "./sample-source.js";
 
 export interface CreatePluginProjectInput {
   directory: string;
@@ -72,6 +72,8 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   const safeLocaleName = name ? localeCopyOfName(name) : undefined;
   // The scaffold keys its words by the plugin's own UUID (its ui.locales.text_prefix); an author may rename the prefix to a short word.
   const owner = input.plugin_id;
+  const keys = Object.fromEntries(Object.keys(SAMPLE_WORDS.en!).map(id => [id, `${owner}.${id}`]));
+  const words = sampleManifestWords(keys);
   const directory = resolve(input.directory);
   // A new or empty directory only: a developer's existing project is never written over.
   await mkdir(directory, { recursive: true });
@@ -82,10 +84,10 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   const resultType = sampleArtifactType(input.plugin_id);
   const manifest = parsePluginManifest({
     plugin_uuid: input.plugin_id,
-    name: name || "Local Plugin Sample", name_text: { key: owner + ".main.title" },
+    name: name || "Local Plugin Sample", name_text: words.name,
     publisher: { publisher_id: input.publisher_id },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: samplePluginPermissions(owner),
+    permissions: words.permissions,
     actions: [...samplePluginActions(owner), ...reminderActions(owner)],
     ...(input.source === undefined ? {} : {
       connection_services: [{ service_id: input.source, title: "Local sample", group_id: "work", summary: "Sample results on this device",
@@ -100,7 +102,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
         write_permission: "storage:private",
       },
     },
-    prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: { key: owner + ".agent-prompt.helper.title" } }],
+    prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: words.helper }],
     agent: {
       roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"], execution: "read-only" }],
     },
@@ -122,7 +124,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   // The sample's text_prefix (in its Manifest only) is its own plugin_uuid, so two samples made side by side never share a prefix; an author
   // renames it to a short word there, and its keys follow.
   const localeFiles = Object.fromEntries(Object.entries(SAMPLE_WORDS).map(([locale, words]) => [`locales/${locale}.json`, JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale,
-    owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [`${owner}.${key}`, key === "main.title" && safeLocaleName ? safeLocaleName : text])) }, null, 2) + "\n"]));
+    owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [keys[key], key === "main.title" && safeLocaleName ? safeLocaleName : text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {
     "manifest.json": JSON.stringify(manifest, null, 2) + "\n",
     "index.mjs": samplePluginSource.replaceAll('"notes.', `"${owner}.`),

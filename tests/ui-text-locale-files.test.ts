@@ -196,13 +196,13 @@ test("pack checks JS calls, forwarded keys, ownership and language arguments bef
   writeProject(directory, manifestOf());
   const file = path.join(directory, "packed.json");
   const entry = path.join(directory, "index.mjs");
-  const source = (key: string) => [
+  const source = (key: string, call = "label(labels[state])") => [
     'import { t as translate } from "@molis-ai/molis-work-plugin-sdk/ui";',
     'const label = key => translate.text(key);',
     'const labels = Object.freeze({ saved: "notes.main.saved", other: "' + key + '" });',
-    'export const render = state => label(labels[state]);',
+    `export const render = state => ${call};`,
   ].join("\n");
-  writeFileSync(entry, source("notes.main.absent"));
+  writeFileSync(entry, source("notes.main.saved", 'translate("notes.main.absent")'));
   const output = outputOf();
   assert.equal(await runPluginCli(["pack", directory, file], output), 1);
   const refused = JSON.parse(output.lines[0]!);
@@ -211,6 +211,12 @@ test("pack checks JS calls, forwarded keys, ownership and language arguments bef
   assert.deepEqual(refused.details.locale_problems.map((issue: LocaleIssue) => [issue.code, issue.file, issue.line, issue.key]),
     [["ui.locale_missing_key", "index.mjs", 4, "notes.main.absent"]]);
   assert.throws(() => lstatSync(file), { code: "ENOENT" });
+
+  writeFileSync(entry, source("notes.main.absent"));
+  const inferred = outputOf();
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "inferred.json")], inferred), 0);
+  assert.deepEqual(JSON.parse(inferred.lines[0]!).locale_notes.map(({ code, key, blocking }: LocaleIssue) => [code, key, blocking]),
+    [["ui.locale_missing_key", "notes.main.absent", false]]);
 
   writeFileSync(entry, source("workbench.private.title"));
   const foreign = outputOf();
@@ -243,6 +249,8 @@ test("pack only follows SDK translators and ignores repository conventions and u
     'const readText = path => readFile(path); readText("data/seed.txt");',
     'globalThis.t("notes.unrelated.global");',
     'function useOther(translate) { translate("notes.unrelated.shadow"); }',
+    'const VIEW = { title: "notes.main.saved", route: "notes.home-view" };',
+    'translate(VIEW.title); translate(VIEW["title"]);',
     'const rows = ["notes.main.saved", "保存", "Save"];',
     'export const label = i => translate(rows[i]);',
   ].join("\n"));
@@ -250,6 +258,19 @@ test("pack only follows SDK translators and ignores repository conventions and u
   const output = outputOf();
   assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out.json")], output), 0, output.lines.join());
   assert.equal(JSON.parse(output.lines[0]!).locale_notes, undefined);
+}));
+
+test("pack reports a possible key in a forwarded parameter without refusing an ordinary id", withProject(async directory => {
+  writeProject(directory, manifestOf());
+  writeFileSync(path.join(directory, "index.mjs"), [
+    'import { t } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'const label = (value, isKey) => isKey ? t(value) : value;',
+    'label("notes.raw-id", false); label("notes.main.saved", true);',
+  ].join("\n"));
+  const output = outputOf();
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out.json")], output), 0);
+  assert.deepEqual(JSON.parse(output.lines[0]!).locale_notes.map(({ code, key, blocking }: LocaleIssue) => [code, key, blocking]),
+    [["ui.locale_missing_key", "notes.raw-id", false]]);
 }));
 
 test("pack skips test and story sources and reports oversized source outside the bundle", withProject(async directory => {

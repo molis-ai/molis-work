@@ -22,15 +22,19 @@ export function syncFailureCode(error: unknown, fallback: string): string {
   return syncRefusalReason(error) ?? (error instanceof ActionError && ACTION_ERROR_CODE.test(error.code) ? error.code : fallback);
 }
 
-/** The journal keeps the reason code. Each owner's table spells out the keys the journal reads through syncReasonTextKey. */
+type SyncWord<Code extends string> = Code extends `${infer Head}_${infer Tail}` ? `${Head}-${SyncWord<Tail>}` : Code;
+
+/** The journal keeps the reason code. Each owner's table names the corresponding word in its pack. */
 export function definePluginSyncErrors<Owner extends string, Reason extends `${Owner}.error.${string}`>(
-  owner: Owner, words: Readonly<Record<Reason, `${Owner}.error.${string}`>>,
+  owner: Owner, words: { readonly [Code in Reason]: SyncWord<Code> },
 ) {
   const errors = defineErrorCodes(owner, kinds);
   return (kind: SyncFailureReason, reason: Reason): ActionError =>
     errors[`sync_${kind}`](reason, {reason, sync_waiting: kind === "dependencies"}, {key: words[reason]});
 }
 
-export function syncReasonTextKey(reason: string): string {
-  return reason.replaceAll("_", "-");
+/** Only a full key from this plugin's dictionary can be read back from a journal code. */
+export function syncReasonText(reason: string, messages: Readonly<Record<string, unknown>>) {
+  const text_key = Object.keys(messages).find(key => !key.includes("_") && key.replaceAll("-", "_") === reason);
+  return text_key ? { text_key } : undefined;
 }

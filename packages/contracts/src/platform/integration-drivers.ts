@@ -109,7 +109,8 @@ export interface WebSearchDriver {
   search(input: { readonly query: string; readonly count: number }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<WebSearchDriverResult>;
 }
 
-export interface CliEnvironmentField { name: string; label: string; secret: boolean }
+type CliWord = { readonly owner: "workbench"; readonly key: string };
+export interface CliEnvironmentField { name: string; label: CliWord; secret: boolean }
 export interface CliDriver {
   binary: string;
   login: readonly string[];
@@ -128,7 +129,7 @@ export interface CliDriver {
    */
   powershell_module?: string;
   /** A workbench text key shown beside the client. */
-  note?: string;
+  note?: CliWord;
   /** Fixed variables the client is run with. */
   environment?: Readonly<Record<string, string>>;
   /** The identity command only reports status: one real read must also succeed before a connection is registered. */

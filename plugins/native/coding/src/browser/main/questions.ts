@@ -1,3 +1,4 @@
+import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -11,13 +12,6 @@ import { continueRound } from "./composer.js";
 import { refreshState } from "./configuration.js";
 import { readCurrent } from "./read.js";
 import { draftKey, toInput } from "./helpers.js";
-
-const QUESTION_UNAVAILABLE = {
-  loading: "common.agent.question.loading",
-  unreadable: "common.agent.question.unreadable",
-  closed: "common.agent.question.closed",
-  offline: "common.agent.question.offline",
-} as const;
 
 /** A question card: the shared card the Host draws, and the Host's client bound to it. */
 interface QuestionCard extends HTMLElement { ix?: HostInteraction }
@@ -156,7 +150,7 @@ function syncCard(_page: Page, form: HTMLElement, run: QuestionRun, question: Pe
     node.disabled = !canAnswer;
   });
   const note = form.querySelector("[data-ix-note]");
-  if (!canAnswer && note) note.textContent = question.unavailable_code ? uiText.text(QUESTION_UNAVAILABLE[question.unavailable_code]) : question.unavailable_reason || uiText.text("coding.question.closed");
+  if (!canAnswer && note) note.textContent = question.unavailable_code ? uiText.text(AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code]) : question.unavailable_reason || uiText.text("coding.question.closed");
 }
 
 /**

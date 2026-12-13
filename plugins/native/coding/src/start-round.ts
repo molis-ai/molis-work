@@ -409,7 +409,7 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, record: Coding
   const saved = (() => { try { return JSON.parse(a.context.services?.storage?.get(`last-start:${record.session_id}`) ?? "null") as Record<string, unknown> | null; } catch { return null; } })();
   if (!saved || saved.origin_run_id !== runId) return { started: false, reason: codingText("coding.server.start-unknown") };
   // controlRun returns no answer id. Read the accepted input afresh, including on a busy retry.
-  // The Host rechecks this exact receipt while starting the session and consumes only that input.
+  // Under the session lock the Host requires this exact answer and carries the other queued supplements too.
   const start = async () => {
     const current = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
     const latest = current.latest_run, queued = queuedAnswerFor(current.queued_inputs, runId, pendingId);

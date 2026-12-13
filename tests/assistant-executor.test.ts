@@ -33,7 +33,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
   const calls: Call[] = [];
   const started: Array<{ session_id: string; task: string; mode: string }> = [];
   // What the executor's control says became of a supplement: the round took it, unless a test says it had just ended.
-  const receipt = { delivered: "run" as "run" | "queued", accepted: true };
+  const receipt = { delivered: "run" as "run" | "queued", accepted: true, onControl: undefined as (() => Promise<void>) | undefined };
   const views = roleViews(pluginId, "样例 Agent", kind);
   const run = (id: string, task: string): AgentRunView => ({ ref: { run_id: id }, phase: "completed", turns: [{ turn_id: "u", kind: "user", text: task }],
     activity: [], awaiting_input: [], usage: {}, started_at: "2026-09-28T00:00:00.000Z", ended_at: "2026-09-28T00:00:01.000Z" }) as unknown as AgentRunView;
@@ -55,7 +55,9 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
         session!.runs.push(run(run_id, task)); started.push({ session_id: sessionId, task, mode: session!.mode ?? "execute" });
         return { run_id };
       }
-      case "run.control": return input.kind === "steer" ? { accepted: true, receipt: { input_id: "steer-1", replayed: false, delivered: receipt.delivered } } : { accepted: receipt.accepted };
+      case "run.control":
+        await receipt.onControl?.();
+        return input.kind === "steer" && receipt.accepted ? { accepted: true, receipt: { input_id: "steer-1", replayed: false, delivered: receipt.delivered } } : { accepted: receipt.accepted };
     }
   };
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => views,
@@ -530,7 +532,7 @@ test("revocation while reading the handover is a known refusal and leaves the re
   try {
     await assert.rejects(service.send(request, { ...caller, assertBeforeStart: () => {
       if (!active) throw new ActionError("actions.forbidden", "Revoked");
-    } }));
+    } }), { code: "actions.forbidden" });
     assert.equal(exec.started.length, 0);
     assert.equal(store.requests.workOf("web-user", request.request_id), undefined, "not handed off");
     assert.equal(store.get("web-user", work.work_id).pending_handover, true);
@@ -538,6 +540,59 @@ test("revocation while reading the handover is a known refusal and leaves the re
   await service.send(request, caller);
   assert.equal(exec.started.length, 1);
 });
+
+test("a first plugin dispatch cannot record its answer in a work archived and restored while awaiting the executor", { timeout: 10_000 }, async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { store, service, exec, plugin, caller, project } = fixture([fakeExecutor(PLUGIN, KIND, async () => {
+    entered.resolve(); await release.promise;
+  })]);
+  const request = { executor: plugin, scope: project, text: "start from this version", request_id: randomUUID() };
+  const sent = service.send(request, caller);
+  await entered.promise;
+  const workId = store.requests.workOf("web-user", request.request_id)!;
+  try {
+    await service.archive(workId, true);
+    await service.archive(workId, false);
+  } finally { release.resolve(); }
+  await assert.rejects(sent, { code: "assistant.pending_request" });
+  assert.equal(store.rounds(workId).length, 0);
+  await assert.rejects(service.send(request, caller), { code: "assistant.pending_request" });
+  assert.equal(exec.started.length, 1);
+});
+
+for (const kind of ["answer", "steer"] as const) for (const late of [false, true]) {
+  test(`a plugin ${kind} ${late ? "accepted after cancellation keeps the request claimed" : "explicitly refused keeps the draft retryable"}`, { timeout: 10_000 }, async () => {
+    const { store, service, exec, plugin, caller, project } = fixture();
+    const first = await service.send({ executor: plugin, scope: project, text: "ask me", request_id: randomUUID() }, caller);
+    const work_id = first.work.work_id, round = exec.sessions.get(exec.started[0]!.session_id)!.runs.at(-1)!;
+    round.phase = "awaiting-input";
+    round.awaiting_input = [{ pending_id: "q1", pending_revision: 4, kind: "text", prompt: "Which name?", options: [], allows_free_text: true }];
+    const request = { work_id, text: "保留  这句话 🟢", request_id: randomUUID(), ...(kind === "answer" ? {
+      target: "answer" as const, answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 },
+    } : {}) };
+    exec.receipt.accepted = late;
+    if (late) {
+      const entered = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>();
+      exec.receipt.onControl = () => { entered.resolve(); return pending.promise; };
+      let current = true;
+      const sent = service.send(request, caller, undefined, () => current);
+      await entered.promise;
+      current = false;
+      pending.resolve();
+      await assert.rejects(sent, { code: "assistant.cancelled" });
+      await assert.rejects(service.send(request, caller), { code: "assistant.pending_request" });
+      assert.equal(exec.controls().length, 1);
+    } else {
+      await assert.rejects(service.send(request, caller), { code: "assistant.state" });
+      assert.equal(store.get("web-user", work_id).draft, request.text);
+      assert.deepEqual(store.requests.read("web-user", request.request_id), { state: "not-sent" });
+      exec.receipt.accepted = true;
+      const sent = await service.send(request, caller);
+      assert.equal(sent.outcome, kind === "answer" ? "answered" : "steered");
+      assert.equal(exec.controls().length, 2);
+    }
+  });
+}
 
 test("a cancelled send with an outstanding executor receipt does not persist a round or replay the command", async () => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

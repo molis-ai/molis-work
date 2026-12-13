@@ -23,7 +23,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import { assertStoredCharacter } from "./assistant-characters.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "./assistant-executor.js";
+import { WorkExecutor, executorProviders, offerExecutors, type ExecutorRunControl, type ExecutorControl } from "./assistant-executor.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { carriesExternalSessionInput, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
@@ -237,8 +237,23 @@ export class AssistantDispatch {
       // A Skill is the start of a round's own: a round already running takes none, and none is dropped on the way.
       if (skills.length) throw assistantErrors.invalid("选定的技能要在新一轮开始时交给执行方：等这一轮结束后再发");
       // The executor's own control carries both: every answer with the revision it answers, every supplement with its receipt and its source, so words a page wrote reach the round as a note (BL-144).
-      const outcome = await this.inputs.deliver(latest, text, materials, context, { answer: async control => { await executor.control(sessionId, latest.ref.run_id, control); },
-        send: async input => { assertCurrent(); intent?.handed?.(); const receipt = await executor.send(sessionId, latest.ref.run_id, input); handoff?.accepted(); return receipt; } }, intent);
+      const deliver = async (control: ExecutorRunControl) => {
+        assertCurrent();
+        let response: Awaited<ReturnType<WorkExecutor["control"]>> | undefined;
+        try { response = await executor.control(sessionId, latest.ref.run_id, control); }
+        finally {
+          // A lost reply can still mean accepted. Only an explicit refusal lets the sender reuse this key.
+          if (response?.accepted !== false) intent?.handed?.();
+        }
+        if (!response.accepted) throw assistantErrors.state(control.kind === "answer" ? "执行方没有接受这份答案" : "执行方没有接受这条补充");
+        handoff?.accepted();
+        return response.receipt;
+      };
+      const outcome = await this.inputs.deliver(latest, text, materials, context, {
+        answer: async control => { await deliver(control); },
+        // Original authorship comes from the protected call, never a field of a plugin control.
+        send: ({ original: _original, ...send }) => deliver({ kind: "steer", ...send }),
+      }, intent);
       assertCurrent();
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }

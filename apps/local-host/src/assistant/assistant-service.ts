@@ -283,6 +283,8 @@ export class AssistantService {
       originalInput?.assertCurrent(); assertLifetime?.();
       requireSynchronous(caller.assertBeforeStart?.());
       work = existing ? this.store.get(this.actorId, existing.work_id) : await this.createWork(text, context, caller, partition, choice, serves, workItemId);
+      // A new work can be archived and restored while the first executor is still replying.
+      originalInput ??= this.store.permissionTransitions.holdWorkInput(work.work_id);
       if (!existing && this.ports.workTitle) titleWork(this.store, this.actorId, work, text, this.ports.workTitle, { locale: caller.reply_locale ?? this.ports.lastLocale?.(), signal: this.background.signal },
         error => hostLog.warn("assistant", "work_title_failed", error));
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { hostTextGeneration } from "@molis-ai/molis-work-app-local-host";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -36,8 +36,10 @@ test("RAC-2739/RAC-2740 materials, title and requirements far past the old budge
   assert.equal(made.document.title, title, "the title is stored as given");
   assert.equal(f.prompts.length, 1, "the real generation built and sent one prompt");
   const prompt = f.prompts[0]!;
-  assert.ok(prompt.data.includes(JSON.stringify([snapshot(body)])), "the prompt carries every material whole");
-  assert.ok(prompt.data.includes(instructions), "and the person's requirements whole");
+  assert.deepEqual(prompt.materials, { source: "pages.generate-from-materials", title, inputs: [snapshot(body)] });
+  const message = promptCallData(prompt).text;
+  assert.ok(message.includes(JSON.stringify([snapshot(body)])), "the prompt carries every material whole");
+  assert.ok(prompt.data === instructions, "and the person's requirements whole");
   assert.ok(JSON.stringify(made.document.body).includes(JSON.stringify("😀材料".repeat(100_000)).slice(1, -1)), "the document keeps the material whole");
   // Dispatch through the production Host port with an observable model resolver: the Host takes the whole prompt too.
   let inferenceCalls = 0;
@@ -45,7 +47,7 @@ test("RAC-2739/RAC-2740 materials, title and requirements far past the old budge
     MOLIS_WORK_TEXT_MODEL: "test-model", MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages" },
     resolveInference: async () => { inferenceCalls += 1; throw new Error("the stub model was reached"); } });
   assert.ok(port, "the Host offers its text port");
-  await assert.rejects(port(prompt.data), (error: unknown) => {
+  await assert.rejects(port(message), (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     assert.match(message, /模型请求失败|模型请求超时|stub model was reached/u, "the full request reached model resolution");
     return true;

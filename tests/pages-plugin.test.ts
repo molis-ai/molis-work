@@ -1,3 +1,5 @@
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { pluginPromptBody } from "./fixtures/prompt-body.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -5198,8 +5200,12 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   const longerText = original + "另外，预算须在本周五前提交。";
   const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return longerText; });
   assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
-  assert.match(prompt, /命令：改写 · 更短/);
-  assert.match(prompt, /BEGIN_[0-9a-f]{16}/);
+  const call = JSON.parse(prompt);
+  assert.equal(call.prompt_id, "pages.writing-assistant");
+  assert.deepEqual(JSON.parse(call.data), { command: "rewrite", style: "concise" });
+  const message = promptCallData(call).text;
+  assert.match(message, /BEGIN_MATERIALS_[0-9a-f-]{36}/);
+  assert.deepEqual(parseFencedMaterials(message), { source: "pages.writing-assistant", text: original });
   const told = pluginPromptBody("pages", "pages.writing-assistant");
   assert.match(told, /Do not add facts, people, dates, times, numbers, requirements or conclusions not present/);
   assert.match(told, /For a shorter rewrite, the result must actually be shorter/);
@@ -5291,11 +5297,11 @@ test("pages.ai hands the model the whole text, far past any old limit, emoji and
     const store = openPagesStore(home, PROJECT);
     const page = store.create({ title: "长选区" });
     const sent: string[] = [];
-    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async (prompt) => { sent.push(typeof prompt === "string" ? prompt : prompt.data); return "要点"; } });
+    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async (prompt) => { sent.push(promptCallData(prompt).text); return "要点"; } });
     const long = `第一段  两个空格\n\n${"😀很长".repeat(70_000)}\n最后一行`;
     await actions.invoke(pagesActions.ai, { id: page.id, command: "summarize", text: long });
     assert.equal(sent.length, 1);
-    assert.ok(sent[0]!.includes(JSON.stringify({ text: long })), "the whole selection is in the prompt");
+    assert.deepEqual(parseFencedMaterials(sent[0]!), { source: "pages.writing-assistant", text: long }, "the exact selection is in the prompt");
     store.close();
   });
 });

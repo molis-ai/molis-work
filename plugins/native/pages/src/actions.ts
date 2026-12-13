@@ -115,7 +115,7 @@ export const pagesActions = {
   /** Whether a pinned version still matches the pages object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", "文档", [...read]),
   artifactDiff: define<PagesVersionDiffResult>()("artifacts.diff",
-    "对比文档固定版本", "用固定版本列表中的两个 version_uuid 逐段比较同一篇文档的改动",
+    "对比文档固定版本", "Compare two fixed versions of the same document block by block. Use version_uuid from the version list for each.",
     "query", artifactDiffInput, artifactDiffOutput, [...read, "artifact:read"]),
   /** 「从这一版继续」 (A4b): a new document from a version of a document, or from an imported text file Pages can read. */
   // Continuing from an imported file parses it, which is a material read inside the action itself.
@@ -132,32 +132,32 @@ export const pagesActions = {
   placementExport: defineObjectExportAction("pages.placement.export", [PAGES_SUBJECT_KIND], "文档", read),
   placementPut: withAction(defineObjectPutAction("pages.placement.put", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
   placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
-  list: define<Page<PagesRecord>>()("list", "文档列表", "按游标分页读取当前项目的文档，含正文、所在文件夹与版本", "query", pageInput, pageOutput(page), read),
-  folders: withAction(define<Page<PagesFolder>>()("folders.list", "文件夹列表", "按名称分页读取当前项目的文档文件夹，不含其中的文档", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  templates: define<Page<ReturnType<typeof pagesTemplateSummaries>[number]>>()("templates", "文档模板", "分页查看可以用于创建文档的内置模板", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
-  versions: define<Page<PagesVersionChoice>>()("versions.list", "固定版本列表", "从新到旧分页列出固定版本。比较时用 version_uuid，ordinal 只供显示", "query", versionsInput, pageOutput(versionChoice), [...read, "artifact:read"]),
-  get: withAction(define<{ document: PagesRecord }>()("get", "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
+  list: define<Page<PagesRecord>>()("list", "文档列表", "List this project's documents by cursor with bodies, folders and versions.", "query", pageInput, pageOutput(page), read),
+  folders: withAction(define<Page<PagesFolder>>()("folders.list", "文件夹列表", "List this project's document folders by name, one page at a time. Documents are excluded.", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  templates: define<Page<ReturnType<typeof pagesTemplateSummaries>[number]>>()("templates", "文档模板", "List built-in templates for creating documents, one page at a time.", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
+  versions: define<Page<PagesVersionChoice>>()("versions.list", "固定版本列表", "List fixed versions newest first, one page at a time. Use version_uuid for comparison. The ordinal is for display only.", "query", versionsInput, pageOutput(versionChoice), [...read, "artifact:read"]),
+  get: withAction(define<{ document: PagesRecord }>()("get", "读取文档", "Read one document in this project, including its title, body, folder and version. Keep the returned version for later edits.", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
   // A new document can be taken back while no one has changed it using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited
   // since) and carries no `creation_token`, so the undo, which reads it, is not offered there.
-  create: withAction(define<CreatedPagesDocument>()("create", "新建文档", "在当前项目创建正文或使用内置模板；正文可用 markdown 给出，由 Pages 转换；只有本次真正新建才返回一次性 creation_token 供撤销，带同一 request_id 重试同样的内容时返回第一次创建的那篇且不返回 creation_token，同一 request_id 换了内容会被拒绝", "local_write",
+  create: withAction(define<CreatedPagesDocument>()("create", "新建文档", "Create a document in this project from content or a built-in template. Pages can convert markdown. Only a fresh creation returns a one-use creation_token to undo it. A retry with the same request_id and input returns the original document without a token. Conflicting reuse is refused.", "local_write",
     createInput, object({ document: page, creation_token: creationToken }, ["document"]), write),
     { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } } }),
   // Taking a document back requires the one-time creation_token returned by pages.create and removes the document only while unchanged (Decision 88 / Ruling 28 D1, C-08).
-  discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "撤回刚新建的文档：必须携带本次新建返回的一次性 creation_token，且只在新建后没被改过时删除；改过、凭据无效或已使用就不删并说明", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
+  discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "Undo a new document with the one-use creation_token from its creation. Delete it only if unchanged since creation. If edited or the token is invalid or spent, keep it and explain why.", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
     { delegation: pagesDelegations.discard }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
-  update: withAction(define<{ document: PagesRecord; change_id?: string | null }>()("update", "修改文档", "修改文档，落在文档此刻的内容上；助理或流程的修改可用 pages.revert 撤回；正文可用 markdown 给出，由 Pages 转换。改正文时带上读取时的 version（read_version），并在 edited_blocks 列出你改过或新加的顶层段落的 attrs.id：读过之后别处也改了正文时按段落合并，只一边改的段落取那一边，别处新加的段落留下；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那一段（attrs.copy_of 标出它复制自哪一段）。不带 edited_blocks 时凡和此刻不同的段落都算你改的。不带 read_version 视为有意整篇替换，照写不合并。标题照给出的写", "local_write", updateInput, { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
+  update: withAction(define<{ document: PagesRecord; change_id?: string | null }>()("update", "修改文档", "Edit the current document. Pages can convert markdown. Assistant and workflow edits can be undone with pages.revert. For body edits, pass the version read as read_version and list the attrs.id of edited or added top-level blocks in edited_blocks. With concurrent changes, keep one-sided edits and other writers' new blocks. On a conflicting edit keep your block, then the other version with attrs.copy_of identifying its original. Omitting edited_blocks treats all differences from the current document as your edits. Omitting read_version replaces the entire body without merging. The supplied title is used as written.", "local_write", updateInput, { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
     { delegation: pagesDelegations.update, input_subject: { id: "id", expected_revision: "read_version" }, undo: { capability_id: "pages.revert", input: { change_id: "change_id" } } }),
-  revert: withAction(define<{ document: PagesRecord }>()("revert", "撤销对文档的修改", "把一次由助理或流程做的修改撤回到修改前；之后又被改过就不撤并说明", "local_write", object({ change_id: id }), object({ document: page }), write), { delegation: "confirmation-only" }),
-  delete: withAction(define<{ ok: true }>()("delete", "删除文档", "永久删除当前项目的一篇文档，不能撤销；已存为固定版本的成果不会随之删除", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
-  createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "在当前项目创建一个文档文件夹（可带名称）并返回它；文件夹只用来整理文档，不改动任何文档内容", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id" } }),
-  updateFolder: withAction(define<{ folder: PagesFolder }>()("folders.update", "修改文件夹", "修改当前项目里一个文档文件夹的名称；只改名称，不移动或改动里面的文档", "local_write", updateFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  deleteFolder: withAction(define<{ ok: true }>()("folders.delete", "删除文件夹", "删除文件夹并将文档移回根目录，保留文档", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  previewImport: define<PreparedPagesImport>()("import.preview", "预览导入", "解析上传的文档，不写入文档库", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
-  import: define<{ documents: PagesRecord[]; warnings: string[] }>()("import", "导入文档", "提交预览选中的文档；同一请求标识可重试，保留已经导入后的编辑", "local_write",
+  revert: withAction(define<{ document: PagesRecord }>()("revert", "撤销对文档的修改", "Undo a specific assistant or workflow edit. If the document changed again, leave it intact and explain why.", "local_write", object({ change_id: id }), object({ document: page }), write), { delegation: "confirmation-only" }),
+  delete: withAction(define<{ ok: true }>()("delete", "删除文档", "Permanently delete a document from this project. This cannot be undone. Keep existing fixed artifact versions.", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
+  createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id" } }),
+  updateFolder: withAction(define<{ folder: PagesFolder }>()("folders.update", "修改文件夹", "Rename a folder in this project without moving or changing its documents.", "local_write", updateFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  deleteFolder: withAction(define<{ ok: true }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents.", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  previewImport: define<PreparedPagesImport>()("import.preview", "预览导入", "Parse an uploaded document for preview without writing to the library.", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
+  import: define<{ documents: PagesRecord[]; warnings: string[] }>()("import", "导入文档", "Import the documents selected in the preview. Retry with the same request ID to preserve edits after import.", "local_write",
     importInput, object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
-  importDocuments: define<{ documents: PagesRecord[] }>()("documents.import", "保存材料文档", "批量保存已解析的文档；调用方提供已确认意图的稳定请求标识与摘要，重试返回原文档且不覆盖后续编辑", "local_write",
+  importDocuments: define<{ documents: PagesRecord[] }>()("documents.import", "保存材料文档", "Save parsed documents in a batch with the caller's stable request ID and digest of the confirmed intent. Retrying returns the originals and preserves later edits.", "local_write",
     importDocumentsInput, object({ documents: array(page) }), write),
   /**
    * Markdown as a Pages body, and nothing else: no document is read or written. The person's first-run flow converts the text it
@@ -166,15 +166,15 @@ export const pagesActions = {
    */
   bodyFromMarkdown: withAction(define<{ body: PagesBody }>()("documents.body_from_markdown", "Markdown 转文档正文", "把 Markdown 转成 Pages 的文档正文；只转换，不读取也不写入任何文档。转换结果超过一篇文档能存的大小时返回 pages.body_too_large", "query",
     object({ markdown: markdownInput }), object({ body }), read), { audiences: ["user"], subject_kinds: [] }),
-  generations: withAction(define<Page<PagesGenerationRecord>>()("generations.list", "文稿生成记录", "分页查看当前项目生成任务的输入快照、状态和文档引用", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
-  generation: withAction(define<{ record: PagesGenerationRecord | null }>()("generations.get", "读取文稿生成任务", "读取一个稳定请求对应的生成记录；不存在时返回空", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
-  generate: withAction(define<{ document: PagesRecord; replayed: boolean }>()("generate", "材料生成文稿", "按调用方提供的材料快照生成文稿并保存；同一请求重试使用原快照，保留已生成后的手工编辑", "local_write",
+  generations: withAction(define<Page<PagesGenerationRecord>>()("generations.list", "文稿生成记录", "Page through generation jobs in this project with their input snapshots, status and document references.", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
+  generation: withAction(define<{ record: PagesGenerationRecord | null }>()("generations.get", "读取文稿生成任务", "Read the generation record for a stable request ID. Return null if it does not exist.", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
+  generate: withAction(define<{ document: PagesRecord; replayed: boolean }>()("generate", "材料生成文稿", "Generate and save a draft from supplied material snapshots. A retry of the same request uses the original snapshots and preserves manual edits to the output.", "local_write",
     generateInput, object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
-  ai: readOnly(define<PagesAiResult>()("ai", "文档写作助手", "使用文字模型生成候选正文；用户确认或后续动作负责写入，缺少模型时拒绝执行", "local_write",
+  ai: readOnly(define<PagesAiResult>()("ai", "文档写作助手", "Use a text model to propose candidate text. Only a subsequent action or the person's acceptance writes it. Refuse when no model is available.", "local_write",
     aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
-  promote: withAction(define<PagesPinResult>()("promote", "发布文档成果", "将文档此刻的内容固定为一个成果版本；内容没变时返回最新的那一版", "local_write", object({ id, goal_id: goalId }, ["id"]), object({ document: page, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: { type: "integer", minimum: 1 }, recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
-  extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "从文档提取任务卡和知识页，一次事务保存全部结果", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
+  promote: withAction(define<PagesPinResult>()("promote", "发布文档成果", "Pin the current document as a fixed artifact version. Return the latest version if unchanged.", "local_write", object({ id, goal_id: goalId }, ["id"]), object({ document: page, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: { type: "integer", minimum: 1 }, recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
+  extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };
 /** The body of a Markdown text: Pages' own reader, else one paragraph; never one a document could not hold. */
 function bodyFromMarkdown(markdown: string): PagesBody {
@@ -384,7 +384,13 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.ai, async (input, caller) => {
       ports.read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
-      const result = await runPagesAi(input, ports.complete ? async prompt => (await ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect })).text : undefined);
+      const result = await runPagesAi(input, ports.complete ? async prompt => {
+        const reply = await ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect });
+        caller.signal?.throwIfAborted();
+        await caller.beforeEffect();
+        reply.validateResult();
+        return reply.text;
+      } : undefined);
       caller.signal?.throwIfAborted();
       // The result is a candidate the editor offers at the selection; a body edited meanwhile keeps both (decision 70).
       return result;

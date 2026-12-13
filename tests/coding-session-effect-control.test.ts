@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginDatabase, PluginHostServices, PluginPrivateStorage, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_DATABASE, CodingSessionStore, createCodingPlugin, type CodingBeforeEffect } from "@molis-ai/molis-work-plugin-coding";
+import { pageText } from "./fixtures/page-text.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
@@ -40,7 +41,7 @@ function snapshot(sessions: CodingSessionStore, ids: readonly string[]): string 
 test("W5-01-CODING-15 every write of the session store waits for the call and writes nothing when the call is refused, over the Host's real service", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-session-effect-")), sessions = codingSessions(directory, P);
   try {
-    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "新会话", runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
     const writes: ReadonlyArray<readonly [string, (beforeEffect: CodingBeforeEffect) => Promise<unknown>]> = [
       ["create", be => sessions.create(be, { project_id: P, session_id: "s3", title: "第三条", runtime_id: "prologue", at: AT })],
@@ -70,7 +71,7 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
 test("W5-01-CODING-16 a write that touches several rows is one transaction, and a refused or failed one leaves none of it", async () => {
   const database = memoryPluginDatabase(CODING_DATABASE.schema, [P]), sessions = new CodingSessionStore(database);
   try {
-    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "新会话", runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     const created = database.committed();
     // The round's name and its running state are one write: the directory never shows the new name beside the old state.
     await sessions.roundStarted(noEffect, P, "s1", AT, { from: "新会话", to: "按首句命名" });
@@ -83,7 +84,9 @@ test("W5-01-CODING-16 a write that touches several rows is one transaction, and 
     await assert.rejects(sessions.roundStarted(revoked, P, "s1", "2026-10-22T00:00:00Z", { from: "按首句命名", to: "不该出现" }), { code: "actions.forbidden" });
     assert.equal(database.committed(), refused, "the body ran for a refused call");
     // Failed inside the body: rolled back, the earlier plan is untouched.
-    await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), /计划已被另一页面修改/);
+    await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), {
+      code: "coding.plan_conflict", message: pageText("zh", "coding")("coding.server.plan-changed-view"),
+    });
     assert.equal(sessions.plan(P, "s1")?.content.title, "计划");
     assert.deepEqual([sessions.get(P, "s1").title, sessions.get(P, "s1").updated_at], ["按首句命名", AT]);
   } finally { database.close(); }
@@ -117,6 +120,7 @@ const privateStorage = (): PluginPrivateStorage => {
 
 /** A Coding route over a fresh in-memory library whose every write first runs `onWrite`: the moment between a handler having prepared a write and its commit. */
 function routesOver(services: { agent?: Pick<PluginActionClient, "invoke"> }) {
+  installHostUiText();
   const database = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const hooks = { onWrite: () => {} };
   const watched: PluginDatabase = { ...database, transaction: (beforeEffect, write) => { hooks.onWrite(); return database.transaction(beforeEffect, write); } };
@@ -186,11 +190,11 @@ for (const stop of ["cancel", "revoke"] as const) {
       const before = JSON.stringify(h.sessions.plan("board", "app"));
       h.hooks.onWrite = () => control.stop(stop);
       const content = { title: "第二版", steps: [{ title: "改", acceptance: "改完" }], blockers: "", change_reason: "" };
-      const refused = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { expected_revision: 1, content }, execution: control.execution });
+      const refused = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { content }, execution: control.execution });
       assert.ok(refused.status >= 400, JSON.stringify(refused.body));
       assert.equal(JSON.stringify(h.sessions.plan("board", "app")), before, "a refused call changed the plan");
       h.hooks.onWrite = () => {};
-      const saved = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { expected_revision: 1, content }, execution: callControl().execution });
+      const saved = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { content }, execution: callControl().execution });
       assert.equal(saved.status, 200, JSON.stringify(saved.body));
       assert.equal(h.sessions.plan("board", "app")?.revision, 2);
     } finally { h.database.close(); }

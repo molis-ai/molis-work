@@ -45,6 +45,11 @@ function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsK
   return html;
 }
 
+const NOTICE = {
+  "peer-update": "workbench.subtask-conversation.notice.peer-update",
+  "task-unavailable": "workbench.subtask-conversation.notice.task-unavailable",
+  "subagent-input": "workbench.subtask-conversation.notice.subagent-input",
+} as const;
 interface NextWord { readonly value: string; readonly ref: { key: string; args?: Record<string, string | number> } }
 
 function projectNextStep({ label, source, waitingLabel, ...state }: NextStep<NextWord>) {
@@ -116,7 +121,7 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
       }
       const objectsKey = JSON.stringify(candidate.objects);
       for (const round of candidate.rounds) for (const turn of round.turns) {
-        if (turn.kind === "notice" && !turn.text && turn.notice) turn.text = ports.say(`workbench.subtask-conversation.notice.${turn.notice}`);
+        if (turn.kind === "notice" && !turn.text && turn.notice) turn.text = ports.say(NOTICE[turn.notice]);
         if (turn.kind === "assistant") Object.assign(turn, { html: replyHtml(turn.text, candidate.objects, objectsKey, ports.say) });
       }
       for (const review of candidate.reviews) Object.assign(review, { html: assistantReviewHtml(review, ports.say, assistantReviewDisplay(review)) });

@@ -1,3 +1,4 @@
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -108,6 +109,10 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const stale = await f.bound.invoke(a.restore, { rows: restore });
   assert.deepEqual([stale.skipped, stale.rows.items], [[item.id], []]);
   assert.equal((await f.month()).items[0]?.title, "改过");
+  // A row put back keeps its title as it was stored; the next change, whatever it changes, trims the blanks around it.
+  const { restore: last } = await f.bound.invoke(a.deleteItem, { id: item.id });
+  await f.bound.invoke(a.restore, { rows: { items: last.items!.map(row => ({ ...row, title: "  改过  " })) } });
+  assert.equal((await f.bound.invoke(a.updateItem, { id: item.id, patch: { completed: true } })).item.title, "改过");
 });
 
 test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and replayed tokens with zero rows deleted", async t => {
@@ -643,7 +648,7 @@ test("B112-01 editing a recurring series from an exception only propagates field
 });
 
 test("published notes and calendar entries are independent, including a series with a private override", async t => {
-  const { personal, project, publish } = await publishingProject(t, jellyManifest);
+  const { personal, project, publish, me } = await publishingProject(t, jellyManifest);
   const { note } = await personal.invoke(a.saveNote, { title: "Trip", day: "2026-09-07", body: "**train**" });
   const copy = await (await publish("jelly_note", note.id)).save();
   assert.equal((await project.invoke(a.note, { id: copy })).note.body, "**train**");
@@ -666,4 +671,16 @@ test("published notes and calendar entries are independent, including a series w
   const repeated = (await project.invoke(a.item, { id: await weekly.save() })).series!;
   assert.deepEqual(repeated.weekdays, [1, 3]);
   assert.deepEqual(repeated.exceptions[day]?.patch, { title: "Remote" });
+
+  const completed = "2026-09-14";
+  await personal.invoke(a.updateSeries, { id: series.id, original_date: completed, scope: "onlyThis", patch: { completed: true } });
+  const { here, version_uuid } = await publish("jelly_item", series.id);
+  const latest = await me.invoke(publishingActions.open, { ...here, version_uuid });
+  assert.ok(latest.file.data.includes("✓ " + completed));
+  assert.equal((await me.invoke(publishingActions.open, here)).file.data, weekly.file.data);
+  assert.ok(!weekly.file.data.includes(completed));
+  const { object } = await me.invoke(publishingActions.saveCopy, { ...here, version_uuid, request_id: "series-with-completion" });
+  const updated = (await project.invoke(a.item, { id: object.id })).series!;
+  assert.ok(updated.completions[completed]);
+  assert.deepEqual(repeated.completions, {});
 });

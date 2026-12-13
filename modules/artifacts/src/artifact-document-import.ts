@@ -117,7 +117,7 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
       : [];
     if (!allowed.includes(source)) throw documentErrors.source_invalid("请选择支持的文档来源");
     const url = requiredString(input.url, "请输入文档链接", 4096);
-    const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, "请选择有效连接", 100);
+    const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, "请选择有效连接");
     document = await ports.readExternal({ source, url, ...(connection_id ? { connection_id } : {}) });
   } else throw documentErrors.source_invalid("请选择支持的文档来源");
 
@@ -294,8 +294,8 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
   return { original: { filename: name, mime, data_base64: data }, bytes: async () => Buffer.from(data, "base64") };
 }
 
-function requiredString(value: unknown, message: string, maxLength: number): string {
-  if (typeof value !== "string" || !value.trim() || value.length > maxLength) throw documentErrors.input_invalid(message);
+function requiredString(value: unknown, message: string, maxLength?: number): string {
+  if (typeof value !== "string" || !value.trim() || maxLength !== undefined && value.length > maxLength) throw documentErrors.input_invalid(message);
   return value.trim();
 }
 

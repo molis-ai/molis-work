@@ -53,7 +53,7 @@ function receiptOf(receipt: NonNullable<ComputerRecord["steps"][number]["receipt
 }
 
 function renderMarkdown(record: ComputerRecord): string {
-  const outcome = uiText.text(OUTCOME[record.outcome ?? ""] ?? "workbench.computer-record.in-progress");
+  const outcome = uiText.text(record.outcome && OUTCOME[record.outcome] ? OUTCOME[record.outcome]! : "workbench.computer-record.in-progress");
   const lines = [
     "# " + uiText.text("workbench.computer-record.title"),
     record.goal ? uiText.text("workbench.computer-record.goal", { goal: record.goal }) : "",

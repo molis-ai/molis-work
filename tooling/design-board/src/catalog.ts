@@ -1,11 +1,11 @@
-import { CATALOG_DIRECTORY } from "./catalog-directory.js";
+import { CATALOG_DIRECTORY, catalogTitleKey } from "./catalog-directory.js";
 import { colorSample, paletteIntro, studioLinks, studioOverview } from "./catalog-studio.js";
 import { chapterIcons, stylePreview, topicNav, welcomeSteps } from "./catalog-gallery.js";
 import { GALLERY_STYLES } from "./catalog-gallery-styles.js";
 import { STUDIO_STYLES } from "./catalog-studio-styles.js";
 import { renderCatalogExamples } from "./catalog-examples.js";
 import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
+import { ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderStateRingCatalog } from "./status-ring-catalog.js";
 import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
 import { CATALOG_CLIENT_SCRIPT } from "./board-clients.js";
@@ -161,7 +161,7 @@ export const isCatalogChapterId = (value: unknown): value is CatalogChapterId =>
 export interface CatalogHostSections {
   readonly chapter: CatalogChapterId;
   readonly id: string;
-  readonly titleKey: string;
+  readonly title: string;
   readonly render: () => string;
 }
 
@@ -609,7 +609,7 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
     : drawn.map(chapter => `${chapterHead(chapter, say, page !== "all")}\n${chapter.entries.map(entry => page === "all" ? drawEntry(entry, say) : galleryEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
+    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${RESTING_STATE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;
@@ -642,9 +642,9 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
   };
   const directory = CATALOG_CHAPTER_IDS.map(id => {
     const extras = host.filter(part => part.chapter === id);
-    const entries = Object.entries(CATALOG_DIRECTORY[id]!)
-      .filter(([key]) => (key !== "presentation-forms" || options.presentationLocale) && (key !== "generated-connection" || !liveCard))
-      .map(([key, titleKey]) => ({ id: key, titleKey }));
+    const entries = Object.keys(CATALOG_DIRECTORY[id]!)
+      .filter(key => (key !== "presentation-forms" || options.presentationLocale) && (key !== "generated-connection" || !liveCard))
+      .map(key => ({ id: key, title: say(catalogTitleKey(key)) }));
     return { id, extras, labels: [...entries, ...extras] };
   }).filter(chapter => chapter.labels.length > 0);
   const page = options.section === undefined ? options.page ?? "all"
@@ -652,7 +652,7 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
   const chapters = directory.map(({ id, labels, extras }): CatalogChapter => {
     const selected = page === "all" || page === id;
     const entries = selected ? catalogEntries([...core[id](), ...extras.map(part => part.render())].join("\n"))
-      : labels.map(label => ({ id: label.id, title: escapeHtml(say(label.titleKey)), html: "" }));
+      : labels.map(label => ({ id: label.id, title: escapeHtml(label.title), html: "" }));
     if (page === "all" && (entries.length !== labels.length || entries.some((entry, i) => entry.id !== labels[i]!.id))) {
       throw new Error(`组件板 ${id} 目录与正文不一致。`);
     }

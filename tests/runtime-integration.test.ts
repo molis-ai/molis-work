@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, sep } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
@@ -271,6 +271,91 @@ test("detect and prepare are read-only and public plans never expose the user's 
     assert.equal(await readFile(codexConfig, "utf8"), beforeCodex);
     assert.equal(await readFile(claudeConfig, "utf8"), beforeClaude);
     assert.equal(await pathMissing(join(fixture.home, "runtime-integrations")), true);
+  });
+});
+
+test("runtime integration follows the registered Codex and OpenCode roots from detection through removal", async () => {
+  await withFixture(async fixture => {
+    const configEnvironment = { CODEX_HOME: join(fixture.directory, "my codex"), XDG_CONFIG_HOME: join(fixture.directory, "xdg") };
+    const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
+      runtimeExecutables: { codex: null, opencode: null }, validateConnection: () => true };
+    const integration = new RuntimeIntegrationService({ ...options, configEnvironment });
+    const relative = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: "./codex", XDG_CONFIG_HOME: "other" } });
+    for (const [id, config, fallback, original] of [
+      ["codex", join(configEnvironment.CODEX_HOME, "config.toml"), join(fixture.userHome, ".codex", "config.toml"), 'model = "keep"\n'],
+      ["opencode", join(configEnvironment.XDG_CONFIG_HOME, "opencode", "opencode.json"), join(fixture.userHome, ".config", "opencode", "opencode.json"), '{"model":"keep"}\n'],
+    ] as const) {
+      await mkdir(dirname(fallback), { recursive: true });
+      await writeFile(fallback, original);
+      assert.equal((await relative.detect(id)).config_path, fallback);
+      assert.equal((await integration.detect(id)).connection_state, "not_detected");
+      await mkdir(dirname(config), { recursive: true });
+      await writeFile(config, original);
+      const detection = await integration.detect(id);
+      assert.equal(detection.config_path, config);
+      assert.equal(detection.connection_state, "not_connected");
+      const plan = await integration.prepare(id, "connect");
+      assert.equal(plan.changes.find(change => change.kind === "runtime_config")?.target_path, config);
+      assert.equal(await readFile(config, "utf8"), original);
+      configEnvironment[id === "codex" ? "CODEX_HOME" : "XDG_CONFIG_HOME"] = fixture.userHome;
+      const connected = await integration.confirm({ runtime_id: id, plan_id: plan.plan_id, decision: "confirmed" });
+      assert.equal(connected.status, "connected");
+      assert.equal((await readRuntimeConfigBackup(fixture.home, id, plan.plan_id)).contents, original);
+      assert.match(await readFile(config, "utf8"), /molis-work/);
+      assert.equal(await readFile(fallback, "utf8"), original);
+      const remove = await integration.prepare(id, "remove");
+      assert.equal(remove.changes.find(change => change.kind === "runtime_config")?.target_path, config);
+      assert.equal((await integration.confirm({ runtime_id: id, plan_id: remove.plan_id, decision: "confirmed" })).status, "removed");
+      const remaining = await readFile(config, "utf8");
+      assert.match(remaining, /keep/);
+      assert.doesNotMatch(remaining, /molis-work/);
+      assert.equal(await readFile(fallback, "utf8"), original);
+    }
+  });
+});
+
+test("M14: a copied configuration needs confirmation at its new location, and the old removal loses ownership", async () => {
+  await withFixture(async fixture => {
+    const first = join(fixture.directory, "first"), second = join(fixture.directory, "second");
+    const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome, runtimeExecutables: { codex: null } };
+    const old = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: first }, validateConnection: () => true });
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const moved = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: second },
+      validateConnection: async () => { entered.resolve(); await release.promise; return true; } });
+    const confirm = (service: RuntimeIntegrationService, plan: { plan_id: string }) =>
+      service.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "confirmed" });
+    const a = join(first, "config.toml"), b = join(second, "config.toml");
+    const receipt = join(fixture.home, "runtime-integrations", "codex.json");
+    await mkdir(first);
+    await writeFile(a, 'model = "keep"\n');
+    assert.equal((await confirm(old, await old.prepare("codex", "connect"))).status, "connected");
+    const removeA = await old.prepare("codex", "remove");
+    const installed = await readFile(a), previous = await readFile(receipt);
+    await mkdir(second);
+    await writeFile(b, installed);
+    assert.equal((await moved.detect("codex")).connection_state, "needs_repair");
+    assert.equal((await moved.prepare("codex", "remove")).status, "conflict");
+    const plan = await moved.prepare("codex", "connect");
+    assert.equal(plan.status, "ready");
+    assert.deepEqual(plan.changes.map(change => change.kind), ["ownership_receipt"]);
+    assert.ok(plan.changes[0].after.includes(b));
+    assert.deepEqual(await readFile(receipt), previous);
+    assert.deepEqual(await readFile(b), installed);
+    const repairing = confirm(moved, plan);
+    await Promise.race([entered.promise, repairing]);
+    const removing = confirm(old, removeA);
+    release.resolve();
+    assert.equal((await repairing).status, "connected");
+    assert.equal((await removing).status, "stale");
+    assert.equal((await confirm(moved, plan)).status, "already_connected");
+    assert.equal((await moved.detect("codex")).connection_state, "connected");
+    assert.equal((await old.detect("codex")).connection_state, "needs_repair");
+    assert.deepEqual(await readFile(b), installed);
+    assert.equal(JSON.parse(await readFile(receipt, "utf8")).config_path, b);
+    assert.equal((await confirm(moved, await moved.prepare("codex", "remove"))).status, "removed");
+    assert.doesNotMatch(await readFile(b, "utf8"), /molis-work/);
+    assert.match(await readFile(b, "utf8"), /keep/);
+    assert.deepEqual(await readFile(a), installed);
   });
 });
 

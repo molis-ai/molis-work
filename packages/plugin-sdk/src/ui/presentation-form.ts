@@ -36,7 +36,48 @@ export interface PresentationFormValues {
 type ReadUnavailable = "unreadable" | "forbidden" | "deleted";
 type Words = (key: string) => string;
 
-const platformWord = (key: string): OwnedTextRef => ({ owner: PLATFORM_TEXT_OWNER, key: `common.presentation.${key}` });
+const PRESENTATION_KEYS = {
+  forbidden: "common.presentation.forbidden",
+  deleted: "common.presentation.deleted",
+  unreadable: "common.presentation.unreadable",
+  stale: "common.presentation.stale",
+  "needs-decision": "common.presentation.needs-decision",
+  "needs-acceptance": "common.presentation.needs-acceptance",
+  failed: "common.presentation.failed",
+  partial: "common.presentation.partial",
+  "held-personal": "common.presentation.held-personal",
+  "held-project": "common.presentation.held-project",
+  more: "common.presentation.more",
+  external: "common.presentation.external",
+  cost: "common.presentation.cost",
+  irreversible: "common.presentation.irreversible",
+} as const;
+
+const STATE_KEYS = {
+  done: "common.presentation.done",
+  running: "common.presentation.running",
+  answer: "common.presentation.state.answer",
+  archived: "common.presentation.state.archived",
+  blocked: "common.presentation.state.blocked",
+  connected: "common.presentation.state.connected",
+  disconnected: "common.presentation.state.disconnected",
+  failed: "common.presentation.state.failed",
+  idle: "common.presentation.state.idle",
+  interrupted: "common.presentation.state.interrupted",
+  partial: "common.presentation.state.partial",
+  paused: "common.presentation.state.paused",
+  read: "common.presentation.state.read",
+  retrying: "common.presentation.state.retrying",
+  stale: "common.presentation.state.stale",
+  syncing: "common.presentation.state.syncing",
+  trashed: "common.presentation.state.trashed",
+  unread: "common.presentation.state.unread",
+  unsaved: "common.presentation.state.unsaved",
+  verify: "common.presentation.state.verify",
+  waiting: "common.presentation.state.waiting",
+} as const;
+
+const platformWord = (key: string): OwnedTextRef => ({ owner: PLATFORM_TEXT_OWNER, key });
 const unavailableWord: OwnedTextRef = { owner: PLATFORM_TEXT_OWNER, key: "common.text.unavailable" };
 /**
  * The hues an owner's tile and band may take: the cool ones. Colour with a temperature is a state's — warm is "yours to act on"
@@ -54,11 +95,11 @@ export function presentationOwnerHue(pluginId: string): UiViewHue {
 
 const unavailableRing: Readonly<Record<ReadUnavailable, StateRingState>> = { forbidden: "blocked", deleted: "trashed", unreadable: "disconnected" };
 const attentionWords: Readonly<Partial<Record<AttentionState, { word: string; tone: MwStatusTone }>>> = {
-  needs_decision: { word: "needs-decision", tone: "attention" },
-  needs_acceptance: { word: "needs-acceptance", tone: "attention" },
-  failed: { word: "failed", tone: "blocked" },
-  partial: { word: "partial", tone: "hold" },
-  stale: { word: "state.stale", tone: "hold" },
+  needs_decision: { word: PRESENTATION_KEYS["needs-decision"], tone: "attention" },
+  needs_acceptance: { word: PRESENTATION_KEYS["needs-acceptance"], tone: "attention" },
+  failed: { word: PRESENTATION_KEYS["failed"], tone: "blocked" },
+  partial: { word: PRESENTATION_KEYS["partial"], tone: "hold" },
+  stale: { word: STATE_KEYS.stale, tone: "hold" },
 };
 
 function ownerTile(owner: PresentationFormValues["ownerDisplay"], labelled: boolean): string {
@@ -72,7 +113,7 @@ function formStart(form: FormKind, state: PresentationFormValues["read"]["state"
 }
 
 function unavailable(form: FormKind, read: ReadUnavailable, values: PresentationFormValues): string {
-  const label = say.text(platformWord(read), { locale: values.locale });
+  const label = say.text(platformWord(PRESENTATION_KEYS[read]), { locale: values.locale });
   const owner = values.ownerDisplay;
   return `${formStart(form, read, owner.hue)}<div class="mw-presentation__unavailable">${ownerTile(owner, false)}<span>${escapeHtml(owner.name)}</span>${renderStatusMark({ label, state: unavailableRing[read] })}</div></div>`;
 }
@@ -86,7 +127,7 @@ function isReadTime(at: string | undefined): at is string {
 
 function staleMark(at: string, locale: string | null): string {
   const word: OwnedTextRef = {
-    ...platformWord("stale"),
+    ...platformWord(PRESENTATION_KEYS.stale),
     args: [{ name: "at", kind: "date", at, style: "relative" }],
   };
   return `<time class="mw-presentation__stale" datetime="${escapeHtml(at)}">${renderStatusMark({ state: "stale", tone: "hold", label: say.text(word, { locale }) })}</time>`;
@@ -112,7 +153,7 @@ function statusMark(object: OwnedPresentationObject, raw: unknown, text: Display
   const attention = mapping?.attention ? attentionWords[mapping.attention] : undefined;
   const ring = mapping?.ring;
   const family = ring ? stateRingFamily(ring) : undefined;
-  const label = attention ? text.word(attention.word) : family ? text.word(family === "running" || family === "done" ? family : `state.${family}`)
+  const label = attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[family])
     : typeof raw === "string" ? raw : isRecord(raw) ? text.owned(raw) : "";
   return label ? renderStatusMark({ label, state: ring, tone: attention?.tone }) : "";
 }
@@ -129,7 +170,7 @@ function fieldContent(field: PresentationField, value: unknown, label: string, t
     case "judgment":
       return isRecord(value) ? `<strong>${escapeHtml(text.owned(value.label))}</strong>${value.reason === undefined ? "" : ` <span>${escapeHtml(text.owned(value.reason))}</span>`}` : "";
     case "held_in":
-      return value === "project" || value === "personal" ? escapeHtml(text.word(`held-${value}`)) : "";
+      return value === "project" || value === "personal" ? escapeHtml(text.word(value === "project" ? PRESENTATION_KEYS["held-project"] : PRESENTATION_KEYS["held-personal"])) : "";
     case "progress": {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) return escapeHtml(scalar(value, text.locale));
       const percent = formatNumber(value / 100, text.locale ?? undefined, "percent");
@@ -162,7 +203,7 @@ function renderField(field: PresentationField, value: unknown, text: DisplayCont
 }
 
 function renderControl(control: PresentationControl, word: Words): string {
-  const consequences = control.consequence?.map(word) ?? [];
+  const consequences = control.consequence?.map(kind => word(PRESENTATION_KEYS[kind])) ?? [];
   const button = renderButton({
     label: control.label,
     variant: control.primary ? "primary" : "secondary",
@@ -177,10 +218,10 @@ function renderControls(form: FormKind, actions: readonly PresentationControl[],
   if (form !== "row") return `<div class="mw-presentation__controls">${actions.map(control => renderControl(control, word)).join("")}</div>`;
   const primary = actions.find(action => action.primary) ?? actions[0]!;
   const more = actions.filter(action => action !== primary);
-  const menu = more.length ? `<details class="mw-presentation__more"><summary aria-haspopup="menu" aria-label="${escapeHtml(word("more"))}" class="mw-btn mw-btn--ghost mw-btn--icon mw-btn--icon-only">${icon("more")}</summary>${renderMenu({
+  const menu = more.length ? `<details class="mw-presentation__more"><summary aria-haspopup="menu" aria-label="${escapeHtml(word(PRESENTATION_KEYS.more))}" class="mw-btn mw-btn--ghost mw-btn--icon mw-btn--icon-only">${icon("more")}</summary>${renderMenu({
     items: more.map(control => renderMenuItem({
       label: control.label,
-      description: control.consequence?.map(word).join("\n"),
+      description: control.consequence?.map(kind => word(PRESENTATION_KEYS[kind])).join("\n"),
       attrs: { "data-presentation-action": control.key },
     })).join(""),
   })}</details>` : "";

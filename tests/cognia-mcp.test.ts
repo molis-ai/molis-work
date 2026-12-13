@@ -61,9 +61,8 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
     assert.equal(named.isError, false, JSON.stringify(named));
     assert.deepEqual(named.structuredContent, await call(restarted, "material.get", { id }));
     const manual = (await call(restarted, "material.create", { title: "Editable", body: "Original" })).material;
-    const before = await call(reader, "material.get", { id: manual.id });
-    await call(restarted, "material.update", { id: manual.id, etag: before.etag, title: "Updated", body: "Newest" });
-    const staleUpdate = await call(restarted, "material.update", { id: manual.id, etag: before.etag, title: "Stale", body: "Saved LWW" });
+    await call(restarted, "material.update", { id: manual.id, title: "Updated", body: "Newest" });
+    const staleUpdate = await call(restarted, "material.update", { id: manual.id, title: "Stale", body: "Saved LWW" });
     assert.equal(staleUpdate.previous.body, "Newest");
     assert.equal((await call(reader, "material.get", { id: manual.id })).material.body, "Saved LWW");
     await call(restarted, "material.delete", { id: manual.id });

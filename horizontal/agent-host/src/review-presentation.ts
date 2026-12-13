@@ -38,12 +38,26 @@ export function clonePresentedReview(request: AgentReviewRequest): AgentReviewRe
   return cloned;
 }
 
-export function reviewText(key: string, args?: TextArgs): OwnedTextRef {
-  return { owner: "workbench", key: "workbench.assistant-review." + key, ...(args ? { args: textArgs(args) } : {}) };
+export function reviewText(key: `workbench.assistant-review.${string}`, args?: TextArgs): OwnedTextRef {
+  return { owner: "workbench", key, ...(args ? { args: textArgs(args) } : {}) };
 }
 
-export function reviewField(label: string, value: string, key: string, options: Omit<ReviewFieldPresentation, "label"> = {}): ToolReviewField {
-  return { key, label, value, presentation: { label: [reviewText("field." + key)], ...options } };
+const FIELD_KEYS = {
+  site: "workbench.assistant-review.field.site",
+  app: "workbench.assistant-review.field.app",
+  action: "workbench.assistant-review.field.action",
+  detail: "workbench.assistant-review.field.detail",
+  warning: "workbench.assistant-review.field.warning",
+  content: "workbench.assistant-review.field.content",
+  effect: "workbench.assistant-review.field.effect",
+  "exact-arguments": "workbench.assistant-review.field.exact-arguments",
+  capability: "workbench.assistant-review.field.capability",
+  provider: "workbench.assistant-review.field.provider",
+  arguments: "workbench.assistant-review.field.arguments",
+} as const;
+
+export function reviewField(label: string, value: string, key: keyof typeof FIELD_KEYS, options: Omit<ReviewFieldPresentation, "label"> = {}): ToolReviewField {
+  return { key, label, value, presentation: { label: [reviewText(FIELD_KEYS[key])], ...options } };
 }
 
 export function presentToolReview(operation: Omit<AgentToolOperationReviewDocument, "fields">, fields: readonly ToolReviewField[], summary?: ReviewWords): AgentToolOperationReviewDocument {

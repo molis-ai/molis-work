@@ -12,7 +12,7 @@ const REASON: Record<string, string> = {
   connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only", not_applicable: "workbench.kit.unsupported-run",
 };
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
-  : readText(REASON[entry.availability.reason] || "workbench.settings-skills.unavailable-for-now");
+  : readText(REASON[entry.availability.reason] ? REASON[entry.availability.reason]! : "workbench.settings-skills.unavailable-for-now");
 
 /** The word at the end of an entry's row, as a status mark (a tool's is a tag: it has no state, only whether it writes). */
 export function entryMark(entry: KitEntry): string {
@@ -37,7 +37,7 @@ export function entryMark(entry: KitEntry): string {
 export type PackGroup = "on" | "na" | "off";
 export interface PackState { word: string; mark: string; group: PackGroup; body: string }
 
-/** A pack's state and the one sentence under it (README rule 5): only availability counts, never a newer default. */
+/** A pack's state and the details under it (README rule 5): only availability counts, never a newer default. */
 export function packState(kit: Kit, pack: KitPack): PackState {
   const state = pack.state;
   const make = (word: string, tone: "idle" | "hold" | "quiet", ring: "ready" | "unavailable" | "paused", group: PackGroup, body: string) =>
@@ -50,7 +50,7 @@ export function packState(kit: Kit, pack: KitPack): PackState {
   }
   if (state.kind === "attention") {
     const items = state.items.map(item => kit.byKey.get(item.entry)).filter((entry): entry is KitEntry => Boolean(entry));
-    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", globalThis.format.list.text(items.map(entry => entry.name + colon() + reasonWord(entry))));
+    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", items.map(entry => entry.name + colon() + reasonWord(entry)).join("\n"));
   }
   return make(readText("workbench.appearance-picker.use"), "idle", "ready", "on", readText("workbench.kit.all-available"));
 }

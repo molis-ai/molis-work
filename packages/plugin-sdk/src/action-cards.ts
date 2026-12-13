@@ -170,7 +170,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
  * A card's outcome is kept and drawn later, maybe in another language: the platform's sentence by key with the raw values as
  * arguments (a date as a date, never formatted here), or the owner's own words as they came.
  */
-const said = (key: string, ...args: TextArg[]): OwnedTextRef => ({ owner: PLATFORM_TEXT_OWNER, key: `common.action-card.${key}`, ...(args.length ? { args } : {}) });
+const said = (key: string, ...args: TextArg[]): OwnedTextRef => ({ owner: PLATFORM_TEXT_OWNER, key, ...(args.length ? { args } : {}) });
 const textArg = (name: string, text: string): TextArg => ({ name, kind: "text", text });
 const dateArg = (name: string, at: string, style: TextDateStyle, zone?: string): TextArg => ({ name, kind: "date", at, style, ...(zone ? { time_zone: zone } : {}) });
 const ownWords = (text: string): OwnedTextRef => ({ literal: text });
@@ -198,8 +198,8 @@ function outdated(card: ActionCard, input: unknown, ports: Pick<ActionCardPorts,
   for (const [key, value] of Object.entries(plainObject(input) ? input : {})) {
     if (typeof value !== "string" || !value) continue;
     const kind = actionFieldInput(properties[key]);
-    if (kind === "datetime" && Date.parse(value) < now.getTime()) return said("time-passed", dateArg("time", value, "datetime", zone));
-    if (kind === "date" && value < today && value >= prepared) return said("date-passed", dateArg("date", value, "date"));
+    if (kind === "datetime" && Date.parse(value) < now.getTime()) return said("common.action-card.time-passed", dateArg("time", value, "datetime", zone));
+    if (kind === "date" && value < today && value >= prepared) return said("common.action-card.date-passed", dateArg("date", value, "date"));
   }
   return null;
 }
@@ -208,8 +208,8 @@ function outdated(card: ActionCard, input: unknown, ports: Pick<ActionCardPorts,
 async function targetMoved(card: ActionCard, ports: Pick<ActionCardPorts, "readSubject">): Promise<OwnedTextRef | null> {
   if (!card.target) return null;
   const now = await ports.readSubject(card.target);
-  if (now === "missing") return said("target-deleted", textArg("title", card.target.title));
-  if (now && now.revision !== card.target.revision) return said("target-changed", textArg("title", card.target.title));
+  if (now === "missing") return said("common.action-card.target-deleted", textArg("title", card.target.title));
+  if (now && now.revision !== card.target.revision) return said("common.action-card.target-changed", textArg("title", card.target.title));
   return null;
 }
 
@@ -282,9 +282,9 @@ function isCancelledOrRevoked(error: unknown): boolean {
 /** How a run that threw reads, by the failure's code and kind alone, never by its wording (specs/ai-interaction-experience D26). */
 function settled(error: unknown): Partial<ActionCard> {
   const message = error instanceof Error ? error.message : String(error);
-  if (OUTCOME_UNKNOWN.has(String((error as { code?: unknown } | null)?.code ?? ""))) return { status: "unknown", outcome: said("unknown", textArg("message", message)) };
+  if (OUTCOME_UNKNOWN.has(String((error as { code?: unknown } | null)?.code ?? ""))) return { status: "unknown", outcome: said("common.action-card.unknown", textArg("message", message)) };
   // The data moved on since the suggestion: say so, and let the person ask for a fresh one; never re-aim it quietly.
-  if (actionErrorKind(error) === "conflict") return { status: "stale", outcome: said("data-changed", textArg("message", message)) };
+  if (actionErrorKind(error) === "conflict") return { status: "stale", outcome: said("common.action-card.data-changed", textArg("message", message)) };
   return { status: "failed", outcome: ownWords(message) };
 }
 
@@ -330,7 +330,7 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
   const authority = await ports.authority();
   const view = await exactBoundActionView(authority, card.reference);
   // The card runs what it shows or not at all: never another capability, version or provider.
-  if (!view || !view.availability.available) return ports.store.update(card, card.revision, { status: "stale", outcome: view && !view.availability.available ? ownWords(view.availability.reason) : said("unavailable") });
+  if (!view || !view.availability.available) return ports.store.update(card, card.revision, { status: "stale", outcome: view && !view.availability.available ? ownWords(view.availability.reason) : said("common.action-card.unavailable") });
   let checked: unknown;
   try { checked = await authority.check(view, prepared); }
   catch (error) { throw ports.refuse("invalid", `填写的内容不符合要求：${error instanceof Error ? error.message : String(error)}`); }
@@ -350,7 +350,7 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
     const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
     const outcome = presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
     // Background work it started: the card shows it running, then how it ended.
-    if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("started") });
+    if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("common.action-card.started") });
     claimed = ports.store.update(claimed, claimed.revision, { status: "done", ...(outcome ? { outcome } : {}), ...(presentation ? { presentation } : {}) });
     return claimed;
   });

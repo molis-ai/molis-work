@@ -76,7 +76,7 @@ export function showEdit(page: CogniaPage): void {
   const { cur } = page;
   if (!cur) return;
   show(page, "cognia.edit.title", "edit", field(page, "cognia.field.title", `<input class="mw-input" name="title" required value="${esc(cur.title)}">`) + field(page, "cognia.field.domain", domainSelect(page))
-    + field(page, "cognia.field.body", `<textarea class="mw-textarea" name="body" rows="10">${esc(cur.body)}</textarea>`), "cognia.edit.save");
+    + (cur.role === "attachment" ? "" : field(page, "cognia.field.body", `<textarea class="mw-textarea" name="body" rows="10">${esc(cur.body)}</textarea>`)), "cognia.edit.save");
   q<HTMLSelectElement>(page, "[name=domain_id]").value = cur.domain_id || "";
 }
 

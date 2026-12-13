@@ -43,11 +43,11 @@ function renderReturnAction(row: ExternalSessionRow): { button: string; quietLin
     };
   }
   if (target?.kind === "url" && /^https:\/\//iu.test(target.label)) {
-    const labelKey = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\//iu.test(target.label)
+    const label = uiText(/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\//iu.test(target.label)
       ? "workbench.sessions.open-github-pr"
-      : "common.control.open";
+      : "common.control.open");
     return {
-      button: `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(target.label)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${uiText(labelKey)}</span></a>`,
+      button: `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(target.label)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${label}</span></a>`,
       quietLine: "",
     };
   }

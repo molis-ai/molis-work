@@ -20,7 +20,7 @@ test("W5-01-WORKFLOWS-STORE-01: one Workflows declaration and one SQL port under
   assert.equal(stores.read(current => current.get(created.workflow_id)).title, "Flow");
   assert.deepEqual(stores.read(current => current.list()).map(item => item.workflow_id), [created.workflow_id]);
   const other = store.get(created.workflow_id);
-  assert.equal(store.update(created.workflow_id, { title: "Flow 2", revision: created.revision }).revision, 2);
+  assert.equal(store.update(created.workflow_id, { title: "Flow 2" }).revision, 2);
   const merged = store.update(other.workflow_id, { revision: other.revision, chain: { stations: Array.from({ length: 13 }, (_, i) => ({ station_id: "s" + i, plugin: "feed" })), links: [] } });
   assert.equal(merged.revision, 3);
   assert.equal(store.get(created.workflow_id).stations.length, 13);

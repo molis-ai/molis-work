@@ -56,7 +56,8 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   await transfer(initial, 1);
   const first = await call(target, riskActions.get, fields);
   assert.equal(first.risk.title, "Delivery risk");
-  assert.equal(first.events.length, 3);
+  assert.deepEqual(first.events.map(event => (event as { kind: string }).kind), ["linked", "note", "created"]);
+  assert.deepEqual(first.events, (await call(source, riskActions.get, fields)).events);
   assert.deepEqual(first.links.map(link => (link as { subject: unknown }).subject), [subject]);
   assert.equal(b.withReplica(replica => replica.next()), null);
   const update = (device: typeof source, title: string) => call(device, riskActions.update, { ...fields, title });
@@ -496,6 +497,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
         id: RISK_PLUGIN_ID,
         actions: [
           makeView(riskActions.create),
+          makeView(riskPresentationActions[0]),
           makeView(riskActions.setStatus),
           makeView(riskReviewActions.get),
           makeView(riskReviewActions.schedule),
@@ -548,6 +550,11 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     likelihood: "medium",
   }) as { risk: RiskRecord };
   const at = new Date(Date.now() + 3_600_000).toISOString();
+
+  const severity = await harness.boundActions.invoke(riskPresentationActions[0], {
+    subjects: [{ kind: "risk", id: risk.risk_id }], fields: ["severity"],
+  });
+  assert.deepEqual(severity.items[0]?.values?.severity, { key: "risk.presentation.severity-high" });
 
   const first = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
   assert.equal(first.review.state, "scheduled");
@@ -633,8 +640,9 @@ test("a published risk resolves only still-published peers in this project and c
   const peer = await create("Supply");
   const risk_id = await create("Launch");
   await personal.invoke(riskActions.addLink, { risk_id, subject: { kind: "risk", id: peer } });
-  await personal.invoke(riskActions.addNote, { risk_id, text: "Check alternative" });
-  const { here, save, file } = await publish("risk", risk_id);
+  const progress = ["Check alternative", "Request quote", "Confirm delivery", "Parts shipped", "Parts arrived"];
+  for (const text of progress) await personal.invoke(riskActions.addNote, { risk_id, text });
+  const { here, file, version_uuid } = await publish("risk", risk_id);
   assert.ok(file.data.includes("Check alternative"));
   const open = () => me.invoke(publishingActions.open, here);
   assert.deepEqual((await open()).related, [null]);
@@ -643,10 +651,15 @@ test("a published risk resolves only still-published peers in this project and c
   assert.equal((await open()).related?.[0]?.reference_id, linked.here.reference_id);
   await me.invoke(publishingActions.withdraw, { version_uuid: linked.version_uuid });
   assert.deepEqual((await open()).related, [null]);
-  const id = await save();
+  const request = { ...here, version_uuid, request_id: "save-progress" };
+  const { object: { id } } = await me.invoke(publishingActions.saveCopy, request);
   const copy = await project.invoke(riskActions.get, { risk_id: id });
   assert.deepEqual(copy.links, []);
-  assert.deepEqual(copy.events.filter(e => e.kind === "note").map(e => e.detail.text), ["Check alternative"]);
+  const timeline = (record: typeof copy) => record.events.filter(e => e.kind === "note").map(e => e.detail.text);
+  assert.deepEqual(timeline(copy), progress.toReversed());
+  await project.invoke(riskActions.addNote, { risk_id: id, text: "Tested" });
+  assert.equal((await me.invoke(publishingActions.saveCopy, request)).object.id, id);
+  assert.deepEqual(timeline(await project.invoke(riskActions.get, { risk_id: id })), ["Tested", ...progress.toReversed()]);
   await project.invoke(riskActions.update, { risk_id: id, title: "Own plan" });
   assert.equal((await personal.invoke(riskActions.get, { risk_id })).risk.title, "Launch");
 });

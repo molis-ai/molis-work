@@ -36,7 +36,7 @@ function who(say: Say, entry: Who, size: "sm" | "lg" = "sm"): string {
 }
 
 /** Who has it: the person's round face, and the AI they handed it to stacked behind. */
-function owner(say: Say, label: string | null, ...faces: Who[]): string {
+function owner(say: Say, label: string, ...faces: Who[]): string {
   return `<span class="mw-owner"><span class="mw-owner__faces">${faces.map((face) => who(say, face)).join("")}</span><span>${label ? say(label) : faces[0] ? nameOf(say, faces[0]) : ""}</span></span>`;
 }
 
@@ -61,19 +61,20 @@ function requirementsSpecimen(say: Say): string {
   return `<div class="mw-reqs" data-collab-reqs><p class="mw-reqs__head"><span>${say("workbench.collab-specimens.completion")}</span><b data-reqs-count>1/3</b><span class="mw-reqs__bars" aria-hidden="true"><i data-on></i><i></i><i></i></span></p><ul>${rows}</ul></div>`;
 }
 
-const TOPICS: readonly { name: string; status: string; tone: "progress" | "done" | "quiet"; unread?: boolean; concluded?: boolean; current?: boolean }[] = [
-  { name: "workbench.collab-specimens.main-group", status: "workbench.collab-specimens.value-4-members-last-09-20", tone: "quiet" },
-  { name: "workbench.collab-specimens.friday-release", status: "workbench.collab-specimens.discussing-zhe-09-40", tone: "progress", unread: true },
-  { name: "workbench.collab-specimens.new-home-page", status: "workbench.collab-specimens.discussing-xiaolin-yesterday-18-02", tone: "progress" },
-  { name: "workbench.collab-specimens.payment-failing", status: "workbench.collab-specimens.concluded-you-confirmed-15-12", tone: "done", concluded: true, current: true },
+const topics = (say: Say): readonly { name: string; status: string; tone: "progress" | "done" | "quiet"; unread?: boolean; concluded?: boolean; current?: boolean }[] => [
+  { name: say("workbench.collab-specimens.main-group"), status: say("workbench.collab-specimens.value-4-members-last-09-20"), tone: "quiet" },
+  { name: say("workbench.collab-specimens.friday-release"), status: say("workbench.collab-specimens.discussing-zhe-09-40"), tone: "progress", unread: true },
+  { name: say("workbench.collab-specimens.new-home-page"), status: say("workbench.collab-specimens.discussing-xiaolin-yesterday-18-02"), tone: "progress" },
+  { name: say("workbench.collab-specimens.payment-failing"), status: say("workbench.collab-specimens.concluded-you-confirmed-15-12"), tone: "done", concluded: true, current: true },
 ];
 
 function topicsSpecimen(say: Say): string {
-  const current = TOPICS.find((topic) => topic.current)!;
-  const chips = TOPICS.map((topic) => `<button type="button" class="mw-topic" aria-pressed="${Boolean(topic.current)}" data-status="${say(topic.status)}" data-tone="${topic.tone}"${topic.unread ? " data-unread" : ""}>${say(topic.name)}${topic.concluded ? icon("check") : ""}${topic.unread ? `<span class="mw-sr-only">${say("workbench.collab-specimens.unread")}</span>` : ""}</button>`).join("");
+  const all = topics(say);
+  const current = all.find((topic) => topic.current)!;
+  const chips = all.map((topic) => `<button type="button" class="mw-topic" aria-pressed="${Boolean(topic.current)}" data-status="${topic.status}" data-tone="${topic.tone}"${topic.unread ? " data-unread" : ""}>${topic.name}${topic.concluded ? icon("check") : ""}${topic.unread ? `<span class="mw-sr-only">${say("workbench.collab-specimens.unread")}</span>` : ""}</button>`).join("");
   return `<div class="mw-thread-head" data-collab-topics><div class="mw-topics" role="group" aria-label="${say("workbench.collab-specimens.project-discussion-topics")}">${chips}</div>`
-    + `<p class="mw-thread-status" data-tone="${current.tone}" data-topic-status>${say(current.status)}</p>`
-    + `<label class="mw-thread-compose"><span data-topic-to>${say("workbench.collab-specimens.to-name", { name: say(current.name) })}</span><input class="mw-thread-compose__input" placeholder="${say("workbench.collab-specimens.write-a-message")}" aria-label="${say("workbench.collab-specimens.messages")}"></label></div>`;
+    + `<p class="mw-thread-status" data-tone="${current.tone}" data-topic-status>${current.status}</p>`
+    + `<label class="mw-thread-compose"><span data-topic-to>${say("workbench.collab-specimens.to-name", { name: current.name })}</span><input class="mw-thread-compose__input" placeholder="${say("workbench.collab-specimens.write-a-message")}" aria-label="${say("workbench.collab-specimens.messages")}"></label></div>`;
 }
 
 function conversationSpecimen(say: Say): string {
@@ -82,8 +83,8 @@ function conversationSpecimen(say: Say): string {
 }
 
 function broughtSpecimen(say: Say): string {
-  const rows = [["workbench.collab-specimens.paying-inside-wechat-works", owner(say, "workbench.collab-specimens.you", YOU)], ["workbench.collab-specimens.orders-made-up-for-23-users", owner(say, null, ZHE)], ["workbench.collab-specimens.pay-once-on-a-real-device", owner(say, "workbench.collab-specimens.zhe-accepts", ZHE)]]
-    .map(([title, face], index) => `<li><span class="mw-brought__n">${index + 1}</span><span>${say(title)}</span>${face}</li>`).join("");
+  const rows = [[say("workbench.collab-specimens.paying-inside-wechat-works"), owner(say, "workbench.collab-specimens.you", YOU)], [say("workbench.collab-specimens.orders-made-up-for-23-users"), owner(say, "", ZHE)], [say("workbench.collab-specimens.pay-once-on-a-real-device"), owner(say, "workbench.collab-specimens.zhe-accepts", ZHE)]]
+    .map(([title, face], index) => `<li><span class="mw-brought__n">${index + 1}</span><span>${title}</span>${face}</li>`).join("");
   return `<article class="mw-brought" data-collab-brought><p class="mw-brought__by">${who(say, ASSISTANT)}<b>${say("workbench.collab-specimens.assistant")}</b><span>09:14</span></p>`
     + `<div class="mw-brought__card"><p class="mw-brought__note">${icon("history")}${say("workbench.collab-specimens.read-2-project-memories-july-s-payment")}</p>`
     + `<div class="mw-brought__fold"><div><div class="mw-brought__body"><h4>${say("workbench.collab-specimens.start-a-goal-one-owner-each-for")}</h4><ol>${rows}</ol></div>`
@@ -91,16 +92,16 @@ function broughtSpecimen(say: Say): string {
     + `<p class="mw-brought__result" data-brought-result hidden>${icon("check")}<span data-brought-said></span>${renderButton({ label: say("workbench.collab-specimens.withdraw"), variant: "ghost", size: "sm", attrs: { "data-brought-undo": true } })}</p></div></article>`;
 }
 
-function source(say: Say, glyph: "star" | "mail" | "git-branch", meta: { key: string } | { original: string }, text: string, span: "start" | "mid" | "end", joined: boolean): string {
-  return `<li class="mw-source" data-span="${span}"${joined ? " data-joined" : ""}><span class="mw-source__icon">${icon(glyph)}</span><span><span class="mw-source__meta">${"key" in meta ? say(meta.key) : escapeHtml(meta.original)}</span>${say(text)}</span>${joined ? `<span class="mw-urgent">${say("workbench.collab-specimens.urgent")}</span>` : ""}</li>`;
+function source(say: Say, glyph: "star" | "mail" | "git-branch", meta: string, text: string, span: "start" | "mid" | "end", joined: boolean): string {
+  return `<li class="mw-source" data-span="${span}"${joined ? " data-joined" : ""}><span class="mw-source__icon">${icon(glyph)}</span><span><span class="mw-source__meta">${meta}</span>${say(text)}</span>${joined ? `<span class="mw-urgent">${say("workbench.collab-specimens.urgent")}</span>` : ""}</li>`;
 }
 
 function sourcesSpecimen(say: Say): string {
   return `<div class="mw-joined"><ul class="mw-sources" aria-label="${say("workbench.collab-specimens.three-sources-on-the-same-thing")}">${[
-    source(say, "star", { key: "workbench.collab-specimens.app-store-review-08-41" }, "workbench.collab-specimens.spinning-ever-since-i-paid-no-order", "start", true),
-    source(say, "mail", { key: "workbench.collab-specimens.customer-email-three-stores-08-57" }, "workbench.collab-specimens.all-3-of-our-clerks-fail-to", "mid", true),
-    source(say, "star", { key: "workbench.collab-specimens.app-store-review-09-03" }, "workbench.collab-specimens.the-new-interface-looks-much-better", "mid", false),
-    source(say, "git-branch", { original: "GitHub #331 · 09:10" }, "workbench.collab-specimens.in-ios-wechat-the-payment-success-notice", "end", true),
+    source(say, "star", say("workbench.collab-specimens.app-store-review-08-41"), "workbench.collab-specimens.spinning-ever-since-i-paid-no-order", "start", true),
+    source(say, "mail", say("workbench.collab-specimens.customer-email-three-stores-08-57"), "workbench.collab-specimens.all-3-of-our-clerks-fail-to", "mid", true),
+    source(say, "star", say("workbench.collab-specimens.app-store-review-09-03"), "workbench.collab-specimens.the-new-interface-looks-much-better", "mid", false),
+    source(say, "git-branch", escapeHtml("GitHub #331 · 09:10"), "workbench.collab-specimens.in-ios-wechat-the-payment-success-notice", "end", true),
   ].join("")}</ul>`
     + `<div class="mw-rule"><p class="mw-rule__head">${icon("circle-alert")}${say("workbench.collab-specimens.urgent-wechat-payments-failing-23-users")}</p>`
     + `<p class="mw-rule__line">${say("workbench.collab-specimens.your-rule")}<b>${say("workbench.collab-specimens.touches-payments")}</b><b>${say("workbench.collab-specimens.affects-more-than-10-people")}</b>${icon("arrow")}${say("workbench.collab-specimens.open-a-topic-the-owner")}</p>`

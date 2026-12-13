@@ -35,12 +35,20 @@ function homeFor(request: SurfaceRequest, ports: SurfaceComposePorts) {
 
 const revisionFor = (data: unknown) => createHash("sha256").update(canonicalJsonText(data, "null")).digest("hex");
 const CACHE_LIMIT = 64;
-const reasonKeys = { home: "home", attention: "attention", conversation: "conversation", discussion: "discussion", "plugin-slot": "plugin-slot" } as const;
+const reasonKeys = {
+  home: "workbench.surfaces.reason.home",
+  attention: "workbench.surfaces.reason.attention",
+  conversation: "workbench.surfaces.reason.conversation",
+  discussion: "workbench.surfaces.reason.discussion",
+  "plugin-slot": "workbench.surfaces.reason.plugin-slot",
+} as const;
 
 function compositionReason(read: ComposeRead, simpler: boolean, adjusted: boolean): SurfaceDescription["reason"] {
   const position = reasonKeys[read.request.slot.kind as keyof typeof reasonKeys];
   if (!position || !read.position.forms.length) return undefined;
-  return { owner: "workbench", key: "workbench.surfaces.reason." + (simpler ? adjusted ? "adjusted-simpler" : "simpler" : adjusted ? "adjusted" : position) };
+  return { owner: "workbench", key: simpler
+    ? adjusted ? "workbench.surfaces.reason.adjusted-simpler" : "workbench.surfaces.reason.simpler"
+    : adjusted ? "workbench.surfaces.reason.adjusted" : position };
 }
 
 export class SurfaceCompositionService {

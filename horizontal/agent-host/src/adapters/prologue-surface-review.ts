@@ -23,12 +23,12 @@ export interface SurfaceReview {
 function browserCard(subject: Subject, detail: SurfaceReviewDetail): AgentReviewDocument {
   const verbs: Record<string, string> = { pointer: "点击页面", key: "按键", text: "输入文字", navigate: "打开网址", wait: "等待页面", upload: "向网站上传本机文件", download: "把文件存到本机" };
   const blank = subject.scope === "about:blank", where = blank ? "空白页" : subject.scope;
-  const site = blank ? reviewText("surface.blank-page") : where, action = surfaceActionWords(verbs, subject.action, "browser");
+  const site = blank ? reviewText("workbench.assistant-review.surface.blank-page") : where, action = surfaceActionWords(verbs, subject.action, "browser");
   return presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: `在 ${where} ${verbs[subject.action] ?? subject.action}` }, [
     reviewField("网站", where, "site", { value: [site] }), reviewField("动作", verbs[subject.action] ?? subject.action, "action", { value: action }),
     reviewField("详情", detail.raw, "detail", { value: detail.words }),
-    ...(subject.action === "upload" ? [reviewField("注意", "上传会把这个文件发送给该网站，确认前请核对文件", "warning", { value: [reviewText("surface.site-upload-warning")] })] : []),
-  ], [reviewText("surface.on-site"), " ", site, " · ", ...action]);
+    ...(subject.action === "upload" ? [reviewField("注意", "上传会把这个文件发送给该网站，确认前请核对文件", "warning", { value: [reviewText("workbench.assistant-review.surface.site-upload-warning")] })] : []),
+  ], [reviewText("workbench.assistant-review.surface.on-site"), " ", site, " · ", ...action]);
 }
 
 /** Snapshot the exact pending, effect and binding; loss of readability is permanent for this frozen card. */

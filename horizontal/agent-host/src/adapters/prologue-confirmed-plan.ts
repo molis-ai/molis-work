@@ -470,12 +470,12 @@ async function removeStepFromScope(options: {
       ref,
       expectedVersion: runtime.boards.get(ref).version,
       nodeId: target.id,
-      note: `用户移出本轮范围（原为失败步骤）：${reason}`,
+      note: `用户移出本轮范围（原为失败步骤）${reason}`,
       atMs: Date.now(),
       human: person,
     }));
   }
-  await report(target.id, `用户移出本轮范围：${reason}`, "cancelled");
+  await report(target.id, `用户移出本轮范围${reason}`, "cancelled");
   for (const id of after) await rewire(id, replaced(node(id).dependsOn, target.id, target.dependsOn));
 }
 
@@ -526,17 +526,17 @@ async function amendPlan(
   const target = "node" in amendment ? node(amendment.node) : undefined;
   switch (amendment.kind) {
     case "skip": {
-      const reason = text(amendment.reason, "跳过原因");
+      const reason = amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "";
       if (["running", "succeeded", "cancelled"].includes(target!.state)) throw new Error(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
       const after = dependents(target!.id);
       if (target!.state === "failed") {
         if (!after[0]) throw new Error("后面没有步骤，不需要越过");
         const at = Date.now();
-        await report(after[0], `用户决定越过失败的「${title(target!, place)}」：${reason}`, undefined, at);
+        await report(after[0], `用户决定越过失败的「${title(target!, place)}」${reason}`, undefined, at);
         await record(target!.id, { kind: "skip", at_ms: at });
       } else {
         const at = Date.now();
-        await report(target!.id, `用户跳过：${reason}`, "cancelled", at);
+        await report(target!.id, `用户跳过${reason}`, "cancelled", at);
         await record(target!.id, { kind: "skip", at_ms: at });
       }
       for (const id of after) await rewire(id, replaced(node(id).dependsOn, target!.id, target!.dependsOn));
@@ -588,7 +588,7 @@ async function amendPlan(
       break;
     }
     case "remove-scope": {
-      await removeStepFromScope({ runtime, ref, target: target!, reason: text(amendment.reason, "移出范围原因"), person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
+      await removeStepFromScope({ runtime, ref, target: target!, reason: amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "", person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
       await record(target!.id, { kind: "remove-scope", at_ms: Date.now() });
       break;
     }

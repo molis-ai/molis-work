@@ -2,6 +2,27 @@ import { assistantBudgetFields, budgetMinimum } from "@molis-ai/molis-work-contr
 import { MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderButton, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
+const BUDGET_WORD = {
+  materialsPerSend: "workbench.settings-assistant.budget-materials-per-send",
+  materialChars: "workbench.settings-assistant.budget-material-chars",
+  materialCharsPerSend: "workbench.settings-assistant.budget-material-chars-per-send",
+  roundTurns: "workbench.settings-assistant.budget-round-turns",
+  childTurns: "workbench.settings-assistant.budget-child-turns",
+  planBaseTurns: "workbench.settings-assistant.budget-plan-base-turns",
+  planTurnsPerStep: "workbench.settings-assistant.budget-plan-turns-per-step",
+  activeDelegations: "workbench.settings-assistant.budget-active-delegations",
+  followUps: "workbench.settings-assistant.budget-follow-ups",
+  autoRounds: "workbench.settings-assistant.budget-auto-rounds",
+  backgroundPerSession: "workbench.settings-assistant.budget-background-per-session",
+  eagerToolSchemas: "workbench.settings-assistant.budget-eager-tool-schemas",
+  observationLines: "workbench.settings-assistant.budget-observation-lines",
+  observationBytes: "workbench.settings-assistant.budget-observation-bytes",
+  imagesPerResponse: "workbench.settings-assistant.budget-images-per-response",
+  peopleBodyChars: "workbench.settings-assistant.budget-people-body-chars",
+  untrustedChars: "workbench.settings-assistant.budget-untrusted-chars",
+  instructionChars: "workbench.settings-assistant.budget-instruction-chars",
+} as const;
+
 function savePreference(kind: "lookback" | "report" | "model-idle" | "budgets"): string {
   const reset = renderButton({ label: t.text("workbench.settings-assistant.use-default"), variant: "ghost", size: "sm", attrs: { "data-inherit": true, hidden: true } });
   const save = renderButton({ label: t.text("common.control.save"), variant: "secondary", size: "sm", type: "submit", disabled: true });
@@ -43,7 +64,7 @@ export function renderAssistantPreferenceForms(): string {
     title: text("workbench.settings-assistant.budgets"), id: "assistant-budgets-title",
     body: `<form data-assistant-budgets>
       ${assistantBudgetFields.map(field => renderSettingRow({
-        name: text("workbench.settings-assistant.budget-" + field.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())), label: true,
+        name: text(BUDGET_WORD[field]), label: true,
         control: `<input class="mw-input" type="number" name="${field}" min="${budgetMinimum(field)}" step="1" required>`,
       })).join("")}
       <p class="mw-settings-section__note">${t("workbench.settings-assistant.budgets-effect")}</p>

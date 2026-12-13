@@ -5,7 +5,7 @@ import { assistantCodeColours, createAssistantCodeGrow } from "./assistant-code-
 import { ASSISTANT_SEND_CLIENT_SCRIPT, ASSISTANT_RECEIPTS_FACTORY_SCRIPT } from "./assistant-send.js";
 import { ASSISTANT_FOLLOW_FACTORY_SCRIPT } from "./assistant-follow.js";
 import { ASSISTANT_STEP_ROW_FACTORY_SCRIPT } from "./assistant-step-row.js";
-import { ASSISTANT_WORK_STATE_TRAITS, type AssistantPendingReview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_WORK_STATE_TRAITS, DIRECTORY_NOTICE_KEYS, type AssistantPendingReview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { renderAssistantTextHtml, renderAssistantNoticeText, renderAssistantSavedText } from "../../assistant-text-html.js";
 import type { AssistantReviewDisplay } from "@molis-ai/molis-work-ui-host";
@@ -43,7 +43,7 @@ export const assistantReviewHtml = (review: AssistantPendingReview, say: Assista
  */
 export const ASSISTANT_ISLAND_FACTORY_SCRIPT = String.raw`(host) => {
   const readText = host.translate, savedAssistantText = (${renderAssistantSavedText.toString()});
-  const noticeText = (notice) => (${renderAssistantNoticeText.toString()})(notice, globalThis.say.text, savedAssistantText);
+  const noticeText = (notice) => (${renderAssistantNoticeText.toString()})(notice, globalThis.say.text, savedAssistantText, ${JSON.stringify(DIRECTORY_NOTICE_KEYS)});
   const island = document.querySelector("[data-assistant-island]");
   if (!island) return null;
   const panel = island.querySelector("[data-assistant-panel]"), compose = island.querySelector("[data-assistant-composer]");
@@ -159,10 +159,21 @@ ${ASSISTANT_SIDE_KIT_PART}
 ${ASSISTANT_SIDE_PATH_PART}
 
   /* 上下文, 工作环境, 连接与工具 are drawn in assistant-side-context.ts: what the next Send carries and what rounds used; where the work runs and what it can call. */
-  const MATERIAL_KIND = {
-    image: "workbench.assistant-island.material-kind-image", file: "workbench.assistant-island.material-kind-file", method: "workbench.assistant-island.material-kind-method",
-    capability: "workbench.assistant-island.material-kind-capability", text: "workbench.assistant-island.material-kind-text", selection: "workbench.assistant-island.material-kind-selection", object: "workbench.assistant-island.material-kind-object",
+  const SUBTASK_PHASE = {
+    "awaiting-input": "workbench.subtask-conversation.phase.awaiting-input",
+    "awaiting-review": "workbench.subtask-conversation.phase.awaiting-review",
+    cancelled: "workbench.subtask-conversation.phase.stopped",
+    compacting: "workbench.subtask-conversation.phase.compacting",
+    completed: "workbench.subtask-conversation.phase.completed",
+    failed: "workbench.subtask-conversation.phase.failed",
+    paused: "workbench.subtask-conversation.phase.paused",
+    pausing: "workbench.subtask-conversation.phase.pausing",
+    "reconcile-required": "workbench.subtask-conversation.phase.reconcile-required",
+    running: "workbench.subtask-conversation.phase.running",
+    starting: "workbench.subtask-conversation.phase.starting",
+    stopped: "workbench.subtask-conversation.phase.stopped",
   };
+  const subtaskPhaseLabel = state => globalThis.t.text(SUBTASK_PHASE[state]);
 
   /* 产出: what it made, a fixed version kept in the 成果库 (固定成果) apart from objects their owners keep changing (工作文件); each card opens it or takes it back. */
   const renderResults = (work) => {
@@ -186,7 +197,7 @@ ${ASSISTANT_SIDE_PATH_PART}
       const UNDO = { available: "workbench.assistant-island.can-be-undone", undone: "workbench.assistant-island.undone", failed: "workbench.assistant-island.could-not-undo" };
       const made = results.map((o) => pickable(objectCard(o, "done"), o, objectTitle(o))), fixed = made.filter((_, i) => results[i].subject.kind === ${JSON.stringify(ARTIFACT_SUBJECT_KIND)});
       const changes = undoable.slice().reverse().map((change) => card({ icon: change.state === "undone" ? "undo" : "edit", tone: change.state === "failed" ? "blocked" : "",
-        title: change.title, sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(UNDO[change.state] || change.state), detail: change.detail }) : readText(UNDO[change.state] || change.state), subTone: change.state === "failed" ? "blocked" : "", done: change.state === "undone",
+        title: change.title, sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(UNDO[change.state] ? UNDO[change.state] : "common.text.unavailable"), detail: change.detail }) : readText(UNDO[change.state] ? UNDO[change.state] : "common.text.unavailable"), subTone: change.state === "failed" ? "blocked" : "", done: change.state === "undone",
         actions: change.state !== "undone" ? [sideAct(readText("workbench.assistant-island.undo"), change.title, async () => {
           const next = await api("/works/" + encodeURIComponent(work.work_id) + "/undo/" + encodeURIComponent(change.undo_id), "POST", {});
           // Taken back: the owner's page rereads, as it did when the change was made.
@@ -196,14 +207,14 @@ ${ASSISTANT_SIDE_PATH_PART}
         }, false, "secondary", "undo")] : [] }));
       const JOB = { running: "workbench.assistant-island.progress", completed: "workbench.assistant-island.done", failed: "workbench.assistant-island.not-finished", unknown: "workbench.assistant-island.no-longer-followed-check-where-runs" };
       const background = jobs.map((job) => card({ icon: spinner(job.state === "running" ? "running" : job.state === "completed" ? "round-ended" : job.state === "failed" ? "failed" : "verify"),
-        tone: job.state === "completed" ? "done" : job.state === "failed" ? "blocked" : "", title: job.title, sub: readText(JOB[job.state] || job.state),
+        tone: job.state === "completed" ? "done" : job.state === "failed" ? "blocked" : "", title: job.title, sub: readText(JOB[job.state] ? JOB[job.state] : "common.text.unavailable"),
         actions: job.state === "running" ? [sideAct(readText("workbench.assistant-job.stop-following"), job.title, async () => {
           const next = await api("/works/" + encodeURIComponent(work.work_id) + "/control", "POST", { kind: "stop-following", node_id: job.node_id });
           adoptView(work.work_id, next);
         })] : [] }));
       /* A change still with its owner when the round stopped: what it finally did, never re-sent. */
       const SETTLED = { pending: "workbench.assistant-island.waiting-its-result-will-not-be-sent-again", completed: "workbench.assistant-island.finished-after-stop", failed: "workbench.assistant-island.failed-after-stop", "not-run": "workbench.assistant-island.had-not-started-nothing-done" };
-      const stopped = unsettled.map((change) => card({ icon: spinner(({pending:"waiting",completed:"done",failed:"failed","not-run":"stopped"})[change.state] || "verify"), title: change.title, sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(SETTLED[change.state] || change.state), detail: change.detail }) : readText(SETTLED[change.state] || change.state) }));
+      const stopped = unsettled.map((change) => card({ icon: spinner(({pending:"waiting",completed:"done",failed:"failed","not-run":"stopped"})[change.state] || "verify"), title: change.title, sub: change.detail ? readText("workbench.assistant-island.change-named", { label: readText(SETTLED[change.state] ? SETTLED[change.state] : "common.text.unavailable"), detail: change.detail }) : readText(SETTLED[change.state] ? SETTLED[change.state] : "common.text.unavailable") }));
       /* Memory the work kept (asked for, or kept on its own): the memory service owns it; this is where it can be taken back. */
       // The memory service names more kinds than these; one this panel does not know reads as plainly kept.
       const KEPT = { kept: "", auto_kept: "workbench.assistant-island.kept-its-own", replaced: "workbench.assistant-island.replaced-older-one", auto_replaced: "workbench.assistant-island.replaced-older-one-its-own", merged: "workbench.assistant-island.merged-older-one", edited: "workbench.assistant-island.edited",
@@ -488,7 +499,7 @@ ${ASSISTANT_HEAD_PART}
             const OUTCOMES = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
             const list = el("ul", "assistant-recovery"), closes = [];
             report.rounds.forEach((round) => {
-              round.operations.forEach((op) => { const item = el("li", "", op.summary + " — " + readText(OUTCOMES[op.outcome] || op.outcome)); item.dataset.state = op.outcome; list.append(item); });
+              round.operations.forEach((op) => { const item = el("li", "", op.summary + " — " + readText(OUTCOMES[op.outcome] ? OUTCOMES[op.outcome] : "common.text.unavailable")); item.dataset.state = op.outcome; list.append(item); });
               if (!round.operations.length) list.append(el("li", "", readText("workbench.assistant-island.turn-recorded-no-operations")));
               round.blockers.forEach((why) => list.append(el("li", "assistant-muted", why)));
               if (round.can_close) {
@@ -756,7 +767,7 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
         key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: stateLabel(work.state) }))
         .concat(sdk.map((child) => ({ parent: { kind: WORK_KIND, id: curId }, key: JSON.stringify([curId, child.parent_run.run_id, child.subagent_id]), title: child.role_name || child.role_id,
           ring: SUB_RING[child.state] || child.state,
-          step: globalThis.t.text("workbench.subtask-conversation.phase." + (child.state === "cancelled" ? "stopped" : child.state)) })));
+          step: subtaskPhaseLabel(child.state) })));
     },
     openSubtask: (key) => { try { const [work, run, child] = JSON.parse(key); if (typeof work === "string") void openSubtask(work, run, child); } catch { /* not a key of this page */ } },
     /** Back to now (Esc on the line): no conversation in front (the next words start one), the caret in the input. */

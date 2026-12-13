@@ -13,7 +13,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { getCatalogSpec } from "./catalog.js";
+import { getCatalogSpec, type CatalogConnectorId } from "./catalog.js";
 import { catalogOAuthMethod } from "./oauth-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
 import { catalogAccountPresentation } from "./provider.js";
@@ -38,24 +38,21 @@ const DOCUMENT_SOURCES: Readonly<Record<string, { service: string; methods: read
 };
 
 /** The fields a credential is pasted in, each labelled by the service's own `credential.<field>` word. */
-const credential = (service: string, separator: ":" | "|", ...fields: readonly [field: string, type: "text" | "email" | "url" | "password", placeholder?: string][]): PluginConnectionCredentialDeclaration => ({
-  separator, fields: fields.map(([field, type, placeholder]) => ({ label: { key: `${service}.credential.${field}` }, type, ...(placeholder ? { placeholder } : {}) })),
+const credential = (separator: ":" | "|", ...fields: readonly [label: { key: string }, type: "text" | "email" | "url" | "password", placeholder?: string][]): PluginConnectionCredentialDeclaration => ({
+  separator, fields: fields.map(([label, type, placeholder]) => ({ label, type, ...(placeholder ? { placeholder } : {}) })),
 });
-const atlassianSite = (service: string) => credential(service, "|", ["site-domain", "text", "your-site.atlassian.net"], ["atlassian-email", "email"], ["api-token", "password"]);
-const larkApp = (service: string) => credential(service, ":", ["app-id", "text", "cli_…"], ["app-secret", "password"]);
-
 /** What some of the services' cards say or ask beyond the shared shape. */
 const CONNECTION_CARDS: Readonly<Record<string, PluginConnectionCardDeclaration>> = {
   loom: { purpose: { key: "loom.connection.purpose" } },
   figma: { purpose: { key: "figma.connection.purpose" }, preferred_method: "mcp" },
-  feishu: { preferred_method: "cli", client_note: { key: "feishu.connection.client-note" }, own_app: true, credential: larkApp("feishu") },
-  lark: { own_app: true, credential: larkApp("lark") },
-  wechat: { preferred_method: "token", credential: credential("wechat", ":", ["corp-id", "text", "ww…"], ["corp-secret", "password"]) },
-  bitbucket: { credential: credential("bitbucket", ":", ["atlassian-email", "email"], ["api-token", "password"]) },
-  jira: { credential: atlassianSite("jira") },
-  confluence: { credential: atlassianSite("confluence") },
-  salesforce: { credential: credential("salesforce", "|", ["instance-url", "url", "https://your.my.salesforce.com"], ["access-token", "password"]) },
-  adobe: { credential: credential("adobe", "|", ["client-key", "text"], ["access-token", "password"]) },
+  feishu: { preferred_method: "cli", client_note: { key: "feishu.connection.client-note" }, own_app: true, credential: credential(":", [{ key: "feishu.credential.app-id" }, "text", "cli_…"], [{ key: "feishu.credential.app-secret" }, "password"]) },
+  lark: { own_app: true, credential: credential(":", [{ key: "lark.credential.app-id" }, "text", "cli_…"], [{ key: "lark.credential.app-secret" }, "password"]) },
+  wechat: { preferred_method: "token", credential: credential(":", [{ key: "wechat.credential.corp-id" }, "text", "ww…"], [{ key: "wechat.credential.corp-secret" }, "password"]) },
+  bitbucket: { credential: credential(":", [{ key: "bitbucket.credential.atlassian-email" }, "email"], [{ key: "bitbucket.credential.api-token" }, "password"]) },
+  jira: { credential: credential("|", [{ key: "jira.credential.site-domain" }, "text", "your-site.atlassian.net"], [{ key: "jira.credential.atlassian-email" }, "email"], [{ key: "jira.credential.api-token" }, "password"]) },
+  confluence: { credential: credential("|", [{ key: "confluence.credential.site-domain" }, "text", "your-site.atlassian.net"], [{ key: "confluence.credential.atlassian-email" }, "email"], [{ key: "confluence.credential.api-token" }, "password"]) },
+  salesforce: { credential: credential("|", [{ key: "salesforce.credential.instance-url" }, "url", "https://your.my.salesforce.com"], [{ key: "salesforce.credential.access-token" }, "password"]) },
+  adobe: { credential: credential("|", [{ key: "adobe.credential.client-key" }, "text"], [{ key: "adobe.credential.access-token" }, "password"]) },
 };
 
 /** The service this connector is, and the card shown for it where a person connects accounts. */
@@ -68,7 +65,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   return {
     service_id: connectorId,
     ...(!spec.web_search ? { mark: { svg_path: `assets/marks/${connectorId === "lark" ? "feishu" : connectorId}.svg` } } : {}),
-    title: connectorId === "wechat" || connectorId === "feishu" ? { key: connectorId + ".connection.title" } : spec.title,
+    title: connectorId === "wechat" ? { key: "wechat.connection.title" } : connectorId === "feishu" ? { key: "feishu.connection.title" } : spec.title,
     group_id: spec.group_id,
     summary: spec.summary,
     guides: officialMethodsFor(connectorId),
@@ -107,9 +104,55 @@ function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[
   return integrations;
 }
 
+const PERMISSION_REASONS = {
+  "google-calendar": { network: "google-calendar.permission.network.reason", secret: "google-calendar.permission.secret.reason" },
+  outlook: { network: "outlook.permission.network.reason", secret: "outlook.permission.secret.reason" },
+  "google-drive": { network: "google-drive.permission.network.reason", secret: "google-drive.permission.secret.reason" },
+  onedrive: { network: "onedrive.permission.network.reason", secret: "onedrive.permission.secret.reason" },
+  sharepoint: { network: "sharepoint.permission.network.reason", secret: "sharepoint.permission.secret.reason" },
+  dropbox: { network: "dropbox.permission.network.reason", secret: "dropbox.permission.secret.reason" },
+  box: { network: "box.permission.network.reason", secret: "box.permission.secret.reason" },
+  notion: { network: "notion.permission.network.reason", secret: "notion.permission.secret.reason" },
+  slack: { network: "slack.permission.network.reason", secret: "slack.permission.secret.reason" },
+  teams: { network: "teams.permission.network.reason", secret: "teams.permission.secret.reason" },
+  discord: { network: "discord.permission.network.reason", secret: "discord.permission.secret.reason" },
+  feishu: { network: "feishu.permission.network.reason", secret: "feishu.permission.secret.reason" },
+  lark: { network: "lark.permission.network.reason", secret: "lark.permission.secret.reason" },
+  wechat: { network: "wechat.permission.network.reason", secret: "wechat.permission.secret.reason" },
+  zoom: { network: "zoom.permission.network.reason", secret: "zoom.permission.secret.reason" },
+  gitlab: { network: "gitlab.permission.network.reason", secret: "gitlab.permission.secret.reason" },
+  bitbucket: { network: "bitbucket.permission.network.reason", secret: "bitbucket.permission.secret.reason" },
+  vercel: { network: "vercel.permission.network.reason", secret: "vercel.permission.secret.reason" },
+  cloudflare: { network: "cloudflare.permission.network.reason", secret: "cloudflare.permission.secret.reason" },
+  huggingface: { network: "huggingface.permission.network.reason", secret: "huggingface.permission.secret.reason" },
+  sentry: { network: "sentry.permission.network.reason", secret: "sentry.permission.secret.reason" },
+  supabase: { network: "supabase.permission.network.reason", secret: "supabase.permission.secret.reason" },
+  linear: { network: "linear.permission.network.reason", secret: "linear.permission.secret.reason" },
+  jira: { network: "jira.permission.network.reason", secret: "jira.permission.secret.reason" },
+  confluence: { network: "confluence.permission.network.reason", secret: "confluence.permission.secret.reason" },
+  asana: { network: "asana.permission.network.reason", secret: "asana.permission.secret.reason" },
+  clickup: { network: "clickup.permission.network.reason", secret: "clickup.permission.secret.reason" },
+  monday: { network: "monday.permission.network.reason", secret: "monday.permission.secret.reason" },
+  airtable: { network: "airtable.permission.network.reason", secret: "airtable.permission.secret.reason" },
+  loom: { network: "loom.permission.network.reason", secret: "loom.permission.secret.reason" },
+  figma: { network: "figma.permission.network.reason", secret: "figma.permission.secret.reason" },
+  canva: { network: "canva.permission.network.reason", secret: "canva.permission.secret.reason" },
+  adobe: { network: "adobe.permission.network.reason", secret: "adobe.permission.secret.reason" },
+  salesforce: { network: "salesforce.permission.network.reason", secret: "salesforce.permission.secret.reason" },
+  hubspot: { network: "hubspot.permission.network.reason", secret: "hubspot.permission.secret.reason" },
+  intercom: { network: "intercom.permission.network.reason", secret: "intercom.permission.secret.reason" },
+  stripe: { network: "stripe.permission.network.reason", secret: "stripe.permission.secret.reason" },
+  x: { network: "x.permission.network.reason", secret: "x.permission.secret.reason" },
+  linkedin: { network: "linkedin.permission.network.reason", secret: "linkedin.permission.secret.reason" },
+  "brave-search": { network: "brave-search.permission.network.reason", secret: "brave-search.permission.secret.reason" },
+  "deepseek-search": { network: "deepseek-search.permission.network.reason", secret: "deepseek-search.permission.secret.reason" },
+  tavily: { network: "tavily.permission.network.reason", secret: "tavily.permission.secret.reason" },
+} as const satisfies Record<CatalogConnectorId, { network: string; secret: string }>;
+
 export function catalogIntegrationManifest(connectorId: string): PluginManifest {
   const spec = getCatalogSpec(connectorId);
   const integrations = catalogIntegrations(connectorId);
+  const reasons = PERMISSION_REASONS[spec.id];
   return {
     plugin_uuid: catalogPluginUuid(connectorId),
     name: spec.title,
@@ -120,12 +163,12 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
       ...[spec.permission_host, ...(spec.additional_permission_hosts ?? [])].map(host => ({
         permission: `network:${host}`,
         reason: spec.web_search ? `使用 ${spec.title} 进行网页搜索与账号状态检查` : `读取 ${spec.title} 账号信息与最新动态`,
-        reason_text: { key: `${connectorId}.permission.network.reason` },
+        reason_text: { key: reasons.network },
       })),
       {
         permission: `secret:${connectorId}`,
         reason: `使用已安全保存的 ${spec.title} 连接凭据`,
-        reason_text: { key: `${connectorId}.permission.secret.reason` },
+        reason_text: { key: reasons.secret },
       },
       ...(spec.source_available !== false || spec.web_search ? [{
         permission: "connections:use",

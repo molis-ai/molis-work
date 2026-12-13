@@ -1,7 +1,6 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { BRIEF_KIND, WORK_BRIEF_VIEW_ID } from "../identity.js";
 import { failureOf } from "./page.js";
-import { text } from "./parts.js";
 import type { BriefPage, BriefVersionHead, BriefView } from "./types.js";
 
 /** Replace the open history window, or append the next page the person asked for. */
@@ -17,7 +16,7 @@ export async function loadVersions(page: BriefPage, more = false, signal = page.
       ...(more ? { cursor: previous!.next_cursor } : previous?.items.length ? { page_size: previous.items.length } : {}) });
     if (current()) state.history = more ? { ...result, items: [...previous!.items, ...result.items] } : result;
   } catch (error) {
-    if (current()) page.toast(error instanceof Error ? error.message : text("error.failed"), true);
+    if (current()) page.toast(error instanceof Error ? error.message : globalThis.t.text("work-brief.error.failed"), true);
   } finally {
     if (current()) { state.historyLoading = false; page.render(); }
   }
@@ -72,7 +71,7 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
     // A failed reread after a write must offer a retry before enabling the old controls.
     if (state.head && options.quiet && !(options.finishWrite && state.busy)) return;
     if (options.finishWrite) state.busy = "";
-    state.error = error instanceof Error && error.message ? error.message : text("error.failed");
+    state.error = error instanceof Error && error.message ? error.message : globalThis.t.text("work-brief.error.failed");
     page.render();
   }
 }

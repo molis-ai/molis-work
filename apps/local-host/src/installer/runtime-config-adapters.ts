@@ -1,16 +1,18 @@
 import { installerErrors } from "./errors.js";
 import path from "node:path";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { externalToolPath } from "../external-tool-path.js";
 
 import type { RuntimeAdapter, SupportedRuntimeId, DesiredConnection, ConfigInspection } from "./runtime-integration-contract.js";
 import { tomlString, extractTomlFamily, normalizeBlock, digest, replaceTomlFamily, parseJsonObject, objectOrEmpty, canonicalJson, editJsoncEntry, replaceTopLevelJsonProperty, parseJsoncObject } from "./runtime-config-text.js";
 import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
 
-const CODEX_ADAPTER: RuntimeAdapter = {
+const codexAdapter = (root: string): RuntimeAdapter => ({
   id: "codex",
   displayName: RUNTIME_DISPLAY_NAMES.codex,
   executableNames: ["codex"],
-  detectionPaths: (userHome) => [path.join(userHome, ".codex")],
-  configPath: (userHome) => path.join(userHome, ".codex", "config.toml"),
+  detectionPaths: [root],
+  configPath: path.join(root, "config.toml"),
   desiredConnection: (artifacts, molisWorkHome) => ({
     runtimeId: "codex",
     launcherPath: artifacts.launcherPath,
@@ -20,14 +22,14 @@ const CODEX_ADAPTER: RuntimeAdapter = {
   connectConfig: connectCodexConfig,
   removeConfig: removeCodexConfig,
   restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES.codex),
-};
+});
 
-const CLAUDE_CODE_ADAPTER: RuntimeAdapter = {
+const claudeCodeAdapter = (userHome: string): RuntimeAdapter => ({
   id: "claude-code",
   displayName: RUNTIME_DISPLAY_NAMES["claude-code"],
   executableNames: ["claude"],
-  detectionPaths: (userHome) => [path.join(userHome, ".claude"), path.join(userHome, ".claude.json")],
-  configPath: (userHome) => path.join(userHome, ".claude.json"),
+  detectionPaths: [path.join(userHome, ".claude"), path.join(userHome, ".claude.json")],
+  configPath: path.join(userHome, ".claude.json"),
   desiredConnection: (artifacts, molisWorkHome) => ({
     runtimeId: "claude-code",
     launcherPath: artifacts.launcherPath,
@@ -37,17 +39,17 @@ const CLAUDE_CODE_ADAPTER: RuntimeAdapter = {
   connectConfig: connectClaudeConfig,
   removeConfig: removeClaudeConfig,
   restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES["claude-code"]),
-};
+});
 
-const OPENCODE_ADAPTER: RuntimeAdapter = {
+const openCodeAdapter = (userHome: string, root: string): RuntimeAdapter => ({
   id: "opencode",
   displayName: RUNTIME_DISPLAY_NAMES.opencode,
   executableNames: ["opencode"],
-  detectionPaths: (userHome) => [
-    path.join(userHome, ".config", "opencode"),
+  detectionPaths: [
+    root,
     path.join(userHome, ".opencode"),
   ],
-  configPath: (userHome) => path.join(userHome, ".config", "opencode", "opencode.json"),
+  configPath: path.join(root, "opencode.json"),
   desiredConnection: (artifacts, molisWorkHome) => ({
     runtimeId: "opencode",
     launcherPath: artifacts.launcherPath,
@@ -57,14 +59,14 @@ const OPENCODE_ADAPTER: RuntimeAdapter = {
   connectConfig: connectOpenCodeConfig,
   removeConfig: removeOpenCodeConfig,
   restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES.opencode),
-};
+});
 
-const PI_AGENT_ADAPTER: RuntimeAdapter = {
+const piAgentAdapter = (userHome: string): RuntimeAdapter => ({
   id: "pi-agent",
   displayName: RUNTIME_DISPLAY_NAMES["pi-agent"],
   executableNames: ["pi"],
-  detectionPaths: (userHome) => [path.join(userHome, ".pi"), path.join(userHome, ".pi", "agent")],
-  configPath: (userHome) => path.join(userHome, ".pi", "agent", "mcp.json"),
+  detectionPaths: [path.join(userHome, ".pi"), path.join(userHome, ".pi", "agent")],
+  configPath: path.join(userHome, ".pi", "agent", "mcp.json"),
   desiredConnection: (artifacts, molisWorkHome) => ({
     runtimeId: "pi-agent",
     launcherPath: artifacts.launcherPath,
@@ -77,14 +79,14 @@ const PI_AGENT_ADAPTER: RuntimeAdapter = {
     ...restartInstructionsFor(RUNTIME_DISPLAY_NAMES["pi-agent"]),
     "Pi 本体不内置 MCP。Molis Work 会写入 ~/.pi/agent/mcp.json，供 pi-mcp-adapter 读取。若新 Session 里看不到 Molis Work 工具，先运行 `pi install npm:pi-mcp-adapter` 再开新会话。",
   ],
-};
+});
 
-const GROK_BUILD_ADAPTER: RuntimeAdapter = {
+const grokBuildAdapter = (userHome: string): RuntimeAdapter => ({
   id: "grok-build",
   displayName: RUNTIME_DISPLAY_NAMES["grok-build"],
   executableNames: ["grok"],
-  detectionPaths: (userHome) => [path.join(userHome, ".grok")],
-  configPath: (userHome) => path.join(userHome, ".grok", "config.toml"),
+  detectionPaths: [path.join(userHome, ".grok")],
+  configPath: path.join(userHome, ".grok", "config.toml"),
   desiredConnection: (artifacts, molisWorkHome) => ({
     runtimeId: "grok-build",
     launcherPath: artifacts.launcherPath,
@@ -94,15 +96,18 @@ const GROK_BUILD_ADAPTER: RuntimeAdapter = {
   connectConfig: connectCodexConfig,
   removeConfig: removeCodexConfig,
   restartInstructions: restartInstructionsFor(RUNTIME_DISPLAY_NAMES["grok-build"]),
-};
+});
 
-export const ADAPTERS: readonly RuntimeAdapter[] = [
-  CODEX_ADAPTER,
-  CLAUDE_CODE_ADAPTER,
-  OPENCODE_ADAPTER,
-  PI_AGENT_ADAPTER,
-  GROK_BUILD_ADAPTER,
-];
+export function runtimeAdapters(userHome: string, env: NodeJS.ProcessEnv): readonly RuntimeAdapter[] {
+  const root = (id: "codex" | "opencode") => externalToolPath(externalTool(id).character_import.config_root, userHome, env);
+  return [
+    codexAdapter(root("codex")),
+    claudeCodeAdapter(userHome),
+    openCodeAdapter(userHome, root("opencode")),
+    piAgentAdapter(userHome),
+    grokBuildAdapter(userHome),
+  ];
+}
 
 function restartInstructionsFor(displayName: string): readonly string[] {
   return [
@@ -111,8 +116,8 @@ function restartInstructionsFor(displayName: string): readonly string[] {
   ];
 }
 
-export function adapterFor(runtimeId: SupportedRuntimeId): RuntimeAdapter {
-  const adapter = ADAPTERS.find((candidate) => candidate.id === runtimeId);
+export function adapterFor(adapters: readonly RuntimeAdapter[], runtimeId: SupportedRuntimeId): RuntimeAdapter {
+  const adapter = adapters.find((candidate) => candidate.id === runtimeId);
   if (!adapter) throw installerErrors["installer.unsupported"](`尚未支持 Runtime: ${runtimeId}`);
   return adapter;
 }

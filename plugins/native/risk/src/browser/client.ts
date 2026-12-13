@@ -5,7 +5,7 @@ import { escapeHtml as esc, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/
 import { blankDraft, changes, currentDraft, draftOf, readDraft, renderDraftForm, setDraft } from "./form.js";
 import { loadOverview, renderOverview } from "./overview.js";
 import { failureOf, isPermission, riskPage } from "./page.js";
-import { text } from "./parts.js";
+import { statusLabel } from "./parts.js";
 import { renderRecord } from "./record.js";
 import { customAt, renderReview, reviewAt } from "./review.js";
 import type { RiskEvent, RiskHost, RiskLevel, RiskLink, RiskPage, RiskRecord, RiskReview, RiskStatus } from "./types.js";
@@ -33,7 +33,7 @@ function draw(page: RiskPage): void {
   linkSlots?.dispose();
   linkSlots = null;
   body.innerHTML = state.view === "overview" ? renderOverview(page) : state.view === "new" ? renderDraftForm(page, "new")
-    : state.view === "idle" ? renderEmpty({ icon: "shield", title: text("side.idle"), body: text("side.idle-body") }) : renderRecord(page);
+    : state.view === "idle" ? renderEmpty({ icon: "shield", title: globalThis.t.text("risk.side.idle"), body: globalThis.t.text("risk.side.idle-body") }) : renderRecord(page);
   placeLinks(page);
   if (state.pop === "link") body.querySelector<HTMLInputElement>("#rk-link-query")?.focus();
   else if (state.pop === "linked") body.querySelector<HTMLInputElement>("#rk-linked-query")?.focus();
@@ -86,7 +86,7 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
       if (options.quiet && failure.status === 404) { state.view = "overview"; void loadOverview(page); return; }
     }
     state.record = null;
-    state.recordError = failure.status === 404 ? text("record.missing") : (error instanceof Error ? error.message : text("error.failed"));
+    state.recordError = failure.status === 404 ? globalThis.t.text("risk.record.missing") : (error instanceof Error ? error.message : globalThis.t.text("risk.error.failed"));
     page.render();
     return;
   }
@@ -114,7 +114,7 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
   } catch (error) {
     if (!current()) return;
     state.review = null;
-    state.reviewError = error instanceof Error ? error.message : text("error.failed");
+    state.reviewError = error instanceof Error ? error.message : globalThis.t.text("risk.error.failed");
   }
   if (!current()) return;
   if (region === "record") page.render();
@@ -127,7 +127,7 @@ async function write<O>(page: RiskPage, capability: string, input: unknown): Pro
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
-    if (isPermission(error)) { page.toast(error instanceof Error && error.message ? error.message : text("error.failed"), true); return null; }
+    if (isPermission(error)) { page.toast(error instanceof Error && error.message ? error.message : globalThis.t.text("risk.error.failed"), true); return null; }
     throw error;
   } finally { page.state.busy = false; }
 }
@@ -150,7 +150,7 @@ async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
   if (!record) return;
   const epoch = page.state.recordEpoch;
   const draft = readDraft(form);
-  if (!draft.title.trim() || !draft.statement.trim()) { page.toast(text("form.required"), true); return; }
+  if (!draft.title.trim() || !draft.statement.trim()) { page.toast(globalThis.t.text("risk.form.required"), true); return; }
   const changed = changes(record.risk, draft);
   if (!Object.keys(changed).length) { page.state.editing = false; page.render(); return; }
   // On this machine the last save wins (spec slimming §5.8): no revision is sent and nothing is compared.
@@ -158,18 +158,18 @@ async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
   if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
   if (!answer) { page.render(); return; }
   page.state.editing = false;
-  await reread(page, text("record.saved"));
+  await reread(page, globalThis.t.text("risk.record.saved"));
 }
 
 async function create(page: RiskPage, form: HTMLFormElement): Promise<void> {
   const draft = readDraft(form);
-  if (!draft.title.trim() || !draft.statement.trim()) { page.toast(text("form.required"), true); return; }
+  if (!draft.title.trim() || !draft.statement.trim()) { page.toast(globalThis.t.text("risk.form.required"), true); return; }
   const answer = await write<{ risk: RiskRecord }>(page, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
     likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
   if (!page.scope.alive) return;
   if (!answer) { page.render(); return; }
   setDraft(blankDraft());
-  page.toast(text("form.recorded"));
+  page.toast(globalThis.t.text("risk.form.recorded"));
   await openRecord(page, answer.risk.risk_id);
 }
 
@@ -181,10 +181,10 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
     { risk_id: risk.risk_id, status });
   if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
   if (!answer) { page.render(); return; }
-  await reread(page, text("record.status-set", { status: text(`status.${status}`) }));
+  await reread(page, globalThis.t.text("risk.record.status-set", { status: statusLabel(status) }));
   // Closing deletes the review; when Schedule could not be reached, the task is left and the person is told.
   // `task_id: null` means the delete could not even read the review; the person still needs to look in Schedule.
-  if (answer.review_left) page.toast(text("review.left"), true);
+  if (answer.review_left) page.toast(globalThis.t.text("risk.review.left"), true);
   await loadReview(page);
 }
 
@@ -194,14 +194,14 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
   const epoch = page.state.recordEpoch;
   const days = (submitter as HTMLButtonElement | null)?.value ?? "custom";
   const at = days === "custom" ? customAt((form.elements.namedItem("at") as HTMLInputElement | null)?.value ?? "") : reviewAt(Number(days));
-  if (!at) { page.toast(text("review.pick-time"), true); return; }
+  if (!at) { page.toast(globalThis.t.text("risk.review.pick-time"), true); return; }
   const focus = ((form.elements.namedItem("focus") as HTMLInputElement | null)?.value ?? "").trim();
   const answer = await write<{ review: RiskReview }>(page, "risk.review.schedule", { risk_id: risk.risk_id, at, ...(focus ? { focus } : {}) });
   if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
   if (!answer) { page.render(); return; }
   page.state.review = { state: "ok", review: answer.review };
   page.state.pop = "";
-  page.toast(answer.review.state === "scheduled" ? text("review.scheduled-at", { when: globalThis.format.date(at, "datetime") }) : text(answer.review.state === "paused" ? "review.paused" : "review.done"));
+  page.toast(answer.review.state === "scheduled" ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(at, "datetime") }) : globalThis.t.text(answer.review.state === "paused" ? "risk.review.paused" : "risk.review.done"));
   page.render();
 }
 
@@ -212,7 +212,7 @@ async function reviewCommand(page: RiskPage, capability: "risk.review.enabled" |
   const answer = await write<{ review?: RiskReview; cancelled?: boolean }>(page, capability, { risk_id: risk.risk_id, ...input });
   if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
   if (!answer) { page.render(); return; }
-  if (capability === "risk.review.cancel") page.toast(text("review.cancelled"));
+  if (capability === "risk.review.cancel") page.toast(globalThis.t.text("risk.review.cancelled"));
   await loadReview(page, "record");
 }
 
@@ -225,7 +225,7 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
   list.replaceChildren();
   if (!query) return;
   const kinds = filter ? [...new Set(page.state.rows.flatMap(row => row.links.map(link => link.kind)))].filter(kind => page.host.surfaceFor(kind)) : undefined;
-  if (kinds && !kinds.length) { list.textContent = text("filter.no-kind"); return; }
+  if (kinds && !kinds.length) { list.textContent = globalThis.t.text("risk.filter.no-kind"); return; }
   const current = () => page.scope.alive && seq === searchSeq && list.isConnected;
   const read = async (cursor: string | null, button?: HTMLButtonElement): Promise<void> => {
     if (!current()) return;
@@ -243,14 +243,14 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
       }
       if (result.next_cursor !== null) {
         const row = document.createElement("li"), more = document.createElement("button");
-        more.type = "button"; more.className = "mw-btn mw-btn--ghost"; more.textContent = text("overview.more");
+        more.type = "button"; more.className = "mw-btn mw-btn--ghost"; more.textContent = globalThis.t.text("risk.overview.more");
         more.addEventListener("click", () => page.run(() => read(result.next_cursor, more)), { signal: page.scope.signal });
         row.append(more); list.append(row);
-      } else if (!list.childElementCount) list.textContent = text(filter ? "filter.no-object" : "record.nothing-found");
+      } else if (!list.childElementCount) list.textContent = globalThis.t.text(filter ? "risk.filter.no-object" : "risk.record.nothing-found");
     } catch (error) {
       if (!current()) return;
-      if (button) { button.disabled = false; page.toast(error instanceof Error ? error.message : text("error.failed"), true); }
-      else list.textContent = error instanceof Error ? error.message : text("error.failed");
+      if (button) { button.disabled = false; page.toast(error instanceof Error ? error.message : globalThis.t.text("risk.error.failed"), true); }
+      else list.textContent = error instanceof Error ? error.message : globalThis.t.text("risk.error.failed");
     }
   };
   searchTimer = setTimeout(() => page.run(() => read(null)), 200);
@@ -313,7 +313,7 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "pop": state.pop = state.pop === value ? "" : value as typeof state.pop; page.render(); return;
     case "set-status": state.pop = ""; await setStatus(page, value as RiskStatus); return;
     case "unlink": if (risk) { const answer = await write(page, "risk.links.remove", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page); else page.render(); } return;
-    case "link": if (risk && element.getAttribute("aria-disabled") !== "true") { const answer = await write(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page, text("record.linked")); else page.render(); } return;
+    case "link": if (risk && element.getAttribute("aria-disabled") !== "true") { const answer = await write(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page, globalThis.t.text("risk.record.linked")); else page.render(); } return;
     case "expand": if (risk) page.host.openItem(RISK_PLUGIN_ID, risk.risk_id, risk.title); return;
     // A record that could not be read is tried again by its id; only with none to try does the page go back to the overview.
     case "reload-record": if (risk ?? state.recordId) await openRecord(page, risk?.risk_id ?? state.recordId); else { state.view = "overview"; await loadOverview(page); } return;
@@ -322,10 +322,10 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "review-cancel": {
       const epoch = state.recordEpoch;
       const confirmed = await page.host.confirm({
-        title: text("review.cancel-confirm-title"),
-        body: text("review.cancel-confirm-body"),
-        confirmLabel: text("review.cancel-confirm-action"),
-        cancelLabel: text("action.cancel"),
+        title: globalThis.t.text("risk.review.cancel-confirm-title"),
+        body: globalThis.t.text("risk.review.cancel-confirm-body"),
+        confirmLabel: globalThis.t.text("risk.review.cancel-confirm-action"),
+        cancelLabel: globalThis.t.text("risk.action.cancel"),
         tone: "danger",
       });
       if (!confirmed || !page.scope.alive || state.recordEpoch !== epoch) return;

@@ -120,13 +120,13 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
   if (shelfMatch && request.method === "POST") {
     const record = ports.records.get(shelfMatch[1]!);
     if (!record) { json(404, { error: "找不到这份记录" }); return true; }
-    const body = await readNativePluginJsonBody(request, 300_000).catch(() => ({} as Record<string, unknown>));
-    if (typeof body.title !== "string" || !body.title || body.title.length > 200 || typeof body.text !== "string" || !body.text || body.text.length > 200_000) {
-      json(400, { error: "请写好标题与正文" }); return true;
-    }
     const shelf = ports.shelf();
     let itemId = "";
     try {
+      const body = await readNativePluginJsonBody(request, 300_000);
+      if (typeof body?.title !== "string" || !body.title || typeof body.text !== "string" || !body.text) {
+        json(400, { error: "请写好标题与正文" }); return true;
+      }
       itemId = (await shelf.admit({ title: body.title, text: body.text })).item?.item_id ?? "";
       if (!itemId) throw new Error("没能放进 Shelf。");
       const shot = [...record.steps].reverse().find(step => step.shot)?.shot;

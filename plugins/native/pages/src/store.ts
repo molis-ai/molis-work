@@ -445,9 +445,7 @@ function fromFolderRow(row: SqlRow, partition: string): PagesFolder {
 }
 
 export function normalizeGoalId(value: string | undefined): string {
-  const id = value?.trim() ?? "";
-  if (id.length > 80) throw pagesErrors.invalid("Goal 标识过长");
-  return id;
+  return value?.trim() ?? "";
 }
 
 function normalizeFolderId(value: string | undefined, store: PagesStore): string {

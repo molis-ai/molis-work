@@ -100,7 +100,6 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
 export async function prepareGitIndex(context: GitReadContext, intent: GitIndexIntent): Promise<PreparedGitIndex> {
   intent = structuredClone(intent);
   const { vcs } = context, where = folder(intent.workspace_id);
-  if (!/^[a-f0-9]{64}$/.test(intent.revision)) throw new Error("暂存请求缺少有效的固定差异版本");
   const [{ checksum: original }, originalBranch] = await Promise.all([
     vcs.indexState({ directory: where }),
     currentBranch(vcs, intent.workspace_id),

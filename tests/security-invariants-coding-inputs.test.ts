@@ -33,6 +33,10 @@ test('Coding local draft saves use last-write-wins with undo and preserve indepe
  const withBudget=data<Saved & {budget:{tokens:number}}>(await fixture.call(url));
  assert.deepEqual(withBudget.budget,{tokens:1});
  assert.equal(withBudget.draft,'original');
+ assert.equal(data<{input_revision:number}>(await fixture.call(url,{budget:null},'PATCH')).input_revision,1);
+ const cleared=data<Saved & {budget:null}>(await fixture.call(url));
+ assert.equal(cleared.budget,null);assert.equal(cleared.input_revision,1);
+ assert.equal(cleared.draft,'original');assert.deepEqual(cleared.configuration,configuration);
  // A save carrying a stale expected_input_revision succeeds LWW, monotonically advances input_revision, and returns previous_inputs for one-click undo.
  const overwritten=data<{input_revision:number;previous_inputs?:{draft:string;question_drafts:Record<string,unknown>;revision:number}}>(await fixture.call(url,{draft:'later editor',question_drafts:{},configuration:{...configuration,intent:'execute'},expected_input_revision:0},'PATCH'));
  assert.equal(overwritten.input_revision,2);

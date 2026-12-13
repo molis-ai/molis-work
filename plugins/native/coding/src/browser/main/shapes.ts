@@ -222,6 +222,7 @@ export interface RecoveryReport {
 
 export interface Checkpoint {
   readonly checkpoint_id: string;
+  readonly paths?: readonly string[];
   readonly label: string;
   readonly created_at: string;
   readonly origin_run_id?: string;

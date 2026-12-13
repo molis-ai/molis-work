@@ -51,7 +51,7 @@ export type PagesAiRequest = Omit<InferActionInput<typeof aiInput>, "id">;
 export const commentId = { type: "string", minLength: 1, maxLength: 160 } as const;
 export const appendCommentInput = object({ page_id: commentId, thread_id: commentId, request_id: commentId,
   body: { type: "string", minLength: 1 }, reply_to: commentId,
-  /** `excerpt`: the words the person picked, kept as the quote when the paragraph is gone by the time the comment lands. */
+  /** What a new thread is about; left out, the whole document. `excerpt`: the words the person picked, kept as the quote when the paragraph is gone by the time the comment lands. */
   anchor: object({ kind: { enum: ["document", "text"] }, mark_id: commentId, excerpt: text }, ["kind"]) }, ["page_id", "thread_id", "request_id", "body"]);
 export type AppendPagesComment = InferActionInput<typeof appendCommentInput>;
 

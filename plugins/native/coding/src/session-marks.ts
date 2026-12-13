@@ -1,4 +1,20 @@
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionState } from "./projection.js";
+
+const SESSION_WORD = {
+  idle: "coding.state.idle",
+  running: "coding.state.running",
+  paused: "coding.state.paused",
+  "waiting-answer": "coding.state.waiting-answer",
+  "waiting-approval": "coding.state.waiting-approval",
+  failed: "coding.state.failed",
+  stopped: "coding.phase.stopped",
+  cancelled: "coding.state.cancelled",
+  "reconcile-required": "coding.session.reconcile",
+  queued: "coding.state.queued",
+  done: "coding.state.done",
+} as const;
+export const sessionLabel = (state: CodingSessionState) => t.text(SESSION_WORD[state]);
 
 /**
  * How a session's state reads in the directory: its words (a message key) and its state ring (`data-mw-state`). One table for
@@ -6,17 +22,17 @@ import type { CodingSessionState } from "./projection.js";
  * same row (specs/visual-ui-experience VUX-31, VUX-39).
  */
 export const CODING_SESSION_MARKS: Record<CodingSessionState, { readonly label: string; readonly ring: string }> = {
-  "idle": { label: "coding.state.idle", ring: "idle" },
-  "running": { label: "coding.state.running", ring: "running" },
-  "paused": { label: "coding.state.paused", ring: "paused" },
-  "waiting-answer": { label: "coding.state.waiting-answer", ring: "answer" },
-  "waiting-approval": { label: "coding.state.waiting-approval", ring: "approval" },
-  "failed": { label: "coding.state.failed", ring: "failed" },
-  "stopped": { label: "coding.phase.stopped", ring: "stopped" },
-  "cancelled": { label: "coding.state.cancelled", ring: "cancelled" },
-  "reconcile-required": { label: "coding.session.reconcile", ring: "verify" },
-  "queued": { label: "coding.state.queued", ring: "idle" },
-  "done": { label: "coding.state.done", ring: "idle" },
+  "idle": { label: SESSION_WORD.idle, ring: "idle" },
+  "running": { label: SESSION_WORD.running, ring: "running" },
+  "paused": { label: SESSION_WORD.paused, ring: "paused" },
+  "waiting-answer": { label: SESSION_WORD["waiting-answer"], ring: "answer" },
+  "waiting-approval": { label: SESSION_WORD["waiting-approval"], ring: "approval" },
+  "failed": { label: SESSION_WORD.failed, ring: "failed" },
+  "stopped": { label: SESSION_WORD.stopped, ring: "stopped" },
+  "cancelled": { label: SESSION_WORD.cancelled, ring: "cancelled" },
+  "reconcile-required": { label: SESSION_WORD["reconcile-required"], ring: "verify" },
+  "queued": { label: SESSION_WORD.queued, ring: "idle" },
+  "done": { label: SESSION_WORD.done, ring: "idle" },
 };
 
 /**
@@ -31,3 +47,5 @@ export const CODING_SESSION_ASKS: Readonly<Record<string, string>> = {
   "failed": "coding.session.short.failed",
   "reconcile-required": "coding.session.short.reconcile",
 };
+
+export const sessionAsk = (state: CodingSessionState) => CODING_SESSION_ASKS[state] ? t.text(CODING_SESSION_ASKS[state]!) : "";

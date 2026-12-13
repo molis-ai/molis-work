@@ -1,6 +1,6 @@
 import { addSampleInput, createInput, id, nullableText, patchSchema, primitive, samplesSchema, text } from "./action-schema.js";
 import { createActionDefinition, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_SCENE_TARGETS_SCHEMA, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_SCENE_TARGETS_SCHEMA, bindActionHandler, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, InferActionInput, ActionHandlerBinding, ActionSchema, ActionSceneTarget, ActionSceneUsage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord, JudgmentRuleRecord, JudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { FunctionsActionPorts, JudgmentRuleSaveCheck } from "./actions.js";
@@ -78,36 +78,43 @@ const stillChecked = (checked: JudgmentRuleRecord | undefined) => (current: Judg
 };
 
 export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBinding[] {
+  /** Refuses a caller who may not edit this rule; the check it returns is asked again by a handler that waits before it writes. */
   const mayEdit = (id: string, caller: ActionExecutionContext) => {
-    if (!ports.mayEdit(id, caller)) throw functionsErrors.edit_not_allowed("没有修改这条判断规则的许可，这次没有改动");
+    const held = ports.holdEdit(id, caller);
+    const assertHeld = () => { if (!held()) throw functionsErrors.edit_not_allowed("没有修改这条判断规则的许可，这次没有改动"); };
+    assertHeld();
+    return assertHeld;
   };
   // A rule a plugin declared stays as declared for everyone (M3), so that is answered before who may change it.
   const mayChange = (id: string, caller: ActionExecutionContext) => {
     ports.read(service => service.requireOwn(id));
-    mayEdit(id, caller);
+    return mayEdit(id, caller);
   };
   return [
     bindActionHandler(functionAuthoringActions.list, () => ports.read(service => ({ functions: service.list() }))),
     bindActionHandler(functionAuthoringActions.get, args => ports.read(service => ({ function: service.get(args.id) }))),
-    bindActionHandler(functionAuthoringActions.create, async ({ definition, samples, ...fresh }, caller) => {
-      if (definition === undefined) {
-        if (samples !== undefined) throw functionsErrors.invalid("samples 只随 definition 一起带");
-        return ports.read(service => ({ function: service.create(fresh) }));
-      }
-      if (Object.keys(fresh).length) throw functionsErrors.invalid("带 definition 时，名称、key 和类型都写在 definition 里");
+    bindActionHandler(functionAuthoringActions.create, async (input, caller) => {
+      if (!("definition" in input)) return ports.read(service => ({ function: service.create(input) }));
+      const { definition, samples } = input;
       const next = ports.read(service => service.planCreateFrom({ definition, samples }));
       const checked = await ports.checkSave?.(null, next, caller);
       await caller.beforeEffect();
       return ports.read(service => ({ function: service.createFrom({ definition: { ...definition, ...pinned(checked) }, samples }) }));
     }),
     bindActionHandler(functionAuthoringActions.update, async (args, caller) => {
-      mayChange(args.id, caller);
+      const assertMayEdit = mayChange(args.id, caller);
       const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
       if (next === current) return { function: current };
       keepsEvaluating(current, next);
       const checked = await ports.checkSave?.(current, next, caller);
       await caller.beforeEffect();
-      return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, stillChecked(checked && next)) }));
+      const unchanged = stillChecked(checked && next);
+      return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, (stored, saved) => {
+        // Inside the write, after everything that waits (C-09): this call is still current, and so is the permission it was let in on.
+        caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.());
+        assertMayEdit();
+        unchanged(stored, saved);
+      }) }));
     }),
     bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect) })),
       { availability: () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" } }),

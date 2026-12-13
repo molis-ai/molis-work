@@ -303,9 +303,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("diff", f => f.startsWith("plugins/native/diff/src/browser/"));
   checkScanOwner("form", f => f === "plugins/native/form/src/ui.ts" || f.startsWith("plugins/native/form/src/browser/"));
   checkScanOwner("git", f => f.startsWith("plugins/native/git/src/browser/"));
-  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/browser/"), {
-    allowDynamic: call => readFileSync(call.file, "utf8").split("\n")[call.line - 1]?.includes("t.text(relationWordKey(") ?? false,
-  });
+  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/browser/") || f === "plugins/native/goals/src/event-history-keys.ts");
   checkScanOwner("images", f => f === "plugins/native/images/src/ui.ts" || f.startsWith("plugins/native/images/src/browser/"), {
     allowHan: key => SHARED_IMAGES_PHRASES.includes(key),
   });
@@ -343,7 +341,6 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   };
   for (const permission of issuesManifest.permissions ?? []) addRef(permission.reason_text);
   for (const action of issuesManifest.actions ?? []) {
-    if (["issues.create", "issues.delete"].includes(action.capability_id)) issuesUsed.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}.title`);
     addRef(action.action.title_text);
     addRef(action.action.description_text);
   }

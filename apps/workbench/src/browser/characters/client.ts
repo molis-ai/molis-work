@@ -138,6 +138,14 @@ class RolesPage {
     });
     // The open menu: arrows move, Esc closes it back to its button, a press elsewhere closes it.
     this.body.addEventListener("keydown", event => {
+      if (event.defaultPrevented || event.isComposing || this.busy) return;
+      if (event.key === "Escape" && !this.ui.menu && this.ui.add && event.target instanceof Element
+        && event.target.closest('[aria-labelledby="roles-add-title"], [data-roles-act="add"]')) {
+        event.preventDefault();
+        this.ui.add = false;
+        this.render('[data-roles-act="add"]');
+        return;
+      }
       if (!this.ui.menu) return;
       const items = [...this.body.querySelectorAll<HTMLElement>(".roles-more [role=menuitem]")];
       if (event.key === "Escape") { event.preventDefault(); const id = this.ui.menu; this.ui.menu = null; this.render(`[data-roles-act="more"][data-roles-arg="${CSS.escape(id)}"]`); }

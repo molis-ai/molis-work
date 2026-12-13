@@ -100,11 +100,13 @@ function drawUsage({ panel }: PanelParts, total: UsageTotal) {
   const usage = section(panel, uiText.text("coding.meter.usage")), list = el("dl");
   const row = (key: string, value: string) => list.append(el("dt", "", key), el("dd", "", value));
   row(uiText.text("coding.meter.rounds"), n(total.rounds));
+  const labels = { input: "coding.usage-line.input", output: "coding.usage-line.output", cached_input: "coding.usage-line.cached_input" };
+  const qualifiers = { partial: "coding.usage-line.partial", estimated: "coding.usage-line.estimated", "partial-estimated": "coding.usage-line.partial-estimated" };
   for (const key of ["input", "output", "cached_input"] as const) {
     const source = total.coverage[key], value = total.tokens[key];
     const amount = source === "unknown" || value === undefined ? uiText.text("coding.usage-line.unknown", { label: "" }).trim()
-      : n(value) + " tokens" + (source === "reported" ? "" : uiText.text("coding.usage-line." + source));
-    row(uiText.text("coding.usage-line." + key), amount);
+      : n(value) + " tokens" + (source === "reported" ? "" : uiText.text(qualifiers[source]));
+    row(uiText.text(labels[key]), amount);
   }
   if (total.digests) row(uiText.text("coding.meter.digests"), uiText.text("coding.meter.digests-value", { calls: total.digests.calls, tokens: n(total.digests.tokens.input + total.digests.tokens.output) }));
   row(uiText.text("coding.usage-line.cost_usd"), total.cost_usd !== undefined ? "$" + total.cost_usd.toFixed(4) : uiText.text("coding.meter.cost-unknown"));

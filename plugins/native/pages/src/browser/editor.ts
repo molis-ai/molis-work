@@ -208,6 +208,10 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
         page.titleInput.value = page.titleEl.textContent = title;
         if (!page.roomReadOnly) queueSave(page);
       },
+      storageFailed: () => {
+        page.statusEl.textContent = uiText.text("pages.error.save");
+        page.statusEl.dataset.mwState = "failed";
+      },
       rejected: () => showNote(page, uiText.text("pages.realtime.rejected"), true),
     });
   }

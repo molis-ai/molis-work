@@ -19,7 +19,7 @@ const FIELDS = (): Array<{ field: KnowledgeEditableField; label: string }> => [
 const suggested = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string | null => {
   const value = card.suggestion?.[field];
   if (value === undefined) return null;
-  return Array.isArray(value) ? value.join(", ") : value;
+  return Array.isArray(value) ? globalThis.format.list.text(value) : value;
 };
 /**
  * What the person typed into a card and has not saved, by piece: the card is drawn again when its exclusion changes, a suggestion

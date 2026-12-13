@@ -178,8 +178,9 @@ const ROUTES: RouteMaker[] = [
       const body = bodyOf(request);
       // The project's picked Runtime, else the first one in the platform's directory that can host a session; with none, the session is refused and nothing is created.
       const runtime = requireProjectRuntime(await runtimeDirectory(codingActions(a.context, beforeWrite), api!));
+      const title = typeof body.title === "string" ? body.title.trim() : "";
       const record = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(),
-        untitled: body.title == null, title: filled(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.session-title"), runtime_id: runtime.runtime_id, at: new Date().toISOString() });
+        untitled: !title, title: title || DEFAULT_SESSION_TITLE, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
       return { session: record };
     });
   },

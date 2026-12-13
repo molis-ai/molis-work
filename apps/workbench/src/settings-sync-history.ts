@@ -30,8 +30,8 @@ export const SYNC_CLOUD_HISTORY_SCRIPT=String.raw`
               appendVersion(body,text,"workbench.settings-sync-history.long-content-shortened-preview");
               const value={namespace:ns,key:view.key,sourceRevision:view.revision,revision:view.currentRevision},operationId=crypto.randomUUID();
               const close=()=>{versions.close();keys.close();requestAnimationFrame(()=>{if(root.isConnected&&!document.querySelector('[data-sync-dialog][open]'))root.querySelector('[data-sync-run]')?.focus();});};
-              const actions=view.revision===view.currentRevision?[]:[["workbench.settings-sync-history.restore-current",async()=>{await act(()=>request('/history/restore',{...value,operationId},'POST'),false,true);close();}]];
-              if(view.permanentCleanup===true&&actions.length)actions.push(["workbench.settings-sync.permanent-cleanup",()=>confirmPermanent(async()=>{
+              const actions=view.revision===view.currentRevision?[]:[[readText("workbench.settings-sync-history.restore-current"),async()=>{await act(()=>request('/history/restore',{...value,operationId},'POST'),false,true);close();}]];
+              if(view.permanentCleanup===true&&actions.length)actions.push([readText("workbench.settings-sync.permanent-cleanup"),()=>confirmPermanent(async()=>{
                 await act(()=>request('/history/purge',{...value,confirm:true},'POST'),false,true);
                 close();
               })]);

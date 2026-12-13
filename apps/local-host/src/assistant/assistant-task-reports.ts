@@ -224,7 +224,7 @@ export class AssistantReportRounds {
         // Reported: the notice opens the conversation. Told by notice only: there is no conversation; it opens the task's own place.
         ...(work ? { work_id: work.work_id, work_title: work.title }
           : { work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
-        text: assistantWords(`workbench.assistant-notice.task-report-${end}`, { title: row.title, from: row.origin.title }),
+        text: assistantWords(end === "done" ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", { title: row.title, from: row.origin.title }),
       }, key);
     };
     // The round owns its task keys in the same database write. If a notice failed, only finish those receipts.
@@ -248,7 +248,7 @@ export class AssistantReportRounds {
     let startedRound = false;
     try {
       const words = workbenchDisplayReader(activeLocale() ?? currentLocale());
-      const display = news.map(({ row, end }) => [words.text(assistantWords(`workbench.assistant-notice.task-report-${end}`, {
+      const display = news.map(({ row, end }) => [words.text(assistantWords(end === "done" ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", {
         title: row.title, from: row.origin.title,
       })), row.step?.text].filter(Boolean).join("\n")).join("\n\n");
       await this.ports.start(work, reportWords(news), { keys: news.map(task => task.key), display });

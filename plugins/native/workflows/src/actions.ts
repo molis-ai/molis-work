@@ -4,7 +4,7 @@ import { tokenLabel } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, bindActionHandler, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
@@ -36,7 +36,7 @@ function undoErrorText(error: unknown): OwnedTextRef {
       : null;
     if (shared) return shared;
     const kind = error.kind ?? platformErrorKind(error.code);
-    if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: `common.error.${kind.replaceAll("_", "-")}` };
+    if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: ACTION_ERROR_TEXT_KEYS[kind] };
   }
   return { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" };
 }
@@ -129,7 +129,7 @@ export const workflowsActions = {
   create: define<{ workflow: Workflow }>()("create", "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的提供方和能力标识",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
   update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流程",
-    "保存工作流程的标题、说明或站点编排内容", "local_write", updateInput,
+    "保存工作流程的标题或站点编排内容，后保存的为准", "local_write", updateInput,
     object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
   delete: define<{ ok: true }>()("delete", "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
@@ -294,9 +294,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.update, async (input, content, caller, reach) => {
       const chainValue = input.chain === undefined ? undefined : await validChain(content, input.chain, reach);
       return commit(caller, store => {
-        const previous = store.get(input.id);
+        const previous = input.revision === undefined ? undefined : store.get(input.id);
         const workflow = store.update(input.id, { title: input.title, chain: chainValue });
-        return { workflow, ...(input.revision !== undefined && input.revision !== previous.revision ? { previous } : {}) };
+        return { workflow, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
       });
     }),
     bind(workflowsActions.delete, async (input, _content, caller) => {

@@ -4,7 +4,7 @@ import {
   actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
-import { formatMessage, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatMessage, installTextForTest, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
@@ -78,9 +78,11 @@ test("action field labels, booleans and lists localize via readText while preser
   assert.equal(actionFieldValue("starred", false, undefined, readEn), "No");
   assert.equal(actionFieldValue("starred", true, undefined, readJa), "はい");
   assert.equal(actionFieldValue("starred", false, undefined, readJa), "いいえ");
-  assert.equal(actionFieldValue("tags", ["alpha", "beta"], undefined, readEn), "alpha, beta");
-  assert.equal(actionFieldValue("tags", ["alpha", "beta"], undefined, readJa), "alpha、beta");
-  assert.equal(actionFieldValue("tags", ["alpha", "beta"]), new Intl.ListFormat(undefined, { style: "narrow" }).format(["alpha", "beta"]));
+  const tags = ["alpha", "beta"], values = { value: listArg(tags) };
+  for (const read of [readEn, readJa]) {
+    assert.equal(actionFieldValue("tags", tags, undefined, read), read("common.generated.formatted", values));
+  }
+  assert.equal(actionFieldValue("tags", tags), formatMessage("{value}", textArgs(values)));
 
   // actionCardView localizes via explicit reader AND via active UI text context, and never throws without one.
   const baseCard: ActionCard = {

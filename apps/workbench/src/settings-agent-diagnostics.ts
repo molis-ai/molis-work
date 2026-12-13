@@ -28,7 +28,7 @@ globalThis.molisWorkBindPromptRegistry = (container = document) => {
   root.dataset.promptRegistryBound = "1";
   const body = root.querySelector("[data-prompt-diagnostics-body]");
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
-  const say = (key, values) => globalThis.t.text(key, values);
+  const say = globalThis.t.text;
   const sourceTitle = (source) => say(source.kind === "system" ? "workbench.settings-prompts.system" : "workbench.settings-prompts.plugin") + " · " + source.title
     + (source.state === "disabled" ? " · " + say("workbench.settings-prompts.disabled-not-called-now") : "");
   const load = async () => {
@@ -89,7 +89,7 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
     slots.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.assembly-slots")));
     const slotList = el("ul", "prompt-diagnostics-issues");
     runtime.slots.forEach((slot) => {
-      const words = globalThis.t.text("common.punctuation.label-value", { label: slot.slot, value: globalThis.t.text(SLOT[slot.state] || slot.state) }) + (slot.implementation ? " · " + slot.implementation + (slot.version ? " " + slot.version : "") : "")
+      const words = globalThis.t.text("common.punctuation.label-value", { label: slot.slot, value: globalThis.t.text(SLOT[slot.state] ? SLOT[slot.state] : "common.text.unavailable") }) + (slot.implementation ? " · " + slot.implementation + (slot.version ? " " + slot.version : "") : "")
         + (slot.fallback ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.using-fallback-implementation") : "") + (slot.why ? " · " + slot.why : "");
       const status = issue(words, slot.state === "ready" ? "info" : "warning"); status.dataset.mwState = slot.state; slotList.append(status);
     });
@@ -99,7 +99,7 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
     host.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.local-capabilities")), line(globalThis.t.text("workbench.settings-agent-diagnostics.present-list", { items: runtime.host.effective.length ? globalThis.listArg(runtime.host.effective) : globalThis.t.text("workbench.settings-agent-diagnostics.none") })));
     if (runtime.host.not_present.length) {
       const missing = el("ul", "prompt-diagnostics-issues");
-      runtime.host.not_present.forEach((item) => missing.append(issue(globalThis.t.text("common.punctuation.label-value", { label: item.capability, value: globalThis.t.text(HOST[item.state] || item.state) })
+      runtime.host.not_present.forEach((item) => missing.append(issue(globalThis.t.text("common.punctuation.label-value", { label: item.capability, value: globalThis.t.text(HOST[item.state] ? HOST[item.state] : "common.text.unavailable") })
         + (runtime.host.requested.includes(item.capability) ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.requested-app") : ""), runtime.host.requested.includes(item.capability) ? "warning" : "info")));
       host.append(missing);
     }
@@ -119,7 +119,7 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
 
   const roundItem = (round) => {
     const item = el("li", "prompt-diagnostics-owner");
-    const status = line(globalThis.t.text(PHASE[round.phase] || round.phase) + (round.stop_reason ? " · " + round.stop_reason : "")); status.dataset.mwState = PHASE_RING[round.phase] || "verify";
+    const status = line(globalThis.t.text(PHASE[round.phase] ? PHASE[round.phase] : "common.text.unavailable") + (round.stop_reason ? " · " + round.stop_reason : "")); status.dataset.mwState = PHASE_RING[round.phase] || "verify";
     item.append(el("strong", "", (round.work_title || globalThis.t.text("workbench.settings-agent-diagnostics.deleted-work")) + " · " + time(round.started_at)),
       status,
       line(globalThis.t.text("workbench.settings-agent-diagnostics.runtime") + " ", code(round.run_id), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.session") + " ", code(round.session_id || "—"), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.work") + " ", code(round.work_id),
@@ -129,10 +129,10 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
       item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.model") + " ", code(frozen.model_id), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.role") + " ", code(frozen.role.id), " · " + globalThis.t.text("workbench.settings-agent-diagnostics.execute") + " " + frozen.execution
         + (frozen.character ? " · Character " + frozen.character.title + globalThis.t.text("common.punctuation.in-parens", { value: frozen.character.ref.kind === "personal" ? frozen.character.ref.character_id : frozen.character.ref.member_id }) : "")
         + (frozen.history === "digest" ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.earlier-turns-summarized") : "") + (frozen.thinking ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.thinking") + " " + (typeof frozen.thinking === "object" ? globalThis.t.text("workbench.settings-agent-diagnostics.thinking-budget-count", { count: frozen.thinking.budget_tokens }) : frozen.thinking) : "")));
-      if (frozen.prompts.length) item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.prompts-list", { items: globalThis.listArg(frozen.prompts.map((prompt) => prompt.prompt_id + " " + prompt.hash.slice(0, 8) + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text(LAYER[prompt.layer] || prompt.layer)
+      if (frozen.prompts.length) item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.prompts-list", { items: globalThis.listArg(frozen.prompts.map((prompt) => prompt.prompt_id + " " + prompt.hash.slice(0, 8) + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text(LAYER[prompt.layer] ? LAYER[prompt.layer] : "common.text.unavailable")
         + (prompt.user_revision !== undefined ? globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-agent-diagnostics.version") + " #" + prompt.user_revision : "") }))) })));
     } else item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.runtime-no-longer-holds-record-when-turn-started")));
-    if (round.materials.length) item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.materials-list", { items: globalThis.listArg(round.materials.map((material) => material.title + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text(MATERIAL[material.kind] || material.kind) + globalThis.t.text("common.punctuation.clause-separator")
+    if (round.materials.length) item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.materials-list", { items: globalThis.listArg(round.materials.map((material) => material.title + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text(MATERIAL[material.kind] ? MATERIAL[material.kind] : "common.text.unavailable") + globalThis.t.text("common.punctuation.clause-separator")
       + (material.explicit ? globalThis.t.text("workbench.settings-agent-diagnostics.added") : globalThis.t.text("workbench.settings-agent-diagnostics.page")) + (material.draft ? globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-agent-diagnostics.unsaved-edits") : "")
       + (material.object ? globalThis.t.text("common.punctuation.clause-separator") + material.object.kind + ":" + material.object.id + (material.object.version !== undefined && material.object.version !== null ? "@" + material.object.version : "") : "")
       + (material.capability ? globalThis.t.text("common.punctuation.clause-separator") + material.capability.capability_id : "") + (material.method ? globalThis.t.text("common.punctuation.clause-separator") + (material.method.kind === "skill" ? material.method.ref.skill_id + " v" + material.method.ref.version : material.method.method_id) : "") }))) })));

@@ -240,6 +240,13 @@ export interface AssistantMaterial {
   /** For `image`: the picture the person added, kept by the platform's material service as a conversation attachment (only its reference here). */
   image?: { attachment: MaterialRef; media_type: string; byte_length: number };
   file_attachment?: MaterialRef;
+  /** For a document the Host read: how many pages it has, as the reader counted them. */
+  pages?: number;
+  /** How many parts its text is delivered in, and the whole text's length, when it is longer than one part. */
+  chunks?: number;
+  total_chars?: number;
+  /** The reader took only the first part of the document. The page words these facts at display time; the title stays the file name. */
+  truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
   /** True when the person added it themselves; false when it came from the current page and they left it in. */
@@ -661,6 +668,30 @@ export type AssistantMethodSelection =
 export type AssistantMethod =
   | { kind: "skill"; skill: SkillCatalogEntry }
   | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_title: string; name: string; summary: string });
+
+export const DIRECTORY_NOTICE_KEYS = {
+  read: {
+    person: "workbench.assistant-directory.read-person",
+    agent: "workbench.assistant-directory.read-agent",
+    workflow: "workbench.assistant-directory.read-workflow",
+    mcp: "workbench.assistant-directory.read-mcp",
+    background: "workbench.assistant-directory.read-background",
+  },
+  denied: {
+    person: "workbench.assistant-directory.denied-person",
+    agent: "workbench.assistant-directory.denied-agent",
+    workflow: "workbench.assistant-directory.denied-workflow",
+    mcp: "workbench.assistant-directory.denied-mcp",
+    background: "workbench.assistant-directory.denied-background",
+  },
+  incomplete: {
+    person: "workbench.assistant-directory.incomplete-person",
+    agent: "workbench.assistant-directory.incomplete-agent",
+    workflow: "workbench.assistant-directory.incomplete-workflow",
+    mcp: "workbench.assistant-directory.incomplete-mcp",
+    background: "workbench.assistant-directory.incomplete-background",
+  },
+} as const satisfies Record<string, Record<DirectoryReadOrigin, string>>;
 
 /**
  * `material`: new items elsewhere (Feed, Inbox…) that share a Goal with the work — a light notice, merged per work.

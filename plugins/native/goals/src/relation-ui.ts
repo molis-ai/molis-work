@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalRelationTypes, type GoalRelationRecord } from "./contract/goals.js";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { goalRelationLabel, relationWordKey } from "./relation-presentation.js";
+import { goalRelationLabel, relationWord } from "./relation-presentation.js";
 import { sortGoalTreeItems as sortGoals } from "./tree-order.js";
 import type { GoalsRelationItem, GoalsRelationView, GoalsRelationUiPrimitives } from "./relation-ui-model.js";
 
@@ -107,7 +107,7 @@ function relationForm(item: GoalsRelationItem, view: GoalsRelationView): { kind:
     )
     .join("");
   const typeOptions = goalRelationTypes.map(type => {
-    const word = (part: Parameters<typeof relationWordKey>[1]) => uiText(relationWordKey(type, part));
+    const word = (part: Parameters<typeof relationWord>[1]) => relationWord(type, part, uiText);
     return `<option value="${escapeHtml(type)}"${type === "depends_on" ? " selected" : ""} data-out-label="${word("out")}" data-in-label="${word("in")}" data-description="${word("description")}">${word("label")}</option>`;
   }).join("");
   const firstTarget = targets[0]!.goal;

@@ -55,7 +55,7 @@ export const lingguangActions = {
   create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "在当前项目保存一条灵光；带同一 request_id 重试同样的内容时返回第一次保存的那条，同一 request_id 换了内容会被拒绝", "local_write",
     createInput, object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
-  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "修改当前项目灵光；默认以最后写入为准并返回修改前内容供撤销（expected_updated_at 仅作可选观察基线）", "local_write",
+  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "修改当前项目灵光；以最后写入为准，返回修改前的内容供撤销", "local_write",
     updateInput, object({ spark, previous: spark }), write),
   discard: define<{ ok: true }>()("discard", "丢弃灵光", "全部对象校验通过后将所选灵光移出列表，保留原数据；按灵光 id 提供读取时的 updated_at 可防止丢掉别处刚写了字的那条，其中任何一条已变化则整批不丢",
     "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true } }), write),

@@ -46,15 +46,17 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, actions = codingActions(a.context, beforeWrite);
     const snapshot = await actions.invoke(agent.readSession, [session]);
     const runs = await Promise.all(snapshot.runs.slice(-3).map(ref => actions.invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
+    const earlier = snapshot.runs.length - runs.length;
+    if (earlier) lines.push(`前 ${earlier} 轮未列出（coding.runs.list，session_id=${record.session_id}，before=${earlier}）`);
     for (const run of runs) {
       const task = roundRequest(run);
       const reply = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
       const changed = [...new Set(run.activity.filter(item => ["write", "edit", "edit-file"].includes(item.name) && item.state === "completed").map(item => item.target))];
-      lines.push("", `一轮（${run.phase}）：${task}`, ...(changed.length ? [`改动的文件：${changed.join("、")}`] : []), ...(reply ? [`结果：${reply.slice(0, 1200)}`] : []));
+      lines.push("", `一轮（${run.phase}）：${task}`, ...(changed.length ? [`改动的文件：${changed.join("、")}`] : []), ...(reply ? [`结果：${reply}`] : []));
     }
   }
   current();
   const content = lines.filter((line, index) => line || index > 1).join("\n");
-  const revision = `content-v1:${searchRevisionOf([entry.title, summary.slice(0, 4000), content])}`;
+  const revision = `content-v1:${searchRevisionOf([entry.title, summary, content])}`;
   return subjectContextPage({ subject: { kind: "coding_session", id: record.session_id }, revision, title: entry.title, content, ...(record.goal_id ? { attached_to: [{ kind: "goal", id: record.goal_id }] } : {}), open: { surface: CODING_PLUGIN_ID, id: record.session_id } }, subjectRange(request), reader);
 }

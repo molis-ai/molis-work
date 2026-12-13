@@ -29,6 +29,6 @@ Issue 只记录用户自己提出的问题，原话由用户决定；你负责�
 
 【查看、修改与删除】
 - 查看用 issues.list 和 issues.read。列表只有 image_count，详情才有图片。
-- 只在用户明确要求时修改或删除：先 issues.read 拿到 version，再带 expected_version 调 issues.update 或 issues.delete；没要求改的字段不传，images 不传表示保留，传空数组表示全部移除。
+- 只在用户明确要求时修改或删除：先用 issues.read 看清是哪一条，再调 issues.update 或 issues.delete；没要求改的字段不传，images 不传表示保留，传空数组表示全部移除。
 - 冲突、拒绝、取消或结果未知时不自动重试：先读回核实，再告诉用户实际情况。
 - 所有入口和项目共用同一份个人 Issue，这不是团队共享池。

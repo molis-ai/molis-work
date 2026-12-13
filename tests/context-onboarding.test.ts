@@ -13,7 +13,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import { mkdtemp, mkdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +31,9 @@ import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
 import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
+import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-actions.js";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { Readable } from "node:stream";
 import { createContextOnboardingHttp } from "../apps/local-host/dist/web-context-onboarding.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { handleConnectorApiMethodsHttp, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -1123,3 +1126,39 @@ test("BCD-16-onboarding-takers: a test plugin that declares a code root is found
     assert.ok(!ids.includes("1b06775a-a21e-4eea-9b8e-c232ca5c294e"), "a plugin with no declaration takes nothing");
   } finally { stop(); }
 });
+
+// C-09: a file's bytes are all here, or the project was read, and then the request closes, its session ends, or the person signs in again at once.
+for (const change of ['cancelled', 'withdrawn', 'withdrawn and granted again'] as const) {
+  test(`C-09 an upload and a new round whose call is ${change} before they are written leave nothing`, async t => {
+    const dir = await home(t), id = randomUUID(), service = new ActionService();
+    service.registerProvider(contextOnboardingProvider());
+    let session: object | null = {}, cancel = new AbortController();
+    const end = () => { if (change === 'cancelled') cancel.abort(); else session = change === 'withdrawn' ? null : {}; };
+    // One request of the page: it lives on the session it came in with.
+    const call = (entry: Partial<ContextOnboardingEntry>) => {
+      const original = session ??= {};
+      cancel = new AbortController();
+      return { host: { homeActionClient: () => service, actionClient: () => service }, request: { headers: {} }, signal: cancel.signal,
+        assertCurrent: () => { if (session !== original) throw new Error('signed out'); },
+        entry: { home: dir, ports: { withCatalog: async () => ({}) as never }, ...entry } };
+    };
+    const upload = (content: string, after = () => {}) => contextOnboardingDoor.invoke(call({ body: Readable.from((async function* () { yield Buffer.from(content); after(); })()) }),
+      contextOnboardingActions.stageFile.definition, { journey: id, path: 'notes.md' });
+    const refused = change === 'cancelled' ? { name: 'AbortError' } : /signed out/;
+    withContextJourneys(dir, store => store.create(id));
+    const { staged: kept } = await upload('# Kept');
+    const files = join(dir, 'context-onboarding', 'journeys', id, 'files'), before = await stat(join(files, kept), { bigint: true });
+    for (const content of ['# Kept', '# Late']) await assert.rejects(upload(content, end), refused);
+    assert.deepEqual(await readdir(files), [kept], 'nothing new, and the same bytes another call already staged are still there');
+    const after = await stat(join(files, kept), { bigint: true });
+    assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs], 'nor were they written again');
+    const { staged: next } = await upload('# Late');
+    assert.deepEqual((await readdir(files)).sort(), [kept, next].sort(), 'the next request is served');
+
+    const other = randomUUID(), create = (during = () => {}) => contextOnboardingDoor.invoke(
+      call({ ports: { withCatalog: async () => { during(); return {} as never; } } }), contextOnboardingActions.create.definition, { id: other, project_id: 'project-kept' });
+    await assert.rejects(create(end), refused);
+    assert.equal(withContextJourneys(dir, store => store.find(other)), null, 'no round was made');
+    assert.equal((await create()).id, other);
+  });
+}

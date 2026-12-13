@@ -3,6 +3,7 @@ import { hasStoredPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
+import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, manifestSettingsViews, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderInstalledPluginBody, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
@@ -13,7 +14,7 @@ import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import type { SettingsPageContext, SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SettingsPageContext, SettingsPageModel, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorBody, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -86,6 +87,9 @@ async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsPr
 export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPage, SettingsPageData>>> = {
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
+  projects: async ({ctx: {serverOptions: {homeDirectory}}}) => ({
+    can_create_project: !!homeDirectory && (await readCatalogAccess(homeDirectory)).allows("createProject"),
+  }),
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory }, url }, contextProject }) => ({
     plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
@@ -274,7 +278,7 @@ function renderDynamicPluginSettingsHtml(
 ): string {
   const locale = activeLocale() ?? currentLocale();
   const resolve = manifestWordResolver(plugin.localePacks, locale);
-  const resolveEntryText = (ref: SettingsDeclaration["entries"][number]["title"], fallback: string): string => {
+  const resolveEntryText = (ref: TextRef, fallback: string): string => {
     if ("literal" in ref) return ref.literal;
     if (ref.key.startsWith("common.") || ref.key.startsWith("workbench.")) {
       return readWorkbenchText(ref.key, locale, ref.args);

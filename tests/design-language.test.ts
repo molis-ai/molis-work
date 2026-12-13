@@ -209,7 +209,7 @@ test("the directory lists all sections but an unrelated chapter never builds the
     return renderPrimitiveCatalog({
       ...selection,
       say(key, args) { keys.push(key); return read(key, args); },
-      hostSections: [{ chapter: "display", id: "test-extra", titleKey: "workbench.env.title", render() {
+      hostSections: [{ chapter: "display", id: "test-extra", title: read("workbench.env.title"), render() {
         host.push("display");
         return '<section class="mw-catalog__section" id="test-extra"><h2>Example</h2>Extra specimen</section>';
       } }],

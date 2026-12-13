@@ -1,13 +1,13 @@
-import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterErrors, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
+import { type ActionCallContext, ActionError, type ActionLocale, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import { characterErrors, type CharacterDefaultSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
   type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
-import type { CharacterCreateInput, CharacterExecutionInput, CharacterLaunchInput, CharacterRunsInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
+import type { CharacterCreateInput, CharacterExecutionInput, CharacterImportFileInput, CharacterImportInput, CharacterLaunchInput, CharacterRunsInput, CharacterSourceFileInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
 import type { CharactersService } from "./service.js";
 import { characterActionUsages } from "./usages.js";
 
@@ -32,6 +32,8 @@ export interface CharactersActionPorts {
 export interface CharactersActionRuntime {
   readonly projectId: string;
   readonly agent?: CharactersAgentCatalog;
+  /** Where the kit page sends the person to manage a role, in the caller's language: the words are the Host's. */
+  readonly kitManage?: (locale?: ActionLocale) => KitManageLink;
 }
 
 /** Characters the person owns, as System search and the subject reader show them (the reader returns the same current text). */
@@ -72,27 +74,24 @@ function runHandlers(store: CharactersService, runtime: CharactersActionRuntime,
 }
 
 /** Characters taken from local Agent configuration, and the files of its saved snapshot. */
-function importHandlers(drafts: CharactersService, projectId: string, imports: () => CharactersImportPorts, write: WriteCharacter) {
+function importHandlers(drafts: CharactersService, runtime: CharactersActionRuntime, imports: () => CharactersImportPorts, write: WriteCharacter) {
+  const projectId = runtime.projectId;
   return {
     runs: (input: CharacterRunsInput) => {
       if (!drafts.get(input.id)) throw characterErrors.not_found("角色不存在");
       return imports().runs(input.id).then(runs => ({ runs }));
     },
     discover: (input: Record<string, unknown>) => ({ candidates: imports().discover(input).map(candidate => ({ ...candidate, snapshot: characterSnapshotPreview(candidate.snapshot) })) }),
-    importFile: (input: Record<string, unknown>) => imports().previewFile(input.candidate_id as string, input),
-    import: async (input: Record<string, unknown>) => {
-      const existing = input.existing as { character_id: string } | undefined;
-      return write(() => {
-        const snapshot = imports().source(String(input.candidate_id));
-        const result = drafts.import(snapshot, input.selection as CharacterImportSelection, existing);
-        return { ...result, character: characterBrowserPreview(result.character) };
-      }, existing?.character_id);
-    },
-    sourceFile: (input: Record<string, unknown>) => characterFilePreview(drafts.get(String(input.id))?.import_snapshot, input),
-    kitReport: async (): Promise<KitReport> => {
-      const catalog = drafts.roles.catalog(projectId, drafts.list());
-      const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports)));
-      return { entries: [...originals, ...catalog.members.map(memberKitEntry)] };
+    importFile: (input: CharacterImportFileInput) => imports().previewFile(input),
+    import: ({ candidate_id, selection, existing }: CharacterImportInput) => write(() => {
+      const result = drafts.import(imports().source(candidate_id), selection, existing);
+      return { ...result, character: characterBrowserPreview(result.character) };
+    }, existing?.character_id),
+    sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.get(input.id)?.import_snapshot, input),
+    kitReport: async (locale?: ActionLocale): Promise<KitReport> => {
+      const catalog = drafts.roles.catalog(projectId, drafts.list()), link = runtime.kitManage?.(locale), manage = link ? { manage: link } : {};
+      const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports, manage)));
+      return { entries: [...originals, ...catalog.members.map(entry => memberKitEntry(entry, manage))] };
     },
   };
 }
@@ -108,26 +107,26 @@ type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
  * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one. It reports no description
  * line (user 2026-12-12): a sentence put together here could only be shown in the language it was written in.
  */
-async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts): Promise<KitReportedEntry> {
+async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts, manage: Pick<KitReportedEntry, "manage">): Promise<KitReportedEntry> {
   const tools = entry.host_tools ?? [], title = entry.title, role = entry.ref;
   const last = (await imports().runs(role.character_id))[0];
   return { kind: "role", entry_id: role.character_id, name: title, description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "home", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
+    usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, ...manage,
     export: "reference", ref: role, role: { subagent: false, host_tools: tools },
     source: { kind: "character", role, title }, pack: "system:characters" };
 }
 
 /** A member of this project as a kit role: this project's scope, and whether each section follows the original or is the project's own. */
-function memberKitEntry(entry: CatalogOf["members"][number]): KitReportedEntry {
+function memberKitEntry(entry: CatalogOf["members"][number], manage: Pick<KitReportedEntry, "manage">): KitReportedEntry {
   const tools = entry.host_tools ?? [], title = entry.title, current = entry.role.current;
   const role = { kind: "project" as const, member_id: current.member_id };
   return { kind: "role", entry_id: `member:${current.member_id}`, name: title,
     description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "project", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
+    usage: { kind: "none" }, ...manage,
     export: "reference", ref: role, role: { subagent: false, host_tools: tools },
     source: { kind: "character", role, title }, pack: "system:characters" };
 }
@@ -206,7 +205,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
   };
   return { dispose: () => store.close(), ...recordHandlers(drafts), ...originalHandlers(drafts, write),
     ...roleHandlers(drafts, runtime.projectId, write, ports.pluginTemplates), ...runHandlers(drafts, runtime, imports),
-    ...importHandlers(drafts, runtime.projectId, imports, write) };
+    ...importHandlers(drafts, runtime, imports, write) };
 }
 
 export type CharactersActionHandlers = ReturnType<typeof createCharactersActionHandlers>;

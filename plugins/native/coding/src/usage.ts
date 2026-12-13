@@ -1,4 +1,4 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -6,12 +6,11 @@ import type { AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agen
  */
 export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string, values?: Record<string, string | number>) => string = uiText.text): string {
   const fields = [
-    ["input", "coding.usage-line.input", usage.tokens.input], ["output", "coding.usage-line.output", usage.tokens.output],
-    ["cached_input", "coding.usage-line.cached_input", usage.tokens.cached_input], ["cache_creation", "coding.usage-line.cache_creation", usage.tokens.cache_creation],
-    ["cost_usd", "coding.usage-line.cost_usd", usage.cost_usd],
+    ["input", readText("coding.usage-line.input"), usage.tokens.input], ["output", readText("coding.usage-line.output"), usage.tokens.output],
+    ["cached_input", readText("coding.usage-line.cached_input"), usage.tokens.cached_input], ["cache_creation", readText("coding.usage-line.cache_creation"), usage.tokens.cache_creation],
+    ["cost_usd", readText("coding.usage-line.cost_usd"), usage.cost_usd],
   ] as const;
-  const rows = fields.map(([key, labelKey, value]) => {
-    const label = readText(labelKey);
+  const rows = fields.map(([key, label, value]) => {
     // A runtime that reports no per-field provenance and gives a warning does not tell placeholders from known values.
     const coverage = usage.coverage?.[key] ?? (usage.unavailable_reason || value === undefined ? "unknown" : "reported");
     if (coverage === "unknown" || value === undefined || !Number.isFinite(value) || value < 0) return readText("coding.usage-line.unknown", { label });
@@ -26,5 +25,5 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
   }
   if (usage.compaction) rows.push(readText("coding.usage-line.compaction", { count: usage.compaction.recorded_calls })
     + (usage.compaction.incomplete ? readText("coding.usage-line.compaction-incomplete") : ""));
-  return format.list.text(rows);
+  return rows.join("\n");
 }

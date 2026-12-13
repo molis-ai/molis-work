@@ -120,10 +120,11 @@ export const CATALOG_DIRECTORY: Readonly<Record<string, Readonly<Record<string, 
   },
 };
 
-const titleKeys = new Map(Object.values(CATALOG_DIRECTORY).flatMap(chapter => Object.entries(chapter)));
+const chapterOf = new Map(Object.entries(CATALOG_DIRECTORY).flatMap(([chapter, titles]) =>
+  Object.keys(titles).map(id => [id, chapter] as const)));
 
 export function catalogTitleKey(id: string): string {
-  const key = titleKeys.get(id);
-  if (!key) throw new Error(`组件板缺少 ${id} 的标题。`);
-  return key;
+  const chapter = chapterOf.get(id);
+  if (!chapter) throw new Error(`组件板缺少 ${id} 的标题。`);
+  return CATALOG_DIRECTORY[chapter]![id]!;
 }

@@ -1,5 +1,6 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeTransaction, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from '@molis-ai/molis-work-storage';
+import { recoverRoomDrafts, roomDraft } from './team-room-drafts.js';
 import { insertedText } from './team-draft-text.js';
 import type { TeamDraft } from './team-recovery-drafts.js';
 
@@ -10,10 +11,16 @@ export const TEAM_PAGE_DRAFT_TABLES: HomeTables = {
   actor TEXT NOT NULL, plugin TEXT NOT NULL, install TEXT NOT NULL, project TEXT NOT NULL,
   key TEXT NOT NULL, value TEXT NOT NULL, typed_base TEXT, typed_view_base TEXT, typed_fields TEXT, revision INTEGER NOT NULL,
   PRIMARY KEY(actor, plugin, install, project, key)
+);
+CREATE TABLE IF NOT EXISTS team_room_drafts (
+  actor TEXT NOT NULL, plugin TEXT NOT NULL, install TEXT NOT NULL, project TEXT NOT NULL,
+  room TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL, spans TEXT NOT NULL,
+  PRIMARY KEY(actor, plugin, install, project, room, id)
 );`,
   forgetProject: {
     id: 'team-page-drafts', label: null,
     forget(db, projectId) {
+      db.prepare('DELETE FROM team_room_drafts WHERE project=?').run(projectId);
       db.prepare('DELETE FROM team_page_drafts WHERE project=?').run(projectId);
     },
   },
@@ -22,7 +29,7 @@ const limit = 16 * 1024 * 1024;
 // The CAS API takes two full UTF-8 strings and optionally the original text for a typed raw field.
 // JSON escaping can expand a byte to six bytes. Enforce the decoded 16 MiB bound below.
 export const TEAM_PAGE_DRAFT_BODY_BYTES = 3 * limit * 6 + 4096;
-type Owner = {actor_id: string; plugin_id: string; install_id: string; project_id: string | null};
+type Owner = {realtime?: boolean; actor_id: string; plugin_id: string; install_id: string; project_id: string | null};
 type TypedField = {name: string; base: string};
 function formFields(key: string, raw: unknown): Record<string, string> {
   if (!key.startsWith('form-draft:') || typeof raw !== 'string') return {};
@@ -56,8 +63,15 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
   if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID || readStorageSpace(home)?.kind !== 'team')
     throw new ActionError('actions.forbidden', '需要当前团队页面');
   if (typeof body.key !== 'string' || !body.key || body.key.length > 256
-      || Object.keys(body).some(key => !['key','value','expected','typedBase','typedFields'].includes(key))
-      || ('value' in body && !permitted(body.value)) || ('expected' in body && (!('value' in body) || !permitted(body.expected)))
+      || ('value' in body && !permitted(body.value))) throw invalid();
+  if (body.room === true) {
+    if (!owner.realtime || !owner.project_id || Object.keys(body).some(key => !['key','value','room'].includes(key))) throw invalid();
+    const scope = [owner.actor_id, owner.plugin_id, owner.install_id, owner.project_id, body.key];
+    return withHomeDatabase(home, TEAM_PAGE_DRAFT_TABLES, ({writer}) =>
+      homeTransaction(writer, () => roomDraft(writer, scope, body.value), TEAM_PAGE_DRAFT_TABLES.owner));
+  }
+  if (Object.keys(body).some(key => !['key','value','expected','typedBase','typedFields'].includes(key))
+      || ('expected' in body && (!('value' in body) || !permitted(body.expected)))
       || ('typedBase' in body && (typeof body.value !== 'string' || typeof body.typedBase !== 'string' || !permitted(body.typedBase)))) throw invalid();
   const edits: TypedField[] = [];
   if (body.typedFields !== undefined) {
@@ -100,7 +114,7 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
 
 export function recoverPageDrafts(db: PartitionLibrary['reader']): TeamDraft[] {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_page_drafts'").get()) return [];
-  const result: TeamDraft[] = [];
+  const result = recoverRoomDrafts(db);
   for (const row of db.prepare('SELECT * FROM team_page_drafts WHERE actor=? ORDER BY plugin,install,project,key').iterate(LOCAL_PERSON_ACTOR_ID)) {
     const add = (field: string|null, next: string, base: string) => {
       const text = insertedText(next, base);

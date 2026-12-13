@@ -317,7 +317,7 @@
     "workflows.actions.create.title": "ワークフローを作成",
     "workflows.actions.create.description": "指定したステップと引き継ぎ方法で新しいワークフローを作成し、承認時の機能バージョンを固定します。",
     "workflows.actions.update.title": "ワークフローを編集",
-    "workflows.actions.update.description": "読み取ったバージョンをもとにタイトルやステップを保存します。他で先に更新されていた場合は上書きしません。",
+    "workflows.actions.update.description": "ワークフローのタイトルやステップを保存します。後から保存した内容が反映されます。",
     "workflows.actions.delete.title": "ワークフローを削除",
     "workflows.actions.delete.description": "ワークフローを一覧から削除します。これまでの実行履歴は残ります。",
     "workflows.actions.stations-items.title": "開始時に選べる内容",

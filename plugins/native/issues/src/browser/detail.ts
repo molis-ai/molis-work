@@ -157,19 +157,10 @@ export function installDetail(page: IssuesPage): void {
     state.saving = el.editor.inert = saveButton.disabled = true;
     try {
       if (isPending(target)) { await page.keep(target, data); return; }
-      try {
-        const issue = await page.api<Issue>("update", { id: target.id, expected_version: target.version, ...patch });
-        state.rows = state.rows.map((row) => (row.id === issue.id ? issue : row));
-        page.show(issue);
-        page.toast(t.text("issues.editor.saved"));
-      } catch (error) {
-        if (statusOf(error) !== 409) throw error;
-        // Someone else saved first: their fields stay, this person's edits go on top, and nothing is written until they save again.
-        const latest = await page.read(target.id);
-        state.current = latest;
-        page.fill({ ...latest, ...patch });
-        page.flag(t.text("issues.editor.merged"));
-      }
+      const issue = await page.api<Issue>("update", { id: target.id, ...patch });
+      state.rows = state.rows.map((row) => (row.id === issue.id ? issue : row));
+      page.show(issue);
+      page.toast(t.text("issues.editor.saved"));
     } finally {
       state.saving = el.editor.inert = saveButton.disabled = false;
       if (state.editing) focus?.focus();

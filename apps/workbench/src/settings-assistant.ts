@@ -259,7 +259,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
         row.append(el("strong", "", item.title), el("span", "settings-muted", facts));
         if (item.gaps.length) {
           const gaps = el("ul", "prompt-diagnostics-issues");
-          item.gaps.forEach((gap) => gaps.append(el("li", "prompt-diagnostics-issue prompt-diagnostics-issue--warning", globalThis.t.text("common.punctuation.label-value", { label: globalThis.t.text(AREA[gap.area] || gap.area), value: gap.text }))));
+          item.gaps.forEach((gap) => gaps.append(el("li", "prompt-diagnostics-issue prompt-diagnostics-issue--warning", globalThis.t.text("common.punctuation.label-value", { label: globalThis.t.text(AREA[gap.area] ? AREA[gap.area] : "common.text.unavailable"), value: gap.text }))));
           row.append(gaps);
         }
         list.append(row);
@@ -300,7 +300,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
   const quietRule = (rule) => rule.surfaces.length
     ? globalThis.t.text("workbench.settings-assistant.stay-quiet", { surfaces: globalThis.listArg(rule.surfaces.map(surfaceName)) })
     : globalThis.t.text("workbench.settings-assistant.stay-quiet-everywhere");
-  const exceptions = (rule) => globalThis.listArg(rule.except.map((kind) => globalThis.t.text(KIND[kind] || kind)));
+  const exceptions = (rule) => globalThis.listArg(rule.except.map((kind) => globalThis.t.text(KIND[kind] ? KIND[kind] : "common.text.unavailable")));
   const describe = (rule) => {
     const base = rule.kind === "pause" ? globalThis.t.text("workbench.settings-assistant.pause-notices") : quietRule(rule);
     const summary = rule.except.length ? globalThis.t.text("workbench.settings-assistant.still-notify", { rule: base, kinds: exceptions(rule) }) : base;

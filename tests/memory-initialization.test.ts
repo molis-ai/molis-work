@@ -37,6 +37,21 @@ function initializeFreshForgetting(home: string) {
   finally { owner.release(); }
 }
 
+test("an installer cannot admit existing decisions, ledger files or links as program directories", t => {
+  for (const name of ["memory-forgetting.json", "home", "security", "storage-space.json", "run"]) {
+    const home = scratch(t);
+    const owner = acquireStorageOwner(join(home, "agent-runtime"));
+    try {
+      if (name === "run") symlinkSync(join(home, "agent-runtime"), join(home, name));
+      else if (name === "home" || name === "security") mkdirSync(join(home, name));
+      else writeFileSync(join(home, name), "preserve");
+      assert.throws(() => initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} },
+        () => true), { code: "memory.forgetting_invalid" });
+      if (name !== "memory-forgetting.json") assert.equal(existsSync(join(home, "memory-forgetting.json")), false);
+    } finally { owner.release(); }
+  }
+});
+
 async function open(home: string) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);

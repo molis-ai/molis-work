@@ -154,6 +154,29 @@ function allOverviewRows(read: ProjectedOverview, first: Page<OverviewIndexRow>)
   return rows;
 }
 
+const FAMILY_WORD: Record<string, string> = {
+  running: "common.presentation.running",
+  done: "common.presentation.done",
+  answer: "common.presentation.state.answer",
+  archived: "common.presentation.state.archived",
+  blocked: "common.presentation.state.blocked",
+  connected: "common.presentation.state.connected",
+  disconnected: "common.presentation.state.disconnected",
+  failed: "common.presentation.state.failed",
+  idle: "common.presentation.state.idle",
+  interrupted: "common.presentation.state.interrupted",
+  partial: "common.presentation.state.partial",
+  paused: "common.presentation.state.paused",
+  read: "common.presentation.state.read",
+  retrying: "common.presentation.state.retrying",
+  stale: "common.presentation.state.stale",
+  syncing: "common.presentation.state.syncing",
+  trashed: "common.presentation.state.trashed",
+  unread: "common.presentation.state.unread",
+  unsaved: "common.presentation.state.unsaved",
+  verify: "common.presentation.state.verify",
+  waiting: "common.presentation.state.waiting",
+};
 const familyOf = new Map<string, string>(STATE_RING_FAMILIES.flatMap(family => family.states.map(state => [state, family.key] as const)));
 /** The states of a task being done or taking its turn: work a restart cuts short, and a reason not to put the project to sleep. */
 const UNDER_WAY = new Set(["running", "waiting", "syncing", "retrying"]);
@@ -171,9 +194,10 @@ const openOf = (row: OverviewIndexRow): OverviewOpen | undefined => {
 function stateWord(state: string): { text: string } | undefined {
   const family = familyOf.get(state);
   if (!family) return undefined;
-  const key = family === "running" || family === "done" ? `common.presentation.${family}` : `common.presentation.state.${family}`;
+  const key = FAMILY_WORD[family];
+  if (!key) return undefined;
   try {
-    const text = uiText.text(key);
+    const text = uiText.text(FAMILY_WORD[family]!);
     return text && text !== key ? { text } : undefined;
   } catch {
     return undefined;

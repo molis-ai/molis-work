@@ -7,6 +7,7 @@ import { goalRequirementRows, type GoalEventDocumentView, type GoalRequirementRo
 import type { GoalAcceptanceSummary } from "./acceptance-summary.js";
 import { createEventDocumentForms } from "./event-document-forms.js";
 import type { GoalHistoryIndexItem } from "./event-history-map.js";
+import { historyStatusLabel, historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 import { goalRelationLabel } from "./relation-presentation.js";
 
 export function renderGoalEventDocument(
@@ -132,38 +133,6 @@ function currentJudgment(state: GoalEventStateView | undefined, acceptance: Goal
   return { lead: state.progress_summary?.summary || uiText.text("goals.event-document-ui.requirements-satisfied-completion-still-needs-confirmation"), action: review, reader: "requirements" };
 }
 
-const HISTORY_TYPE_KEYS: Record<string, string> = {
-  progress_summary: "goals.history.type.progress-summary",
-  observation_note: "goals.history.type.observation-note",
-  concern_opened: "goals.history.type.concern-opened",
-  concern_resolved: "goals.history.type.concern-resolved",
-  concern_accepted: "goals.history.type.concern-accepted",
-  concern_overturned: "goals.history.type.concern-overturned",
-  decision_requested: "goals.history.type.decision-requested",
-  user_decision: "goals.history.type.user-decision",
-  decision_cited: "goals.history.type.decision-cited",
-  agreement_set: "goals.history.type.agreement-set",
-  closure_submitted: "goals.history.type.closure-submitted",
-  completion_reopened: "goals.history.type.completion-reopened",
-  work_resumed: "goals.history.type.work-resumed",
-  event_owner_continued: "goals.history.type.event-owner-continued",
-  input_acknowledged: "goals.history.type.input-acknowledged",
-  report: "goals.history.type.report",
-  configuration: "goals.history.type.configuration",
-  system: "goals.history.type.system",
-  "goal.created": "goals.history.journal.created",
-  "goal.updated": "goals.history.journal.updated",
-  "goal.accepted": "goals.history.journal.accepted",
-  "relation.added": "goals.history.journal.relation-added",
-  "relation.deactivated": "goals.history.journal.relation-deactivated",
-  record: "goals.history.type.record",
-};
-
-const HISTORY_STATUS_KEYS: Record<string, string> = {
-  created: "goals.history.status.created",
-  removed: "goals.history.status.removed",
-};
-
 function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], state?: GoalEventStateView): string {
   if (!items.length) return `<p class="no-results">${uiText("goals.event-document-ui.no-timeline-points-yet-they-appear-after-intent")}</p>`;
   const groups = new Map<string, GoalHistoryIndexItem[]>();
@@ -177,14 +146,15 @@ function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumen
     const time = formatClock(item.received_at);
     const isDecisionRequest = item.type_key === "decision_requested";
     const pending = isDecisionRequest ? state?.pending_decisions.find((request) => request.event_id === item.event_id) : undefined;
-    const hasTypeKey = Boolean(item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key));
-    const typeLabel = hasTypeKey ? uiText.text(HISTORY_TYPE_KEYS[item.type_key!]!) : item.type_label;
+    const typeKey = item.type_key;
+    const hasTypeKey = isHistoryType(typeKey);
+    const typeLabel = hasTypeKey ? historyTypeLabel(typeKey, uiText.text) : item.type_label;
     const title = item.relation
       ? `${item.relation.from_title} → ${goalRelationLabel(item.relation.type, "out") ?? item.relation.label} → ${item.relation.to_title}`
       : (item.title_from_type && hasTypeKey ? typeLabel : item.title);
     const statusLabel = isDecisionRequest && state
       ? pending ? uiText.text("goals.event-document-ui.needs-decision") : uiText.text("goals.event-document-ui.handled")
-      : item.status_key && Object.hasOwn(HISTORY_STATUS_KEYS, item.status_key) ? uiText.text(HISTORY_STATUS_KEYS[item.status_key]!) : item.status_label;
+      : historyStatusLabel(item.status_key, uiText.text) ?? item.status_label;
     return `<button type="button" class="timeline-entry${kind ? ` is-${kind}` : ""}" data-timeline-item="${escapeHtml(item.item_id)}" data-event-id="${escapeHtml(item.event_id ?? "")}" data-source="${escapeHtml(item.source)}" data-original-id="${escapeHtml(item.original_id)}" data-lane="${escapeHtml(item.lane)}" aria-current="${current ? "true" : "false"}" aria-expanded="${current ? "true" : "false"}">
       <time datetime="${escapeHtml(item.received_at)}">${escapeHtml(time)}</time>
       <span class="timeline-dot" aria-hidden="true"><span class="timeline-mark">${item.relation ? "↗" : kind === "result" ? "✓" : kind === "decision" ? "◇" : kind === "problem" ? "!" : "·"}</span></span>

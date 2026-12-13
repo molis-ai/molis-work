@@ -38,9 +38,6 @@ export class ShelfAdmissions {
   /** Parses only through the Host, then admits the authorized copy without an asynchronous commit gap. */
   async admitFile(input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
     if (input.reference_only === true) {
-      if (typeof input.size_bytes !== "number" || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
-        throw shelfErrors.invalid("仅引用材料缺少有效的文件大小");
-      }
       await beforeShelfEffect(control);
       return this.admit(input, null);
     }

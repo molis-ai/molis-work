@@ -85,7 +85,6 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"]): CharacterRoleContent {
-    if (!patch.title.trim()) throw characterErrors.invalid("角色名称不能为空且指令须为文字");
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(patch.host_tools); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }

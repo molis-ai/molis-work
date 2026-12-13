@@ -186,7 +186,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     try { if (object) view = await describe(object, true); } catch { view = null; }
     const where = view && view.location ? view.location.title : hereTitle();
     const title = (detail.title || (view && view.title) || "");
-    const head = named(readText(VERB[detail.verb] || "workbench.placement.saved"), title);
+    const head = named(readText(VERB[detail.verb] ? VERB[detail.verb] : "workbench.placement.saved"), title);
     const lines = [detail.verb === "versioned" ? (detail.note || "") : readText("workbench.placement.saved-place", { place: where }) + (view && view.location ? " · " + view.location.access_label : "")];
     if (detail.note && detail.verb !== "versioned") lines.push(detail.note);
     const actions = [];

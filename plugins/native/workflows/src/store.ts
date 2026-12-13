@@ -130,7 +130,7 @@ export class WorkflowsStore {
     return workflow;
   }
 
-  /** A local definition edit changes only the supplied fields of the current row. The prior revision is a baseline for undo. */
+  /** The last save wins for each supplied field (D6). The action uses the prior revision for undo. */
   update(workflowId: string, patch: WorkflowUpdate & { chain?: WorkflowChain }): Workflow {
     const current = this.get(workflowId);
     const next: Workflow = {

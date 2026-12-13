@@ -141,12 +141,12 @@ export function assistantBoardSamples(now: number, text?: BoardSampleText): Assi
   const others = [...rest, cut.view, ...boardDelegatedWorks(word, at, plan.view.work)];
   const views = [coding.views[0]!, plan.view, ...others];
   const modes = ([
-    ["discuss", "workbench.assistant-board-samples.mode-discuss"],
-    ["plan", "workbench.assistant-board-samples.mode-plan"],
-    ["edit", "workbench.assistant-board-samples.mode-edit"],
-    ["execute", "workbench.assistant-board-samples.mode-execute"],
-    ["review", "workbench.assistant-board-samples.mode-review"],
-  ] as const).map(([id, key]) => ({ id, title: uiText.text(key) }));
+    ["discuss", uiText.text("workbench.assistant-board-samples.mode-discuss")],
+    ["plan", uiText.text("workbench.assistant-board-samples.mode-plan")],
+    ["edit", uiText.text("workbench.assistant-board-samples.mode-edit")],
+    ["execute", uiText.text("workbench.assistant-board-samples.mode-execute")],
+    ["review", uiText.text("workbench.assistant-board-samples.mode-review")],
+  ] as const).map(([id, title]) => ({ id, title }));
   const sample = {
     project: { id: BOARD_PROJECT_ID, title: word("workbench.catalog.assistant.project") },
     works: views.map((view) => view.work),

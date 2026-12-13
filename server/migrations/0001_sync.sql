@@ -1,6 +1,27 @@
 -- Current D1 baseline v1. No in-request schema creation or old-version fallback.
 CREATE TABLE sync_schema (version INTEGER PRIMARY KEY CHECK(version=1));
 INSERT INTO sync_schema(version) VALUES (1);
+-- Auth/Billing own permissions. Only negative observations are durable here.
+CREATE TABLE team_revocations (
+  space TEXT NOT NULL, user_id TEXT NOT NULL, scope TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK(version > 0),
+  PRIMARY KEY(space,user_id,scope)
+) WITHOUT ROWID;
+
+-- A batch can use the same assertion from Rust or a service-side DO.
+-- No guard row is kept. A stale operation aborts the entire batch.
+CREATE TABLE team_access_guard (proof TEXT NOT NULL);
+CREATE TRIGGER check_team_access BEFORE INSERT ON team_access_guard BEGIN
+  SELECT CASE WHEN json_type(NEW.proof,'$.versions.membership') IS NOT 'integer'
+    OR json_type(NEW.proof,'$.space') IS NOT 'text'
+    OR json_type(NEW.proof,'$.userId') IS NOT 'text'
+    OR EXISTS (
+      SELECT 1 FROM team_revocations r JOIN json_each(NEW.proof,'$.versions') e ON r.scope=e.key
+      WHERE r.space=json_extract(NEW.proof,'$.space') AND r.user_id=json_extract(NEW.proof,'$.userId') AND r.version<>e.value
+    ) THEN RAISE(ABORT,'TEAM_ACCESS_CHANGED') END;
+  SELECT RAISE(IGNORE);
+END;
+
 CREATE TABLE sync_usage (
   space TEXT PRIMARY KEY,
   used_bytes INTEGER NOT NULL CHECK(used_bytes>=0)
@@ -169,3 +190,64 @@ CREATE TRIGGER sync_events_release AFTER DELETE ON sync_events BEGIN
     WHERE space=OLD.space AND namespace=OLD.namespace AND operation=OLD.operation;
   UPDATE sync_usage SET used_bytes=used_bytes-OLD.content_bytes WHERE space=OLD.space;
 END;
+
+-- The current catalog head, shared by guidance, discussion, approvals and live rooms.
+CREATE VIEW team_live_projects AS
+  SELECT h.space,h.key AS project,e.value
+  FROM sync_heads h JOIN sync_events e ON e.revision=h.revision AND e.space=h.space AND e.namespace=h.namespace AND e.key=h.key
+  WHERE h.namespace='["io.molis.work.module.projects.v1","projects"]'
+    AND h.deleted_at IS NULL AND h.purged_at IS NULL;
+
+CREATE TABLE team_project_guard (space TEXT NOT NULL, project TEXT NOT NULL);
+CREATE TRIGGER check_team_project BEFORE INSERT ON team_project_guard BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM team_live_projects WHERE space=NEW.space AND project=NEW.project
+  ) THEN RAISE(ABORT,'TEAM_PROJECT_DENIED') END;
+  SELECT RAISE(IGNORE);
+END;
+
+-- Only a removal changes this epoch. Renaming the project keeps its rooms open.
+CREATE TABLE team_room_epochs (
+  space TEXT NOT NULL, project TEXT NOT NULL, plugin TEXT NOT NULL, revision INTEGER NOT NULL,
+  PRIMARY KEY(space,project,plugin)
+) WITHOUT ROWID;
+CREATE TRIGGER invalidate_removed_rooms BEFORE UPDATE OF revision ON sync_heads
+WHEN OLD.namespace='["io.molis.work.module.projects.v1","projects"]' AND OLD.deleted_at IS NULL BEGIN
+  INSERT INTO team_room_epochs(space,project,plugin,revision)
+  SELECT OLD.space,OLD.key,prior.value,NEW.revision
+  FROM sync_events previous,json_each(previous.value,'$.plugins') prior
+  WHERE previous.revision=OLD.revision AND json_extract(previous.value,'$.spaceId')=OLD.space
+    AND prior.type='text' AND NOT EXISTS (
+      SELECT 1 FROM sync_events current,json_each(current.value,'$.plugins') retained
+      WHERE current.revision=NEW.revision AND retained.value=prior.value)
+  ON CONFLICT(space,project,plugin) DO UPDATE SET revision=excluded.revision;
+END;
+CREATE VIEW team_live_rooms AS
+  SELECT p.space,p.project,plugin.value AS plugin,COALESCE(epoch.revision,0) AS epoch
+  FROM team_live_projects p JOIN json_each(p.value,'$.plugins') plugin
+  LEFT JOIN team_room_epochs epoch ON epoch.space=p.space AND epoch.project=p.project AND epoch.plugin=plugin.value
+  WHERE plugin.type='text' AND json_extract(p.value,'$.spaceId')=p.space;
+CREATE TABLE team_room_guard (space TEXT, project TEXT, plugin TEXT, epoch INTEGER);
+CREATE TRIGGER check_team_room BEFORE INSERT ON team_room_guard BEGIN
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM team_live_rooms
+    WHERE space=NEW.space AND project=NEW.project AND plugin=NEW.plugin AND epoch=NEW.epoch)
+    THEN RAISE(ABORT,'TEAM_PROJECT_DENIED') END;
+  SELECT RAISE(IGNORE);
+END;
+
+-- Room replay and metered AI each reference one atomically committed payload.
+CREATE TABLE team_content_parts (
+  payload TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(payload,part)
+) WITHOUT ROWID;
+CREATE TABLE team_room_ops (
+  room TEXT NOT NULL, seq INTEGER NOT NULL, operation TEXT NOT NULL, payload TEXT NOT NULL,
+  compressed INTEGER NOT NULL, parts INTEGER NOT NULL,
+  PRIMARY KEY(room,seq), UNIQUE(room,operation)
+) WITHOUT ROWID;
+
+-- Only a completed manifest and all its parts together form a readable result.
+-- Cancelling competes for the same reference, never a second billable operation.
+CREATE TABLE team_ai_results (
+  reference TEXT PRIMARY KEY, parts INTEGER, model TEXT,
+  segments TEXT, cancelled INTEGER NOT NULL DEFAULT 0
+);

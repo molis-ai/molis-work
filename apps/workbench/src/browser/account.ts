@@ -1,5 +1,6 @@
 import { openAccountManagement } from "./account-management.js";
 import { openAccountTenants } from "./account-tenants.js";
+import { expandLoginOpening, rememberLoginOpening } from "./login-arrival.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { AccountView, LoginCapabilities } from "@molis-ai/molis-work-contracts/services/account";
 
@@ -10,16 +11,27 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
   const loginNonce=new URL(location.href).searchParams.get('accountLogin');
   const directEntry=!!loginNonce&&new URL(location.href).searchParams.get('accountEntry')==='1';
   const request = <T = AuthReply>(path: string, body?: unknown, headers?: Record<string, string>, method?: "PATCH") => globalThis.molisWorkRequest('/api/account' + path, { control: true, ...(method ? { method } : {}), ...(body === undefined ? {} : { body }), ...((headers||loginNonce)?{headers:{...headers,...(loginNonce?{'X-Molis-Account-Login':loginNonce}:{})}}:{}) }).then(reply => (reply as { data: T }).data);
-  let opened: HTMLDialogElement | null = null;
+  let opened: HTMLElement | null = null;
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = "") => { const el = document.createElement(tag); if(text) el.textContent = text; if(cls) el.className = cls; return el; };
   document.addEventListener('click', event => {
     const trigger = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-unified-account-link]') : null;
     if(!trigger) return;
     event.preventDefault(); if(opened) { opened.focus(); return; }
-    const dialog = node('dialog', '', 'mw-dialog account-dialog'); opened = dialog;
-    dialog.setAttribute('aria-labelledby','account-title');
+    const entry = trigger.closest<HTMLElement>('.login-body');
+    const status = entry?.querySelector<HTMLElement>('[data-account-entry-status]');
+    const retry = entry?.querySelector<HTMLButtonElement>('[data-account-entry-retry]');
+    const mark = (name: string) => entry?.querySelector<HTMLTemplateElement>(`[data-login-mark="${name}"]`)?.content.cloneNode(true);
+    const dialog = entry ? null : node('dialog', '', 'mw-dialog account-dialog');
+    const panel = dialog ?? node('section', '', 'account-dialog login-sheet');
+    opened = panel;
+    const isOpen = () => dialog ? dialog.open : opened === panel;
+    const closePanel = () => { if (dialog) dialog.close(); else finishClose(); };
+    panel.setAttribute('aria-labelledby','account-title');
     const head = node('h2', readText('workbench.account.molis-account')); head.id = 'account-title';
-    const close = node('button', readText('common.control.close'), 'mw-btn mw-btn--ghost'); close.hidden=directEntry; if(directEntry)dialog.addEventListener('cancel',event=>event.preventDefault()); close.type = 'button'; close.onclick = () => dialog.close();
+    const close = node('button', readText('common.control.close'), 'mw-btn mw-btn--ghost');
+    close.hidden = directEntry;
+    close.type = 'button';
+    close.onclick = closePanel;
     const modes = node('div', '', 'account-modes mw-toggle-group'), form = node('form', '', 'account-form'), message = node('p', '', 'account-message');
     message.setAttribute('role','status'); message.setAttribute('aria-live','polite');
     const social = node('div', '', 'account-social');
@@ -31,20 +43,75 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       node('p', readText('workbench.account.molis-does-not-currently-offer-manual-account-recovery')),
     ];
     help.append(helpSummary, ...helpLines);
-    dialog.append(head,close,modes,form,message,social,help); document.body.append(dialog); dialog.showModal();
+    const alternatives = entry ? node('div', '', 'login-methods') : null;
+    if (alternatives) {
+      alternatives.hidden = true;
+      alternatives.append(node('span', readText('workbench.account.other-sign-ins')), modes, social);
+      panel.append(head, close, form, message, alternatives, help);
+    } else {
+      panel.append(head,close,modes,form,message,social,help);
+    }
+    if (entry) {
+      // The login page is already the entire window. Keep the native drag region and the page scrollable.
+      head.hidden = trigger.hidden = modes.hidden = social.hidden = true;
+      entry.insertBefore(panel, retry ?? null);
+      if (!directEntry) panel.addEventListener('keydown', event => { if (event.key === 'Escape') closePanel(); });
+    } else if (dialog) {
+      if (directEntry) dialog.addEventListener('cancel', event => event.preventDefault());
+      document.body.append(dialog);
+      dialog.showModal();
+    }
     let mode = 'unavailable', transaction: AuthReply | null = null, challenge: string | null = null, address = '', busy = false, generation = 0, retryAt = 0, timer: ReturnType<typeof setInterval> | undefined;
     let disposeManagement: (() => void) | undefined;
     let methods: LoginCapabilities["methods"] | null = null;
-    const availableMode = () => methods?.includes("ACCOUNT_PASSWORD") ? "login"
+    const availableMode = () => entry ? firstMode() : methods?.includes("ACCOUNT_PASSWORD") ? "login"
       : methods?.includes("PHONE_OTP") ? "phone" : methods?.includes("EMAIL_CODE") ? "signup" : "unavailable";
     let providerTimer: ReturnType<typeof setTimeout> | undefined, providerWindow: Window | null = null;
     const buttons: [HTMLButtonElement, string][] = [];
+    const firstMode = () => buttons.find(([b]) => !b.hidden)?.[1] ?? 'social';
     const cancel = () => { clearTimeout(providerTimer); providerWindow?.close(); providerWindow=null; const old = transaction; transaction = null; challenge = null; generation++; if(old) void request('/auth/transactions/'+old.handle+'/cancel',{}).catch(() => { /* Local page is already closed; Host expiry also fences abandoned attempts. */ }); };
-    const field = (label: string,name: string,type: string,autocomplete: string) => { const wrap=node('label', '', 'mw-field'); wrap.append(node('span',readText(label))); const input=node('input','','mw-input'); input.name=name; input.type=type; input.setAttribute("autocomplete",autocomplete); input.required=true; if(type==='password') { input.minLength=mode==='login'?1:12; } if(name==='code') { input.pattern='[0-9]{6}'; input.inputMode='numeric'; } if(name==='address'&&mode==='phone') { input.pattern='1[3-9][0-9]{9}'; input.inputMode='tel'; } wrap.append(input);form.append(wrap);return input; };
-    const button = (text: string, action: () => void | Promise<void>, parent: HTMLElement = form) => { const b=node('button',readText(text),'mw-btn mw-btn--secondary'); b.type='button'; b.onclick=action;parent.append(b);return b; };
+    const field = (label: string, name: string, type: string, autocomplete: string) => {
+      const wrap = node('label', '', 'mw-field');
+      const input = node('input', '', 'mw-input');
+      input.name = name;
+      input.type = type;
+      input.setAttribute('autocomplete', autocomplete);
+      input.required = true;
+      if (type === 'password') input.minLength = mode === 'login' ? 1 : 12;
+      if (name === 'code') { input.pattern = '[0-9]{6}'; input.inputMode = 'numeric'; }
+      if (name === 'address' && mode === 'phone') { input.pattern = '1[3-9][0-9]{9}'; input.inputMode = 'tel'; }
+      if (entry && mode === 'login') {
+        // The label stays visible above a filled or autofilled value.
+        wrap.classList.add('login-field', 'mw-input-group');
+        input.placeholder = ' ';
+      }
+      wrap.append(node('span', readText(label)), input);
+      form.append(wrap);
+      return input;
+    };
+    const labeledButton = (text: string, action: () => void | Promise<void>, parent: HTMLElement = form) => { const b=node('button',text,'mw-btn mw-btn--secondary'); b.type='button'; b.onclick=action;parent.append(b);return b; };
+    const button = (key: string, action: () => void | Promise<void>, parent?: HTMLElement) => labeledButton(readText(key), action, parent);
     function draw() {
       clearInterval(timer);form.replaceChildren();
       if (!methods) return;
+      if (entry) {
+        if (mode === 'login' && !methods.includes('ACCOUNT_PASSWORD')) mode = firstMode();
+        const recovering = mode === 'reset' || mode === 'reset-ready';
+        head.hidden = false;
+        head.textContent = recovering ? readText('workbench.account.recover-password')
+          : mode === 'phone' ? readText('workbench.account.sign-in-with-phone-code')
+          : mode === 'signup' ? readText('workbench.account.sign-up-with-email')
+          : mode === 'login' ? readText('workbench.account.welcome-back') : readText('workbench.account.sign');
+        const choosing = !challenge && ['login','signup','phone','social'].includes(mode);
+        modes.hidden = !choosing || buttons.filter(([b]) => !b.hidden).length < 2;
+        social.hidden = !choosing || !social.querySelector('button:not([hidden])');
+        if (alternatives) {
+          alternatives.hidden = modes.hidden && social.hidden;
+          alternatives.dataset.socialOnly = String(mode === 'social');
+        }
+        form.hidden = mode === 'social';
+        if (form.hidden) return;
+      }
       buttons.forEach(([b,m])=>{b.disabled=busy;b.setAttribute('aria-pressed',String(m===mode));});
       if (mode === "unavailable") return;
       if(mode==='provider') { form.append(node('p',readText("workbench.account.complete-authorization-browser-view-updates-automatically"))); button("workbench.account.cancel-sign",()=>{cancel();mode=availableMode();draw();});return; }
@@ -57,36 +124,104 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         const policy=node('a',readText('workbench.account.privacy-policy'));policy.href='https://molis.ai/privacy';policy.target='_blank';policy.rel='noopener noreferrer';
         consent.append(check,document.createTextNode(readText('workbench.account.privacy-consent')),policy);form.append(consent);
       }
-      if(mode==='login'&&methods.includes('EMAIL_CODE'))button('workbench.account.recover-password',()=>switchMode('reset')).className='mw-btn mw-btn--link account-back';
+      if(mode==='login'&&methods.includes('EMAIL_CODE')) {
+        const recover = button('workbench.account.recover-password',()=>switchMode('reset'));
+        recover.className = 'mw-btn mw-btn--link account-back';
+        const password = form.querySelector('input[name="password"]')?.closest('label');
+        if (entry && password) {
+          const row = node('div', '', 'login-password mw-input-group');
+          password.classList.remove('mw-input-group');
+          row.append(password, recover);
+          form.append(row);
+        }
+      }
       else if(challenge||mode==='reset'||mode==='reset-ready')button('workbench.account.back-to-login',()=>switchMode(availableMode())).className='mw-btn mw-btn--link account-back';
-      const submit=node('button',readText(challenge?"workbench.account.verify-continue":mode==='reset-ready'?"workbench.account.reset-password":mode==='login'?"workbench.account.sign":"workbench.account.send-code"),'mw-btn mw-btn--primary');submit.type='submit';submit.disabled=busy;form.append(submit);
+      const submit = node('button', readText(challenge ? "workbench.account.verify-continue" : mode==='reset-ready'
+        ? "workbench.account.reset-password" : mode==='login' ? "workbench.account.sign" : "workbench.account.send-code"), 'mw-btn mw-btn--primary');
+      submit.type='submit';
+      submit.disabled=busy;
+      const arrow = mark('submit');
+      if (arrow) submit.append(arrow);
+      form.append(submit);
 
       form.querySelector('input')?.focus();
     }
     const fail = (error: unknown) => { const failure = error as {code?: string; body?: {details?: {authCode?: string;retryAfterSeconds?: number}}}; const code=failure.body?.details?.authCode || failure.code; const wait=failure.body?.details?.retryAfterSeconds; const texts: Record<string, string>={INVALID_CREDENTIALS:readText("workbench.account.email-password-code-incorrect-please-try-again"),CHALLENGE_EXPIRED:readText("workbench.account.code-has-expired-request-new-code"),TRANSACTION_EXPIRED:readText("workbench.account.verification-expired-please-start-again"),RATE_LIMITED:readText("workbench.account.too-many-attempts-please-try-again-later"),IDENTITY_IN_USE:readText("workbench.account.sign-method-belongs-another-account"),LAST_LOGIN_METHOD:readText("workbench.account.keep-least-one-usable-sign-method-link-another"),VERSION_CONFLICT:readText("workbench.account.account-state-changed-go-back-reload-before-continuing"),SESSION_EXPIRED:readText("workbench.account.session-expired-please-sign-again"),REAUTH_REQUIRED:readText("workbench.account.verify-current-account-again"),FORBIDDEN:readText("workbench.account.do-not-have-permission-refresh-account-status"),TENANT_DISABLED:readText("workbench.account.tenant-disabled-contact-platform-administrator"),OWNER_TRANSFER_REQUIRED:readText("workbench.account.complete-ownership-transfer-before-leaving"),NOT_FOUND:readText("workbench.account.record-unavailable-refresh-try-again"),'account.invalid_configuration':readText("workbench.account.account-service-not-configured-local-features-remain-available")};message.textContent=texts[code || ""]||(code==='account.forbidden'&&failure instanceof Error&&failure.message)||readText("workbench.account.unable-complete-step-try-again-start-over");if(wait) { retryAt=Date.now()+wait*1000;message.textContent+=' '+Math.ceil(wait)+'s'; } };
-    async function perform(run: () => Promise<void>) {if(busy)return;busy=true;message.textContent='';form.setAttribute('aria-busy','true');dialog.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b!==close)b.disabled=true;});try {await run();}catch(error){if(dialog.open)fail(error);}finally{busy=false;form.removeAttribute('aria-busy');if(dialog.open){buttons.forEach(([b])=>b.disabled=false);dialog.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{b.disabled=b.hasAttribute('data-resend')&&Date.now()<retryAt;});}}}
-    function showAccount(account: Extract<AccountView, {state: "AUTHENTICATED" | "OFFLINE_CACHED"}>) {
+    async function perform(run: () => Promise<void>) {
+      if(busy)return;
+      busy=true;
+      message.textContent='';
+      delete message.dataset.error;
+      form.setAttribute('aria-busy','true');
+      const submit = entry && form.querySelector('button[type=submit]');
+      submit?.setAttribute('data-loading', '');
+      panel.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b!==close)b.disabled=true;});
+      try {
+        await run();
+      } catch(error) {
+        if(isOpen()) {
+          message.dataset.error = '';
+          fail(error);
+        }
+      } finally {
+        busy=false;
+        form.removeAttribute('aria-busy');
+        submit?.removeAttribute('data-loading');
+        if(isOpen()) panel.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{
+          b.disabled=b.hasAttribute('data-resend') && Date.now()<retryAt;
+        });
+      }
+    }
+    async function showAccount(account: Extract<AccountView, {state: "AUTHENTICATED" | "OFFLINE_CACHED"}>) {
       disposeManagement?.();disposeManagement=undefined;form.onsubmit=e=>e.preventDefault();
-      transaction=null;challenge=null;clearInterval(timer);modes.replaceChildren();social.replaceChildren();form.replaceChildren();
-      if(loginNonce && account.state==='AUTHENTICATED') {
-        dialog.close();
-        if(directEntry){location.replace('/');return;}
-        const status=node('main',readText('workbench.account.opening-workbench'),'arrival-stage');status.setAttribute('role','status');status.dataset.accountLoginComplete='';
-        document.body.replaceChildren(status);
-        if(typeof BroadcastChannel==='function'){const channel=new BroadcastChannel('molis-work-account');channel.postMessage({login:loginNonce});channel.close();}
-        setTimeout(()=>{status.textContent=readText('workbench.account.close-sign-in-window');},5000);
+      transaction=null;challenge=null;clearInterval(timer);
+      if (entry && loginNonce && account.state === 'OFFLINE_CACHED' && retry) {
+        // A login can be committed while its final confirmation is offline. Never submit the credentials twice.
+        if (alternatives) alternatives.hidden = true;
+        head.hidden = form.hidden = true;
+        form.replaceChildren();
+        message.textContent = readText('workbench.account.offline-account-status-cannot-be-confirmed');
+        retry.hidden = false;
+        retry.onclick = () => perform(async () => {
+          retry.disabled = true;
+          try {
+            const next = await request<AccountView>('/session');
+            if (!isOpen()) return;
+            if (next.state === 'AUTHENTICATED' || next.state === 'OFFLINE_CACHED') await showAccount(next);
+            else location.replace('/');
+          } finally { retry.disabled = false; }
+        });
+        retry.focus();
         return;
       }
+      if(loginNonce && account.state==='AUTHENTICATED') {
+        if (retry) retry.hidden = true;
+        if (directEntry && entry) {
+          entry.inert = true;
+          try { await expandLoginOpening(entry); } catch { /* A cancelled animation cannot hold up a completed sign-in. */ }
+          rememberLoginOpening();
+        }
+        if (status) {
+          status.dataset.accountLoginComplete = '';
+          status.textContent = readText('workbench.account.opening-workbench');
+        }
+        closePanel();
+        if(directEntry){location.replace('/');return;}
+        if(typeof BroadcastChannel==='function'){const channel=new BroadcastChannel('molis-work-account');channel.postMessage({login:loginNonce});channel.close();}
+        if (status) setTimeout(()=>{status.textContent=readText('workbench.account.close-sign-in-window');},5000);
+        return;
+      }
+      modes.replaceChildren();social.replaceChildren();form.replaceChildren();
       help.hidden=false;
       form.append(node('p',account.user?.displayName||readText('workbench.account.signed')));
-      if(account.state==='AUTHENTICATED') {
-        const ui={form,dialog,message,readText,node,field,button,request,perform}, back=async()=>{const view=await request<AccountView>('/session');if(dialog.open&&(view.state==='AUTHENTICATED'||view.state==='OFFLINE_CACHED'))showAccount(view);};
-        if(!loginNonce){button('workbench.account.profile-security',()=>{disposeManagement=openAccountManagement(ui,account.user,back);});
-        button('workbench.account.personal-tenant-spaces',()=>{disposeManagement=openAccountTenants(ui,account,back);});}
+      if(dialog && !loginNonce && account.state==='AUTHENTICATED') {
+        const ui={form,dialog,message,readText,node,field,button,request,perform}, back=async()=>{const view=await request<AccountView>('/session');if(dialog.open&&(view.state==='AUTHENTICATED'||view.state==='OFFLINE_CACHED'))await showAccount(view);};
+        button('workbench.account.profile-security',()=>{disposeManagement=openAccountManagement(ui,account.user,back);});
+        button('workbench.account.personal-tenant-spaces',()=>{disposeManagement=openAccountTenants(ui,account,back);});
       }
       if(account.state==='OFFLINE_CACHED')message.textContent=readText('workbench.account.offline-account-status-cannot-be-confirmed');
-      for(const [scope,label] of (loginNonce?[]:[['CURRENT_LOGIN','workbench.account.sign-out'],['ALL_MOLIS_PRODUCTS','workbench.account.sign-out-on-all-products-and-devices']])) {
-        const exit=button(label!,()=>dialog.close());exit.dataset.personalAction='logout';exit.dataset.accountLogoutScope=scope;
+      for(const [scope,label] of (loginNonce?[]:[['CURRENT_LOGIN',readText('workbench.account.sign-out')],['ALL_MOLIS_PRODUCTS',readText('workbench.account.sign-out-on-all-products-and-devices')]])) {
+        const exit=labeledButton(label!,closePanel);exit.dataset.personalAction='logout';exit.dataset.accountLogoutScope=scope;
       }
       document.querySelectorAll('[data-unified-account-name]').forEach(el=>el.textContent=account.user?.displayName||readText('workbench.account.signed'));
     }
@@ -108,10 +243,10 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         if(own!==generation){cancel();return;}if(!result.browserStartUrl)throw Error('Provider URL missing');
         if(external)await external(result.browserStartUrl);else popup!.location.replace(result.browserStartUrl);
         mode='provider';draw();
-        const poll=async()=>{if(own!==generation||!dialog.open)return;try {
+        const poll=async()=>{if(own!==generation||!isOpen())return;try {
           const status=await request('/auth/transactions/'+transaction!.handle);
           if(own!==generation)return;
-          if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED')throw Error('Session missing');showAccount(account);providerWindow?.close();providerWindow=null;return;}
+          if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED'&&!(entry&&account.state==='OFFLINE_CACHED'))throw Error('Session missing');providerWindow?.close();providerWindow=null;await showAccount(account);return;}
           if(['CANCELLED','EXPIRED'].includes(status.status||'')||popup?.closed){cancel();mode=availableMode();draw();message.textContent=readText("workbench.account.sign-was-not-completed-please-start-again");return;}
           providerTimer=setTimeout(()=>void poll(),1000);
         }catch(error){if(own===generation){cancel();mode=availableMode();draw();fail(error);}}};
@@ -119,7 +254,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       }catch(error){cancel();mode=availableMode();draw();throw error;}});
     }
 
-    async function finish() { let result=await submitStep({step:'COMPLETE'});if(result.account)showAccount(result.account as Extract<AccountView, {state: "AUTHENTICATED" | "OFFLINE_CACHED"}>);else {mode='reset-ready';draw();} }
+    async function finish() { let result=await submitStep({step:'COMPLETE'});if(result.account)await showAccount(result.account as Extract<AccountView, {state: "AUTHENTICATED" | "OFFLINE_CACHED"}>);else {mode='reset-ready';draw();} }
     form.onsubmit = (event: SubmitEvent) => {event.preventDefault();const values=new FormData(form), own=generation;void perform(async()=>{
       const password=String(values.get('password')||'');
       if(values.has('confirm')&&password!==values.get('confirm')) {message.textContent=readText("workbench.account.passwords-do-not-match");return;}
@@ -128,7 +263,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         if(!challenge){address=String(values.get('address')||'').trim();if(/^1[3-9][0-9]{9}$/.test(address))address='+86'+address;}
         if(challenge||mode==='login'){
           const result=await request(challenge?'/auth/login/code':'/auth/login/password',challenge?{verificationId:challenge,code:String(values.get('code')||'')}:{identifier:address,password});
-          if(own===generation&&result.account)showAccount(result.account as Extract<AccountView,{state:"AUTHENTICATED"|"OFFLINE_CACHED"}>);
+          if(own===generation&&result.account)await showAccount(result.account as Extract<AccountView,{state:"AUTHENTICATED"|"OFFLINE_CACHED"}>);
         }else if(await sendCode(own))draw();
         return;
       }
@@ -139,30 +274,87 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       const result=await submitStep({step:'REQUEST_CHALLENGE',address});if(own!==generation)return;challenge=result.challengeHandle;retryAt=Date.now()+result.retryAfterSeconds*1000;draw();
     });};
     function switchMode(next: string) { cancel(); mode=next; address='';retryAt=0;message.textContent='';draw(); }
-    for (const [next, key] of [
-      ['login', 'workbench.account.sign-in-with-email'],
-      ['signup', 'workbench.account.sign-up-with-email'],
-      ['phone', 'workbench.account.sign-in-with-phone-code'],
+    function decorateMethod(target: HTMLButtonElement, name: string, shortName?: string) {
+      const logo = mark(name);
+      if (!logo) return;
+      const circle = node('span');
+      circle.append(logo);
+      target.title = target.textContent ?? '';
+      if (shortName) {
+        target.setAttribute('aria-label', target.textContent ?? '');
+        target.textContent = shortName;
+      }
+      target.prepend(circle);
+    }
+    for (const [next, label] of [
+      ['login', readText('workbench.account.sign-in-with-email')],
+      ['signup', readText('workbench.account.sign-up-with-email')],
+      ['phone', readText('workbench.account.sign-in-with-phone-code')],
     ] as const) {
-      const modeButton = button(key, () => switchMode(next), modes);
-      modeButton.className = 'mw-toggle';
+      const modeButton = labeledButton(label, () => switchMode(next), modes);
+      if (entry) decorateMethod(modeButton, next);
+      else modeButton.className = 'mw-toggle';
       buttons.push([modeButton, next]);
       modeButton.hidden = true;
     }
-    for (const [provider, key] of [
-      ['GOOGLE', 'workbench.account.sign-in-with-google'],
-      ['GITHUB', 'workbench.account.sign-in-with-github'],
+    for (const [provider, label] of [
+      ['GOOGLE', readText('workbench.account.sign-in-with-google')],
+      ['GITHUB', readText('workbench.account.sign-in-with-github')],
     ] as const) {
-      const b = button(key, () => startProvider(provider), social);
+      const b = labeledButton(label, () => startProvider(provider), social);
+      decorateMethod(b, provider, provider === 'GOOGLE' ? 'Google' : 'GitHub');
       b.dataset.method = provider;
       b.hidden = true;
     }
-    dialog.addEventListener('close', () => {
-      disposeManagement?.();cancel();clearInterval(timer);form.reset();dialog.remove();opened=null;const back=trigger.closest('details:not([open])')?.querySelector<HTMLElement>(':scope > summary') || trigger;
+    const finishClose = () => {
+      disposeManagement?.();cancel();clearInterval(timer);form.reset();panel.remove();opened=null;
+      if (entry) {
+        if (!directEntry && !status?.hasAttribute('data-account-login-complete')) {
+          if (status) status.textContent = '';
+          if (retry) retry.hidden = true;
+          trigger.hidden = false;
+          trigger.focus();
+        }
+        return;
+      }
       // Opened from the account menu, which has closed: the focus goes back to the avatar that opened that menu.
+      const back=trigger.closest('details:not([open])')?.querySelector<HTMLElement>(':scope > summary') || trigger;
       (back.checkVisibility() ? back : [...document.querySelectorAll<HTMLElement>('[data-account-link]')].find(link => link.checkVisibility()) ?? back).focus();
-    });
-    draw();void perform(async()=>{const account=await request<AccountView>('/session');if(!dialog.open)return;if(account.state==='AUTHENTICATED'||account.state==='OFFLINE_CACHED'){showAccount(account);if(!loginNonce&&account.state==='AUTHENTICATED'&&document.visibilityState==='visible')await request('/activity',{eventId:crypto.randomUUID(),kind:'OPEN'});}else {methods=(await request<LoginCapabilities>('/auth/capabilities')).methods;if(!dialog.open)return;mode=availableMode();buttons.forEach(([b,m])=>b.hidden=!(methods as readonly string[]).includes(({login:'ACCOUNT_PASSWORD',signup:'EMAIL_CODE',phone:'PHONE_OTP'} as Record<string,string>)[m]!));social.querySelectorAll<HTMLElement>('[data-method]').forEach(b=>b.hidden=!(methods as readonly string[]).includes(b.dataset.method!));draw();if(account.state==='EXPIRED')message.textContent=readText('workbench.account.session-expired-please-sign-again');}});
+    };
+    dialog?.addEventListener('close', finishClose);
+    async function loadAccount() {
+      if (status) status.textContent = readText('workbench.shell.opening-sign-in');
+      if (retry) retry.hidden = true;
+      const account = await request<AccountView>('/session');
+      if (!isOpen()) return;
+      if (account.state==='AUTHENTICATED'||account.state==='OFFLINE_CACHED') {
+        if (status) status.textContent = '';
+        await showAccount(account);
+        if(!loginNonce&&account.state==='AUTHENTICATED'&&document.visibilityState==='visible')await request('/activity',{eventId:crypto.randomUUID(),kind:'OPEN'});
+        return;
+      }
+      const available = (await request<LoginCapabilities>('/auth/capabilities')).methods;
+      if (!isOpen()) return;
+      if (entry && !available.length) throw Error('No available sign-in methods');
+      methods = available;
+      const methodByMode: Record<string, LoginCapabilities["methods"][number]> = { login: 'ACCOUNT_PASSWORD', signup: 'EMAIL_CODE', phone: 'PHONE_OTP' };
+      buttons.forEach(([b,m]) => b.hidden = !available.includes(methodByMode[m]!));
+      social.querySelectorAll<HTMLElement>('[data-method]').forEach(b => b.hidden = !available.some(method => method === b.dataset.method));
+      if (status) status.textContent = '';
+      mode = availableMode();
+      draw();
+      if (account.state==='EXPIRED') message.textContent=readText('workbench.account.session-expired-please-sign-again');
+    }
+    const load = async () => {
+      await perform(loadAccount);
+      if (retry && status && isOpen() && !methods && message.hasAttribute('data-error')) {
+        status.textContent = '';
+        retry.hidden = false;
+        retry.onclick = load;
+        retry.focus();
+      }
+    };
+    void load();
   });
   if(loginNonce)document.querySelector<HTMLElement>('[data-unified-account-link]')?.click();
 })();

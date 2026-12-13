@@ -1,4 +1,4 @@
-import type { AssistantNotice, AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
+import { DIRECTORY_NOTICE_KEYS, type AssistantNotice, type AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantCodeHtml, assistantInlineHtml, assistantListHtml, assistantRepairListLine, ASSISTANT_LIST_ITEM, type AssistantTextPorts } from "./assistant-text-parts.js";
 
@@ -71,15 +71,16 @@ export function renderAssistantSavedText(text: AssistantSavedText, read: UiSayTo
 }
 
 /** The stored owner and facts are the same in any language. Self-contained with the saved text reader for the browser. */
-export function renderAssistantNoticeText(notice: AssistantNotice, read: UiSayTool["text"], saved: typeof renderAssistantSavedText): string {
+export function renderAssistantNoticeText(notice: AssistantNotice, read: UiSayTool["text"], saved: typeof renderAssistantSavedText, directory: typeof DIRECTORY_NOTICE_KEYS): string {
   const { text, directory_origin: origin, additional_count: count } = notice;
   if (notice.kind === "directory-read") {
-    if (!origin || !["person", "agent", "workflow", "mcp", "background"].includes(origin) || "original" in text)
+    if (!origin || !("key" in text) || !Object.values(directory).some(keys => Object.hasOwn(keys, origin) && keys[origin] === text.key))
       return read({ owner: "workbench", key: "workbench.assistant-directory.invalid" });
-    return read({ ...text, key: `${text.key}-${origin}` });
+    return read(text);
   }
   if (notice.kind === "material" && count && count > 0 && "key" in text)
-    return read({ ...text, key: text.key + "-more", args: [...(text.args ?? []), { name: "count", kind: "number", number: count }] });
+    return read({ ...text, key: text.key === "workbench.assistant-notice.material"
+      ? "workbench.assistant-notice.material-more" : "workbench.assistant-notice.material-untitled-more", args: [...(text.args ?? []), { name: "count", kind: "number", number: count }] });
   if ("key" in text && text.owner === "workbench" && text.key === "workbench.assistant-notice.followup-missed")
     return read({ ...text, args: text.args?.map(arg => arg.name === "at" && arg.kind === "date" ? { ...arg, style: "datetime-with-seconds" } : arg) });
   return saved(text, read);

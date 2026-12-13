@@ -11,6 +11,7 @@ const A = "body.immersive-workbench:not([data-pane-embedded])";
  */
 export const ASSISTANT_PROCESS_STYLES = `
 ${processFold(A, { group: ".assistant-steps", groupBody: ".assistant-steps-body", step: ".assistant-activity-fold", stepBody: ".assistant-activity-detail" })}
+${A} .assistant-activity>span:last-child{white-space:pre-line}
 ${A} .assistant-activity-detail{display:grid;gap:2px;margin:2px 0 4px 19px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 ${A} .assistant-activity-detail>p{margin:0}
 ${A} .assistant-activity-label{margin-right:6px;color:var(--ink-soft)}

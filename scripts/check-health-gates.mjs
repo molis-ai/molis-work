@@ -14,7 +14,7 @@
 //   5. refusal assertions: no assert.throws/rejects without a matcher or with a bare string one, either accepts any error (scripts/gates/test-assert-matchers.mjs)
 //   6. plugin registry: the built-in plugin registry matches its generator (scripts/generate-plugin-registry.mjs --check)
 //   7. vendored packages: vendored package archives match their sha256 & provenance records (scripts/gates/vendored-provenance.mjs)
-//   8. interface words: every t(…) call reads a declared key consistent across locales (scripts/gates/translations.mjs)
+//   8. interface words: every t(…) call reads a declared key written in full, consistent across locales, and every word is read (scripts/gates/translations.mjs)
 // Plus a non-blocking advisory warning when AGENTS.md exceeds 16,384 bytes (Decision 87 A5-2).
 // The package boundaries (dependency direction and cycles, deep imports, node:sqlite only, plugin built-in imports, install
 // package integrity) need the test kit built, so they run as `pnpm boundary:check`; the secret scan reads the commits of a change
@@ -35,7 +35,7 @@ import { platformPluginNameProblems } from "./gates/platform-plugin-names.mjs";
 import { testImportSplitProblems } from "./gates/test-import-splits.mjs";
 import { testAssertMatcherProblems } from "./gates/test-assert-matchers.mjs";
 import { vendoredProvenanceProblems } from "./gates/vendored-provenance.mjs";
-import { scanTree } from "./gates/translations.mjs";
+import { repositoryProblems, scanTree } from "./gates/translations.mjs";
 import { CATALOG_FILE, PLATFORM_FILE, pluginRegistryProblems } from "./generate-plugin-registry.mjs";
 import { nativePluginEntries, WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 
@@ -85,7 +85,7 @@ const guardrails = [
   ["refusal assertions", () => testAssertMatcherProblems(snapshot)],
   [hasRegistry ? "plugin registry" : "plugin registry (not applicable, no registrations)", () => pluginRegistryProblems(snapshot, packages)],
   ["vendored packages", () => vendoredProvenanceProblems(root)],
-  ["interface words", () => scanTree(snapshot, isSource).problems],
+  ["interface words", () => repositoryProblems(scanTree(snapshot, isSource))],
 ];
 
 const AGENTS_MD_ADVISORY_BYTES = 16_384;

@@ -197,7 +197,6 @@ export class GoalEventState implements GoalEventStateApi {
       next_step: input.next_step ?? null,
       next_actor: input.next_actor ?? null,
       ...(input.source ? { source: input.source } : {}),
-      ...(input.expected_goal_cursor === undefined ? {} : { expected_goal_cursor: input.expected_goal_cursor }),
     });
     return mutateGoalEventState(this.writes, input, "record_goal_progress", hash, (goal, actorKind) => {
       const summary = requiredText(input.summary, "goals.event_progress.summary_required", "进展摘要需要原文");

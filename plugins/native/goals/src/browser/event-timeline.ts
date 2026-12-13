@@ -1,6 +1,7 @@
 /** The timeline of a Goal's event document: the rows a later page of records adds. */
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { relationWordKey } from "../relation-words.js";
+import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
+import { relationWord } from "../relation-words.js";
 
 /** One record of the timeline, as `/event-timeline` lists it. */
 export interface TimelineItem {
@@ -23,38 +24,6 @@ export interface TimelineItem {
     readonly to_title?: string;
   } | null;
 }
-
-const HISTORY_TYPE_KEYS: Record<string, string> = {
-  progress_summary: "goals.history.type.progress-summary",
-  observation_note: "goals.history.type.observation-note",
-  concern_opened: "goals.history.type.concern-opened",
-  concern_resolved: "goals.history.type.concern-resolved",
-  concern_accepted: "goals.history.type.concern-accepted",
-  concern_overturned: "goals.history.type.concern-overturned",
-  decision_requested: "goals.history.type.decision-requested",
-  user_decision: "goals.history.type.user-decision",
-  decision_cited: "goals.history.type.decision-cited",
-  agreement_set: "goals.history.type.agreement-set",
-  closure_submitted: "goals.history.type.closure-submitted",
-  completion_reopened: "goals.history.type.completion-reopened",
-  work_resumed: "goals.history.type.work-resumed",
-  event_owner_continued: "goals.history.type.event-owner-continued",
-  input_acknowledged: "goals.history.type.input-acknowledged",
-  report: "goals.history.type.report",
-  configuration: "goals.history.type.configuration",
-  system: "goals.history.type.system",
-  "goal.created": "goals.history.journal.created",
-  "goal.updated": "goals.history.journal.updated",
-  "goal.accepted": "goals.history.journal.accepted",
-  "relation.added": "goals.history.journal.relation-added",
-  "relation.deactivated": "goals.history.journal.relation-deactivated",
-  record: "goals.history.type.record",
-};
-
-const HISTORY_STATUS_KEYS: Record<string, string> = {
-  created: "goals.history.status.created",
-  removed: "goals.history.status.removed",
-};
 
 const RELATION_TYPES = new Set([
   "part_of", "depends_on", "conflicts_with", "mitigates", "extends",
@@ -102,15 +71,16 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     button.setAttribute("aria-expanded", "false");
     applyLaneFilter(button, reading.filter);
     const time = validDate ? pad(date.getHours()) + ":" + pad(date.getMinutes()) : "--:--";
-    const hasTypeKey = Boolean(item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key));
-    const typeLabel = hasTypeKey ? globalThis.t.text(HISTORY_TYPE_KEYS[item.type_key!]!) : (item.type_label || "");
-    const relationLabel = item.relation?.type && RELATION_TYPES.has(item.relation.type) ? globalThis.t.text(relationWordKey(item.relation.type, "out")) : (item.relation?.label || "");
+    const typeKey = item.type_key;
+    const hasTypeKey = isHistoryType(typeKey);
+    const typeLabel = hasTypeKey ? historyTypeLabel(typeKey, globalThis.t.text) : (item.type_label || "");
+    const relationLabel = item.relation?.type && RELATION_TYPES.has(item.relation.type) ? relationWord(item.relation.type, "out", globalThis.t.text) : (item.relation?.label || "");
     const title = item.relation && item.relation.from_title && item.relation.to_title
       ? item.relation.from_title + " → " + relationLabel + " → " + item.relation.to_title
       : (item.source === "journal" && item.title === item.type_label && hasTypeKey ? typeLabel : (item.title || ""));
     const status = item.type_key === "decision_requested"
       ? pending.has(item.event_id || "") ? globalThis.t.text("goals.event-document-client.needs-decision") : globalThis.t.text("goals.event-document-client.handled")
-      : item.status_key && Object.hasOwn(HISTORY_STATUS_KEYS, item.status_key) ? globalThis.t.text(HISTORY_STATUS_KEYS[item.status_key]!) : item.status_label;
+      : historyStatusLabel(item.status_key, globalThis.t.text) ?? item.status_label;
     button.innerHTML = "<time></time><span class=timeline-dot aria-hidden=true><span class=timeline-mark>" + markOf(item) + "</span></span><span class=timeline-copy><strong>" + escapeHtml(title) + "</strong><small><b class=timeline-type>" + escapeHtml(typeLabel) + "</b> <span class=timeline-actor>" + escapeHtml(item.actor_id || "") + "</span></small>" + (status ? "<em class=history-state>" + escapeHtml(status) + "</em>" : "") + "</span>";
     const stamp = button.querySelector("time");
     if (stamp) {

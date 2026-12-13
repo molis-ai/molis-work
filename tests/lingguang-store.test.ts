@@ -71,7 +71,7 @@ test("a delivery retried after the person moved its spark makes no second one; a
   assert.equal(c.list().length + store.list().length, 0);
 });
 
-// A discard can say which copy of the spark it was decided on (expected_updated_at, the guard update has), so words another
+// A discard can say which copy of the spark it was decided on (expected_updated_at), so words another
 // writer put in after that copy was read are not thrown away with the spark. (Findings 4 and 16 of the batch B compliance check.)
 test("a discard that names the copy it was decided on is refused once the spark has changed, and takes nothing else in the batch", t => {
   const store = fixture(t);

@@ -20,6 +20,7 @@ export const CONTEXT_ONBOARDING_CLIENT = String.raw`
   const isSkippedFolder = ${isSkippedFolder.toString()}, contextFileSkip = ${contextFileSkip.toString()}, contextSkipRuleName = ${contextSkipRuleName.toString()}, codeRootFile = ${codeRootFile.toString()}, objectLinkAt = ${objectLinkAt.toString()}, accountCachePrefix = ${accountCachePrefix.toString()}, pageSessionScope = ${pageSessionScope.toString()};
   const kinds = [...(native?directories:['directory']),'files','browser','mail','chat','sessions'];
   const names = {downloads:"workbench.context-onboarding.downloads",documents:"workbench.context-onboarding.documents",desktop:"workbench.context-onboarding.desktop",custom:"workbench.context-onboarding.another-folder",files:"workbench.context-onboarding.pick-files",directory:"workbench.context-onboarding.folder-materials",sessions:"workbench.context-onboarding.sessions",browser:"workbench.context-onboarding.browser-content",mail:"workbench.context-onboarding.work-email",chat:"workbench.context-onboarding.chat-history"};
+  const sourceName = kind => readText(names[kind]);
   const sourceIcons = {downloads:'folder',documents:'folder',desktop:'folder',custom:'folder',files:'file',directory:'folder',browser:'globe',mail:'mail',chat:'message',sessions:'history'};
   const grants = {}, uploads = new Map();
   let preparing = '', readingLocal = '', uploading = null, counting = null, reviewFiles = false, folded = new Set();
@@ -49,7 +50,7 @@ ${CONTEXT_ONBOARDING_SESSIONS_PART}
   const stagedReady = s => included(s).length > 0 && included(s).every(f => Boolean(s.staged_digests?.[f.path]));
   const ready = s => s.references?.length || s.held_secrets?.length ? true : directory(s) ? native && grants[s.kind]?.state==='ready' : s.kind==='sessions' ? Boolean(existing() && sessionsState?.allowed && sessionsState.readable > 0) : s.kind==='mail' ? Boolean(s.connection_id && mailConnections(s).some(c=>c.connection_id===s.connection_id)) : s.kind==='browser' ? Boolean(s.text?.trim()) : Boolean(s.files?.length||uploads.has(s.kind)||stagedReady(s));
   const readable = () => picked().filter(ready);
-  const sourceStatus = s => s.references?.length ? "workbench.context-onboarding.staged" : directory(s) ? (grants[s.kind]?.state==='ready'?"workbench.context-onboarding.authorized":grants[s.kind]?.state==='unavailable'?"workbench.context-onboarding.reauthorization-required":"workbench.context-onboarding.awaiting-authorization") : ready(s)?"workbench.context-onboarding.added":s.kind==='mail'?(mailConfigured(s)?"workbench.context-onboarding.awaiting-connection":"workbench.context-onboarding.unavailable-now"):"workbench.context-onboarding.awaiting-material";
+  const sourceStatus = s => readText(s.references?.length ? "workbench.context-onboarding.staged" : directory(s) ? (grants[s.kind]?.state==='ready'?"workbench.context-onboarding.authorized":grants[s.kind]?.state==='unavailable'?"workbench.context-onboarding.reauthorization-required":"workbench.context-onboarding.awaiting-authorization") : ready(s)?"workbench.context-onboarding.added":s.kind==='mail'?(mailConfigured(s)?"workbench.context-onboarding.awaiting-connection":"workbench.context-onboarding.unavailable-now"):"workbench.context-onboarding.awaiting-material");
   const startLabel = () => busy ? (counting && !counting.saving ? (counting.nativeDir ? globalThis.t.text("workbench.context-onboarding.counting-folder-progress", {done:counting.done, kept:counting.kept, size:size(counting.bytes)}) : globalThis.t.text("workbench.context-onboarding.counting-done-total", counting)) : preparing?readText("workbench.context-onboarding.preparing"):uploading?globalThis.t.text("workbench.context-onboarding.uploading-k-n", uploading):readingLocal?readText("workbench.context-onboarding.reading-now"):readText("workbench.context-onboarding.saving")) : readText("workbench.context-onboarding.confirm-scope");
   /* ───────── Markup: the design system's parts, drawn in the browser (same classes as primitives/*.ts) ───────── */
   const recParts = globalThis.molisRecoveryParts;
@@ -253,10 +254,10 @@ ${CONTEXT_ONBOARDING_RECOVERY_PART}
     const tools = directory(s) ? toggles(readText("workbench.context-onboarding.source-time-range", { source: readText(names[s.kind]) }), RANGES.map(days => ({label:rangeLabel(days), current:(s.days ?? 30) === days, attrs:{'data-range':s.kind, 'data-days':String(days)}}))) + (native && s.metadata?.cancelled ? btn({variant:'secondary', size:'sm', label:readText("workbench.context-onboarding.continue-counting"), attrs:{'data-action':'continue-scan', 'data-continue-dir':s.kind}}) : '') + btn({variant:'ghost', size:'sm', icon:'refresh', label:globalThis.t.text("workbench.context-onboarding.refresh-preview"), attrs:{'data-refresh':s.kind}}) : (pausedScan?.kind === s.kind ? btn({variant:'secondary', size:'sm', label:readText("workbench.context-onboarding.continue-counting"), attrs:{'data-action':'continue-scan'}}) : uploadResume);
     const seen = s.metadata.skipped || 0, sr = s.metadata.skipped_reasons;
     const onlyFiltered = seen > 0 && (!directory(s) || (s.days ?? 30) === 0 || Boolean(sr && !sr.time && ((sr.ignored || 0) + (sr.secret || 0) + (sr.unreadable || 0) > 0)));
-    const emptyKey = s.metadata.total_entries === 0 || (!seen && (!directory(s) || (s.days ?? 30) === 0)) ? "workbench.context-onboarding.folder-is-empty" : onlyFiltered ? "workbench.context-onboarding.no-supported-files-filtered" : "workbench.context-onboarding.no-supported-files-time-range-widen-skip";
+    const emptyNote = () => globalThis.t.text(s.metadata.total_entries === 0 || (!seen && (!directory(s) || (s.days ?? 30) === 0)) ? "workbench.context-onboarding.folder-is-empty" : onlyFiltered ? "workbench.context-onboarding.no-supported-files-filtered" : "workbench.context-onboarding.no-supported-files-time-range-widen-skip");
     return fileGroup({...add, icon:sourceIcons[s.kind], title:directory(s) ? globalThis.t.text("workbench.context-onboarding.folder") + ' · ' + globalThis.t.text(names[s.kind]) : label, caption:s.kind === 'mail' ? mailCaption(s) : (grants[s.kind]?.path || s.path || ''), count:items.length ? selected.length + '/' + items.length : (seen ? String(seen) : '0/0'),
       check:{checked:items.length ? selected.length === items.length : s.selected, mixed:items.length > 0 && selected.length > 0 && selected.length < items.length, attrs:{id:'cx-all-' + s.kind, 'data-files-all':s.kind}}, tools, rows,
-      note:[s.metadata.cancelled ? globalThis.t.text("workbench.context-onboarding.partial-scan-saved-note") : s.metadata.truncated ? globalThis.t.text("workbench.context-onboarding.folder-has-too-many-entries-scan-them-all") : (!items.length ? globalThis.t.text(emptyKey) : ''), seen ? seen + ' ' + globalThis.t.text("workbench.context-onboarding.items-left-out-time-type-access") : ''].filter(Boolean).join(' ')});
+      note:[s.metadata.cancelled ? globalThis.t.text("workbench.context-onboarding.partial-scan-saved-note") : s.metadata.truncated ? globalThis.t.text("workbench.context-onboarding.folder-has-too-many-entries-scan-them-all") : (!items.length ? emptyNote() : ''), seen ? seen + ' ' + globalThis.t.text("workbench.context-onboarding.items-left-out-time-type-access") : ''].filter(Boolean).join(' ')});
   }
   function scopeView() {
     const total = selectionTotal(), missing = picked().some(s => !previewReady(s)), queued = total.count > QUEUED.count || total.bytes > QUEUED.bytes;
@@ -376,8 +377,13 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   /* ───────── Which screen ───────── */
   let loadError = '';
   function takeNotTaken() {
+    const REASON = {
+      unavailable: "workbench.context-onboarding.take-not-taken.unavailable",
+      moved: "workbench.context-onboarding.take-not-taken.moved",
+      refused: "workbench.context-onboarding.take-not-taken.refused",
+    };
     const partial = takeNotice === 'partial', reason = ['unavailable', 'moved', 'refused'].includes(takeNotice) ? takeNotice : 'unavailable', r = journey.take_result || {materials:0, of:0};
-    return {kind:'onboard', view:'take-not-taken', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="take-not-taken"><div class="ob-error-page">' + empty({icon:partial ? 'info' : 'circle-alert', title:partial ? globalThis.t.text("workbench.context-onboarding.take-partial.title", {n:r.materials, total:r.of}) : globalThis.t.text("workbench.context-onboarding.take-not-taken.title"), body:partial ? globalThis.t.text("workbench.context-onboarding.take-partial.body") : globalThis.t.text("workbench.context-onboarding.take-not-taken." + reason), action:btn({variant:'primary', size:'md', label:globalThis.t.text("workbench.context-onboarding.take-not-taken.continue"), attrs:{'data-action':'take-continue'}})}) + '</div></div></div>', bar:{start:exitButton(), center:'', end:''}};
+    return {kind:'onboard', view:'take-not-taken', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="take-not-taken"><div class="ob-error-page">' + empty({icon:partial ? 'info' : 'circle-alert', title:partial ? globalThis.t.text("workbench.context-onboarding.take-partial.title", {n:r.materials, total:r.of}) : globalThis.t.text("workbench.context-onboarding.take-not-taken.title"), body:partial ? globalThis.t.text("workbench.context-onboarding.take-partial.body") : globalThis.t.text(REASON[reason]), action:btn({variant:'primary', size:'md', label:globalThis.t.text("workbench.context-onboarding.take-not-taken.continue"), attrs:{'data-action':'take-continue'}})}) + '</div></div></div>', bar:{start:exitButton(), center:'', end:''}};
   }
   function view() {
     if (introStep === 'opening') return opening();
@@ -470,11 +476,18 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     },
   };
   const refreshRight = () => render(undefined, 'right');
-  function startOpening() {
+  function startOpening(fromLogin = false) {
     const wordmark = app.querySelector('.ob-greeting-wordmark [data-wordmark]'), titleMark = document.querySelector('.arrival-titlebar [data-wordmark]');
     if (titleMark) titleMark.style.visibility = 'hidden';
-    const handle = arrival.typeWordmark(wordmark, {pace:'ritual', delay:400, onDone:() => app.querySelector('.opening')?.classList.add('is-done', 'is-ready')});
     arrival.mountCaption(app.querySelector('.opening-caption [data-caption]'));
+    if (fromLogin) {
+      // The name has already expanded into place. Continue it without a blank frame or a second typing sequence.
+      wordmark.dataset.pace = 'ritual';
+      arrival.settleWordmark(wordmark);
+      app.querySelector('.opening').classList.add('is-done', 'is-ready');
+      return;
+    }
+    const handle = arrival.typeWordmark(wordmark, {pace:'ritual', delay:400, onDone:() => app.querySelector('.opening')?.classList.add('is-done', 'is-ready')});
     const glow = app.querySelector('.opening-glow'); arrival.arrive(glow, [{opacity:0},{opacity:1}], {duration:1600});
     openingHandle = handle;
     // The way on arrives a moment after the name is typed (about 2.9s), not after the caret has finished blinking.
@@ -856,9 +869,23 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   }catch(e){loadError=e;error=keepFailure(e);render();}};
   (async()=>{try{
     arrival.mountCaption(document.querySelector('.arrival-titlebar > [data-caption]'));
-    const cold = (() => { try { if (sessionStorage.getItem('molis-work:arrived')) return false; sessionStorage.setItem('molis-work:arrived', '1'); return true; } catch { return true; } })();
+    const arrived = (() => {
+      try {
+        const previous = sessionStorage.getItem('molis-work:arrived');
+        sessionStorage.setItem('molis-work:arrived', '1');
+        return previous;
+      } catch { return null; }
+    })();
     const mark = document.querySelector('.arrival-titlebar [data-wordmark]');
-    if (introStep !== 'opening') { if (cold) arrival.typeWordmark(mark, {pace:'quick', delay:250}); else arrival.settleWordmark(mark); }
+    if (introStep === 'opening' && arrived === 'login') {
+      // Paint the same sheet while the journey loads. The normal render supplies its controls when ready.
+      frame.dataset.screen = lastView = 'opening';
+      app.innerHTML = opening().html;
+      startOpening(true);
+    } else if (introStep !== 'opening') {
+      if (!arrived) arrival.typeWordmark(mark, {pace:'quick', delay:250});
+      else arrival.settleWordmark(mark);
+    }
   }catch(e){loadError=e;error=keepFailure(e);render();return;}await load();})();
 })();
 `;

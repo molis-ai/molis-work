@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, syncFailureCode, syncReasonText, manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
 import {parseSpaceSyncPolicy,parseSyncRound} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -25,6 +25,17 @@ function fixture(t: { after(fn: () => void): void }) {
   t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
   return { a, b, aHome, bHome, root, space, context, source: a.replica(context), target: b.replica(context) };
 }
+
+test("a plugin sync refusal keeps its journal reason and uses the declared word at the display edge", () => {
+  const refuse = definePluginSyncErrors("sample", { "sample.error.input_pending": "sample.error.input-pending" } as const);
+  const error = refuse("dependencies", "sample.error.input_pending");
+  assert.equal(syncFailureCode(error, "unknown"), "sample.error.input_pending");
+  assert.equal(error.details?.sync_waiting, true);
+  const messages = { "sample.error.input-pending": "Pending" };
+  assert.equal(error.text_key, "sample.error.input-pending");
+  assert.equal(syncReasonText("sample.error.input_pending", messages)?.text_key, error.text_key);
+  assert.equal(syncReasonText("sample.error.no_word", messages), undefined);
+});
 
 test("sync declarations are optional, validated, immutable and dependency-aware", () => {
   const { sync: _, ...legacy } = pagesManifest;

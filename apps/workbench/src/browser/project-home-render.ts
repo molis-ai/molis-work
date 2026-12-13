@@ -18,15 +18,32 @@ export const subjectKey = (owner: string, subject: SurfaceItem["subject"]) => JS
 // through the protected surface-text projection (surface-composition §14.6). Drawing never installs a second context, and the forms take
 // their language from it (`locale: null`), not from the page.
 
-const home = (key: string, count?: number, numbers?: Record<string, number>): string => say.text({ owner: "workbench", key: "workbench.home." + key,
+const TURN_KEYS = {
+  idle: "workbench.home.word.idle",
+  changed: "workbench.home.word.changed",
+  waiting: "workbench.home.word.waiting",
+  blocked: "workbench.home.word.blocked",
+} as const;
+
+const home = (key: string, count?: number, numbers?: Record<string, number>): string => say.text({ owner: "workbench", key,
   ...(count === undefined && !numbers ? {} : { args: Object.entries(numbers ?? { count: count! }).map(([name, number]) => ({ name, kind: "number" as const, number })) }) });
-const common = (key: string): string => say.text({ owner: "workbench", key: "common.presentation." + key });
+const CONTROL_KEYS = {
+  peek: "common.presentation.peek",
+  place: "common.presentation.place",
+  hand_off: "common.presentation.hand_off",
+  cost: "common.presentation.cost",
+  external: "common.presentation.external",
+  irreversible: "common.presentation.irreversible",
+} as const;
+
+const common = (operation: string): string => say.text({ owner: "workbench",
+  key: Object.hasOwn(CONTROL_KEYS, operation) ? CONTROL_KEYS[operation as keyof typeof CONTROL_KEYS] : "common.text.unavailable" });
 const controlKey = (owner: string, suffix: string) => owner + ":" + suffix;
 export const homeButton = (key: string, label: string, primary = false) =>
   renderButton({ label, variant: primary ? "primary" : "secondary", attrs: { "data-home-control": key } });
 export const homeWord = (key: string) => home(key);
 /** A home word that names a plugin; the name is the owner's display name. */
-export const homeNamedWord = (key: string, name: string): string => say.text({ owner: "workbench", key: "workbench.home." + key,
+export const homeNamedWord = (key: string, name: string): string => say.text({ owner: "workbench", key,
   args: [{ name: "name", kind: "text", text: name }] });
 export const presentationWord = common;
 export { correctionText as surfaceCorrectionWord };
@@ -48,7 +65,7 @@ function homeRowOverrideChoices(item: SurfaceItem, override: HomeRowOverride | u
   const encoded = `${encodeURIComponent(item.subject.kind)}:${encodeURIComponent(item.subject.id)}`;
   const choices: Array<NonNullable<PresentationFormValues["actions"]>[number]> = [];
   const otherForm = item.form === "card" ? "row" : "card";
-  choices.push({ key: `layout:row-form:${otherForm}:${encoded}`, label: say.text({ owner: "workbench", key: "workbench.surfaces.correct.form." + otherForm }), primary: false });
+  choices.push({ key: `layout:row-form:${otherForm}:${encoded}`, label: correctionText(otherForm), primary: false });
   choices.push({ key: `layout:row-hide:${encoded}`, label: correctionText("remove"), primary: false });
   if (override) choices.push({ key: `layout:row-restore:${encoded}`, label: correctionText("restore"), primary: false });
   return choices;
@@ -65,7 +82,7 @@ function rowHtml(row: SurfaceHomeRowDisplay, item: SurfaceItem, group: SurfaceGr
     const id = controlKey(key, action.ref);
     controls.set(id, objectControl(row, ref));
     // The first page keeps its one primary action for the next step; a row's own actions are all at rest.
-    return [{ key: id, label: ref === "open" ? home("open") : common(ref), primary: false }];
+    return [{ key: id, label: ref === "open" ? home("workbench.home.open") : common(ref), primary: false }];
   });
   const read = "values" in row.read && !mixed ? { ...row.read, values: Object.fromEntries(Object.entries(row.read.values ?? {}).filter(([key]) =>
     row.declaration.fields.find(field => field.key === key)?.role !== "held_in")) } : row.read;
@@ -78,7 +95,7 @@ function rowHtml(row: SurfaceHomeRowDisplay, item: SurfaceItem, group: SurfaceGr
   // On the first page a row keeps placing and handing off in the same quiet menu as its overrides; a card keeps its own operations.
   const quiet = !!place.page && effectiveItem.form === "row";
   const moves = quiet ? actions.filter(action => action.key.endsWith(":place") || action.key.endsWith(":hand_off")) : [];
-  const progress = place.node?.progress ? renderProgressSegments({ ...place.node.progress, label: home("progress", undefined, place.node.progress) }) : "";
+  const progress = place.node?.progress ? renderProgressSegments({ ...place.node.progress, label: home("workbench.home.progress", undefined, place.node.progress) }) : "";
   return `<div class="home-row${place.page ? " mw-first-page__row" : ""}" data-home-row="${e(key)}" data-home-owner="${e(row.owner)}" data-home-subject-kind="${e(row.subject.kind)}" data-home-subject-id="${e(row.subject.id)}"${
     place.node ? ` data-first-page-depth="${place.node.depth}"` : ""}${peek ? ` data-home-row-peek="${e(peek)}"` : ""}${place.page && !peek && open ? ` data-home-row-open="${e(open)}"` : ""}>
     ${renderPresentationForm(row.declaration, effectiveItem.form, { locale: null, ownerDisplay: ownerOf(data, row.owner), read,
@@ -86,7 +103,7 @@ function rowHtml(row: SurfaceHomeRowDisplay, item: SurfaceItem, group: SurfaceGr
       actions: quiet ? [] : effectiveItem.form === "row" ? [...actions, ...corrections] : actions,
       notices: effectiveItem.notices?.map(({ reason }) => ({ reason })), compactTime: place.page })}
     ${effectiveItem.form === "row" && !place.page ? "" : correctionMenu([...moves, ...corrections], "surface-correction-menu")}${progress}
-    ${effectiveItem.merged?.length ? renderBadge({ label: home("same") + " · " + effectiveItem.merged.map(merge => ownerOf(data, merge.owner_plugin_id).name).join(" · ") }) : ""}</div>`;
+    ${effectiveItem.merged?.length ? renderBadge({ label: home("workbench.home.same") + " · " + effectiveItem.merged.map(merge => ownerOf(data, merge.owner_plugin_id).name).join(" · ") }) : ""}</div>`;
 }
 
 function rowList(data: SurfaceHomeDisplay, group: SurfaceGroup, controls: Map<string, HomeControl>, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>, framed?: readonly FramedSurfaceControl[], fix?: CorrectionRender) {
@@ -134,8 +151,8 @@ const after = (at: string | null, since: string | null) => Boolean(at && since &
 const dateArg = (name: string, at: string, style: "time" | "datetime") => ({ name, kind: "date" as const, at, style });
 const sameDay = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 /** 「读于 …」 for the margin: when the page's facts were last read. */
-export const homeReadAt = (at: string) => homeAt("read-at", at);
-const homeAt = (key: string, at: string) => say.text({ owner: "workbench", key: "workbench.home." + key, args: [dateArg("at", at, sameDay(at) ? "time" : "datetime")] });
+export const homeReadAt = (at: string) => homeAt("workbench.home.read-at", at);
+const homeAt = (key: string, at: string) => say.text({ owner: "workbench", key, args: [dateArg("at", at, sameDay(at) ? "time" : "datetime")] });
 
 /** Every object on the page once (excluding rows hidden in `home_layouts.row_overrides`), waiting/pinned first and then latest. */
 function shownObjects(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>, overrides: ReadonlyMap<string, HomeRowOverride>): Shown[] {
@@ -171,11 +188,11 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
     const title = event.open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(key)}">${e(event.title)}</button>` : e(event.title);
     return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(new Date(event.occurred_at).toLocaleDateString(globalThis.document?.documentElement?.lang || undefined))}</time><div>${title}<small>${e(event.summary)}</small></div></div>`;
   }).join("");
-  const fold = more > 0 ? { key: "more", label: home("since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("show-less") } : null;
+  const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("workbench.home.show-less") } : null;
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
     + recent.issues.map(issue => `<p class="mw-first-page__quiet">${e(issue.message)}</p>`).join("");
-  return renderFirstPageSection({ title: home(since ? "since" : "recent"), note: since ? homeAt("since-after", view.since!) : undefined,
-    attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("recent-empty"))}</p>`}</div>` + quiet });
+  return renderFirstPageSection({ title: home(since ? "workbench.home.since" : "workbench.home.recent"), note: since ? homeAt("workbench.home.since-after", view.since!) : undefined,
+    attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`}</div>` + quiet });
 }
 
 function outlineSections(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>, controls: Map<string, HomeControl>,
@@ -201,11 +218,11 @@ function nextSection(data: SurfaceHomeDisplay, shown: readonly Shown[], controls
     const title = entry.row.declaration.fields.find(field => field.role === "title");
     const name = valueOf(entry.row, title?.key);
     return { title: typeof name === "string" && name ? name : ownerOf(data, entry.row.owner).name,
-      why: say.text({ owner: "workbench", key: "workbench.home." + (entry.waiting ? "next-waiting" : "next-continue"), args: [{ name: "name", kind: "text", text: ownerOf(data, entry.row.owner).name }] }),
-      button: { label: home("open"), variant: index === 0 && primary ? "primary" as const : "secondary" as const, attrs: { "data-home-control": id } },
+      why: say.text({ owner: "workbench", key: entry.waiting ? "workbench.home.next-waiting" : "workbench.home.next-continue", args: [{ name: "name", kind: "text", text: ownerOf(data, entry.row.owner).name }] }),
+      button: { label: home("workbench.home.open"), variant: index === 0 && primary ? "primary" as const : "secondary" as const, attrs: { "data-home-control": id } },
       attrs: { "data-home-next": key } };
   });
-  return steps.length ? renderFirstPageSection({ title: home("next"), attrs: { "data-home-group": "next" }, body: renderFirstPageNext(steps) }) : "";
+  return steps.length ? renderFirstPageSection({ title: home("workbench.home.next"), attrs: { "data-home-group": "next" }, body: renderFirstPageNext(steps) }) : "";
 }
 
 /** The one plugin whose sentences head the page: the first, in the page's order, whose card carries a lede. */
@@ -273,21 +290,20 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   const key = blockKey(block), opened = view.opened?.has(key) ?? false, rows = opened ? items : items.slice(0, block.count ?? BLOCK_ROWS.plugin);
   const more = items.length - rows.length, unreadable = group.state === "unreadable";
   if (!rows.length && !unreadable) return "";
-  const fold = more > 0 ? { key: "more:" + key, label: home("since-more", more) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("show-less") } : null;
+  const fold = more > 0 ? { key: "more:" + key, label: home("workbench.home.since-more", more) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("workbench.home.show-less") } : null;
   const summary = group.plugin_card?.summary ? say.text(group.plugin_card.summary) : undefined;
   return renderFirstPageSection({ title: ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": key },
     body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
       + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
-      + (unreadable ? `<p class="mw-first-page__quiet">${e(home("word.unreadable"))}</p>` : "") });
+      + (unreadable ? `<p class="mw-first-page__quiet">${e(home("workbench.home.word.unreadable"))}</p>` : "") });
 }
 
 /** A project with nothing in it yet is said so, apart from one that could not be read, with three places to begin. */
 function startSection(view: HomePageView, primary = true): string {
-  const word = (key: string) => home("start." + key);
-  return `<section data-home-group="start"><p class="mw-first-page__facts">${e(home("empty"))}</p>${renderFirstPageNext([
-    { title: word("bring"), why: word("bring-why"), html: `<a class="mw-btn mw-btn--${primary ? "primary" : "secondary"}" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}<span>${e(word("bring-do"))}</span></a>` },
-    { title: word("work"), why: word("work-why"), button: { label: word("work-do"), variant: "secondary", attrs: { "data-home-control": "write" } } },
-    { title: word("plugins"), why: word("plugins-why"), button: { label: word("plugins-do"), variant: "secondary", attrs: { "data-home-control": "picker" } } },
+  return `<section data-home-group="start"><p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>${renderFirstPageNext([
+    { title: home("workbench.home.start.bring"), why: home("workbench.home.start.bring-why"), html: `<a class="mw-btn mw-btn--${primary ? "primary" : "secondary"}" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}<span>${e(home("workbench.home.start.bring-do"))}</span></a>` },
+    { title: home("workbench.home.start.work"), why: home("workbench.home.start.work-why"), button: { label: home("workbench.home.start.work-do"), variant: "secondary", attrs: { "data-home-control": "write" } } },
+    { title: home("workbench.home.start.plugins"), why: home("workbench.home.start.plugins-why"), button: { label: home("workbench.home.start.plugins-do"), variant: "secondary", attrs: { "data-home-control": "picker" } } },
   ], { start: true })}</section>`;
 }
 
@@ -311,16 +327,16 @@ function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: Hom
       return id;
     };
     const open = control("open", card?.open), enable = group.state === "disabled" ? control("enable", card?.enable) : undefined;
-    const word = group.state === "disabled" ? home("word.disabled") : unreadable ? home("word.unreadable") : group.state === "stale" ? home("word.stale") : home("word." + turn);
+    const word = group.state === "disabled" ? home("workbench.home.word.disabled") : unreadable ? home("workbench.home.word.unreadable") : group.state === "stale" ? home("workbench.home.word.stale") : home(TURN_KEYS[turn]);
     return renderFirstPageSource({ ...(numbers.has(owner) ? { index: numbers.get(owner)! } : {}), icon: display.icon && PLUGIN_ICON_NAMES.includes(display.icon) ? display.icon : "package", name: display.name, word,
       turn: group.state === "disabled" || unreadable || group.state === "stale" ? "idle" : turn, ...(open ? { control: { "data-home-control": open } } : {}),
-      after: enable ? link("enable", enable) : unreadable ? link("word.reread", "refresh") : "",
+      after: enable ? link("workbench.home.enable", enable) : unreadable ? link("workbench.home.word.reread", "refresh") : "",
       attrs: { "data-home-card": owner, "data-home-state": unreadable ? "unreadable" : group.state } });
   }).join("");
-  const add = written ? "" : `<div class="mw-first-page__add" data-home-write>${e(home("write-hint"))} <button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("write-link"))}</button></div>`;
-  return renderFirstPageMargin({ title: home("sources"), note: sources ? homeReadAt(view.readAt) : undefined, sources,
-    rest: sources ? quiet ? home("rest", quiet) : undefined : home("no-sources"),
-    foot: (sources ? add : "") + `<div class="mw-first-page__all"><button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("all-plugins"))}</button></div>`,
+  const add = written ? "" : `<div class="mw-first-page__add" data-home-write>${e(home("workbench.home.write-hint"))} <button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("workbench.home.write-link"))}</button></div>`;
+  return renderFirstPageMargin({ title: home("workbench.home.sources"), note: sources ? homeReadAt(view.readAt) : undefined, sources,
+    rest: sources ? quiet ? home("workbench.home.rest", quiet) : undefined : home("workbench.home.no-sources"),
+    foot: (sources ? add : "") + `<div class="mw-first-page__all"><button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("workbench.home.all-plugins"))}</button></div>`,
     attrs: { "data-home-sources": "" } });
 }
 
@@ -362,7 +378,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const hasCustomVisible = blocks.some(block => (block.kind === "text" || block.kind === "custom_page") && !block.hidden);
   const body = view.adjusting
     ? adjustBar(Boolean(view.canUndo), Boolean(view.layout), hiddenRowCount) + blocks.map((block, index) => `<div class="home-block${block.hidden ? " is-hidden" : ""}" data-home-block="${e(blockKey(block))}">`
-      + `<div class="home-block__head"><b>${e(blockName(block, data.display.owners))}</b>${block.hidden ? `<small>${e(layoutWord("hidden"))}</small>` : ""}</div>`
+      + `<div class="home-block__head"><b>${e(blockName(block, data.display.owners))}</b>${block.hidden ? `<small>${e(layoutWord("workbench.home.layout.hidden"))}</small>` : ""}</div>`
       + adjustControls(block, index, blocks.length) + (block.hidden ? "" : draw(block)) + `</div>`).join("")
     : filled || hasCustomVisible
       ? blocks.filter(block => !block.hidden).map(draw).join("") + (filled ? "" : startSection(view, !inviting))
@@ -378,7 +394,7 @@ export function renderHomePeek(data: SurfaceHomeDisplay, row: SurfaceHomeRowDisp
   const id = controlKey(subjectKey(row.owner, row.subject), "peek-open");
   controls.set(id, objectControl(row, "open"));
   return renderPresentationForm(row.declaration, "peek", { locale: null, ownerDisplay: ownerOf(data, row.owner), read: row.read,
-    actions: framed ?? [{ key: id, label: home("open"), primary: true }] });
+    actions: framed ?? [{ key: id, label: home("workbench.home.open"), primary: true }] });
 }
 
 /** Other positions select their own group; the form, owner words, fields and row controls are the same as Home. */

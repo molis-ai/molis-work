@@ -33,7 +33,6 @@ export interface ResearchLibrarySyncPorts {
  */
 export async function syncResearchLibrary(ports: ResearchLibrarySyncPorts, source: FeedSourceRecord, input: FeedSourceSyncInput): Promise<FeedSourceSyncResult> {
   const { feed } = ports;
-  if (!/^[A-Za-z0-9][A-Za-z0-9:_-]{7,127}$/.test(input.idempotencyKey)) throw feedErrors.source_idempotency_required("同步需要 8–128 位幂等键");
   if (!source.enabled || source.status === "paused" || source.status === "disconnected") throw feedErrors.source_paused("来源已暂停，请先恢复");
   const beforeEffect = createFeedSourceSyncGuard(feed, source, input);
   // Every write of this pull checks the source again inside its transaction: one changed while the commit waited gets nothing (FI-C-05).

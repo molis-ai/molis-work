@@ -54,6 +54,8 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null
 
 function opening(intent: SendIntent | undefined): StoredRound["opening"] {
   if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
+  if (intent?.event?.source === "report") return { kind: "report",
+    tasks: intent.event.tasks.map(({ title, outcome, origin }) => ({ title, outcome, origin })) };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
   if (intent?.reask) return { kind: "reask" };
 }
@@ -170,7 +172,8 @@ export class AssistantDispatch {
     // StoredRound.text is the opening as sent, before materials or a handover brief were composed.
     const history = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin")
       .map(round => ({ author: round.written_by ?? "person", ...(round.opening ? { kind: round.opening.kind } : {}),
-        ...(round.opening && round.opening.kind !== "scheduled" ? {} : { text: round.text }) }));
+        ...(round.opening?.kind === "report" ? { tasks: round.opening.tasks.map(({ title, outcome }) => ({ title, outcome })) }
+          : round.opening && round.opening.kind !== "scheduled" ? {} : { text: round.text }) }));
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
     // Never re-read an unscoped id after checking ownership. It may have moved between the two calls.
     const documents = new Map<AssistantWorkObject, ActionSubjectContext>();

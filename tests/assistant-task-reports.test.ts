@@ -1,3 +1,4 @@
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -161,7 +162,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
     assert.deepEqual(intents, ["整理周报", "导出名单"].map(title => ({
-      byHost: true, report_only: true, event: { source: "report", tasks: [{ origin: "示例", title, outcome: "done", detail: undefined }] },
+      byHost: true, report_only: true, event: { source: "report", tasks: [{ origin: "示例", source: SOURCE, title, outcome: "done", detail: undefined }] },
     })), "as the Host, a round that only reports");
     assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
   } finally { service.continuations.close(); db.close(); }
@@ -179,7 +180,12 @@ test("RRC-01 the report's round, started the real way (the service's own report,
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), "molis-report-real-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "整理周报已经办完。")));
+  const calls: string[] = [];
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    calls.push(JSON.stringify(body.messages));
+    return reply(undefined, "整理周报已经办完。");
+  }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
@@ -195,6 +201,13 @@ test("RRC-01 the report's round, started the real way (the service's own report,
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
+    const captions = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await service.read(work.work_id)).rounds[0]!.text)));
+    assert.equal(new Set(captions).size, 3);
+    assert.ok(captions.every(text => text.includes("整理周报") && text.includes(ORIGIN.title)));
+    assert.ok(calls.some(messages => messages.includes("整理周报") && messages.includes(SOURCE.provider_id)));
+    assert.ok(calls.every(messages => !messages.includes(ORIGIN.title) && !captions.some(text => messages.includes(text))));
+    assert.equal(store.rounds(work.work_id)[0]?.text, "整理周报");
   } finally { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

@@ -126,7 +126,8 @@ test("P0-10 IssueCaptures coalesces concurrent naming via createInFlightCoalesce
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
 
-  // Case 1: Caller 1 aborts while Caller 2 waits -> Caller 1 exits immediately with AbortError; Caller 2 still gets saved issue.
+  // Case 1: Caller 1 aborts while Caller 2 waits -> Caller 1 exits immediately with AbortError;
+  // paid model call completes ONCE and commits cleanly under surviving Caller 2's live authority & identity (realistic beforeEffect checks signal).
   const draftA = crypto.randomUUID();
   await drafts.prepare({ draft_id: draftA, description: "保存按钮卡死" }, caller);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -143,15 +144,30 @@ test("P0-10 IssueCaptures coalesces concurrent naming via createInFlightCoalesce
     },
   };
   const abort1 = new AbortController();
-  const c1 = drafts.name(draftA, { ...caller, signal: abort1.signal }, fakeModel);
+  const caller1 = {
+    ...caller,
+    actor_id: "aborted-leader",
+    signal: abort1.signal,
+    beforeEffect: async () => { abort1.signal.throwIfAborted(); },
+    assert_authority_current: () => { abort1.signal.throwIfAborted(); },
+  };
+  const caller2 = {
+    ...caller,
+    actor_id: "surviving-peer",
+    beforeEffect: async () => {},
+    assert_authority_current: () => {},
+  };
+  const c1 = drafts.name(draftA, caller1, fakeModel);
   await entered.promise;
-  const c2 = drafts.name(draftA, caller, fakeModel);
+  const c2 = drafts.name(draftA, caller2, fakeModel);
   abort1.abort();
   await assert.rejects(c1, { name: "AbortError" });
   release.resolve();
   const r2 = await c2;
   assert.ok("status" in r2 && r2.status === "saved");
-  assert.equal(modelCalls, 1, "shared model call survived first waiter abort");
+  assert.equal(modelCalls, 1, "paid model call ran ONCE and committed under surviving waiter without re-calling model");
+  assert.equal(r2.issue.context.caller.actor_id, "surviving-peer", "commit recorded surviving waiter's identity, not aborted leader");
+  assert.equal(typeof r2.issue.creation_token, "string", "surviving committing waiter receives creation_token");
 
   // Case 2: Caller 2 aborts while Caller 1 runs -> Caller 2 exits immediately; Caller 3 revoked mid-flight is refused.
   const draftB = crypto.randomUUID();

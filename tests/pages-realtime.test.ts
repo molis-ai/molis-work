@@ -20,6 +20,7 @@ import type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipan
 import { pagesSchema as schema } from "../plugins/native/pages/src/schema.js";
 import { applyPageEdits, pageEdits } from "../plugins/native/pages/src/realtime-blocks.js";
 import { connectPageEditor, editorRoom, pageOperations, PageReplica } from "../plugins/native/pages/src/realtime-room.js";
+import { PendingWords } from "../plugins/native/pages/src/realtime-words.js";
 import { cursorAt, cursorDecorations, peerCursorPlugin, peerCursors, readCursor } from "../plugins/native/pages/src/realtime-presence.js";
 
 const page = (...blocks: [string, string][]) => schema.node("doc", null, blocks.map(([id, text]) =>
@@ -444,4 +445,19 @@ test("P1-09 shared Pages offline recovery tracks multi-paragraph, CRLF, Markdown
   assert.ok(storedRecovery.some(text => text.includes("列表项")), `Markdown paste recorded: ${JSON.stringify(storedRecovery)}`);
   assert.ok(storedRecovery.includes("粘贴"), `title paste with data:null recorded: ${JSON.stringify(storedRecovery)}`);
   assert.equal(storedRecovery.some(text => text.includes("AI暗插")), false, "AI text never enters recovery drafts");
+
+  // 5. Shorter prefix-matching title replacement paste ("abab" selecting "ab" -> paste "a" -> "aab" with inserted: null),
+  // contrasting with pure Backspace ("abab" cursor at 2 -> delete "b" -> "aab" with inserted: null).
+  const words = new PendingWords();
+  assert.deepEqual(
+    words.title("paste-shorter", "aab", { before: "abab", start: 0, end: 1, inserted: null }),
+    [{ id: "paste-shorter", spans: [{ field: "title", from: 0, text: "a" }] }],
+    "shorter prefix-matching title paste with inserted:null records pasted 'a' instead of treating as pure deletion",
+  );
+  const delWords = new PendingWords();
+  assert.deepEqual(
+    delWords.title("backspace-b", "aab", { before: "abab", start: 2, end: 1, inserted: null }),
+    [],
+    "pure Backspace with inserted:null records no pasted text",
+  );
 });

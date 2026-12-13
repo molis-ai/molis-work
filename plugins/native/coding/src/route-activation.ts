@@ -37,7 +37,7 @@ export interface CodingActivation {
   /** The directory read under way and at most one queued behind it (coding.state), coalesced per caller without TTL caching. */
   readonly state: {
     readonly coalescer: InFlightCoalescer<unknown, "current" | "next">;
-    active: Promise<void> | null;
+    readonly gates: { current: Promise<void> | null; next: Promise<void> | null };
     running: "current" | "next" | null;
   };
   readonly route: ReturnType<typeof codingRouteEntry>;
@@ -59,7 +59,7 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
     fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), following: new Map(),
-    state: { coalescer: createInFlightCoalescer(), active: null, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
+    state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The loops' job and the subagents' followers are kept while the activation starts, the one place outside a command they may be
   // kept from: a later `coding.state` read or subagent route only wakes them. Idle, they ask the Agent runtime nothing.
   waits.keep();

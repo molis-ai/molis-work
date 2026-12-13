@@ -14,6 +14,7 @@ export type IssueNamed =
   | { status: "needs_type"; title: string }
   | { kept: "structure_invalid"; raw_text: string };
 interface HeldDraft { input: IssueDraft; saved?: string }
+interface WaiterEntry { readonly id: symbol; readonly caller: ActionExecutionContext }
 const missing = () => issueError("actions.conflict", "issues.error.capture-expired");
 const text = (value: unknown, max: number) => value === null || typeof value === "string" && [...value].length <= max;
 
@@ -38,9 +39,97 @@ function isPeerScopedEnd(error: unknown): boolean {
  */
 export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();
-  private readonly saving = createInFlightCoalescer<CreatedIssue>();
-  private readonly naming = createInFlightCoalescer<IssueNamed>();
+  private readonly saving = createInFlightCoalescer<{ value: CreatedIssue; committer: symbol | null }>();
+  private readonly naming = createInFlightCoalescer<{ value: IssueNamed; committer: symbol | null }>();
+  private readonly saveWaiters = new Map<string, Set<WaiterEntry>>();
+  private readonly nameWaiters = new Map<string, Set<WaiterEntry>>();
+  private readonly savingCommitter = new Map<string, symbol>();
+  private readonly namingCommitter = new Map<string, symbol>();
   constructor(private readonly store: IssueStore) {}
+  private trackWaiter(waitersMap: Map<string, Set<WaiterEntry>>, draftId: string, caller: ActionExecutionContext): { readonly id: symbol; release(): void } {
+    const entry: WaiterEntry = { id: Symbol("issue-waiter"), caller };
+    let waiters = waitersMap.get(draftId);
+    if (!waiters) { waiters = new Set(); waitersMap.set(draftId, waiters); }
+    waiters.add(entry);
+    const drop = () => {
+      waiters!.delete(entry);
+      if (waiters!.size === 0 && waitersMap.get(draftId) === waiters) waitersMap.delete(draftId);
+    };
+    caller.signal?.addEventListener("abort", drop, { once: true });
+    return {
+      id: entry.id,
+      release: () => {
+        caller.signal?.removeEventListener("abort", drop);
+        drop();
+      },
+    };
+  }
+  private activeCaller(
+    waitersMap: Map<string, Set<WaiterEntry>>,
+    draftId: string,
+    signal: AbortSignal,
+    onCommitter?: (committerId: symbol) => void,
+  ): ActionExecutionContext {
+    const liveList = (): WaiterEntry[] => [...(waitersMap.get(draftId) ?? [])].filter(entry => !entry.caller.signal?.aborted);
+    const pickSync = (): WaiterEntry => {
+      signal.throwIfAborted();
+      let lastError: unknown;
+      for (const candidate of liveList()) {
+        try {
+          candidate.caller.assert_authority_current?.();
+          return candidate;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      signal.throwIfAborted();
+      if (lastError !== undefined) throw lastError;
+      const aborted = new Error("The operation was aborted");
+      aborted.name = "AbortError";
+      throw aborted;
+    };
+    let chosen = pickSync();
+    return {
+      ...chosen.caller,
+      signal,
+      get actor_id() { return chosen.caller.actor_id; },
+      get audience() { return chosen.caller.audience; },
+      get page_context() { return chosen.caller.page_context; },
+      beforeEffect: async () => {
+        signal.throwIfAborted();
+        const tried = new Set<symbol>();
+        let lastError: unknown;
+        for (;;) {
+          const candidates = liveList().filter(entry => !tried.has(entry.id));
+          if (!candidates.length) break;
+          const candidate = candidates[0]!;
+          tried.add(candidate.id);
+          try {
+            candidate.caller.assert_authority_current?.();
+            await candidate.caller.beforeEffect();
+            candidate.caller.assert_authority_current?.();
+            candidate.caller.signal?.throwIfAborted();
+            signal.throwIfAborted();
+            chosen = candidate;
+            onCommitter?.(candidate.id);
+            return;
+          } catch (error) {
+            if (signal.aborted || !isPeerScopedEnd(error)) throw error;
+            lastError = error;
+          }
+        }
+        signal.throwIfAborted();
+        if (lastError !== undefined) throw lastError;
+        const aborted = new Error("The operation was aborted");
+        aborted.name = "AbortError";
+        throw aborted;
+      },
+      assert_authority_current: () => {
+        signal.throwIfAborted();
+        chosen = pickSync();
+      },
+    };
+  }
   async prepare(input: IssueDraft, caller: ActionExecutionContext): Promise<{ draft_id: string }> {
     if (!input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
     if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw issueError("actions.input_invalid", "issues.error.page-invalid");
@@ -66,34 +155,49 @@ export class IssueCaptures {
       caller.signal?.throwIfAborted();
       return this.store.read(held.saved);
     }
-    for (;;) {
-      let led = false;
-      try {
-        const result = await this.saving.run(
-          input.draft_id,
-          signal => {
-            led = true;
-            return this.save(input, held, { ...caller, signal }, named);
-          },
-          {
-            signal: caller.signal,
-            assertCurrent: () => {
-              caller.signal?.throwIfAborted();
-              caller.assert_authority_current?.();
+    const waiter = this.trackWaiter(this.saveWaiters, input.draft_id, caller);
+    try {
+      for (;;) {
+        let led = false;
+        try {
+          const outcome = await this.saving.run(
+            input.draft_id,
+            async signal => {
+              led = true;
+              let committer: symbol | null = null;
+              const sharedCaller = this.activeCaller(this.saveWaiters, input.draft_id, signal, chosenId => {
+                committer = chosenId;
+                this.savingCommitter.set(input.draft_id, chosenId);
+              });
+              const value = await this.save(input, held, sharedCaller, named);
+              return { value, committer };
             },
-            beforeReturn: () => (led ? undefined : caller.beforeEffect()),
-          },
-        );
-        // First creator receives the one-time creation_token; concurrent coalesced callers read back without token.
-        return led ? result : this.store.read(result.id);
-      } catch (error) {
-        if (led || caller.signal?.aborted) throw error;
-        caller.assert_authority_current?.();
-        await caller.beforeEffect();
-        if (this.drafts.get(input.draft_id) !== held) throw missing();
-        if (held.saved) return this.store.read(held.saved);
-        if (!isPeerScopedEnd(error)) throw error;
+            {
+              signal: caller.signal,
+              assertCurrent: () => {
+                caller.signal?.throwIfAborted();
+                caller.assert_authority_current?.();
+              },
+              beforeReturn: () => (this.savingCommitter.get(input.draft_id) === waiter.id ? undefined : caller.beforeEffect()),
+            },
+          );
+          if (!this.saving.has(input.draft_id) && this.savingCommitter.get(input.draft_id) === outcome.committer) {
+            this.savingCommitter.delete(input.draft_id);
+          }
+          // Exactly one committing invocation receives the one-time creation_token; concurrent coalesced calls read back without token.
+          return outcome.committer === waiter.id ? outcome.value : this.store.read(outcome.value.id);
+        } catch (error) {
+          if (!this.saving.has(input.draft_id)) this.savingCommitter.delete(input.draft_id);
+          if (led || caller.signal?.aborted) throw error;
+          caller.assert_authority_current?.();
+          await caller.beforeEffect();
+          if (this.drafts.get(input.draft_id) !== held) throw missing();
+          if (held.saved) return this.store.read(held.saved);
+          if (!isPeerScopedEnd(error)) throw error;
+        }
       }
+    } finally {
+      waiter.release();
     }
   }
   /**
@@ -109,50 +213,64 @@ export class IssueCaptures {
       const already = await this.already(draftId, held, caller);
       if (already) return { status: "saved", issue: already };
     }
-    for (;;) {
-      let led = false;
-      let savedByLeader = false;
-      try {
-        const result = await this.naming.run(
-          draftId,
-          async (signal): Promise<IssueNamed> => {
-            led = true;
-            const { naming, validate } = await nameIssue(model, held.input, signal);
-            if ("kept" in naming) {
-              signal.throwIfAborted();
-              return naming;
-            }
-            if (naming.status === "needs_input") {
-              signal.throwIfAborted();
-              return naming;
-            }
-            if (naming.type === null) {
-              signal.throwIfAborted();
-              return { status: "needs_type", title: naming.title };
-            }
-            const issue = await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, { ...caller, signal }, validate);
-            savedByLeader = true;
-            return { status: "saved", issue };
-          },
-          {
-            signal: caller.signal,
-            assertCurrent: () => {
-              caller.signal?.throwIfAborted();
-              caller.assert_authority_current?.();
+    const waiter = this.trackWaiter(this.nameWaiters, draftId, caller);
+    try {
+      for (;;) {
+        let led = false;
+        try {
+          const outcome = await this.naming.run(
+            draftId,
+            async (signal): Promise<{ value: IssueNamed; committer: symbol | null }> => {
+              led = true;
+              const { naming, validate } = await nameIssue(model, held.input, signal);
+              if ("kept" in naming) {
+                signal.throwIfAborted();
+                return { value: naming, committer: null };
+              }
+              if (naming.status === "needs_input") {
+                signal.throwIfAborted();
+                return { value: naming, committer: null };
+              }
+              if (naming.type === null) {
+                signal.throwIfAborted();
+                return { value: { status: "needs_type", title: naming.title }, committer: null };
+              }
+              let committer: symbol | null = null;
+              const sharedCaller = this.activeCaller(this.nameWaiters, draftId, signal, chosenId => {
+                committer = chosenId;
+                this.namingCommitter.set(draftId, chosenId);
+              });
+              const issue = await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, sharedCaller, validate);
+              return { value: { status: "saved", issue }, committer };
             },
-            beforeReturn: () => (led && savedByLeader ? undefined : caller.beforeEffect()),
-          },
-        );
-        if (!led && "status" in result && result.status === "saved") return { status: "saved", issue: this.store.read(result.issue.id) };
-        return result;
-      } catch (error) {
-        if (led || caller.signal?.aborted) throw error;
-        caller.assert_authority_current?.();
-        await caller.beforeEffect();
-        if (this.drafts.get(draftId) !== held) throw missing();
-        if (held.saved) return { status: "saved", issue: this.store.read(held.saved) };
-        if (!isPeerScopedEnd(error)) throw error;
+            {
+              signal: caller.signal,
+              assertCurrent: () => {
+                caller.signal?.throwIfAborted();
+                caller.assert_authority_current?.();
+              },
+              beforeReturn: () => (this.namingCommitter.get(draftId) === waiter.id ? undefined : caller.beforeEffect()),
+            },
+          );
+          if (!this.naming.has(draftId) && this.namingCommitter.get(draftId) === outcome.committer) {
+            this.namingCommitter.delete(draftId);
+          }
+          if (outcome.committer !== waiter.id && "status" in outcome.value && outcome.value.status === "saved") {
+            return { status: "saved", issue: this.store.read(outcome.value.issue.id) };
+          }
+          return outcome.value;
+        } catch (error) {
+          if (!this.naming.has(draftId)) this.namingCommitter.delete(draftId);
+          if (led || caller.signal?.aborted) throw error;
+          caller.assert_authority_current?.();
+          await caller.beforeEffect();
+          if (this.drafts.get(draftId) !== held) throw missing();
+          if (held.saved) return { status: "saved", issue: this.store.read(held.saved) };
+          if (!isPeerScopedEnd(error)) throw error;
+        }
       }
+    } finally {
+      waiter.release();
     }
   }
   private async already(draftId: string, held: HeldDraft, caller: ActionExecutionContext): Promise<Issue | null> {
@@ -166,7 +284,7 @@ export class IssueCaptures {
       const saved = await this.saving.run(
         draftId,
         async () => {
-          if (held.saved) return this.store.read(held.saved);
+          if (held.saved) return { value: this.store.read(held.saved), committer: null };
           throw missing();
         },
         {
@@ -178,7 +296,7 @@ export class IssueCaptures {
           beforeReturn: () => caller.beforeEffect(),
         },
       );
-      return this.store.read(saved.id);
+      return this.store.read(saved.value.id);
     }
     return null;
   }
@@ -187,8 +305,15 @@ export class IssueCaptures {
     const current = () => { if (this.drafts.get(input.draft_id) !== held) throw missing(); };
     // A model's answer is checked once more right before the synchronous commit, as the model service asks.
     const validate = () => { current(); named?.(); };
-    const page = held.input.page ? { ...held.input.page, provenance: "client_reported" as const } : caller.page_context;
-    const control = { ...caller, ...(page ? { page_context: page } : {}), beforeEffect: async () => { await caller.beforeEffect(); current(); } };
+    const control: ActionExecutionContext = {
+      ...caller,
+      get actor_id() { return caller.actor_id; },
+      get audience() { return caller.audience; },
+      get page_context() {
+        return held.input.page ? { ...held.input.page, provenance: "client_reported" as const } : caller.page_context;
+      },
+      beforeEffect: async () => { await caller.beforeEffect(); current(); },
+    };
     const saved = await this.store.create({ description: held.input.description, images: held.input.images, title: input.title, type: input.type }, control,
       { id: input.draft_id, validate, named: Boolean(named) });
     held.saved = saved.id; held.input = { draft_id: input.draft_id, description: "" };

@@ -184,10 +184,11 @@ const ROUTES: RouteMaker[] = [
         a.state.coalescer,
         pickSlot,
         async (fence, slot) => {
-          const previous = a.state.active;
+          const otherSlot: "current" | "next" = slot === "current" ? "next" : "current";
+          const previous = a.state.gates[otherSlot];
           let release!: () => void;
           const gate = new Promise<void>(resolve => { release = resolve; });
-          a.state.active = gate;
+          a.state.gates[slot] = gate;
           try {
             await waitAbortable(previous, fence.signal!);
             fence.signal!.throwIfAborted();
@@ -195,7 +196,7 @@ const ROUTES: RouteMaker[] = [
             return await readState(a, codingActions(a.context, fence), execution, fence);
           } finally {
             if (a.state.running === slot) a.state.running = null;
-            if (a.state.active === gate) a.state.active = null;
+            if (a.state.gates[slot] === gate) a.state.gates[slot] = null;
             release();
           }
         },

@@ -19,7 +19,7 @@ function bindFields(page: PagesPage) {
   });
   titleInput.addEventListener("input", event => {
     const input = beforeTitle !== undefined && event.isTrusted
-      ? { before: beforeTitle.value, start: beforeTitle.start, end: titleInput.selectionEnd ?? titleInput.value.length, inserted: event instanceof InputEvent ? (event.data ?? "") : "" } : undefined;
+      ? { before: beforeTitle.value, start: beforeTitle.start, end: titleInput.selectionEnd ?? titleInput.value.length, inserted: event instanceof InputEvent ? event.data : null } : undefined;
     beforeTitle = undefined;
     if (titleEl) titleEl.textContent = titleInput.value || uiText.text("pages.doc.name");
     if (page.editor && page.host.realtime) page.Editor.publishTitle(page.editor, titleInput.value, input);

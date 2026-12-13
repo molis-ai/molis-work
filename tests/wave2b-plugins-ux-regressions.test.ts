@@ -721,3 +721,123 @@ test("Workflows P0-10: undoStep coalescer survives leader abort when a surviving
   assert.ok(peerResult.instance.steps[1]!.undone_at, "surviving peer waiter completes shared undo after leader aborts");
   assert.equal(undoInvocations, 1, "owner undo was invoked exactly once");
 });
+
+test("Coding P0-10: coding.state keeps single-flight serialization when queued 'next' waiters all abort while 'current' is still running", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "coding-state-gate-"));
+  const { db, port } = openSqlitePort(CODING_DATABASE.schema);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  let inFlightReads = 0;
+  let maxInFlightReads = 0;
+  let totalReads = 0;
+  const firstEntered = Promise.withResolvers<void>();
+  const firstRelease = Promise.withResolvers<void>();
+  let pluginActions = new Map<string, (caller: unknown, input: unknown) => Promise<unknown>>();
+
+  const context: PluginStartContext = {
+    plugin_id: CODING_PLUGIN_ID,
+    provider_id: "coding-provider",
+    deployment: "project",
+    install_id: "coding-state-install",
+    installation_generation: "1",
+    project_id: "proj-state",
+    actor_id: "user-1",
+    host_started_at: "2026-12-13T00:00:00.000Z",
+    grants: ["workspace:read", "storage:private", "goals:read", "goals:write", "model:read"],
+    requireGrant() {},
+    services: {
+      database: port as never,
+      storage: { get: () => null, set() {}, delete() {} } as never,
+      actions: {
+        availability: () => ({ available: true }),
+        discover: () => [],
+        discoverOne: (ref: { capability_id: string }) => ({
+          capability_id: ref.capability_id,
+          provider: { provider_id: "coding-provider", plugin_install_id: "coding-state-install" },
+          availability: { available: true },
+        }),
+        invoke: async (definition: { capability_id: string }, input: unknown, control?: {
+          signal?: AbortSignal;
+          beforeEffect?: () => Promise<void>;
+          assert_authority_current?: () => void;
+        }) => {
+          const own = pluginActions.get(definition.capability_id);
+          if (own) {
+            return own({
+              actor_id: "user-1",
+              project_id: "proj-state",
+              audience: "user",
+              principal: { kind: "human", entry: "workbench" },
+              permissions: [...context.grants],
+              signal: control?.signal,
+              beforeEffect: control?.beforeEffect ?? (async () => {}),
+              assert_authority_current: control?.assert_authority_current ?? (() => {}),
+            }, input);
+          }
+          if (definition.capability_id === projectSettingsCapabilities.runtime.capability_id) return null;
+          if (definition.capability_id === projectDirectoryActions.get.capability_id) return { directories: [] };
+          if (definition.capability_id.startsWith("skills.")) return { skills: [] };
+          if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }];
+          if (definition.capability_id === agent.listActions.capability_id) return [];
+          if (definition.capability_id === agent.listRuntimes.capability_id) {
+            totalReads += 1;
+            inFlightReads += 1;
+            maxInFlightReads = Math.max(maxInFlightReads, inFlightReads);
+            try {
+              if (totalReads === 1) {
+                firstEntered.resolve();
+                await firstRelease.promise;
+              }
+              control?.signal?.throwIfAborted();
+              return [{ runtime_id: "prologue", display_name: "Prologue", capabilities: { "session.create": "supported", "run.start": "supported", "session.message": "supported", mcp: "unsupported" } }];
+            } finally {
+              inFlightReads -= 1;
+            }
+          }
+          return [];
+        },
+      } as never,
+      ui: { invalidate() {} } as never,
+      background: { keep: () => ({ stop() {}, done: Promise.resolve() }), start: () => ({ stop() {}, done: Promise.resolve() }) } as never,
+    },
+  };
+
+  const contribution = await createCodingPlugin().start(context);
+  pluginActions = new Map((contribution.actions ?? []).map(binding => [binding.capability_id, binding.handle as (caller: unknown, input: unknown) => Promise<unknown>]));
+  const stateRoute = contribution.routes!.find(r => r.route_id === "coding.state")!;
+  const callState = (signal?: AbortSignal) => stateRoute.handle({
+    method: "GET",
+    pathname: "/state",
+    params: {},
+    query: {},
+    body: {},
+    actor_id: "user-1",
+    execution: {
+      signal,
+      beforeEffect: async () => { signal?.throwIfAborted(); },
+      assert_authority_current: () => { signal?.throwIfAborted(); },
+    },
+  } as never);
+
+  // Request A enters "current" and blocks inside readState.
+  const reqA = callState();
+  await firstEntered.promise;
+  // Request B enters "next" behind A, then aborts before A finishes.
+  const abortB = new AbortController();
+  const reqB = callState(abortB.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  abortB.abort();
+  const resB = await reqB;
+  assert.notEqual(resB.status, 200, "aborted queued 'next' caller did not succeed");
+  // Request C arrives while A is STILL running; it MUST wait behind A (never run concurrently with A).
+  const reqC = callState();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(totalReads, 1, "Request C stayed serialized behind A after B aborted");
+  assert.equal(maxInFlightReads, 1, "at most one readState in flight while A runs");
+  firstRelease.resolve();
+  const [resA, resC] = await Promise.all([reqA, reqC]);
+  assert.equal(resA.status, 200);
+  assert.equal(resC.status, 200);
+  assert.equal(totalReads, 2, "Request C ran its serialized read after A completed");
+  assert.equal(maxInFlightReads, 1, "single-flight serialization held throughout");
+});

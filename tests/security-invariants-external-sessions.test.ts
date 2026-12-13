@@ -1766,3 +1766,162 @@ test("S-sessions-person-decides 3 P1-05 ai-01: SessionsService refuses missing U
     }
   });
 });
+
+test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundary-crossing secrets before truncation across shared/pi-agent, abort active reads on onRevoked, and drop 30s TTL cache", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const wsDir = path.join(root, "ws-p1");
+    const claudeDir = path.join(userHome, ".claude", "projects", "p1");
+    const piDir = path.join(userHome, ".pi", "agent", "sessions", "p1");
+    for (const d of [homeDir, userHome, wsDir, claudeDir, piDir]) await mkdir(d, { recursive: true });
+
+    const join2 = (...parts: string[]) => parts.join("");
+    const cookieVal = join2("nested_cookie_", "secret_987654321");
+    const stripeBoundary = join2("sk_live_", "BoundarySecretToken1234567890ABCD");
+    const jwtBoundary = `${join2("eyJhbGciOiJIUzI1NiJ9")}.${join2("eyJzZWNyZXQiOiJib3VuZGFyeV9wYXlsb2FkXzEyMyJ9")}.${join2("SignatureBoundary9876543210")}`;
+    // Place the secret JSON cookie at the start and a JWT + Stripe token straddling the 64 KiB boundary inside an >64 KiB JSON payload.
+    const bigPad = "x".repeat(EXTERNAL_SESSION_ENTRY_MAX_BYTES - 160);
+    const largeToolInput = {
+      headers: { cookie: { session_id: cookieVal } },
+      body: `${bigPad}${jwtBoundary} ${stripeBoundary} tail`,
+    };
+    const claudeFile = path.join(claudeDir, "redact-big.jsonl");
+    const claudeLines = [
+      JSON.stringify({ sessionId: "redact-big", cwd: wsDir, timestamp: "2026-11-10T09:00:00Z", message: { role: "user", content: "Inspect headers" } }),
+      JSON.stringify({
+        sessionId: "redact-big", cwd: wsDir, timestamp: "2026-11-10T09:00:01Z",
+        message: { role: "assistant", content: [{ type: "tool_use", id: "tu-1", name: "http_fetch", input: largeToolInput }] },
+      }),
+      JSON.stringify({
+        sessionId: "redact-big", cwd: wsDir, timestamp: "2026-11-10T09:00:02Z",
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu-1", content: JSON.stringify({ Cookie: { sid: cookieVal }, ok: true }) }] },
+      }),
+    ];
+    await writeFile(claudeFile, `${claudeLines.join("\n")}\n`);
+
+    const piFile = path.join(piDir, "20261110_pi-redact-big.jsonl");
+    const piLines = [
+      JSON.stringify({ type: "session", id: "pi-redact-big", cwd: wsDir, timestamp: "2026-11-10T09:00:00Z" }),
+      JSON.stringify({ timestamp: "2026-11-10T09:00:01Z", message: { role: "user", content: "Run pi fetch" } }),
+      JSON.stringify({
+        timestamp: "2026-11-10T09:00:02Z",
+        message: { role: "assistant", content: [{ type: "toolCall", id: "tc-1", name: "http_fetch", arguments: largeToolInput }] },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-10T09:00:03Z",
+        message: { role: "toolResult", toolCallId: "tc-1", toolName: "http_fetch", content: JSON.stringify({ Cookie: { sid: cookieVal }, ok: true }) },
+      }),
+    ];
+    await writeFile(piFile, `${piLines.join("\n")}\n`);
+
+    const perms = testSessionsPermissions();
+    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
+    let holdOpen: ((sig: AbortSignal) => Promise<void>) | null = null;
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "proj-1", display_name: "P1" }],
+      directories: [{ workspace_id: "ws-1", canonical_path: wsDir, realpath_verified: true, display_name: "ws-p1", project_ids: ["proj-1"], person_project_ids: ["proj-1"], created_at: NOW_ISO, updated_at: NOW_ISO }],
+      bindings: [],
+    };
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      permissions: perms.permissions,
+      files: {
+        ...base.files,
+        open: async (r, rel, sig) => {
+          if (holdOpen) await holdOpen(sig);
+          return base.files.open(r, rel, sig);
+        },
+      },
+      projects: { read: async op => op(snapshot) },
+      directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
+    });
+    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+    const sceneCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", scene_binding: { scene_id: "s1", binding_id: "b1" } };
+    const pluginPageCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } };
+    try {
+      await svc.scopeSet({
+        sources: [
+          { entry_id: "claude-code", allowed: true, directories: { mode: "all" } },
+          { entry_id: "pi-agent", allowed: true, directories: { mode: "all" } },
+        ],
+      }, PERSON);
+      await svc.waitForDiscoveryIdle();
+
+      const personList = await svc.list({ view: "all" }, PERSON);
+      const claudeKey = personList.sessions.find(s => s.tool.entry_id === "claude-code")!.session_key;
+      const piKey = personList.sessions.find(s => s.tool.entry_id === "pi-agent")!.session_key;
+
+      // 1. P0-03: scene_binding & non-human principal on user audience are refused on personal-only ops and require project AI read permit.
+      for (const indirect of [sceneCaller, pluginPageCaller]) {
+        await assert.rejects(() => svc.scopeRead({}, indirect), (err: unknown) => err instanceof ActionError && err.code === "actions.forbidden");
+        await assert.rejects(() => svc.list({ view: "all" }, indirect), (err: unknown) => err instanceof ActionError && err.code === "actions.forbidden");
+        await assert.rejects(() => svc.historyRead({ session_key: claudeKey }, indirect), (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off");
+      }
+
+      // Enable project AI read and verify BOTH sceneCaller and agentCaller receive redacted, <=64KiB entries for both claude-code and pi-agent.
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
+      for (const [label, key] of [["claude-code", claudeKey], ["pi-agent", piKey]] as const) {
+        for (const [who, caller] of [["agent", agentCaller], ["scene_binding", sceneCaller], ["plugin-page", pluginPageCaller]] as const) {
+          const hist = await svc.historyRead({ session_key: key }, caller);
+          const step = hist.entries.find(e => e.role === "tool_step");
+          assert.ok(step, `${label}/${who}: tool_step entry present`);
+          assert.equal(step.truncated, true, `${label}/${who}: oversized tool_step stays truncated`);
+          assert.ok(Buffer.byteLength(step.text, "utf8") <= EXTERNAL_SESSION_ENTRY_MAX_BYTES, `${label}/${who}: stays within 64 KiB bound`);
+          assert.equal(step.text.includes(cookieVal), false, `${label}/${who}: nested JSON cookie must be redacted BEFORE 64 KiB truncation`);
+          assert.equal(step.text.includes("boundary_payload_123"), false, `${label}/${who}: boundary-crossing JWT payload must not leak`);
+          assert.equal(step.text.includes("BoundarySecretToken"), false, `${label}/${who}: boundary-crossing Stripe token must not leak`);
+          assert.ok(step.text.includes("[REDACTED]"), `${label}/${who}: JSON cookie replaced with [REDACTED]`);
+        }
+      }
+
+      // 2. P1-25: no 30s TTL cache — rewriting the file with identical byte length is reflected immediately on next read.
+      const v1Line = `${JSON.stringify({ sessionId: "redact-big", cwd: wsDir, timestamp: "2026-11-10T09:00:00Z", message: { role: "user", content: "FRESH_TOKEN_AAA" } })}\n`;
+      const v2Line = `${JSON.stringify({ sessionId: "redact-big", cwd: wsDir, timestamp: "2026-11-10T09:00:00Z", message: { role: "user", content: "FRESH_TOKEN_BBB" } })}\n`;
+      await writeFile(claudeFile, v1Line);
+      assert.equal((await svc.historyRead({ session_key: claudeKey }, PERSON)).entries[0]?.text, "FRESH_TOKEN_AAA");
+      await writeFile(claudeFile, v2Line);
+      assert.equal((await svc.historyRead({ session_key: claudeKey }, PERSON)).entries[0]?.text, "FRESH_TOKEN_BBB", "fresh disk update must not be hidden by 30s TTL cache");
+
+      // 3. P1-25 C-09: live UPS `onRevoked` on `sessions:read` immediately aborts an in-flight AI `historyRead` signal.
+      const enteredAi = Promise.withResolvers<void>();
+      let observedSignalAborted = false;
+      holdOpen = async sig => {
+        enteredAi.resolve();
+        await new Promise<void>((_, reject) => {
+          const onAbort = () => { observedSignalAborted = true; reject(sig.reason); };
+          if (sig.aborted) { onAbort(); return; }
+          sig.addEventListener("abort", onAbort, { once: true });
+        });
+      };
+      const pendingAiRead = svc.historyRead({ session_key: claudeKey }, agentCaller);
+      await enteredAi.promise;
+      const aiGrant = perms.service.listGrantsSync({ scopeKey: "partition:proj-1", capabilityPrefix: "sessions:read" }).find(g => g.effect === "allow")!;
+      await perms.service.revoke(PERSON, aiGrant.grantId);
+      await assert.rejects(pendingAiRead, (err: unknown) => err instanceof ActionError && err.code === "sessions.scope_changed");
+      assert.equal(observedSignalAborted, true, "onRevoked must immediately abort the adapter signal of in-flight AI historyRead");
+
+      // 4. P1-25 C-09: live UPS `onRevoked` on `sessions:scope:*` immediately aborts an in-flight person `historyRead` signal.
+      const enteredPerson = Promise.withResolvers<void>();
+      let personSignalAborted = false;
+      holdOpen = async sig => {
+        enteredPerson.resolve();
+        await new Promise<void>((_, reject) => {
+          const onAbort = () => { personSignalAborted = true; reject(sig.reason); };
+          if (sig.aborted) { onAbort(); return; }
+          sig.addEventListener("abort", onAbort, { once: true });
+        });
+      };
+      const pendingPersonRead = svc.historyRead({ session_key: claudeKey }, PERSON);
+      await enteredPerson.promise;
+      const scopeGrant = perms.service.listGrantsSync({ scopeKey: "home", capabilityPrefix: "sessions:scope:claude-code:" }).find(g => g.effect === "allow")!;
+      await perms.service.revoke(PERSON, scopeGrant.grantId);
+      await assert.rejects(pendingPersonRead, (err: unknown) => err instanceof ActionError && err.code === "sessions.scope_changed");
+      assert.equal(personSignalAborted, true, "onRevoked must immediately abort the adapter signal of in-flight source historyRead");
+      holdOpen = null;
+    } finally {
+      svc.close();
+      perms.close();
+    }
+  });
+});

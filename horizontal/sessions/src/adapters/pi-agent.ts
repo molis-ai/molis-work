@@ -9,7 +9,6 @@ import {
   normalizeIsoTimestamp,
   paginateAndSearchTranscript,
   readJsonlLines,
-  truncateEntryText,
   walkFilesUnderRoot,
   withFileTranscriptCache,
   type JsonlLineRecord,
@@ -45,6 +44,7 @@ function extractPiForkParent(rawParent: unknown): string | null {
 function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null): ParsedTranscriptResult {
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
+  const entrySegments: Array<readonly string[] | undefined> = [];
   const toolCallIndex = new Map<string, number>();
   let partialStop: { code: string; at: string | null; retryable: boolean } | null = null;
   let nonEmptyLines = 0;
@@ -75,6 +75,7 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
     const push = (entry: Omit<ExternalSessionEntry, "position" | "truncated">) => {
       entries.push(makeEntry({ ...entry, position: `byte:${record.offset}:${part++}` }));
       sourceBytes.push(record.byteLength);
+      entrySegments.push(undefined);
       return entries.length - 1;
     };
 
@@ -91,11 +92,12 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
         const prevIdx = toolCallIndex.get(toolCallId)!;
         const prev = entries[prevIdx]!;
         const combined = resultText ? `${prev.text}\n${resultText}` : prev.text;
-        const truncated = truncateEntryText(combined);
+        if (resultText) {
+          entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), resultText];
+        }
         entries[prevIdx] = {
           ...prev,
-          text: truncated.text,
-          truncated: prev.truncated || truncated.truncated,
+          text: combined,
           step: { name: prev.step?.name ?? toolName, status: isError ? "failed" : "ok" },
         };
       } else {
@@ -155,6 +157,7 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
     source_byte_limit_reached: initialStopped?.byte_limit,
     partial_stop: partialStop,
     entry_source_bytes: sourceBytes,
+    entry_segments: entrySegments,
   };
 }
 

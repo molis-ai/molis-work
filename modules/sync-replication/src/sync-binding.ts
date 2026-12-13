@@ -2,7 +2,7 @@ import { syncActionError } from '@molis-ai/molis-work-sync-journal';
 import type { PluginInstanceRecord, PluginSyncBinding, PluginSyncCollection, PluginSyncIdentity } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncContentCodec, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
-import { pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
+import { pluginHoldsNow, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 
 export interface RuntimeSyncCollection extends PluginSyncIdentity {
   readonly hasReference?: (projectId: string, assetId: string, version?: number) => boolean;
@@ -18,6 +18,8 @@ export interface RuntimeSyncCollection extends PluginSyncIdentity {
 export interface RuntimeSyncAuthority {
   authorize(): void;
   record(installId: string): PluginInstanceRecord | null;
+  /** Live permission oracle (UPS) when binding without a full lifecycle installation/activation source. */
+  holds?(permission: string): boolean;
 }
 
 /** Resolve only an already enabled installation. Discovery never installs, grants or revives a disabled plugin. */
@@ -30,13 +32,31 @@ export async function bindRuntimeSyncCollection(lifecycle: PluginHostLifecycle, 
   const binding = instance.contribution.sync?.find(row => row.collection_id === collectionId);
   if (!binding) return null;
   const installed = authority.record(instance.install_id), digest = pluginManifestDigest(manifest);
+  const initialInstallation = typeof lifecycle.installation === 'function' ? lifecycle.installation(pluginId) : undefined;
+  const holdsLive = (current: PluginInstanceRecord, permission: string): boolean => {
+    if (!current.grants.includes(permission)) return false;
+    if (authority.holds && !authority.holds(permission)) return false;
+    const activation = instance.source?.()?.activation;
+    if (activation && !pluginHoldsNow(activation, permission)) return false;
+    if (typeof lifecycle.installation === 'function') {
+      const live = lifecycle.installation(pluginId);
+      if (live) {
+        return live.running
+          && live.install_id === current.install_id
+          && live.installation_generation === current.installation_generation
+          && live.holds(permission);
+      }
+      if (initialInstallation) return false;
+    }
+    return true;
+  };
   const check = () => {
     authority.authorize();
     if (!instance.active()) throw syncActionError('actions.forbidden', 'sync.instance_replaced');
     const current = authority.record(instance.install_id), currentManifest = lifecycle.manifest(pluginId);
     if (!installed || !current || current.state !== 'running' || current.install_id !== instance.install_id || current.plugin_id !== manifest.plugin_uuid || current.installation_generation !== installed.installation_generation
       || current.package_digest !== installed.package_digest
-      || !current.grants.includes('storage:private')
+      || !holdsLive(current, 'storage:private')
       || !currentManifest || pluginManifestDigest(currentManifest) !== digest) throw syncActionError('actions.forbidden', 'sync.installation_changed');
   };
   check();
@@ -45,7 +65,8 @@ export async function bindRuntimeSyncCollection(lifecycle: PluginHostLifecycle, 
       check();
       const record = authority.record(instance.install_id);
       if (!record) throw syncActionError('actions.forbidden', 'sync.installation_revoked');
-      return JSON.stringify([record.installation_generation, [...record.grants].sort()]);
+      const liveGrants = record.grants.filter(permission => holdsLive(record, permission)).sort();
+      return JSON.stringify([record.installation_generation, liveGrants]);
     }) });
 }
 

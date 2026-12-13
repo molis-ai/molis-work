@@ -1,19 +1,23 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ObservationUse } from "@molis-ai/molis-work-contracts/services/observation";
 import { observationErrors } from "./errors.js";
 import { usesViewOf, type StoredObservationSettings } from "./management-state.js";
 import type { ObservationEnvironment } from "./records.js";
 
-/** Assert the caller is the local person themselves (never delegated, never a runtime audience). */
+function isPersonCaller(caller: ActionCallContext): boolean {
+  return (
+    caller.audience === "user"
+    && caller.actor_id === LOCAL_PERSON_ACTOR_ID
+    && isDirectHuman(caller)
+    && !caller.host_plugin
+    && !caller.calling_plugin_uuid
+  );
+}
+
+/** Assert the caller is the local person themselves (never delegated, never a scene or runtime audience). */
 export function assertPersonCaller(caller: ActionCallContext): void {
-  if (
-    caller.audience !== "user"
-    || caller.actor_id !== LOCAL_PERSON_ACTOR_ID
-    || caller.principal.kind !== "human"
-    || caller.delegated_by
-    || caller.host_plugin
-    || caller.calling_plugin_uuid
-  ) {
+  if (!isPersonCaller(caller)) {
     throw observationErrors.forbidden("只有本人能管理工作记录设置与清理");
   }
 }
@@ -23,7 +27,7 @@ export function assertPersonCaller(caller: ActionCallContext): void {
  * Non-`user` audiences default to `"assistant"` and may never claim `"lookback"`; a disabled use is immediately refused.
  */
 export function authorizeObservationUse(caller: ActionCallContext, requested: ObservationUse | undefined, stored: StoredObservationSettings): ObservationUse {
-  const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
+  const isPerson = isPersonCaller(caller);
   const effective: ObservationUse = requested ?? (isPerson ? "lookback" : "assistant");
   if (!isPerson && effective === "lookback") {
     throw observationErrors.forbidden("只有本人能以本机回看用途读取工作记录");
@@ -58,7 +62,7 @@ export async function authorizeObservationScope(
   caller: ActionCallContext,
   input: { readonly project_id?: string | null; readonly all_projects?: boolean },
 ): Promise<AuthorizedProjectScope> {
-  const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
+  const isPerson = isPersonCaller(caller);
   const readable = await resolveLiveReadableProjects(env);
 
   if (!isPerson) {
@@ -104,7 +108,7 @@ export async function authorizeRecordProject(
   caller: ActionCallContext,
   recordProjectId: string | null,
 ): Promise<void> {
-  const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
+  const isPerson = isPersonCaller(caller);
   const readable = await resolveLiveReadableProjects(env);
   if (!isPerson) {
     if (caller.project_id === null || recordProjectId === null || recordProjectId !== caller.project_id) {

@@ -133,15 +133,13 @@ export function makeEntry(input: {
   truncated?: boolean;
   step?: ExternalSessionEntry["step"];
 }): ExternalSessionEntry {
-  // What the person said is theirs and kept whole (decision 91): the person reads it whole, anyone else in parts (`pageItems`).
-  // The tool's and model's text keeps the per-entry byte bound.
-  const cut = input.role === "you" ? { text: input.text, truncated: false } : truncateEntryText(input.text);
+  // Keep full entry text until `paginateAndSearchTranscript` so C-02 redaction always runs on complete JSON/tokens before any 64 KiB bound.
   return {
     position: input.position,
     role: input.role,
     at: input.at,
-    text: cut.text,
-    truncated: Boolean(input.truncated || cut.truncated),
+    text: input.text,
+    truncated: Boolean(input.truncated),
     ...(input.step ? { step: input.step } : {}),
   };
 }
@@ -165,6 +163,8 @@ export interface ParsedTranscriptResult {
   activity: ExternalSessionActivity;
   partial_stop: { code: string; at: string | null; retryable: boolean } | null;
   entry_source_bytes?: number[];
+  /** Unjoined segments for merged tool_use + tool_result entries so each JSON payload is redacted intact before joining or truncation. */
+  entry_segments?: Array<readonly string[] | undefined>;
 }
 
 export function sessionFileTooLarge() {
@@ -231,19 +231,66 @@ function pageItems(entries: readonly ExternalSessionEntry[], whole: boolean): Pa
   return items;
 }
 
+function isJsonEnvelope(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 2) return false;
+  const first = trimmed[0];
+  const last = trimmed[trimmed.length - 1];
+  if (!((first === "{" && last === "}") || (first === "[" && last === "]"))) return false;
+  try {
+    JSON.parse(trimmed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function redactEntryText(text: string): string {
+  if (isJsonEnvelope(text)) return redactSecrets(text);
+  if (text.includes("\n")) {
+    const lines = text.split("\n");
+    let changed = false;
+    const redactedLines = lines.map(line => {
+      if (!isJsonEnvelope(line)) return line;
+      const redacted = redactSecrets(line);
+      if (redacted !== line) changed = true;
+      return redacted;
+    });
+    if (changed) return redactSecrets(redactedLines.join("\n"));
+  }
+  return redactSecrets(text);
+}
+
+function redactEntryForOther(text: string, segments?: readonly string[]): string {
+  if (!segments || segments.length === 0) return redactEntryText(text);
+  return redactSecrets(segments.map(redactEntryText).join("\n"));
+}
+
 export function paginateAndSearchTranscript(
   parsed: ParsedTranscriptResult,
   input: AdapterHistoryInput,
 ): AdapterReadOutput {
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
-  const baseEntries = input.opening ? parsed.entries.filter(entry => entry.role === "you").slice(0, limit) : parsed.entries;
-  if (parsed.source_byte_limit_reached && (baseEntries.length === 0 || (input.opening && baseEntries.length < limit))) throw sessionFileTooLarge();
+  const baseIndices: number[] = [];
+  for (let i = 0; i < parsed.entries.length; i++) {
+    if (input.opening && parsed.entries[i]!.role !== "you") continue;
+    baseIndices.push(i);
+    if (input.opening && baseIndices.length >= limit) break;
+  }
+  if (parsed.source_byte_limit_reached && (baseIndices.length === 0 || (input.opening && baseIndices.length < limit))) throw sessionFileTooLarge();
   const forOthers = input.reader === "other";
-  // Never mutate `parsed.entries` in place: `withFileTranscriptCache` caches unredacted entries for person reads. Secrets are redacted
-  // on the whole entry before it is split, so none straddles two parts.
-  const wholeEntries = forOthers
-    ? baseEntries.map(entry => ({ ...entry, text: redactSecrets(entry.text) }))
-    : baseEntries;
+  // C-02: run full JSON-aware secret redaction on the complete entry BEFORE enforcing the 64 KiB bound or splitting into parts,
+  // so truncated JSON payloads and boundary-crossing tokens/cookies/JWTs are never exposed.
+  const wholeEntries = baseIndices.map(sourceIdx => {
+    const entry = parsed.entries[sourceIdx]!;
+    const text = forOthers ? redactEntryForOther(entry.text, parsed.entry_segments?.[sourceIdx]) : entry.text;
+    const cut = entry.role === "you" ? { text, truncated: false } : truncateEntryText(text);
+    return {
+      ...entry,
+      text: cut.text,
+      truncated: Boolean(entry.truncated || cut.truncated),
+    };
+  });
   if (wholeEntries.length === 0) {
     if (parsed.partial_stop) {
       if (parsed.partial_stop.code === "sessions.version_unreadable") {
@@ -376,7 +423,7 @@ export function paginateAndSearchTranscript(
     let nextSearchCursor: string | null = null;
     for (let i = scanStart; i < wholeEntries.length; i++) {
       const item = wholeEntries[i]!;
-      const rawBytes = parsed.entry_source_bytes?.[i] ?? Buffer.byteLength(item.text, "utf8");
+      const rawBytes = parsed.entry_source_bytes?.[baseIndices[i]!] ?? Buffer.byteLength(item.text, "utf8");
       if (i > scanStart && scannedBytes + rawBytes > EXTERNAL_SESSION_SCAN_MAX_BYTES) {
         scannedAll = false;
         nextSearchCursor = allEntries[itemsOf[i - 1]!.last]!.position;
@@ -510,40 +557,15 @@ export async function readWholeTextBounded(
   return { text: Buffer.concat(chunks).toString("utf8"), truncated };
 }
 
-interface TranscriptCacheEntry {
-  key: string;
-  expires_at: number;
-  parsed: ParsedTranscriptResult;
-}
-
-const TRANSCRIPT_CACHE_MAX = 16;
-const TRANSCRIPT_CACHE_TTL_MS = 30_000;
-const transcriptCache = new Map<string, TranscriptCacheEntry>();
-
+/** Always reads fresh from disk without retaining unredacted transcripts in a global TTL cache (C-02 / R2). */
 export async function withFileTranscriptCache(
-  ports: SessionsPorts,
-  root: string,
-  relative: string,
+  _ports: SessionsPorts,
+  _root: string,
+  _relative: string,
   signal: AbortSignal,
   load: () => Promise<ParsedTranscriptResult>,
 ): Promise<ParsedTranscriptResult> {
-  const stat = await ports.files.stat(root, relative, signal);
-  const now = (ports.clock ?? (() => new Date()))().getTime();
-  if (stat) {
-    const cacheKey = `${root}\0${relative}\0${stat.size}\0${stat.mtime_ms}`;
-    const hit = transcriptCache.get(cacheKey);
-    if (hit && hit.expires_at > now) return hit.parsed;
-    const parsed = await load();
-    if (!parsed.partial_stop) {
-      transcriptCache.set(cacheKey, { key: cacheKey, expires_at: now + TRANSCRIPT_CACHE_TTL_MS, parsed });
-      while (transcriptCache.size > TRANSCRIPT_CACHE_MAX) {
-        const oldest = transcriptCache.keys().next().value;
-        if (!oldest) break;
-        transcriptCache.delete(oldest);
-      }
-    }
-    return parsed;
-  }
+  signal.throwIfAborted();
   return load();
 }
 
@@ -714,6 +736,7 @@ function appendMessageBlocks(
   rawRole: string | undefined,
   at: string | null,
   entries: ExternalSessionEntry[],
+  entrySegments: Array<readonly string[] | undefined>,
   toolUseIndex: Map<string, number>,
   push: (entry: Omit<ExternalSessionEntry, "position" | "truncated">) => number,
 ): void {
@@ -751,11 +774,12 @@ function appendMessageBlocks(
         const prevIdx = toolUseIndex.get(toolUseId)!;
         const prev = entries[prevIdx]!;
         const combined = resultText ? `${prev.text}\n${resultText}` : prev.text;
-        const truncated = truncateEntryText(combined);
+        if (resultText) {
+          entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), resultText];
+        }
         entries[prevIdx] = {
           ...prev,
-          text: truncated.text,
-          truncated: prev.truncated || truncated.truncated,
+          text: combined,
           step: { name: prev.step?.name ?? "tool", status: isError ? "failed" : "ok" },
         };
       } else {
@@ -777,6 +801,7 @@ function appendMessageBlocks(
 export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, subagent = false): ParsedTranscriptResult {
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
+  const entrySegments: Array<readonly string[] | undefined> = [];
   const toolUseIndex = new Map<string, number>();
   let partialStop: { code: string; at: string | null; retryable: boolean } | null = null;
   let nonEmptyLines = 0;
@@ -843,6 +868,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
       const built = makeEntry({ ...entry, position: `byte:${record.offset}:${part++}` });
       entries.push(built);
       sourceBytes.push(record.byteLength);
+      entrySegments.push(undefined);
       return entries.length - 1;
     };
 
@@ -862,7 +888,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
     }
 
     if (Array.isArray(content)) {
-      appendMessageBlocks(content, rawRole, at, entries, toolUseIndex, push);
+      appendMessageBlocks(content, rawRole, at, entries, entrySegments, toolUseIndex, push);
     }
   }
 
@@ -889,6 +915,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
     source_byte_limit_reached: initialStopped?.byte_limit,
     partial_stop: partialStop,
     entry_source_bytes: sourceBytes,
+    entry_segments: entrySegments,
   };
 }
 

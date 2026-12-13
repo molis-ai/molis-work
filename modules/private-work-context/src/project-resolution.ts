@@ -19,12 +19,12 @@ export class RuntimeProjectResolution {
       return boundResolution(normalized, this.projects.getProject(binding.project_id));
     }
     const unbound = this.hasRuntimeContextUnboundEvent(normalized);
-    const workspaceDefault = !unbound && this.findWorkspaceDefaultProject(normalized);
+    // A folder's row is found by its path (§3 「路径到行」); the folder and every folder above it count (user decision 2026-12-10).
+    const linked = normalized.workspace ? projectsOfLinkedFolders(normalized.workspace.canonical_path, this.projects) : [];
+    const workspaceDefault = !unbound && this.findWorkspaceDefaultProject(normalized, linked);
     if (workspaceDefault) {
       return boundResolution(normalized, workspaceDefault);
     }
-    // A folder's row is found by its path (§3 「路径到行」); the folder and every folder above it count (user decision 2026-12-10).
-    const linked = normalized.workspace ? projectsOfLinkedFolders(normalized.workspace.canonical_path, this.projects) : [];
     if (linked.length > 1) return chooseResolution(normalized, linked, availableProjects);
     if (linked.length === 1 && !unbound) return boundResolution(normalized, this.projects.getProject(linked[0]!.project_id));
 
@@ -60,10 +60,15 @@ export class RuntimeProjectResolution {
     return projectId ? currentProjects.get(projectId)! : null;
   }
 
-  private findWorkspaceDefaultProject(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {
+  private findWorkspaceDefaultProject(
+    context: NormalizedRuntimeWorkContext,
+    linked: readonly MolisWorkProjectSuggestion[],
+  ): MolisWorkProjectRecord | null {
     if (!context.workspace) return null;
     const saved = this.workContexts.findWorkspaceDefault(context.workspace.canonical_path);
     if (!saved) return null;
+    // Ignore stale workspace_default once the workspace directory has been removed from that project.
+    if (!linked.some((project) => project.project_id === saved.project_id && project.reason_code === "linked_exact")) return null;
     return this.projects.listProjects().find((project) => project.project_id === saved.project_id) ?? null;
   }
 

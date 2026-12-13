@@ -22,6 +22,7 @@ import type {
   SessionsPorts,
 } from "./ports.js";
 import { isLocationActiveForTool, isSessionInScopeWithMaps, resolveDerivedSnapshot, resolveLocalToolRoot } from "./runtime-view.js";
+import type { ActiveSessionOperations } from "./session-queries.js";
 import { suggestBatches } from "./suggest-input.js";
 import { materializeSuggestion, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
@@ -299,6 +300,7 @@ export async function runAttributionSuggest(
   caller: ActionCallContext & Partial<Pick<ActionExecutionContext, "beforeEffect">>,
   store: SessionsStore,
   ports: SessionsPorts,
+  activeOps?: ActiveSessionOperations,
 ): Promise<ExternalSessionAttributionSuggestOutput> {
   const signal = caller.signal ?? AbortSignal.any([]);
   const suggester = typeof ports.suggester === "function" ? ports.suggester() : ports.suggester;
@@ -307,10 +309,19 @@ export async function runAttributionSuggest(
   const initial = await prepareSuggestionGroups(input, promptFingerprint, store, ports);
   if (initial.inScopeOrder.length === 0) return { suggestions: [] };
 
+  const tracked = activeOps && initial.uncachedGroups.length > 0
+    ? [...new Map(
+        initial.uncachedGroups
+          .flatMap(group => group.sessions)
+          .map(row => [`${row.entry_id}\0${row.location_key}`, { entry_id: row.entry_id, location_key: row.location_key }] as const),
+      ).values()].map(target => activeOps.track({ ...target, project_id: null }, signal))
+    : [];
+  const querySignal = tracked.length > 0 ? AbortSignal.any([signal, ...tracked.map(item => item.revocationSignal)]) : signal;
+
   const beforeDispatch = async () => {
     await caller.beforeEffect?.();
     await ports.projects.read(snapshot => {
-      signal.throwIfAborted();
+      querySignal.throwIfAborted();
       caller.assert_authority_current?.();
       const { dirMap, workspaces } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
       const scopes = new Map(store.decisions.readScopes().map(scope => [`${scope.entry_id}\0${scope.location_key}`, scope]));
@@ -322,7 +333,25 @@ export async function runAttributionSuggest(
       }
     });
   };
-  const { items: draftByGroup, failed } = await queryModelForGroups(suggester ?? null, initial, ports, signal, beforeDispatch);
+  let draftByGroup: Map<number, SessionSuggestDraftItem>;
+  let failed: SuggestFailures;
+  try {
+    if (tracked.length > 0) {
+      const liveScopes = new Map(store.decisions.readScopes().map(scope => [`${scope.entry_id}\0${scope.location_key}`, scope]));
+      for (const group of initial.uncachedGroups) for (const row of group.sessions) {
+        if (!liveScopes.get(`${row.entry_id}\0${row.location_key}`)?.allowed) {
+          throw sessionsErrors.scope_changed("读取范围在生成建议前已变化，请按当前范围重试");
+        }
+      }
+    }
+    ({ items: draftByGroup, failed } = await queryModelForGroups(suggester ?? null, initial, ports, querySignal, beforeDispatch));
+  } catch (error) {
+    const revoked = tracked.find(item => item.revocationSignal.aborted);
+    if (revoked) throw revoked.revocationSignal.reason;
+    throw error;
+  } finally {
+    for (const item of tracked) item.release();
+  }
 
   await caller.beforeEffect?.();
   const nowIso = (ports.clock ?? (() => new Date()))().toISOString();

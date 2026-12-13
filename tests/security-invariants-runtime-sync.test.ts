@@ -19,6 +19,9 @@ import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-s
 import { declaredActivationSync, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, personalRuntimeSyncAuthority, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
+import { capability, permissionSubjectOf } from '@molis-ai/molis-work-contracts/platform/permissions';
+import { pluginSubjectKey } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
+import { createPermissionService, memoryPermissionDatabase } from '@molis-ai/molis-work-service-permissions';
 import { homeProbe } from './fixtures/home-runtime.js';
 import { ISOLATED_OWNERS } from './fixtures/isolated-host.js';
 
@@ -238,3 +241,66 @@ for (const scenario of ['upload','policy-widened','policy-revoked','instance-sto
     }
   });
 }
+
+test('P1-26 bindRuntimeSyncCollection checks live UPS for storage:private instead of static PluginInstanceRecord.grants', async t => {
+  const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL); t.after(() => db.close());
+  const storage = new SqlitePluginPrivateStorage(db);
+  const sample = createPersonalNotesSample(), manifest = sample.definition.manifest;
+  const mem = memoryPermissionDatabase();
+  t.after(() => mem.close());
+  const permissions = createPermissionService({
+    database: mem.database,
+    host: { enabled: () => true, holdsPermission: () => true, pathFloor: () => undefined },
+  });
+  const human = { principal: { kind: 'human' as const, entry: 'workbench' as const }, project_id: PERSONAL_SPACE_PROJECT_ID };
+  const servicePermits = (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string) => {
+    if (!record.grants.includes(permission)) return false;
+    const principal = { kind: 'plugin' as const, plugin_uuid: record.plugin_id };
+    return permissions.check({
+      scope: { kind: 'partition', partitionId: PERSONAL_SPACE_PROJECT_ID },
+      subject: permissionSubjectOf(principal),
+      caller: { principal, project_id: PERSONAL_SPACE_PROJECT_ID },
+      capability: capability.service(permission),
+      effect: 'local_write',
+    }).verdict === 'allow';
+  };
+  const executor: PluginExecutor = {
+    async start(definition, context) {
+      const hosted = {
+        ...context,
+        sync: { spaceId: 'personal:ups-test', assertActive() { context.requireGrant('storage:private'); } },
+        services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {}, invalidate() {} } },
+      };
+      const started = await definition.start(hosted);
+      return { contribution: declaredActivationSync(definition, hosted, started) };
+    },
+    async stop(definition, context) { await definition.stop?.(context); },
+  };
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions: { registry: new ActionService() }, servicePermits });
+  const supervisor = new PluginSupervisor(runtime);
+  await supervisor.start([{ definition: sample.definition, grants: ['storage:private'] }]);
+  t.after(async () => { for (const installed of runtime.list()) if (installed.state === 'running') await runtime.stop(installed.install_id); });
+
+  const binding = await bindRuntimeSyncCollection(supervisor, manifest.plugin_uuid, 'notes', { authorize() {}, record: id => runtime.get(id) });
+  assert.ok(binding);
+  assert.equal(binding.available(), true);
+  sample.edit('note-ups', { text: 'before revoke', attachment: null });
+  const before = binding.replica.next();
+  assert.ok(before);
+
+  // Revoke `service:storage:private` in live UPS while the plugin remains running and static `PluginInstanceRecord.grants` still contains 'storage:private'.
+  await permissions.recordGrant(human, {
+    scope: { kind: 'partition', partitionId: PERSONAL_SPACE_PROJECT_ID },
+    subjectKey: pluginSubjectKey(manifest.plugin_uuid),
+    capability: capability.service('storage:private'),
+    origin: 'explicit_grant',
+    effect: 'deny',
+  });
+  const staticRecord = runtime.list()[0]!;
+  assert.equal(staticRecord.state, 'running');
+  assert.equal(staticRecord.grants.includes('storage:private'), true, 'static record.grants still carries storage:private');
+  assert.equal(binding.available(), false, 'live UPS deny immediately marks sync binding unavailable');
+  assert.throws(() => binding.replica.next(), { code: 'actions.forbidden' }, 'replica.next refused after live UPS deny');
+  assert.throws(() => binding.replica.counts(), { code: 'actions.forbidden' }, 'replica.counts refused after live UPS deny');
+  assert.throws(() => binding.content!.encode(before.key, before.value), { code: 'actions.forbidden' }, 'content.encode refused after live UPS deny');
+});

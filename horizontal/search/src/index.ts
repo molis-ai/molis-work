@@ -11,6 +11,7 @@ import {
   requireSynchronous,
   type ActionCallContext,
   type ActionClient,
+  type ActionExecutionContext,
   type ActionReference,
   type ActionSubjectContext,
   type ActionView,
@@ -105,6 +106,30 @@ const sameReference = (a: ActionReference, b: ActionReference) => a.capability_i
 const isReader = (view: ActionView) => view.action.input_type === SUBJECT_REFERENCE_TYPE && view.action.output_type === SUBJECT_CONTEXT_TYPE;
 const entryKey = (kind: string, id: string) => `${kind}\u0000${id}`;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
+
+async function raceWithAbort<T>(work: Promise<T>, signal: AbortSignal | undefined, budgetMs?: number): Promise<T | undefined> {
+  signal?.throwIfAborted();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const racers: Promise<T | undefined>[] = [work];
+  if (budgetMs !== undefined) {
+    racers.push(new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), budgetMs); }));
+  }
+  if (signal) {
+    racers.push(new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+    }));
+  }
+  try {
+    const result = await Promise.race(racers);
+    signal?.throwIfAborted();
+    return result;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
 
 function queryAuthority(caller: ActionCallContext, sources: readonly SourceView[], views: readonly ActionView[],
   reached: readonly Reached[], kinds: readonly string[] | undefined,
@@ -316,11 +341,39 @@ export class SearchService {
   }
 
   async rebuild(access: SearchAccess, input: SearchRebuildRequest): Promise<SearchRebuildResponse> {
-    const scoped = searchScope(access.caller, input.scope);
+    const caller = access.caller;
+    const rebuildRef = { capability_id: searchActions.rebuild.capability_id, provider_id: SEARCH_PROVIDER_ID };
+    const beforeEffect = (caller as Partial<ActionExecutionContext>).beforeEffect;
+    const assertCurrent = () => {
+      if (this.closed) throw new ActionError("search.closed", "搜索服务已关闭");
+      caller.signal?.throwIfAborted();
+      requireSynchronous(caller.assert_authority_current?.());
+    };
+    const validate = async () => {
+      assertCurrent();
+      if (beforeEffect) await beforeEffect();
+      else await caller.validate_authority?.(rebuildRef);
+      assertCurrent();
+    };
+    assertCurrent();
+    const scoped = searchScope(caller, input.scope);
     const { all: sources, visible, reached } = await this.callerSources(access, scoped);
+    await validate();
+    const pending = sources.flatMap(source => {
+      const running = this.inflight.get(source.key);
+      return running ? [running.catch(() => undefined)] : [];
+    });
+    if (pending.length) await raceWithAbort(Promise.all(pending), caller.signal);
+    await validate();
     let cleared = 0;
-    for (const source of sources) { await this.inflight.get(source.key)?.catch(() => undefined); cleared += this.options.index.removeSource(source.key); }
-    await this.catchUp(visible, scoped, access.caller, true, reached.map(other => other.project_id));
+    for (const source of sources) {
+      const running = this.inflight.get(source.key);
+      if (running) await raceWithAbort(running.catch(() => undefined), caller.signal);
+      assertCurrent();
+      cleared += this.options.index.removeSource(source.key);
+    }
+    await this.catchUp(visible, scoped, caller, true, reached.map(other => other.project_id));
+    assertCurrent();
     return { cleared, sources: searchStatuses(this.options, sources) };
   }
 
@@ -361,7 +414,7 @@ export class SearchService {
    */
   private async reachedFrom(access: SearchAccess, scoped: Scoped, catalog?: ProjectCatalog): Promise<{ reached: Reached[]; projects?: SearchProjectReach[] }> {
     const space = this.options.personalSpace, caller = access.caller;
-    const personal = space && scoped.personal && caller.project_id !== space && caller.audience === "user" ? await this.reach(space) : null;
+    const personal = space && scoped.personal && caller.project_id !== space && caller.audience === "user" && isDirectHuman(caller) ? await this.reach(space) : null;
     const reached = personal ? [personal] : [];
     if (!scoped.elsewhere) return { reached };
     const others = (catalog ?? await this.options.projects?.() ?? []).filter(project => project.project_id !== caller.project_id && project.project_id !== space);
@@ -427,6 +480,7 @@ export class SearchService {
 
   /** Bring the caller's sources current within the query's budget; what does not finish continues in the background. */
   private async catchUp(sources: readonly SourceView[], scoped: Scoped, caller: ActionCallContext, force = false, alsoProjects: readonly string[] = []): Promise<void> {
+    caller.signal?.throwIfAborted();
     const reconciling = [
       ...(scoped.project && caller.project_id ? [this.reconcile(caller.project_id)] : []),
       ...(scoped.personal ? [this.reconcile(null)] : []),
@@ -436,9 +490,7 @@ export class SearchService {
     const ownerFor = (projectId: string | null) => { const key = projectId ?? ""; if (!owners.has(key)) owners.set(key, this.owner(projectId)); return owners.get(key)!; };
     const work = sources.filter(source => force || this.needsSync(source, this.options.index.source(source.key))).map(source => this.sync(source, ownerFor(source.project_id)));
     if (!work.length && !reconciling.length) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.allSettled([...work, ...reconciling]), new Promise<void>(resolve => { timer = setTimeout(resolve, this.budgetMs); })]);
-    clearTimeout(timer);
+    await raceWithAbort(Promise.allSettled([...work, ...reconciling]), caller.signal, this.budgetMs);
   }
 
   private scheduleRefresh(providerId: string, projectId: string | null, sequence: number): void {
@@ -534,7 +586,7 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
     // The person's own space answers them from any project, and so does every other project of this Home when the person acts directly
     // (BLIND-21), each read with the person's own access to it (its owner refuses a project that is not open). Nothing of another project
     // answers anyone else.
-    const reachable = access.caller.audience === "user" && (hit.project_id === options.personalSpace || isDirectHuman(access.caller));
+    const reachable = access.caller.audience === "user" && isDirectHuman(access.caller);
     if (!reachable) return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
     const signal = access.caller.signal;
     try {

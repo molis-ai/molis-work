@@ -7,8 +7,9 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
-import type {
-  ExternalSessionAttributionInput,
+import {
+  sessionsErrors,
+  type ExternalSessionAttributionInput,
   ExternalSessionAttributionSuggestInput,
   ExternalSessionAttributionSuggestOutput,
   ExternalSessionDiscoveryRunInput,
@@ -40,6 +41,7 @@ import {
   runScopeSet,
 } from "./scope-commands.js";
 import {
+  ActiveSessionOperations,
   runHistoryAuthorize,
   runHistoryRead,
   runSearchEntries,
@@ -112,6 +114,7 @@ export function evaluateSessionsListReadiness(scope: ExternalSessionScopeView): 
 export class SessionsService {
   private readonly store: SessionsStore;
   private readonly discovery: DiscoveryCoordinator;
+  private readonly activeOps = new ActiveSessionOperations();
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
   private closed = false;
@@ -127,6 +130,7 @@ export class SessionsService {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
         this.store.decisions.noteRevocation(event.scopeKey, event.capability);
+        this.activeOps.abortProjectAiRead(event.scopeKey, sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化"));
         if (!this.inOwnScopeWrite) {
           this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
           this.ports.searchChanged();
@@ -136,6 +140,7 @@ export class SessionsService {
       const parsed = parseSessionScopeCapability(event.capability);
       if (!parsed) return;
       this.store.decisions.noteRevocation(event.scopeKey, event.capability);
+      this.activeOps.abortSource(parsed.entry_id, parsed.location_key, sessionsErrors.scope_changed("读取范围在读取期间已变化"));
       if (!this.inOwnScopeWrite) {
         this.discovery.cancelSource(parsed.entry_id, parsed.location_key);
         this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
@@ -149,6 +154,7 @@ export class SessionsService {
     if (this.closed) return;
     this.closed = true;
     this.stopRevocations();
+    this.activeOps.abortAll(new ActionError("actions.cancelled", "外部会话服务已关闭"));
     this.discovery.cancelAll();
     this.store.close();
   }
@@ -177,7 +183,7 @@ export class SessionsService {
   }
 
   historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {
-    return runHistoryRead(input, caller, this.store, this.ports);
+    return runHistoryRead(input, caller, this.store, this.ports, this.activeOps);
   }
 
   historyAuthorize(input: ExternalSessionHistoryAuthorizeInput, caller: SessionsCaller): Promise<ExternalSessionHistoryAuthorization> {
@@ -212,11 +218,11 @@ export class SessionsService {
     caller: SessionsCaller,
   ): Promise<ExternalSessionAttributionSuggestOutput> {
     assertPersonalCaller(caller);
-    return runAttributionSuggest(input, caller, this.store, this.ports);
+    return runAttributionSuggest(input, caller, this.store, this.ports, this.activeOps);
   }
 
   toolSearch(input: ExternalSessionToolSearchInput, caller: SessionsCaller): Promise<ExternalSessionToolSearchOutput> {
-    return runToolSearch(input, caller, this.store, this.ports);
+    return runToolSearch(input, caller, this.store, this.ports, this.activeOps);
   }
 
   searchEntries(input: SearchEntriesInput, caller: SessionsCaller): Promise<SearchEntriesPage> {

@@ -1,9 +1,10 @@
+import { pluginManifestRevision } from "./plugin-manifest-changes.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, ruleFunctionKey, ruleFunctionProvider, ruleFunctionAction, ruleFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { isDeepStrictEqual } from "node:util";
 import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
-import { functionsConnectionSnapshot, functionsCredentialConfigured, isJoinedHomeDock, openFunctionsService, projectDockChoices, projectDockRecord, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
+import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, projectRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostAssetEditPermission } from "./board-permission.js";
@@ -23,9 +24,10 @@ export function hostJudgmentRuleEditPermission(service: UnifiedPermissionService
 
 /** Ephemeral registrations reflect the existing function store; this is not a second function catalog. */
 export class SystemFunctionsActions {
-  private readonly registrations = new Map<string, { hash: string; dispose(): void }>();
+  private readonly registrations = new Map<string, { projectId?: string; hash: string; dispose(): void }>();
   private readonly projects = new Map<string, ActionRegistryPort>();
-  private readonly dockChoices = new Map<string, ReturnType<typeof projectDockChoices>>();
+  private revision = pluginManifestRevision;
+  private readonly directories = new Map<string, ReturnType<typeof projectRules>>();
   private offers: readonly SubjectOfferSource[] = [];
   private readonly ports: FunctionsActionPorts;
   private readonly removeManagement: () => void;
@@ -116,7 +118,7 @@ export class SystemFunctionsActions {
             : !row.subject.project_id) };
         }),
         bindActionHandler(functionContextActions.targets, async (input, caller) => {
-          const record = this.ports.read(service => service.get(input.id));
+          const record = this.ports.read(service => service.get(input.id, caller.project_id ?? undefined));
           const { actions, scenes } = context(caller);
           const nested = retainActionAuthority(caller, { ...functionContextActions.targets, provider_id: FUNCTIONS_PROVIDER_ID });
           const [directory, consumers] = await Promise.all([actions.discover(nested), scenes.discoverScenes(nested)]);
@@ -131,7 +133,7 @@ export class SystemFunctionsActions {
           return { targets: targets.flat() };
         }),
         bindActionHandler(functionContextActions.configure, async (args, caller) => {
-          const record = this.ports.read(service => service.get(args.id));
+          const record = this.ports.read(service => service.get(args.id, caller.project_id ?? undefined));
           const { actions, scenes } = context(caller);
           const nested = retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID });
           const scene = (await scenes.discoverScenes(nested)).find(scene => scene.definition.scene_id === args.scene_id && scene.definition.version === args.scene_version
@@ -149,7 +151,7 @@ export class SystemFunctionsActions {
           return { catalog: liveHostJudgmentRuleAuthoringCatalog(directory, consumers) };
         }),
         bindActionHandler(functionContextActions.usages, async (input, caller) => {
-          const record = this.ports.read(service => service.get(input.id));
+          const record = this.ports.read(service => service.get(input.id, caller.project_id ?? undefined));
           const { scenes } = context(caller);
           return { usages: await scenes.usages(caller, { ...ruleFunctionAction(record), provider_id: FUNCTIONS_PROVIDER_ID }) };
         }),
@@ -157,18 +159,8 @@ export class SystemFunctionsActions {
     });
   }
 
-  private readonly projectRule = (record: JudgmentRuleRecord, projectId: string): JudgmentRuleRecord => {
-    if (!isJoinedHomeDock(record)) return record;
-    let choices = this.dockChoices.get(projectId);
-    if (!choices) {
-      choices = projectDockChoices(this.home, projectId, this.offers, record.scene_map);
-      this.dockChoices.set(projectId, choices);
-    }
-    return projectDockRecord(record, choices);
-  };
-
   private service() {
-    return (this.serviceResource ??= openFunctionsService(this.home, this.options, this.projectRule)).service;
+    return (this.serviceResource ??= openFunctionsService(this.home, this.options, () => this.offers)).service;
   }
 
   openProject(projectId: string, registry: ActionRegistryPort): void {
@@ -178,26 +170,37 @@ export class SystemFunctionsActions {
 
   closeProject(projectId: string): void {
     this.projects.delete(projectId);
-    this.dockChoices.delete(projectId);
-    const registration = this.registrations.get(`project:${projectId}`);
-    this.registrations.delete(`project:${projectId}`);
-    registration?.dispose();
+    this.directories.delete(projectId);
+    for (const [key, registration] of this.registrations) {
+      if (registration.projectId !== projectId) continue;
+      this.registrations.delete(key);
+      registration.dispose();
+    }
   }
 
   refresh(offers?: readonly SubjectOfferSource[]): void {
-    if (offers) {
-      this.offers = offers;
-      this.dockChoices.clear();
+    // A grouped installation can already have changed while its single change notification is pending.
+    if (offers || this.revision !== pluginManifestRevision) {
+      this.revision = pluginManifestRevision;
+      if (offers) this.offers = offers;
+      this.directories.clear();
     }
     const rules = this.ports.read(service => service.list());
-    const wanted = new Map<string, { record: JudgmentRuleRecord; registry: ActionRegistryPort; homeOnly?: true }>();
+    const wanted = new Map<string, { record: JudgmentRuleRecord; registry: ActionRegistryPort; projectId?: string; homeOnly?: true }>();
     for (const record of rules) {
-      const joined = isJoinedHomeDock(record);
-      if (isReadyToEvaluate(record)) wanted.set(ruleFunctionReference(record).capability_id, { record, registry: this.registry, ...(joined && { homeOnly: true }) });
-      if (!joined) continue;
-      for (const [projectId, registry] of this.projects) {
-        const effective = this.projectRule(record, projectId);
-        if (isReadyToEvaluate(effective)) wanted.set(`project:${projectId}`, { record: effective, registry });
+      if (isReadyToEvaluate(record)) wanted.set(ruleFunctionReference(record).capability_id,
+        { record, registry: this.registry, ...(record.declared_by && { homeOnly: true }) });
+    }
+    for (const [projectId, registry] of this.projects) {
+      let view = this.directories.get(projectId);
+      if (!view) {
+        view = projectRules(this.home, projectId, this.offers);
+        this.directories.set(projectId, view);
+      }
+      for (const rule of rules) {
+        if (!rule.declared_by) continue;
+        const record = view(rule);
+        if (record && isReadyToEvaluate(record)) wanted.set(JSON.stringify([projectId, record.function_key]), { projectId, record, registry });
       }
     }
     for (const [key, registration] of this.registrations) {
@@ -205,7 +208,7 @@ export class SystemFunctionsActions {
     }
     // One project that is closing (its entry no longer takes registrations) must not stop the others, nor the rules after it.
     let failure: unknown;
-    for (const [key, { record, registry, homeOnly }] of wanted) {
+    for (const [key, { projectId, record, registry, homeOnly }] of wanted) {
       const hash = JSON.stringify([record.config_hash, ruleFunctionAction(record), homeOnly]);
       const existing = this.registrations.get(key);
       if (existing?.hash === hash) continue;
@@ -215,12 +218,10 @@ export class SystemFunctionsActions {
       try {
         const dispose = registry.registerProvider({ ...ruleProvider, home_only: homeOnly,
           provider: { ...ruleProvider.provider, title_text: { owner: "workbench", key: "workbench.provider.judgment-rules" } } });
-        this.registrations.set(key, { hash, dispose });
+        this.registrations.set(key, { projectId, hash, dispose });
       } catch (error) {
-        if (key.startsWith("project:") && error instanceof ActionError && error.code === "host.project_closing") {
-          const projectId = key.slice("project:".length);
-          this.projects.delete(projectId);
-          this.dockChoices.delete(projectId);
+        if (projectId && error instanceof ActionError && error.code === "host.project_closing") {
+          this.closeProject(projectId);
           continue;
         }
         failure ??= error;

@@ -29,11 +29,8 @@ async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: Ag
  */
 
 export const FOLLOW_UP_KIND = "assistant.follow-up";
-/**
- * The first words of a timed round, kept as a bound key rather than a sentence: the round starts from the durable queue,
- * outside the page that created it, so the sentence is written where it starts, in the language last used (FSS-69).
- */
-export type FollowUpMessageWords = Extract<AssistantSavedText, { readonly key: string }>;
+/** The schedule label belongs to the work view. Only the request is the task. */
+type ScheduledRequest = Pick<AssistantFollowUp, "text" | "label">;
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
@@ -96,8 +93,8 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   state(host: AgentHost, work: W): Promise<AssistantWorkState>;
   /** The state could not be read because the work's executor plugin is no longer there: the round goes ahead and is refused as such (S-51). */
   executorGone(work: W): Promise<boolean>;
-  /** Start one round of the work with these words; the service writes them where the round starts, in the language last used; `stillCurrent` is checked again right before it starts. */
-  send(work: W, words: FollowUpMessageWords, requestId: string, stillCurrent: () => boolean): Promise<unknown>;
+  /** Check `stillCurrent` again at dispatch. Never reconstruct the task from rendered text. */
+  send(work: W, request: ScheduledRequest, requestId: string, stillCurrent: () => boolean): Promise<unknown>;
   schedule(): Promise<AgentScheduleCapability>;
 }
 
@@ -295,8 +292,15 @@ export class AssistantFollowUps<W extends FollowUpWork> {
           outcome = "skipped";
           detail = assistantWords(skipped);
         } else {
-          try { await ports.send(work, assistantWords("workbench.assistant-followup.scheduled-message", { label: followUp.label, text: followUp.text }), `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
-          catch (error) { outcome = "failed"; detail = { original: sanitizeErrorForNotice(error) }; }
+          try { await ports.send(work, { label: followUp.label, text: followUp.text }, `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
+          catch (error) {
+            // A human Send may have won the race between the state read and the actual start.
+            const code = (error as { code?: string })?.code;
+            if (code === "assistant.busy" || code === "assistant.needs_check") {
+              outcome = "skipped";
+              detail = assistantWords(code === "assistant.busy" ? "workbench.assistant-followup.busy" : "workbench.assistant-followup.needs-check");
+            } else { outcome = "failed"; detail = { original: sanitizeErrorForNotice(error) }; }
+          }
         }
       }
       if (!current()) return;

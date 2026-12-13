@@ -1,5 +1,6 @@
 import { SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
-import { MOLIS_ACTION_TOOL_PREFIX, SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
 
 /** Runtime tools the Host lets run without asking each time, as marked in `AGENT_TOOLS`. */

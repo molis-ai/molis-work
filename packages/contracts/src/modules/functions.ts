@@ -231,7 +231,10 @@ export interface TypeSafeEvaluateResult {
 
 export interface TypeSafeProvider {
   /** A declared rule uses the calling project's active installation. Authored rules keep the stored text. */
-  evaluate(apiKey: string, record: JudgmentRuleRecord, state: string, signal?: AbortSignal, projectId?: string): Promise<TypeSafeEvaluateResult>;
+  evaluate(apiKey: string, record: JudgmentRuleRecord, state: string, signal?: AbortSignal, projectId?: string): Promise<TypeSafeEvaluateResult & {
+    /** Recheck the installation after the caller's last asynchronous permission check. Never serialized. */
+    assertCurrent?(): void;
+  }>;
 }
 
 export function filterSuggestedOptionIds(

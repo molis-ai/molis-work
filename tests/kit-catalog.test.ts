@@ -10,6 +10,7 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
+import { workbenchDisplayReader, workbenchPlatformText } from "../apps/local-host/dist/ui-text-provider.js";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
@@ -110,6 +111,26 @@ test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and
   assert.notEqual(header.name, CONTENT_PLUGIN_ID);
   assert.deepEqual([header.roles, header.skills, header.mcp, header.tools], [[], [], [], []], "only the header is left");
   assert.equal(gone.entries.some((row: KitEntry) => row.pack === header.pack_id), false);
+});
+
+test("ROLE-15: personal and project role links use the reader's language without translating the person's title", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const title = "校对 · Proofreader 🌱";
+  const { character } = await h.invoke<{ character: { character_id: string } }>(charactersActions.create, { title, instructions: "核对事实", host_tools: null });
+  await h.invoke(charactersActions.memberAdd, { character_id: character.character_id });
+  const labels = new Set<string>();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { entries } = await h.kit({ ...h.person, locale });
+    const roles = entries.filter(row => row.source.kind === "character" && row.name === title);
+    assert.deepEqual(roles.map(row => row.scope).sort(), ["home", "project"]);
+    const label = workbenchDisplayReader(locale).text({ owner: workbenchPlatformText.owner, key: "workbench.settings-sections.characters" });
+    labels.add(label);
+    for (const role of roles) {
+      assert.equal(role.description, "");
+      assert.deepEqual(role.manage, { href: "/settings/characters", label });
+    }
+  }
+  assert.equal(labels.size, 3, "each language has its own name for the Characters settings page");
 });
 
 // Three languages: where a prompt is used, each platform source's own name, and system reporter titles come in the reader's language.

@@ -99,16 +99,20 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
     assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_missed_pulls", ...ownExtras].sort(),
       "and the declaration holds the out rules, the missed pulls, attention, overview and nothing else");
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
+    // Sources may omit event times. Local observation, import and update times remain required.
+    const optionalTimes = new Set(["feed_items.source_created_at", "feed_items.source_updated_at", "signals.occurred_at"]);
     for (const table of [...MOVED_TABLES, "feed_out_rules", "feed_missed_pulls"]) {
       const current = shapeDeclared.tables[table]!;
+      const historical = shapeBefore.tables[table]!;
+      const expected = { ...historical, columns: historical.columns.map(column =>
+        optionalTimes.has(`${table}.${column.name}`) ? { ...column, notnull: false } : column) };
       if (table === "feed_items") {
         const provider = current.columns.find(column => column.name === "provider");
-        const historical = shapeBefore.tables[table]!;
         assert.ok(provider, "Feed stores the provider alongside the source label");
         assert.equal(current.checks.length, historical.checks.length + 1);
         assert.deepEqual({ ...current, columns: current.columns.filter(column => column !== provider),
-          checks: current.checks.filter(check => historical.checks.includes(check)) }, historical);
-      } else assert.deepEqual(current, shapeBefore.tables[table], `complete independent Feed schema for ${table}`);
+          checks: current.checks.filter(check => historical.checks.includes(check)) }, expected);
+      } else assert.deepEqual(current, expected, `complete independent Feed schema for ${table}`);
     }
     assert.equal(FEED_DATABASE.version, 1);
   } finally { before.close(); declared.close(); baseline.close(); }

@@ -9,7 +9,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import type { AgentQueuedInput, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 
 const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -182,6 +182,7 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
 test("QEA-43: unavailable materials leave no input, and a long personal supplement is saved whole and readable on demand", { timeout: 60_000 }, async t => {
   const tail = "保留  最后一行🟢", offset = 110_000, text = "x".repeat(offset) + tail, id = randomUUID();
   let read = false, historyId = "";
+  const pages: Array<{ text: unknown; next: unknown }> = [];
   const f = await codingProductHost(t, request => {
     const tool = namedTool(request, "read-round-text");
     if (historyId && tool && JSON.stringify(request.messages).includes(historyId)) {
@@ -191,7 +192,13 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
     }
     if (!read && tool && JSON.stringify(request.messages).includes(`send.${id}`)) {
       read = true;
-      return codingToolResponse(tool, { id: `send.${id}`, offset });
+      return codingToolResponse(tool, { id: `send.${id}`, offset: offset - 64, length: 64 });
+    }
+    if (read && tool && pages.length < 2) {
+      const last = request.messages.slice(-1);
+      const next = toolField(last, "next");
+      pages.push({ text: toolField(last, "text"), next });
+      if (typeof next === "number") return codingToolResponse(tool, { id: `send.${id}`, offset: next });
     }
     return cogniaModelResponse("已核对。");
   });
@@ -226,7 +233,9 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
   const completed = await f.ended(await s.start());
   assert.equal(completed.phase, "completed", completed.stop_reason);
   assert.equal(completed.turns.find(turn => turn.steer?.key === `send.${id}`)?.steer?.original?.text, text);
+  assert.deepEqual(pages, [{ text: text.slice(offset - 64, offset), next: offset }, { text: tail, next: null }]);
   assert.ok(JSON.stringify(f.requests.slice(calls)).includes(tail), "the full input's tail is returned by the live SDK tool");
+  assert.ok(!queued.input.text.includes("next_offset"), "the supplement must not direct the reader to a role-only field");
   assert.equal((await s.view()).body.runs.at(-1)!.turns.find(turn => turn.steer?.key === `send.${id}`)?.text, text);
   historyId = "coding-earlier-words-" + completed.ref.run_id;
   const mark = f.requests.length;

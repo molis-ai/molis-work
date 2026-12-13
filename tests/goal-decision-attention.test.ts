@@ -7,6 +7,7 @@ import test from "node:test";
 import { LocalProjectDatabase, attentionReader, attentionSurfaceEntries, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { ensureStorageSpace, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { GOALS_PLUGIN_ID, goalsManifest, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
@@ -14,6 +15,7 @@ import { renderMolisWorkWeb } from "./workbench-renderer-fixture.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { recordInstallation } from "./fixtures/plugin-installations.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const BOARD = "board";
 
@@ -177,9 +179,12 @@ test("reconcile does not reopen a dismissed Goal decision; a new submit does", (
 });
 
 test("Goal pending decisions appear in Inbox and on the Goal document, not in Feed", () => {
-  const data = fixture();
+  // Inbox identifies the owner by its library. A shared test database would attribute this entry to Feed.
+  const data = partitionFixture();
   try {
     propose(data.app, "child-ui", "propose-ui");
+    const [entry] = ownedGoalDecisionEntries(data.app);
+    assert.ok(entry);
     const view = buildMolisWorkWebView(data.store, data.app, { projectId: BOARD });
     const home = renderMolisWorkWeb(view);
     const goalPage = renderMolisWorkWeb(view, "root");
@@ -192,7 +197,10 @@ test("Goal pending decisions appear in Inbox and on the Goal document, not in Fe
     assert.match(home, /data-inbox-workbench/);
     assert.match(inbox[0]!, /data-inbox-subject-type="goal_decision"/);
     assert.match(inbox[0]!, /data-inbox-subject-id="root"/);
-    assert.match(inbox[0]!, /打开目标/);
+    assert.ok(inbox[0]!.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
+    const link = inbox[0]!.match(/<a\b[^>]*href="\/goals\/root"[^>]*>([\s\S]*?)<\/a>/u);
+    assert.ok(link, "the decision opens its own Goal");
+    assert.ok(link[1]!.includes(pageText("zh", "inbox")("inbox.ui.open-goal")));
     assert.doesNotMatch(documents.join("\n"), /data-feed-entry-id="decision:/);
     assert.doesNotMatch(documents.join("\n"), /data-feed-detail="decision:/);
     assert.match(goalPage, /data-goal-decision-panel/);

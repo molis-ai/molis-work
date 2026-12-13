@@ -24,19 +24,29 @@ test("Assistant work updates flow over /api/events SSE (`assistant` topic), reti
     if (calls === 1) await answer.promise;
     return "会议纪要已整理好。";
   });
+  // node:test runs after hooks in registration order. Finish reading before the fixture closes the HTTP connections.
+  const controller = new AbortController();
+  let reading: Promise<unknown> | undefined;
+  t.after(async () => {
+    controller.abort();
+    const error = await reading;
+    if (error !== undefined && error !== controller.signal.reason) throw error;
+  });
   const env = await serveHomeRuntime(t, { homeDirectory: home });
 
   const topics: PlatformShellTopic[] = [];
-  const controller = new AbortController();
   const response = await env.request("/api/events", { signal: controller.signal, headers: { accept: "text/event-stream" } });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type")?.split(";")[0], "text/event-stream");
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-  const reading = (async () => {
+  reading = (async () => {
     let buffered = "";
     while (true) {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done) {
+        assert.ok(controller.signal.aborted, "the event stream must stay open until the client disconnects");
+        return;
+      }
       const lines = (buffered + value).split(/\r?\n/);
       buffered = lines.pop()!;
       for (const line of lines) {
@@ -46,11 +56,6 @@ test("Assistant work updates flow over /api/events SSE (`assistant` topic), reti
       }
     }
   })().catch((error: unknown) => error);
-  t.after(async () => {
-    controller.abort();
-    const error = await reading;
-    if (error && (error as Error).name !== "AbortError") throw error;
-  });
 
   // Start a live Assistant work through the real HTTP door.
   const sentRes = await env.request("/api/assistant/send", {

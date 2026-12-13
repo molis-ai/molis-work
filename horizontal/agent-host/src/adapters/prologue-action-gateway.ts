@@ -1,4 +1,4 @@
-import { feedbackFor, GATEWAY_FEEDBACK, isDelegationRefusal, type GatewayFeedback } from "../gateway-feedback.js";
+import { feedbackFor, isDelegationRefusal, type GatewayFeedback } from "../gateway-feedback.js";
 import { GATEWAY_TOOLS, DELEGATION_TOOLS, DELIVERY_TOOLS, MEMORY_TOOLS, GATEWAY_GUIDES } from "../gateway-prompts.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -20,7 +20,7 @@ import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
 import type { AgentActionClient, AgentActionOffer, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { modelActionFailure, runActionTool, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
+import { actionClientFailure, modelActionFailure, runActionTool, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
@@ -189,7 +189,7 @@ function fitsContract(client: AgentActionClient, view: ActionView, args: Capabil
  * owner (or an owner it calls) for a value in it: that owner's own reason goes on, bounded, since the contract would
  * only send the round back to reshaping an input that already fits it.
  */
-async function inputRefusal(feedback: GatewayFeedback, error: unknown, schema: ActionView["action"]["input_schema"], fits: () => Promise<boolean>): Promise<unknown> {
+async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: ActionView, fits: () => Promise<boolean>): Promise<unknown> {
   const message = error instanceof Error ? error.message : String(error);
   const code = (error as { code?: string })?.code;
   // 词表：必要兜底（决定 90）；只认第三方校验器只给文字的报错（如 MCP 或外装插件的 "input schema" / "does not match"）。
@@ -197,12 +197,12 @@ async function inputRefusal(feedback: GatewayFeedback, error: unknown, schema: A
   if (code !== undefined ? code !== "actions.input_invalid" : !/input schema|does not match/i.test(message)) return error;
   if (error instanceof UnknownSkillHandle) return new ActionError(error.code, feedback("skillHandle"));
   if (error instanceof ActionError && await fits()) {
-    if (error.text_key) return error;
+    if (view.provider.kind === "system" || error.text_key) return error;
     return new ActionError(error.code, `${cutCharacters(message, 600)} (${feedback("ownerRefused")})`);
   }
   // Unknown Host exceptions are clipped to 240 characters by the SDK. Use its declared argument error so the
   // current contract survives into the next model turn; carry no user values or arbitrary exception text.
-  return createPrologueError("TOOL_ARGUMENTS_INVALID", `${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(schema))}. ${feedback("objectFields")}`);
+  return createPrologueError("TOOL_ARGUMENTS_INVALID", `${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}. ${feedback("objectFields")}`);
 }
 
 /** Records the code the Host refused a call with, by SDK call id, before the refusal crosses the runtime as words. */
@@ -232,7 +232,7 @@ async function invokeGatewayAction(feedback: GatewayFeedback, client: AgentActio
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions, feedback);
     return results ? results.encode(result, client, view, input, { callId: execution.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
   } catch (error) {
-    throw await inputRefusal(feedback, error, view.action.input_schema, fitsContract(client, view, args));
+    throw await inputRefusal(feedback, error, view, fitsContract(client, view, args));
   }
 }
 
@@ -303,10 +303,6 @@ export function assertPinnedMaterialResult(
   if (out.state === "changed" || (typeof out.read_revision === "string" && out.read_revision !== expected)) {
     throw agentErrors.pinned_revision_mismatch(feedback("mixedRevision"));
   }
-}
-
-class UnknownSkillHandle extends ActionError {
-  constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body); }
 }
 
 /**
@@ -497,10 +493,12 @@ export function prologueActionGateway(
       const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
       if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.unavailable", feedback("offerGone"));
       try {
-        const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!({ ...offerWords(args, feedback),
-          reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
+        const offer = { ...offerWords(args, feedback),
+          reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) };
+        const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!(offer, signal))
+          .catch(error => { throw actionClientFailure(view, error); });
         return JSON.stringify({ offered: recorded.offer_id, note: feedback("offered") });
-      } catch (error) { throw await inputRefusal(feedback, error, view.action.input_schema, fitsContract(gateway.client, view, parsed)); }
+      } catch (error) { throw await inputRefusal(feedback, error, view, fitsContract(gateway.client, view, parsed)); }
     }),
     ...delegationExecutors(gateway.client.delegate, guarded, feedback),
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),
@@ -724,7 +722,8 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     if (isGatewayChange(toolName) && review) await review.calls.prepare(review.origin, toolName, input, view, gatewayInput(view, parsed), gateway.client, toolName === GATEWAY_TOOLS.direct);
     else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
   }
-  catch (error) {
+  catch (cause) {
+    const error = actionClientFailure(view, cause);
     if (error instanceof ActionError && error.code !== "actions.input_invalid") {
       if (["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
       return { code: error.code, why: modelActionFailure(error) };
@@ -736,7 +735,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     // Misplaced fields are not part of input. Reporting the substituted empty object here is misleading.
     const placement = parsed.beside.length ? `${parsed.beside.join(", ")} ${feedback("misplaced")}.` : undefined;
     // The value at the place the contract names: the excerpt alone may stop before it, and the model then blames the transport.
-    const at = error instanceof ActionError && error.code === "actions.input_invalid" ? error.details?.instance_path : undefined;
+    const at = cause instanceof ActionError && cause.code === "actions.input_invalid" ? cause.details?.instance_path : undefined;
     const found = typeof at === "string" && at.startsWith("/") ? at.split("/").slice(1).reduce<unknown>((inner, segment) => {
       const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
       return inner && typeof inner === "object" && Object.hasOwn(inner, key) ? (inner as Record<string, unknown>)[key] : undefined;

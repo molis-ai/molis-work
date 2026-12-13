@@ -40,7 +40,7 @@ export function gitSnapshot(home: string, url: URL, call: Pick<ConnectorCallCont
       await call.beforeEffect();
       const { address, family } = await checkedAddress(url.hostname, call.signal);
       call.current();
-      resolve = url.hostname + ":443:" + (family === 6 ? "[" + address + "]" : address);
+      resolve = url.hostname + ":" + (url.port || "443") + ":" + (family === 6 ? "[" + address + "]" : address);
       const root = join(home, "cache", "temp");
       creating = mkdir(root, { recursive: true }).then(() => mkdtemp(join(root, "source-")));
       directory = await creating;

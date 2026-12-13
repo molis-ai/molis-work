@@ -23,7 +23,7 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
-import "@molis-ai/molis-work-app-workbench/board";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 test("primary button emits mw classes, data-slot, and escaped attributes", () => {
   const html = renderButton({
@@ -312,6 +312,19 @@ test("primitive controls keep authored states instead of a class dump", () => {
   assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
   assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
   assert.ok(html.includes(".mw-catalog-shell {"), "design-board embeds dedicated CATALOG_PRIMITIVE_STYLES");
+  // VUX-30: narrow-viewport `.mw-compose--split` stacking override must follow the base `.mw-compose--split` rule in cascade order.
+  const splitBaseIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split { display: grid;");
+  const splitNarrowIdx = CATALOG_PRIMITIVE_STYLES.indexOf("@media (max-width: 600px)");
+  const splitNarrowListIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split .mw-compose__list { max-height: 160px;");
+  assert.ok(splitBaseIdx >= 0 && splitNarrowIdx > splitBaseIdx && splitNarrowListIdx > splitNarrowIdx,
+    "VUX-30 @media (max-width: 600px) .mw-compose--split override follows base rule in CATALOG_PRIMITIVE_STYLES");
+  const fullBoardHtml = withPageText("zh", [], () => renderMolisWorkPrimitiveCatalog(undefined, "zh-CN", "", undefined, undefined, "all"));
+  const headEnd = fullBoardHtml.indexOf("</head>");
+  assert.ok(headEnd > 0);
+  assert.doesNotMatch(fullBoardHtml.slice(0, headEnd), /\.mw-compose--split/,
+    "board <head> does not emit an earlier .mw-compose--split rule that body CATALOG_PRIMITIVE_STYLES would override");
+  assert.ok(fullBoardHtml.indexOf("@media (max-width: 600px)", headEnd) > fullBoardHtml.indexOf(".mw-compose--split { display: grid;", headEnd),
+    "rendered /__ui/catalog?page=all keeps VUX-30 narrow stacking rule after base .mw-compose--split");
   assert.match(html, /添加已有内容/);
   assert.match(html, /mw-btn--link/);
   assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__header \{[^}]*border-bottom/);

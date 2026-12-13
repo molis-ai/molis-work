@@ -217,4 +217,10 @@ ${layoutShellStyles(".mw-catalog")}
     .mw-catalog .mw-frame { min-height: 220px; }
     .mw-catalog-dir-stage, .mw-catalog-dir { width: min(100%, 240px); max-width: 100%; }
   }
+  /* The board's list-and-detail composition (catalog only): too narrow for a list beside its detail, the list goes above it
+     instead of squeezing the detail to a sliver (VUX-30). */
+  @media (max-width: 600px) {
+    .mw-compose--split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 440px; }
+    .mw-compose--split .mw-compose__list { max-height: 160px; border-right: 0; border-bottom: 1px solid var(--line); }
+  }
 `;

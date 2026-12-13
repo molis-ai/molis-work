@@ -11,6 +11,7 @@ import { type ConnectorAddressFacts, type ConnectorCallObservation, type Connect
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
+import { HOST_CORE_CONNECTION_SERVICES } from "../integration-declarations.js";
 import { hostLog } from "../host-log.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
 export {
@@ -332,11 +333,12 @@ export class ConnectorConnectionStore {
 
   /** Absence of a confirmation is different from a confirmation of an empty list of origins. */
   addressChange(connection: ConnectorConnectionRecord) {
-    if (connection.disconnected_at) return;
+    if (connection.disconnected_at || HOST_CORE_CONNECTION_SERVICES.some(service => service.service_id === connection.service_id)) return;
     const row = this.db.prepare(`SELECT s.generation, s.facts, c.facts AS previous FROM connector_services s
-      LEFT JOIN connector_connection_confirmations c ON c.connection_id=? WHERE s.service_id=? AND s.facts IS NOT c.facts`)
+      LEFT JOIN connector_connection_confirmations c ON c.connection_id=? WHERE s.service_id=?`)
       .get(connection.connection_id, connection.service_id) as { generation: string; facts: string; previous: string | null } | undefined;
-    if (!row) return;
+    if (!row) return "missing" as const;
+    if (row.facts === row.previous) return;
     return { revision: connection.updated_at, generation: row.generation,
       previous: row.previous === null ? null : JSON.parse(row.previous) as ConnectorAddressFacts, current: JSON.parse(row.facts) as ConnectorAddressFacts };
   }
@@ -344,7 +346,7 @@ export class ConnectorConnectionStore {
   confirmAddresses(id: string, revision: string, generation: string, protocol?: ConnectorProtocolConfiguration): void {
     inConnectorTransaction(this.db, () => {
       const connection = this.require(id), change = this.addressChange(connection);
-      if (!change || revision !== change.revision || generation !== change.generation)
+      if (!change || change === "missing" || revision !== change.revision || generation !== change.generation)
         throw connectorErrors["connector.connection.invalid"]("连接或服务已改变，请重新核对");
       if (protocol) {
         new ConnectorProtocolStore(this.db).save(protocol);
@@ -381,7 +383,7 @@ export class ConnectorConnectionStore {
       display_name: connection.display_name, account_label: connection.account_label,
       auth_method: connection.auth_method, source: connection.source, enabled: connection.enabled, state: this.state(connection),
       ...(targetOrigin ? { target_origin: targetOrigin } : {}),
-      ...(confirmation ? { confirmation } : {}),
+      ...(confirmation && confirmation !== "missing" ? { confirmation } : {}),
     };
   }
 

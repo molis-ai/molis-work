@@ -7,9 +7,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { DatabaseSync } from "node:sqlite";
-import { connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
+import { homeIntegrationRegistry, connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
   withConnectorConnections, type ConnectorProtocolConfiguration, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
@@ -30,8 +29,6 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 const CODE_URL = "https://github.com/login/device/code";
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
 const USER_URL = "https://api.github.com/user";
-const DEVICE = githubIntegrationManifest.connection_services[0].auth.methods[1];
-const OWNER = { plugin_id: githubIntegrationManifest.plugin_uuid, install_id: "install-1" };
 const ORIGIN = "http://127.0.0.1:19358";
 const START = { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN };
 async function homeOf(t: TestContext) {
@@ -96,8 +93,6 @@ function github(t: TestContext) {
   return { sent, options, of: (url: string) => sent.filter(request => request.url === url) };
 }
 const tokenAnswer = { access_token: "access-1", token_type: "bearer", scope: "notifications,read:user" };
-const owners = (state: { owner: typeof OWNER | undefined; method: typeof DEVICE }): OAuthOwners => async (serviceId, grant) =>
-  serviceId === "github" && grant === "device" && state.owner ? { ...state.owner, method: state.method } : undefined;
 
 test("RAC-2540: GitHub connects by the device grant: the page gets a user code and an address, never the device code, and the connection is the generic shape", async t => {
   const home = await homeOf(t), time = clock(t), remote = github(t);
@@ -458,29 +453,33 @@ test("S-37 a new device reauthorization aborts the pending token poll for the sa
 
 test("RAC-2544: the declaring plugin and its method are judged before every request and again before the connection is committed", async t => {
   const home = await homeOf(t), time = clock(t), remote = github(t);
-  const live = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
-  const started = await startDeviceOAuth(home, START, undefined, owners(live));
+  const owner = (await homeIntegrationRegistry(home)).oauthOwner("github", "device")!;
+  assert.ok(owner.method?.kind === "oauth");
+  let current: typeof owner | undefined = owner;
+  const owners: OAuthOwners = async (serviceId, grant) => serviceId === "github" && grant === "device" ? current : undefined;
+  const started = await startDeviceOAuth(home, START, undefined, owners);
   time.advance(6);
-  // The plugin is disabled: nothing is sent, and the authorization ends.
-  live.owner = undefined;
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, undefined, owners(live)), /停用或变更/u);
+  // The registration is gone: nothing is sent, and the authorization ends.
+  current = undefined;
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, undefined, owners), /停用或变更/u);
   assert.equal(remote.of(TOKEN_URL).length, 0);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
-  // A pending device authorization is bound to the declaring UUID, installation and endpoint.
-  for (const change of [{ owner: { ...OWNER, plugin_id: "296d2525-b2bf-43fb-bdc6-a908599c22b8" } }, { owner: { ...OWNER, install_id: "install-2" } }, { method: { ...DEVICE, token_url: "https://github.com/login/oauth/other" } }]) {
-    const state = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
-    const again = await startDeviceOAuth(home, START, undefined, owners(state));
-    time.advance(6); Object.assign(state, change);
-    await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }, undefined, owners(state)), /变更/u);
+  for (const change of [{ plugin_id: "296d2525-b2bf-43fb-bdc6-a908599c22b8" }, { install_id: "install-2" },
+    { installation_generation: "replacement" }, { method: { ...owner.method, token_url: "https://github.com/login/oauth/other" } }]) {
+    current = owner;
+    const again = await startDeviceOAuth(home, START, undefined, owners);
+    time.advance(6);
+    current = { ...owner, ...change };
+    await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }, undefined, owners), /变更/u);
   }
   assert.equal(remote.of(TOKEN_URL).length, 0);
-  // The method changes while the token request is in flight: the token is refused, the account is never read, nothing is committed.
-  const state = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
-  const last = await startDeviceOAuth(home, START, undefined, owners(state));
-  time.advance(6); remote.options.polls = [tokenAnswer];
-  const calls: string[] = [];
-  const watching: OAuthOwners = async (serviceId, grant) => { calls.push(remote.of(TOKEN_URL).length ? "after-token" : "before-token"); if (calls.length > 2) state.owner = undefined; return owners(state)(serviceId, grant); };
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: last.state }, undefined, watching), { message: /插件在授权期间已停用或变更/ });
+  // Losing the registration while polling refuses the token before the account is read.
+  current = owner;
+  const last = await startDeviceOAuth(home, START, undefined, owners);
+  time.advance(6);
+  remote.options.tokenPoll = () => { current = undefined; return Response.json(tokenAnswer); };
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: last.state }, undefined, owners), { message: /插件在授权期间已停用或变更/ });
+  assert.equal(remote.of(TOKEN_URL).length, 1);
   assert.equal(remote.of(USER_URL).length, 0);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
 });
@@ -535,7 +534,7 @@ test("RAC-2547: a GitHub connection of the dedicated flow's shape is reauth_requ
   const web = await startApiOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "own-app", clientSecret: "own-secret", origin: ORIGIN });
   assert.equal(new URL(web.authorization_url).origin + new URL(web.authorization_url).pathname, "https://github.com/login/oauth/authorize");
   await assert.rejects(startApiOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "own-app", origin: ORIGIN }, undefined,
-    async (_service, grant) => (grant === "device" ? { ...OWNER, method: DEVICE } : undefined)), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no authorization-code method, no web flow");
+    async (_service, grant) => (grant === "device" ? (await homeIntegrationRegistry(home)).oauthOwner("github", grant) : undefined)), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no authorization-code method, no web flow");
   await assert.rejects(startDeviceOAuth(home, START, undefined, async () => undefined), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no device method, no device flow");
 });
 

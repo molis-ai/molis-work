@@ -8,8 +8,8 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createGithubIntegrationPlugin, createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { startFixture } from "./fixtures/integration-plugins.js";
-import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, pluginInstallActions, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { startFixture, tokenCard } from "./fixtures/integration-plugins.js";
+import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { FEED_PLUGIN_ID, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -222,11 +222,10 @@ test("S-97 RAC-1021: a pull whose call is cancelled, revoked, stopped or refused
 
 // ── The Host's side ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-async function recordingSource(home: string, sync?: (binding: IntegrationBinding) => void | Promise<void>) {
+function recordingSource(registry: IntegrationRegistry, sync?: (binding: IntegrationBinding) => void | Promise<void>) {
   const bindings: IntegrationBinding[] = [], syncs: IntegrationSourceBinding[] = [];
   // Pair each provider call with the account the Host resolved, even when two pulls overlap.
   const resolved = new AsyncLocalStorage<IntegrationSourceBinding>();
-  const registry = await homeIntegrationRegistry(home);
   const providerFor = (binding: IntegrationBinding): IntegrationProviderPort => {
     const account = resolved.getStore()!;
     bindings.push(binding);
@@ -245,10 +244,10 @@ async function recordingSource(home: string, sync?: (binding: IntegrationBinding
 }
 
 /** A Home with the github slot of record src-1 in project p-1. */
-async function hostRig(t: TestContext, options: { sync?: (binding: IntegrationBinding) => void | Promise<void> } = {}) {
+async function hostRig(t: TestContext, options: { registry?: IntegrationRegistry; sync?: (binding: IntegrationBinding) => void | Promise<void> } = {}) {
   const home = await mkdtemp(join(tmpdir(), "connector-source-home-")), project_id = "p-1";
   t.after(() => rm(home, { recursive: true, force: true }));
-  const { bindings, syncs, registry, providerFor } = await recordingSource(home, options.sync);
+  const { bindings, syncs, registry, providerFor } = recordingSource(options.registry ?? await homeIntegrationRegistry(home), options.sync);
   // Give the two sources stable fixture titles, independent of the names translated for the settings page.
   for (const create of [createGithubIntegrationPlugin, createGmailIntegrationPlugin]) {
     const definition = create({ providerFor }), { manifest } = definition;
@@ -297,7 +296,7 @@ test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the
   await client.invoke(installer, pluginInstallActions.confirm, { preview_id, consent: true });
   const accountName = "観測用アカウント";
   const { connection } = await h.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
-    { service_id: service, display_name: accountName, token: SECRET_VALUE });
+    { ...await tokenCard(h.home, service), display_name: accountName, token: SECRET_VALUE });
   assert.ok((await offers()).some(row => row.service_id === service && row.integration_id === integration_id && row.bound));
   const name = "観測  メモ";
   const { source } = await client.invoke(owner, feedSourceActions.add_account, { service, integration_id, name });
@@ -376,7 +375,8 @@ test("S-97 RAC-1022: a record with no usable account is a needs_auth receipt and
 });
 
 test("S-97 RAC-1022: a Home that never saved an account answers needs_auth without creating the connections registry", { timeout: 60_000 }, async t => {
-  const f = await hostRig(t);
+  // Give the port a catalog without writing any service or account tables in the Home under test.
+  const f = await hostRig(t, { registry: new IntegrationRegistry() });
   assert.equal(needsAuth(await f.port.pull(f.target, f.request, f.run)), true);
   assert.deepEqual(await f.port.accounts(["github", "gmail"]), { github: { bound: false, pullable: true, title: "github" }, gmail: { bound: false, pullable: true, title: "gmail" } });
   assert.equal(existsSync(homeSqlitePath(f.home, "connectors")), false);
@@ -545,7 +545,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
   const home = resolveMolisWorkHome(), test_ = await openTestHome(t);
   const project = await test_.createProject("Connector source", [builtinPluginUuid("feed")]), reference = project.reference;
   const runtime = await test_.host.withProject(reference, runtime => runtime);
-  const { syncs, registry, providerFor } = await recordingSource(home);
+  const { syncs, registry, providerFor } = recordingSource(await homeIntegrationRegistry(home));
   await startFixture(registry, createGithubIntegrationPlugin({ providerFor }), reference.project_id);
   const owned = new Set<string>(), registryActions = test_.host.actionRegistry(reference);
   const client = { ...test_.host.actionClient(reference), ...test_.host.syncActionClient(reference) };

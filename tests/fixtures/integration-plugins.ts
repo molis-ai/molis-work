@@ -3,7 +3,7 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 import { createOfficialIntegration } from "../../plugins/official-integrations/catalog/dist/extension-entry.js";
-import { homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./isolated-host.js";
 
@@ -24,6 +24,12 @@ export async function startFixture(registry: IntegrationRegistry, definition: Pl
   try { await runtime.start(id); }
   catch (error) { registry.detach(id, instance); throw error; }
   return runtime;
+}
+
+/** A token submission echoes the version of the card the person opened. */
+export async function tokenCard(home: string, serviceId: string) {
+  const card = (await homeConnectorDirectory(home)).find(item => item.connector_id === serviceId)!;
+  return { service_id: card.connector_id, generation: card.generation };
 }
 
 export async function startService(home: string, serviceId: string) {

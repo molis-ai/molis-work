@@ -169,7 +169,8 @@ test("reauthorization reuses only the selected account's saved app without expos
     assert.notEqual(withConnectorConnections(directory, store => store.require(first.connection_id)).updated_at, revision);
     assert.equal(withConnectorConnections(directory, store => store.list()).length, 2);
     assert.equal(connectorProtocolSecrets(directory, other.connection_id).get("access"), "access-personal-account");
-    await assert.rejects(startApiOAuth(directory, { serviceId: "clickup", displayName: "Wrong service", clientId: "", connectionId: first.connection_id, origin }), /不属于/u);
+    await assert.rejects(startApiOAuth(directory, { serviceId: "clickup", displayName: "Wrong service", clientId: "", connectionId: first.connection_id, origin }),
+      { code: "connector.connection.service_mismatch", message: /不属于/u });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("B-12 a connection's read reports the exact account revision; an OAuth that ends tells the waiting pages and its own window", async () => {

@@ -1,4 +1,4 @@
-import { serviceInstance } from "./fixtures/integration-plugins.js";
+import { serviceInstance, tokenCard } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -42,7 +42,7 @@ function pack(plugin_id: string, name: string, publisher = packageAuthor()): Pac
 const attach = async (home: TestHome, item: Package) => assert.equal(await (await homeIntegrationRegistry(home.home)).attach(serviceInstance(item.manifest, item.install_id)), true);
 const detach = async (home: TestHome, item: Package) => (await homeIntegrationRegistry(home.home)).detach(item.manifest.plugin_uuid);
 const paste = async (home: TestHome, service: string, name: string, extra: Record<string, unknown> = {}) =>
-  (await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", { service_id: service, display_name: name, token: BEARER, ...extra })).connection.connection_id;
+  (await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", { ...await tokenCard(home.home, service), display_name: name, token: BEARER, ...extra })).connection.connection_id;
 const dispatch = (url: string): PluginConnectionDispatch => ({ ...connectorControl(), url: new URL(url), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {} });
 
 async function standIn(t: TestContext, hosts: readonly string[]) {
@@ -123,8 +123,8 @@ test("S-104 RAC-2523 RAC-2529 a changed address stops all traffic until the pers
   const id = await paste(home, SERVICE, "Probe account", { setup_id: prepared.authorization_id });
   bind(home, first, id);
   const change = () => withConnectorConnections(home.home, store => store.view(store.require(id)).confirmation);
-  const update = (origins: string[]) => attach(home, { ...a, manifest: { ...a.manifest,
-    connection_services: [{ ...a.manifest.connection_services![0]!, origins }] } });
+  const update = (origins: string[], refresh?: "host" | "none") => attach(home, { ...a, manifest: { ...a.manifest,
+    connection_services: [{ ...a.manifest.connection_services![0]!, origins, refresh }] } });
   const confirm = async (value: NonNullable<ReturnType<typeof change>>) => {
     const response = await fetch(home.origin + "/api/settings/connectors/connections/" + id, {
       method: "PATCH", headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": home.controlToken },
@@ -150,4 +150,13 @@ test("S-104 RAC-2523 RAC-2529 a changed address stops all traffic until the pers
   assert.equal(change(), undefined);
   assert.equal((await port.request(first, dispatch(next))).authenticated, true);
   assert.deepEqual(seen, [{ host: "other.example-feed.com", authorization: "Bearer " + BEARER }]);
+  await update([next], "none");
+  assert.equal(change(), undefined);
+  await update([next], "host");
+  const policy = change()!;
+  assert.notDeepEqual(policy.current.credential, policy.previous?.credential);
+  await assert.rejects(port.request(first, dispatch(next)), unavailable);
+  assert.equal(seen.length, 1);
+  assert.equal(await confirm(policy), true);
+  assert.equal((await port.request(first, dispatch(next))).authenticated, true);
 });

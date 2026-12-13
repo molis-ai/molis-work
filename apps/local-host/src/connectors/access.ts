@@ -24,7 +24,7 @@ import { hostLog } from "../host-log.js";
 import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
 import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
-import { readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
+import { type WebSearchDefault, readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
 import type { ManagedConnectorView } from "./actions.js";
 import { cliConnectionApi, inspectCliConnection } from "./cli.js";
 import type { ConnectorSetupCheckScope } from "./directory.js";
@@ -1087,20 +1087,20 @@ interface SearchSource {
   readonly provider: RegisteredWebSearch;
 }
 
-function searchSources(home: string, registry: IntegrationRegistry, chosen: string, partitionId?: string): SearchSource[] {
+function searchSources(home: string, registry: IntegrationRegistry, chosen: WebSearchDefault | null, partitionId?: string): SearchSource[] {
   const sources: SearchSource[] = [];
   const accounts = listConnectorConnectionViews(home).filter(row => row.auth_method === "token" || row.auth_method === "oauth");
   for (const provider of registry.webSearchProviders(partitionId)) {
     const { id, title } = provider;
     if (!provider.account) {
-      sources.push({ provider, view: { source_id: id, kind: "builtin", title, state: "ready", is_default: chosen === id } });
+      sources.push({ provider, view: { source_id: id, kind: "builtin", title, state: "ready", is_default: chosen?.source_id === id } });
       continue;
     }
     const rows = accounts.filter(row => row.service_id === id);
     for (const row of rows) {
       const label = row.display_name !== id && row.display_name !== title ? row.display_name : row.account_label;
       sources.push({ provider, view: { source_id: row.connection_id, kind: "connection", service_id: id, title, account_label: label ?? null,
-        state: row.enabled && row.state === "connected" ? "ready" : "needs_attention", is_default: chosen === row.connection_id } });
+        state: row.enabled && row.state === "connected" ? "ready" : "needs_attention", is_default: chosen?.source_id === row.connection_id && chosen.install_id === provider.account.install_id } });
     }
     if (!rows.length) sources.push({ provider, view: { source_id: `service:${id}`, kind: "service", service_id: id, title, state: "not_connected", is_default: false } });
   }
@@ -1111,16 +1111,16 @@ export async function webSearchSettings(home: string, partitionId?: string): Pro
   const registry = await homeIntegrationRegistry(home);
   const chosen = readWebSearchDefault(home);
   const sources = searchSources(home, registry, chosen, partitionId).map(entry => entry.view);
-  return { default_source: chosen, default_unusable: !sources.some(view => view.is_default && view.state === "ready"), sources, last_use: readWebSearchLastUse(home) };
+  return { default_source: chosen.source_id, default_unusable: !sources.some(view => view.is_default && view.state === "ready"), sources, last_use: readWebSearchLastUse(home) };
 }
 
 export async function setWebSearchDefault(home: string, sourceId: string, beforeEffect: () => Promise<void>, partitionId?: string): Promise<WebSearchSettingsView> {
   const registry = await homeIntegrationRegistry(home);
   await beforeEffect();
-  const source = searchSources(home, registry, sourceId, partitionId).find(({ view }) => view.is_default)?.view;
+  const source = searchSources(home, registry, null, partitionId).find(({ view }) => view.kind !== "service" && view.source_id === sourceId);
   if (!source) throw webSearchErrors.source_unknown("这个来源不能设为默认：先连上它的账号");
-  if (source.state !== "ready") throw webSearchErrors.source_unusable("这个账号现在用不了，先在服务连接里修好再设为默认");
-  writeWebSearchDefault(home, sourceId);
+  if (source.view.state !== "ready") throw webSearchErrors.source_unusable("这个账号现在用不了，先在服务连接里修好再设为默认");
+  writeWebSearchDefault(home, { source_id: sourceId, install_id: source.provider.account?.install_id ?? null });
   return webSearchSettings(home, partitionId);
 }
 

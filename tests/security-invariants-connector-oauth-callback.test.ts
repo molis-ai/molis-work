@@ -14,6 +14,7 @@ import {
   homeIntegrationRegistry,
   PLUGIN_INSTALL_PERMISSIONS,
   PluginInstallService,
+  registerHostCode,
   PluginPackageStore,
   pluginInstallActions,
   resolveApiOAuthToken,
@@ -49,12 +50,18 @@ import { connectorControl } from "./fixtures/connector-control.js";
 const origin = "http://localhost:19358";
 const CALLBACK = "/api/settings/connectors/methods/oauth/callback";
 const flow = (extra: Record<string, unknown> = {}) => ({ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize",
-  token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] }, ...extra }) as OAuthServiceOwner["method"];
+  token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] }, ...extra }) as PluginAuthMethodDeclaration;
 
 interface Sent { url: string; redirect: RequestRedirect | undefined }
-function harness(method: OAuthServiceOwner["method"] = flow()) {
+async function harness(method = flow()) {
   const directory = mkdtempSync(join(tmpdir(), "molis-oauth-callback-"));
-  const declared = { owner: { plugin_id: "bbf17499-9103-410e-a91d-7f34b49bffb7", install_id: "install-1", requestService: { origins: ["https://app.asana.com"], credential: { oauth: "bearer" }, refresh: "host" }, method } as OAuthServiceOwner | undefined };
+  const registry = await homeIntegrationRegistry(directory);
+  const base = integrationPackage(undefined, { pluginId: "bbf17499-9103-410e-a91d-7f34b49bffb7", serviceId: "asana", origins: ["https://app.asana.com"] }).payload.manifest;
+  const instance = serviceInstance({ ...base, connection_services: [{ ...base.connection_services![0]!, auth_kind: "oauth",
+    auth: { methods: [method] }, request_credential: { oauth: "bearer" }, refresh: "host" }] }, "install-1");
+  registerHostCode(instance.definition);
+  registry.attach(instance);
+  const declared = { owner: registry.oauthOwner("asana") };
   const owners: OAuthOwners = async () => declared.owner;
   const sent: Sent[] = [];
   /** The token endpoint and the identity endpoint; `onToken` runs while the token request is out. */
@@ -88,7 +95,7 @@ function harness(method: OAuthServiceOwner["method"] = flow()) {
 }
 
 test("S-101 RAC-1083 a callback to a Host that is not local is refused before the store: the state is not consumed", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const started = await h.start();
     const state = h.stateOf(started);
@@ -104,7 +111,7 @@ test("S-101 RAC-1083 a callback to a Host that is not local is refused before th
 });
 
 test("S-101 RAC-1083 rule 1: a malformed or unknown state ends nothing and sends nothing; a replay cannot end the callback in flight", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const started = await h.start();
     const state = h.stateOf(started);
@@ -127,7 +134,7 @@ test("S-101 RAC-1083 rule 1: a malformed or unknown state ends nothing and sends
 });
 
 test("S-101 RAC-1083 rules 2 and 3: another local origin, or a path other than the registered callback, ends the record with no request", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     for (const wrong of [{ origin: "http://127.0.0.1:19358" }, { origin: "http://localhost:4207" }, { callback: `${origin}/api/settings/connectors/gmail/oauth/callback` }, { callback: `${origin}${CALLBACK}/` }]) {
       const started = await h.start();
@@ -142,7 +149,7 @@ test("S-101 RAC-1083 rules 2 and 3: another local origin, or a path other than t
 });
 
 test("S-101 RAC-1083 rule 4: a callback with error consumes the state, and one without a code ends it, with no request", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const denied = await h.start();
     const deniedState = h.stateOf(denied), deniedStage = h.stageOf(deniedState);
@@ -161,7 +168,7 @@ test("S-101 RAC-1083 rule 4: a callback with error consumes the state, and one w
 });
 
 test("S-101 RAC-1083 rule 5: with an issuer declared, a missing or different iss is refused before the token request", async () => {
-  const h = harness(flow({ issuer: "https://app.asana.com" }));
+  const h = await harness(flow({ issuer: "https://app.asana.com" }));
   try {
     for (const iss of [undefined, "https://evil.example", "https://app.asana.com/"]) {
       const started = await h.start();
@@ -177,7 +184,7 @@ test("S-101 RAC-1083 rule 5: with an issuer declared, a missing or different iss
 });
 
 test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, replaced, or its method changed, refuses before any request", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const owner = h.declared.owner!;
     const changes: Array<[string, OAuthServiceOwner | undefined, RegExp]> = [
@@ -211,7 +218,7 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
 });
 
 test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the connection's queue: one queued behind a refresh sends nothing once its plugin changed", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const owner = h.declared.owner!;
     const tokens = () => h.sent.filter(entry => entry.url.includes("oauth_token")).length;
@@ -248,7 +255,7 @@ test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the c
 });
 
 test("S-101 a new reauthorization fails only the previous attempt for that connection and clears its staged credentials", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const first = await h.start(), other = await h.start();
     await h.complete({ origin, state: h.stateOf(first), code: "code" });
@@ -270,7 +277,7 @@ test("S-101 a new reauthorization fails only the previous attempt for that conne
 });
 
 test("S-101 a refused protocol write rolls back the reauthorization and preserves the current credentials", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const first = await h.start();
     const complete = (state: string) => h.complete({ origin, state, code: "code" });
@@ -299,7 +306,7 @@ test("S-101 a refused protocol write rolls back the reauthorization and preserve
 });
 
 test("S-101 RAC-1084 rule 9: a plugin disabled, re-enabled or changed while the token request was out commits nothing it exchanged", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const owner = h.declared.owner!;
     for (const [why, changed] of [["disabled", undefined], ["enabled again", { ...owner, install_id: "install-2" }], ["method changed", { ...owner, method: flow({ scopes: ["default"] }) }]] as const) {
@@ -316,7 +323,7 @@ test("S-101 RAC-1084 rule 9: a plugin disabled, re-enabled or changed while the 
 });
 
 test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhile, or that came back as another account, commits nothing", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const first = await h.start();
     await h.complete({ origin, state: h.stateOf(first), code: "code" });
@@ -342,7 +349,7 @@ test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhil
 // W5-11 slice 5 (RAC-1087): the saved configuration keeps only the connection's binding (plugin UUID and endpoint fingerprint); the
 // install, the method's fingerprint and the issuer stay in the pending record.
 test("S-101 RAC-1083 every request of the generic flow refuses to follow a redirect, and the saved configuration pins only the binding (RAC-1087)", async () => {
-  const h = harness();
+  const h = await harness();
   try {
     const started = await h.start();
     await h.complete({ origin, state: h.stateOf(started), code: "code" });

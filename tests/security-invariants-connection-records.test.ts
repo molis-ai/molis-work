@@ -55,6 +55,7 @@ async function github(t: TestContext) {
 /** A Home with a GitHub account bound to record `src-1` of the `feed` slot in project `p-1`. */
 async function bound(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "connection-records-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginBindingScope({ install_id: INSTALL, project_id: "p-1", record_key: "src-1" }),
     pluginId: PLUGIN, slotId: "feed", serviceId: "github", connectionId: connection.connection_id }));
@@ -128,6 +129,7 @@ test("S-71 RAC-347 a record key is the plugin's only word: of a plain form, on a
     assert.equal(parsePluginBindingScope(scope), null, scope);
     const home = await mkdtemp(join(tmpdir(), "connection-records-scope-"));
     try {
+      await startService(home, "github");
       const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
       assert.throws(() => withConnectorConnections(home, store => store.bind({ scopeId: scope, pluginId: PLUGIN, slotId: "feed", serviceId: "github", connectionId: connection.connection_id })),
         code("connector.plugin_bindings.scope_invalid"), scope);
@@ -326,6 +328,7 @@ test("S-71 RAC-470 deleting a project removes its per_record bindings, of every 
   const record = rig.platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
   await rig.platform.runtime.start(record.install_id);
   const INSTALL = record.install_id;
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   // The kept project's id begins with the deleted one's, as an anchored match must tell apart; and an id that only ends like it.
   const rows: Array<{ scope: string; plugin: string; slot: string }> = [
@@ -348,6 +351,7 @@ test("S-71 RAC-470 deleting a project removes its per_record bindings, of every 
 
 test("S-71 RAC-471 a project's per_record bindings are matched on the separators: never another project's or installation slot", async t => {
   const home = await mkdtemp(join(tmpdir(), "connection-records-install-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
   const rows = [[INSTALL, "p-1"], [`${INSTALL}x`, "p-1"], [INSTALL, "p-10"], [INSTALL, "p"]].map(([install_id, project_id]) => pluginBindingScope({ install_id: install_id!, project_id: project_id!, record_key: "src-1" }));
   for (const scope of [...rows, pluginBindingScope({ install_id: INSTALL })]) withConnectorConnections(home, store => store.bind({ scopeId: scope, pluginId: PLUGIN, slotId: "feed", serviceId: "github", connectionId: connection.connection_id }));

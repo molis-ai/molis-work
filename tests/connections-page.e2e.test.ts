@@ -36,7 +36,7 @@ const AUTHORIZATION = "44444444-4444-4444-8444-444444444444", ORPHAN = "55555555
 const gitlab = { connector_id: "gitlab", title: "GitLab", availability: "live", auth_kind: "oauth", group_id: "code", summary: "看合并请求、读流水线", capabilities: [],
   method_options: [{ kind: "oauth", support: "in_app", login_ready: true, note: "", links: [],
     oauth: { client_secret_required: true, fields: [{ key: "base_url", label: "GitLab 地址", placeholder: "https://gitlab.com" }] } }] } as const;
-const wechat = { connector_id: "wechat", title: "微信", availability: "live", auth_kind: "token", group_id: "chat", summary: "收发消息", capabilities: [],
+const wechat = { connector_id: "wechat", generation: "wechat-card-1", title: "微信", availability: "live", auth_kind: "token", group_id: "chat", summary: "收发消息", capabilities: [],
   method_options: [{ kind: "token", support: "paste", note: "", links: [] }],
   // The key is pasted in two fields, as the WeChat integration declares on its card (44C: the card, not the service id, says so).
   card: { credential: { separator: ":", fields: [{ label: "企业 ID", type: "text", placeholder: "ww…" }, { label: "Secret", type: "password" }] } } } as const;
@@ -357,6 +357,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   await page.click("[data-connector-auth='wechat'] button[type=submit]");
   const save = await next();
   assert.equal(save.url, "/api/settings/connectors/connections");
+  assert.equal(JSON.parse(save.body).generation, wechat.generation);
   assert.equal((JSON.parse(save.body) as { token?: string }).token, "ww-fixture-corp:fixture-only-wechat-secret");
   const keyProgress = "document.querySelector(\"[data-connector-auth='wechat'] [data-connection-progress]\")";
   assert.match(await text(page, keyProgress), /第 2 步，共 3 步：验证密钥/);

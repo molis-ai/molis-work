@@ -11,9 +11,10 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, t
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_STORE_NAME, AssistantStore, assistantConnectionCheckers, connectorManagementActions, connectorRecordActions, createPluginConnectionsPort, pluginSlotScope, raiseConnectionNotice,
-  withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+  homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 
@@ -48,6 +49,7 @@ async function githubStandIn(t: TestContext) {
 /** A Home with a GitHub key bound to the plugin's slot, and a way to send as the plugin's own action (or outside any). */
 async function rig(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "asc58-home-")); t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "github");
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: TOKEN }));
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(target.install_id), pluginId: target.plugin_id, slotId: "github", serviceId: "github", connectionId: connection.connection_id }));
   const { testServer, lookup } = await githubStandIn(t);
@@ -175,6 +177,7 @@ test("ASC-58 nothing is counted for a request outside a plugin action, refused b
 
 test("ASC-58 a record read the service refuses or cannot answer is counted, and the connection's status says what the calls found", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
   const row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: TOKEN }));
   const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connections:use"] };

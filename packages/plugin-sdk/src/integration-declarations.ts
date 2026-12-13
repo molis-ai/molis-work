@@ -419,9 +419,10 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   if (typeof value.kind !== "string" || !(INTEGRATION_KINDS as readonly string[]).includes(value.kind)) {
     problems.push(`集成 ${id} 的 kind 必须是 ${INTEGRATION_KINDS.join("、")} 之一`);
   }
-  // A plugin works with its own services; reaching another plugin's account is a grant (S-57), not a declaration.
-  if (typeof value.service_id !== "string" || !serviceIds.has(value.service_id)) {
-    problems.push(`集成 ${id} 的 service_id 必须是本 Manifest 的 connection_services 里声明的服务`);
+  if (typeof value.service_id !== "string" || !SERVICE_ID.test(value.service_id)) {
+    problems.push(`集成 ${id} 的 service_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字`);
+  } else if (value.kind === "document_import" && !serviceIds.has(value.service_id)) {
+    problems.push(`文档导入集成 ${id} 的 service_id 必须是本 Manifest 的 connection_services 里声明的服务`);
   }
   const documentSource = value.document_source;
   if (value.kind === "document_import") {

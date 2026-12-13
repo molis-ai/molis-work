@@ -349,7 +349,8 @@ test("RAC-490 a declaration outside the shape is refused before it reaches the r
   const ok = [service("shape")];
   const base = (integration: Record<string, unknown>) => ({ ...manifestOf("dc9e2afc-273f-4457-a2f4-7139745af85b", ok, []), integrations: [integration] });
   assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "stream", service_id: "shape" })), { code: "plugin.declaration_invalid" });
-  assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "source", service_id: "someone-elses" })), { code: "plugin.declaration_invalid" }, "a service of another plugin cannot be referenced");
+  assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "source", service_id: "bad/id" })), { code: "plugin.declaration_invalid" });
+  assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "document_import", service_id: "someone-elses", document_source: "notes", connection_methods: ["token"] })), { code: "plugin.declaration_invalid" });
   assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "source", service_id: "shape", document_source: "notes" })), { code: "plugin.declaration_invalid" });
   assert.throws(() => parsePluginManifest(base({ integration_id: "shape", kind: "document_import", service_id: "shape" })), { code: "plugin.declaration_invalid" });
   assert.ok(parsePluginManifest(base({ integration_id: "shape", kind: "document_import", service_id: "shape", document_source: "notes", connection_methods: ["token"] })));

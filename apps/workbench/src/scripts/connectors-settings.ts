@@ -364,7 +364,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           try {
             saved = target
               ? await api(connectionPath(target), { token, setup_id: box.dataset.setupId }, 'PATCH')
-              : await api('connections', { service_id: service, display_name: nameFor(detailOf(form)), token, setup_id: box.dataset.setupId });
+              : await api('connections', { service_id: service, generation: form.dataset.serviceGeneration, display_name: nameFor(detailOf(form)), token, setup_id: box.dataset.setupId });
           } catch (error) {
             if (!unsaved(form, result, error, Boolean(target))) throw error;
             restoreState(item); step(form, 'key', 1, error.code === 'connector.check.rate_limited' ? 'hold' : 'failed'); return;

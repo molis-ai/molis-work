@@ -98,6 +98,7 @@ export interface MolisWorkSettingsView {
 
 export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry, "ui_kind" | "category"> {
   mark_uri?: string;
+  readonly generation?: string;
   source_available?: boolean;
   connector_id: string;
   title: string;

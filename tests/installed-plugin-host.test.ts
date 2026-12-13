@@ -1,3 +1,4 @@
+import { startService } from './fixtures/integration-plugins.js';
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -947,6 +948,7 @@ test("S-71 SLIM-03 RAC-865 the creator host's uninstall preserves the plugin's i
   const projects = [DEMO_PROJECT_ID, DEMO_PROJECT_ID + '0'], stores = [fixture.databasePath, copy].map(path => new LocalProjectDatabase(path));
   const install_id = fixture.install.install_id, pluginId = fixture.release.pluginId;
   const bearer = 'fixture-bearer-value-for-s72';
+  await startService(home, 'github');
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: 'github', displayName: 'GitHub', token: bearer }));
   const mine = [pluginBindingScope({ install_id }), ...projects.map(project_id => pluginBindingScope({ install_id, project_id, record_key: 'src-1' }))];
   const neighbour = [pluginBindingScope({ install_id: install_id + '0' }), pluginBindingScope({ install_id: install_id + '0', project_id: projects[0]!, record_key: 'src-1' })];

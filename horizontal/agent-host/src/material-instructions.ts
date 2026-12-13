@@ -26,6 +26,7 @@ interface PromptRead {
 
 // Only a scoped Host read can mark its own result. A plugin returning identical JSON has no marker.
 const reads = new WeakMap<object, PromptRead>();
+const noticeWidth = JSON.stringify(MATERIALS_NOTICE.body).length - 2;
 export function promptReadResult<T extends object>(header: T, body: string, use: PromptUse, assertCurrent: () => void) {
   const { value, span } = promptBody({ ...header, notice: MATERIALS_NOTICE.body }, body, use);
   reads.set(value, { notice: JSON.stringify({ ...header, notice: "" }).length - 2, span, assertCurrent });
@@ -39,7 +40,7 @@ export function promptReadDelivery(value: unknown, select?: SelectPrompt, dispat
   const { notice, span, assertCurrent } = read;
   return { assertCurrent, include(start: number, end: number) {
     if (start >= end) return;
-    if (start < notice + MATERIALS_NOTICE.body.length && end > notice) select?.(MATERIALS_NOTICE);
+    if (start < notice + noticeWidth && end > notice) select?.(MATERIALS_NOTICE);
     dispatch?.replay([span], start, end);
   } };
 }
@@ -59,7 +60,17 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
     if (!resolver) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
     return notice ??= resolver.inForce(MATERIALS_NOTICE.owner_id, MATERIALS_NOTICE.prompt_id, MATERIALS_NOTICE).use;
   };
-  for (const at of verifiedNotices(request.task, request.material_notice_offsets)) {
+  const notices = verifiedNotices(request.task, request.material_notice_offsets);
+  const source = authority.executor_task;
+  if (source) {
+    // Align by an authenticated, complete task, even when the executor prepends its own structured material.
+    const starts = request.task === source.text ? [0] : notices.map(at => at - source.offset);
+    const base = starts.find(at => at >= 0 && request.task.startsWith(source.text, at));
+    if (base !== undefined) {
+      for (const { start, end, use } of source.spans) dispatch.tagMaterial(null, base + start, base + end, use);
+    }
+  }
+  for (const at of notices) {
     dispatch.tagMaterial(null, at, at + MATERIALS_NOTICE.body.length, noticeUse());
   }
   const materials = request.text_materials ?? [];

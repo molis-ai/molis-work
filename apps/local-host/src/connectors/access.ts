@@ -2,7 +2,7 @@ import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, type ActionAccount, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WebSearchReaderResult as WebSearchDriverResult } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import type { WebSearchReaderResult } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS,
   PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { connectorRequestServiceFrom, type IntegrationSourceBinding, type IntegrationSourceReadMethod, type PluginConnectionServiceDeclaration, type PluginConnectionCredentialDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -1452,7 +1452,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
           throw error;
         }
       } };
-      let outcome: WebSearchDriverResult;
+      let outcome: WebSearchReaderResult;
       try {
         outcome = await lifetime.wait(driver.search({ query, count: input.count ?? 5 }, { ...control, ...(account ? { account } : {}) }));
       } catch (error) {
@@ -1486,7 +1486,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   return provider.account ? withConnectorRequest(home, source.source_id, call.signal, search) : search(call.signal);
 }
 
-function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchDriverResult, { ok: false }>) {
+function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchReaderResult, { ok: false }>) {
   if (failure.kind === "needs_auth") {
     return webSearchErrors.needs_auth(`${source.title} 拒绝了这把密钥，请在服务连接里换一把`);
   }

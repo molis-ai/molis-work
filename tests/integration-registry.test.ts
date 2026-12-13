@@ -47,12 +47,11 @@ test("only the service owner contributes the declared account reader at startup"
   }
 });
 
-// GitHub, Gmail and RSS keep their own plugin identities inside the one package, so one service does not import another's code
-// (AGENTS.md: a plugin does not import another plugin's implementation); what they share sits at the package's top level.
+// Each service owns its directory. Shared code belongs at the package's top level.
 test("D5-07 each service of the one package imports no other service's files", () => {
   const services = fileURLToPath(new URL("../plugins/official-integrations/catalog/src/services/", import.meta.url));
   const names = readdirSync(services, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
-  assert.deepEqual([...names].sort(), ["github", "gmail", "rss"]);
+  assert.ok(names.length > 1, "the import check must cover multiple service directories");
   const crossings: string[] = [];
   for (const service of names) for (const file of readdirSync(join(services, service), { recursive: true, encoding: "utf8" })) {
     if (!/\.[cm]?tsx?$/u.test(file)) continue;

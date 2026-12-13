@@ -3,6 +3,12 @@
   "owner": "b1f17fcb-e49d-4073-a765-274619d52eba",
   "locale": "ja",
   "messages": {
+    "hubspot.contact.search": "コンタクトを検索",
+    "hubspot.contact.search.description": "姓、名、メールアドレスで HubSpot のコンタクトを検索します。",
+    "hubspot.company.search": "会社を検索",
+    "hubspot.company.search.description": "会社名またはドメインで HubSpot の会社を検索します。",
+    "hubspot.deal.search": "取引を検索",
+    "hubspot.deal.search.description": "取引名で HubSpot の取引を検索します。",
     "hubspot.contact.read": "コンタクトを取得",
     "hubspot.contact.read.description": "ID を指定して HubSpot のコンタクト情報を取得します。",
     "hubspot.contact.create": "コンタクトを作成",

@@ -3,6 +3,12 @@
   "owner": "b1f17fcb-e49d-4073-a765-274619d52eba",
   "locale": "zh",
   "messages": {
+    "hubspot.contact.search": "搜索联系人",
+    "hubspot.contact.search.description": "按名字、姓氏或邮箱搜索 HubSpot 联系人。",
+    "hubspot.company.search": "搜索公司",
+    "hubspot.company.search.description": "按名称或域名搜索 HubSpot 公司。",
+    "hubspot.deal.search": "搜索商机",
+    "hubspot.deal.search.description": "按名称搜索 HubSpot 商机。",
     "hubspot.contact.read": "读取联系人",
     "hubspot.contact.read.description": "按 ID 读取 HubSpot 中的联系人信息。",
     "hubspot.contact.create": "新建联系人",

@@ -1,10 +1,10 @@
-import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 
 // Intercom grants Read conversations and Read people in Developer Hub, not via OAuth scope parameters.
-const account = { service_id: "intercom", methods: ["oauth", "token"] } as const;
-const headers = { "intercom-version": "2.13" };
+const account = { service_id: "intercom", methods: ["oauth", "token"], headers: { "intercom-version": "2.13" } } as const;
 const str = { type: "string", minLength: 1 } as const;
+const id = { ...str, pattern: "^[0-9]+$" };
 const nullable = { type: ["string", "null"] } as const;
 const part = objectSchema({ id: str, part_type: str });
 const source = objectSchema({ type: str });
@@ -14,11 +14,11 @@ const conversation = objectSchema({ id: str, state: str, source,
 const read = serviceAction("intercom.conversation.read", {
   title: "Read a conversation", description: "Read an Intercom conversation and its most recent messages.",
   title_text: { key: "intercom.conversation.read" }, description_text: { key: "intercom.conversation.read.description" },
-  account, effect: "read", input: objectSchema({ id: { ...str, pattern: "^[0-9]+$" } }),
+  account, effect: "read", input: objectSchema({ id }),
   output: objectSchema({ id: str, state: str, subject: nullable, body: nullable,
     parts: arraySchema(objectSchema({ id: str, type: str, body: nullable })), incomplete: { type: "boolean" } }),
 }, async ({ id }, { request }) => {
-  const { data } = await request(`/conversations/${id}?display_as=plaintext`, { headers, response: conversation });
+  const { data } = await request(`/conversations/${id}?display_as=plaintext`, { response: conversation });
   const { conversation_parts: parts, total_count } = data.conversation_parts;
   // Intercom returns at most the latest 500 parts.
   return { id: data.id, state: data.state, subject: text(data.source, "subject"), body: text(data.source, "body"),
@@ -39,7 +39,7 @@ const contacts = serviceAction("intercom.contact.list", {
 }, async (_, { request, cursor, refuse }) => {
   const after = cursor.read();
   const query = after ? "?" + new URLSearchParams({ starting_after: after }) : "";
-  const { data } = await request("/contacts" + query, { headers, response: objectSchema({
+  const { data } = await request("/contacts" + query, { response: objectSchema({
     data: arraySchema(objectSchema({ id: str })), pages: objectSchema({}),
   }) });
   const next = "next" in data.pages ? data.pages.next : null;
@@ -49,4 +49,44 @@ const contacts = serviceAction("intercom.contact.list", {
     next_cursor: typeof token === "string" ? cursor.next(token) : null };
 });
 
-export default { actions: [read, contacts] } satisfies ServiceActions;
+// Write conversations is configured on the app. A pasted token may not report its grants.
+const scopes = ["write_conversations"];
+const definite_failures = { "400": "invalid", "401": "reauth_required", "403": "forbidden", "404": "not_found",
+  "422": "invalid", "429": "rate_limited" } as const;
+const replyPath = { method: "POST", path: "/conversations/{id}/reply", definite_failures } as const;
+const parts = { method: "POST", path: "/conversations/{id}/parts", definite_failures } as const;
+const admin = { type: "string", const: "admin" } as const;
+const receipt = objectSchema({ id: str, state: str });
+
+async function deliver({ id, ...content }: { id: string; message_type: string }, { request, refuse }: ServiceCall) {
+  const send = content.message_type === "comment" ? replyPath : parts;
+  const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify(content), response: receipt });
+  if (data.id !== id || content.message_type === "close" && data.state !== "closed" ||
+    content.message_type === "open" && data.state !== "open") return refuse();
+  return { id, state: data.state };
+}
+
+const reply = serviceAction("intercom.conversation.reply", {
+  title: "Reply to a conversation", description: "Send an admin reply to an Intercom conversation.",
+  title_text: { key: "intercom.conversation.reply" }, description_text: { key: "intercom.conversation.reply.description" },
+  account: { ...account, scopes, send: replyPath }, effect: "external_send",
+  input: objectSchema({ id, admin_id: id, type: admin, message_type: { type: "string", const: "comment" }, body: str }),
+  output: receipt,
+}, deliver);
+
+const close = serviceAction("intercom.conversation.close", {
+  title: "Close a conversation", description: "Close the specified Intercom conversation as an admin.",
+  title_text: { key: "intercom.conversation.close" }, description_text: { key: "intercom.conversation.close.description" },
+  account: { ...account, scopes, send: parts }, effect: "external_send",
+  input: objectSchema({ id, admin_id: id, type: admin, message_type: { type: "string", const: "close" } }), output: receipt,
+}, deliver);
+
+const reopen = serviceAction("intercom.conversation.reopen", {
+  title: "Reopen a conversation", description: "Reopen the specified Intercom conversation as an admin.",
+  title_text: { key: "intercom.conversation.reopen" }, description_text: { key: "intercom.conversation.reopen.description" },
+  account: { ...account, scopes, send: parts }, effect: "external_send",
+  input: objectSchema({ id, admin_id: id, message_type: { type: "string", const: "open" } }), output: receipt,
+}, deliver);
+
+export default { actions: [read, contacts, reply, close, reopen], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

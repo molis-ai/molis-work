@@ -1,4 +1,4 @@
-import { ActionError, arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
@@ -40,24 +40,30 @@ const read = serviceAction("salesforce.record.read", {
 const attributes = { ...objectSchema({ type: { type: "string", enum: ["Account", "Contact", "Lead", "Opportunity", "Case", "Task"] } }),
   additionalProperties: false };
 const receipt = objectSchema({ id: str });
-const results = { ...arraySchema(objectSchema({ success: { type: "boolean" } })), minItems: 1, maxItems: 1 } as const;
+const result = objectSchema({ success: { type: "boolean" }, errors: arraySchema(objectSchema({ statusCode: str })) });
+const results = { ...arraySchema(result), minItems: 1, maxItems: 1 } as const;
+// The collection endpoint can reject an individual record even with HTTP 200.
+const definite_failures = {
+  "400": "invalid", "401": "reauth_required", "403": "forbidden", "429": "rate_limited",
+  INVALID_FIELD: "invalid", REQUIRED_FIELD_MISSING: "invalid", FIELD_CUSTOM_VALIDATION_EXCEPTION: "invalid",
+  DUPLICATE_VALUE: "invalid", INSUFFICIENT_ACCESS_OR_READONLY: "forbidden",
+} as const;
 function save(method: "POST" | "PATCH", title: string, description: string) {
   const create = method === "POST";
-  const send = { method, path: base + "/composite/sobjects" };
+  const send = { method, path: base + "/composite/sobjects", definite_failures };
   const item = create ? objectSchema({ attributes }) : objectSchema({ attributes, Id: id });
   const records = arraySchema({ ...item, additionalProperties: { type: ["string", "boolean", "number", "null"] } });
   return serviceAction(create ? "salesforce.record.create" : "salesforce.record.update", {
     title, description,
     title_text: { key: create ? "salesforce.record.create" : "salesforce.record.update" },
     description_text: { key: create ? "salesforce.record.create.description" : "salesforce.record.update.description" },
-    account: { ...account, send }, effect: "external_send",
+    account: { ...account, methods: ["oauth", "token"], send }, effect: "external_send",
     input: objectSchema({ records: { ...records, minItems: 1, maxItems: 1 } }), output: receipt,
   }, async (input, { request, refuse }) => {
     const { data: [result] } = await request(send.path, { method, headers: { "content-type": "application/json" },
       body: JSON.stringify(input), response: results });
-    if (!result.success) return refuse("invalid");
-    if (!("id" in result) || typeof result.id !== "string" || !result.id)
-      throw new ActionError("actions.outcome_unknown", "Missing Salesforce record ID", { text_key: "common.service.unknown" });
+    if (!result.success) return refuse(result.errors[0]?.statusCode);
+    if (!("id" in result) || typeof result.id !== "string" || !result.id) return refuse();
     return { id: result.id };
   });
 }

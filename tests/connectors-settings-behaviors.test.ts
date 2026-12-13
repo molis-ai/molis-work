@@ -122,8 +122,9 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   assert.equal(github?.availability, "live");
   assert.match(github?.outbound_note ?? "", /连接设置.*检查当前 GitHub 账号/);
   assert.doesNotMatch(github?.outbound_note ?? "", /Functions|可勾/);
-  assert.equal(gmail?.availability, "live");
-  assert.match(gmail?.outbound_note ?? "", /目前只支持收信，不会发送邮件/);
+  assert.ok(gmail && gmail.availability === "live");
+  const sendMail = builtinIntegrationDeclarations().connectionService("gmail")!.word({ key: "gmail.connection.send-mail" });
+  assert.ok(gmail.capabilities.some(item => item.label === sendMail && item.fulfillment === "live"));
   assert.deepEqual(
     HOST_CONNECTOR_DIRECTORY.map((row) => row.connector_id),
     ["model-api", "mcp-bearer", "github", "gmail", ...catalogConnectorIds()],
@@ -133,7 +134,6 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
     const service = builtinIntegrationDeclarations().connectionService(row.connector_id);
     if (service?.declaration.mark) assert.ok(service.markUri?.startsWith("data:image/svg+xml;charset=utf-8,"), row.connector_id);
     assert.equal(row.availability, "live", row.connector_id);
-    assert.equal(row.capabilities.length, 2, row.connector_id);
     assert.ok(row.capabilities.every((item) => item.label.length > 0), row.connector_id);
     assert.ok(row.capabilities.some((item) => item.fulfillment === "live"), row.connector_id);
     if (!["model-api", "mcp-bearer", "github", "gmail"].includes(row.connector_id)) {
@@ -149,6 +149,7 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
 });
 
 test("Connectors settings cards distinguish account states and never echo the secret", () => {
+  const gmail = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "gmail")!;
   const html = renderConnectorsSettings({
     connector_connections: [
       { connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "工作 GitHub", account_label: "octocat", auth_method: "token", source: "managed", state: "connected", enabled: true },
@@ -165,22 +166,11 @@ test("Connectors settings cards distinguish account states and never echo the se
         outbound_note: "已兑现动作：查看当前 GitHub 账号（github.whoami）。判断只挑，不会自动调用。",
         capabilities: [
           { label: "Feed 拉未读通知", fulfillment: "live" as const },
+          { label: "示例未开放能力", fulfillment: "unfulfilled" as const },
           { label: "Functions 可勾查看当前账号（github.whoami）", fulfillment: "live" as const },
         ],
       },
-      {
-        connector_id: "gmail",
-        title: "Gmail",
-        availability: "live" as const,
-        auth_kind: "oauth" as const,
-        group_id: "mail" as const,
-        summary: "本机账号。Feed 只读收信。",
-        outbound_note: "目前只支持收信，不会发送邮件。",
-        capabilities: [
-          { label: "Feed 只读收信", fulfillment: "live" as const },
-          { label: "发送邮件", fulfillment: "unfulfilled" as const },
-        ],
-      },
+      gmail,
       {
         connector_id: "wechat",
         title: "微信",
@@ -225,7 +215,7 @@ test("Connectors settings cards distinguish account states and never echo the se
   assert.match(html, /data-connector-auth="wechat" data-credential-separator=":"/);
   assert.match(html, /data-connector-token="github"/);
   assert.doesNotMatch(html, /ghp_liveTokenABCD/);
-  assert.match(html, /目前只支持收信，不会发送邮件/);
+  assert.ok(gmail.outbound_note && html.includes(gmail.outbound_note));
 });
 
 test("RAC-2418: a package's long connector name and summary are cut to whole characters, never half of one", () => {

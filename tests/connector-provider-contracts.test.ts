@@ -106,13 +106,20 @@ test("RAC-1080 the Worker's copy of every service expands to what its declaratio
   }
 });
 
-// RAC-1080: what the settings page shows for each OAuth method is what the Host's table gave it before slice 4.
-test("RAC-1080 the method option of every declared service is the one the platform's table gave", () => {
+test("RAC-1080 OAuth options use the service's words and ask for the fields the Worker needs", () => {
   for (const [id, declaration] of Object.entries(DECLARED)) {
-    const table = API_OAUTH_PROVIDERS[id]!;
-    const before = { client_secret_required: !table.optionalSecret, fields: table.fields ?? [], note: table.note };
-    const definition = connectorDefinition(id);
-    assert.deepEqual(JSON.parse(JSON.stringify(oauthMethodOption(declaration, connectorText(definition)))), JSON.parse(JSON.stringify(before)), id);
+    const word = connectorText(connectorDefinition(id));
+    const option = oauthMethodOption(declaration, word);
+    assert.equal(option.note, declaration.note === undefined ? undefined : word(declaration.note), id);
+    for (const setting of declaration.settings ?? []) {
+      const field = option.fields.find(item => item.key === setting.key);
+      assert.equal(field?.label, word(setting.label), id);
+      assert.equal(field?.placeholder, setting.placeholder === undefined ? undefined : word(setting.placeholder), id);
+    }
+    const worker = API_OAUTH_PROVIDERS[id]!;
+    assert.equal(option.client_secret_required, !worker.optionalSecret, id);
+    assert.deepEqual(option.fields.map(({ key, required }) => ({ key, required })),
+      (worker.fields ?? []).map(({ key, required }) => ({ key, required })), id);
   }
 });
 for (const mode of ["direct", "broker"] as const) for (const c of contracts) test(`${mode}: ${c.id} exchange → stable account → persisted token → refresh`, async () => {

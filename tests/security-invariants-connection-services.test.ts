@@ -63,7 +63,7 @@ test("S-69 RAC-346 every Manifest-declared request service names exact https ori
 });
 
 test("S-69 RAC-346 a slot naming a service without Manifest request origins is refused at runtime, and malformed service_id is refused in Manifest", async t => {
-  for (const registered of ["github", "gmail", "cloudflare", "notion", "jira", "confluence", "salesforce", "discord", "gitlab", "figma", "linear", "clickup", "monday"]) {
+  for (const registered of ["github", "gmail", "bitbucket", "cloudflare", "notion", "jira", "confluence", "salesforce", "discord", "gitlab", "figma", "linear", "clickup", "monday"]) {
     assert.equal(parsePluginManifest(manifest(registered)).connections?.slots[0]?.service_id, registered);
   }
   // Malformed service_id syntax is still refused when reading the Manifest.
@@ -74,9 +74,13 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins is r
   const { home } = await openTestHome(t);
   await homeIntegrationRegistry(home);
   const port = createPluginConnectionsPort(home);
-  for (const refused of ["bitbucket", "adobe", "example-mail"]) {
+  for (const [refused, reason] of [
+    ["bitbucket", "connector.plugin_requests.origin_refused"],
+    ["adobe", "connector.plugin_requests.service_unknown"],
+    ["example-mail", "connector.plugin_requests.service_unknown"],
+  ] as const) {
     const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: `install-refused-${refused}`, slot_id: "account", service_id: refused };
-    await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code("connector.plugin_requests.service_unknown"), refused);
+    await assert.rejects(port.request(target, dispatch("https://api.example.com/me")), code(reason), refused);
   }
 });
 

@@ -86,7 +86,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
         current();
         const message = localizeWebErrorMessage(error, "common.error.internal", locale);
         if (error instanceof ActionError) throw new ActionError(error.code, message, { kind: error.kind, details: error.details });
-        throw new Error(message);
+        throw materialSourceErrors.unavailable(message);
       }
     }
     try {

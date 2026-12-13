@@ -21,15 +21,18 @@ const CORRECTION_KEYS = {
   restore: "workbench.surfaces.correct.restore",
   "restore-position": "workbench.surfaces.correct.restore-position",
   saved: "workbench.surfaces.correct.saved",
-  "scope.attention": "workbench.surfaces.correct.scope.attention",
-  "scope.conversation": "workbench.surfaces.correct.scope.conversation",
-  "scope.discussion": "workbench.surfaces.correct.scope.discussion",
-  "scope.home": "workbench.surfaces.correct.scope.home",
-  "scope.plugin-slot": "workbench.surfaces.correct.scope.plugin-slot",
+  attention: "workbench.surfaces.correct.scope.attention",
+  conversation: "workbench.surfaces.correct.scope.conversation",
+  discussion: "workbench.surfaces.correct.scope.discussion",
+  home: "workbench.surfaces.correct.scope.home",
+  "plugin-slot": "workbench.surfaces.correct.scope.plugin-slot",
 } as const;
 
-export const correctionText = (id: string) => say.text({ owner: "workbench",
-  key: Object.hasOwn(CORRECTION_KEYS, id) ? CORRECTION_KEYS[id as keyof typeof CORRECTION_KEYS] : "common.text.unavailable" });
+type Position = NonNullable<SurfaceHomeDisplay["position"]>;
+export const hasCorrectionScope = (position: Position | undefined): position is Position & { kind: keyof typeof CORRECTION_KEYS } =>
+  !!position && Object.hasOwn(CORRECTION_KEYS, position.kind);
+
+export const correctionText = (id: keyof typeof CORRECTION_KEYS) => say.text({ owner: "workbench", key: CORRECTION_KEYS[id] });
 
 export function correctionMenu(items: readonly Control[], className = "") {
   if (!items.length) return "";
@@ -57,7 +60,7 @@ export function objectCorrections(data: SurfaceHomeDisplay, group: SurfaceGroup,
 
 export function correctionHeader(data: SurfaceHomeDisplay, index: number, options: CorrectionRender | undefined) {
   const position = data.position;
-  if (!options || !position?.forms.length) return "";
+  if (!options || !hasCorrectionScope(position) || !position.forms.length) return "";
   const { controls, recovery, defaults = true, headerOnly } = options, expected_revision = data.corrections_revision;
   const group = data.groups[index];
   const hasRows = !!group?.items.length;
@@ -71,7 +74,7 @@ export function correctionHeader(data: SurfaceHomeDisplay, index: number, option
   const reason = options.quiet ? undefined : position.reasons?.[index] ?? data.reason;
   return '<div class="surface-correction-reason" data-surface-correction-reason><div>'
     + (reason ? '<p>' + say(reason) + '</p>' : "")
-    + '<small>' + e(correctionText(`scope.${position.kind}`)) + '</small></div>'
+    + '<small>' + e(correctionText(position.kind)) + '</small></div>'
     + (settings ? correctionMenu([{ key: restorePosition, label: correctionText("restore-position") }], "surface-correction-default") : "")
     + (recovery ? '<div class="surface-correction-recovery" role="status">' + e(correctionText("removed")) + renderButton({
       label: correctionText("restore"), variant: "ghost", attrs: { "data-presentation-action": restoreObject },

@@ -1,5 +1,6 @@
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { hostLog } from "./host-log.js";
+import { projectSettingForms } from "./web-catalog-settings.js";
 import { installedPluginStages } from "./project-plugin-http.js";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import { renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
@@ -120,7 +121,9 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
       html: installedStageSection({ pluginId: key, label: pageItem.label,
         prefix: view.route_prefix, installation: owner.installation, html: body }), before_global_search: "", after_global_search: "" } };
   }
-  return { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage ? [item.stage] : [])],
+  const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins);
+  return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
+    plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage ? [item.stage] : [])],
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
     plugin_directory: mergePluginDirectories(installed.map(item => item.directory), builtin.directory, view.plugin_directory ?? [], builtinMarketDirectory(homeDirectory)) };
 }

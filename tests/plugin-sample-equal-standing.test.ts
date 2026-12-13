@@ -27,7 +27,8 @@ import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -561,8 +562,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   assert.deepEqual(await record(), []);
   const before = await findRecord();
   const writer = byId("artifact.save");
-  const chrome = locateTestChrome(); assert.ok(chrome, "dedicated test browser");
-  const browser = await ChromeHarness.start(home.home, { executable: chrome }); assert.ok(browser);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() }); assert.ok(browser);
   try {
     await exerciseReview(t, home, project.reference, writer, { word: "mineralogyonereview" }, browser);
     const saved = await record();
@@ -761,6 +761,47 @@ function partitionSettingsPackage() {
         read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id } } });
   }, { pluginId });
 }
+
+test("a project's settings directory opens and saves its installed form, without offering it in another project", sandboxTimeout, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Has settings"), other = await f.project("No settings");
+  const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: partitionSettingsPackage() }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 900);
+    await page.command("Page.enable");
+    const settings = async (projectId: string, section = "appearance") => {
+      const loaded = browser.event("Page.loadEventFired");
+      await page.command("Page.navigate", { url: f.origin + "/settings/" + section + "?project=" + projectId });
+      await loaded;
+      await page.wait("document.querySelector('[data-settings-directory-nav] [data-settings-section]')");
+    };
+    const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15";
+    const menu = '[data-settings-form-owner="' + pluginId + '"]';
+    const input = "document.querySelector('[data-plugin-setting-editor] input')";
+    const open = async () => {
+      await settings(project.project_id);
+      await page.click(menu);
+      await page.wait(input);
+      return page.evaluate(input + ".value");
+    };
+    assert.equal(await open(), "Hello");
+    const text = 'Q4 "样例" <b>& 50% 「計画」';
+    await page.evaluate(input + ".value = " + JSON.stringify(text));
+    await page.click("[data-plugin-setting-editor] [type=submit]");
+    await page.wait("document.querySelector('[data-plugin-setting-editor] output')?.innerText === globalThis.t.text('workbench.settings.plugin-value-saved')");
+    assert.equal(await open(), text);
+    await settings(project.project_id, pluginId);
+    await page.wait(input);
+    assert.equal(await page.evaluate(input + ".value"), text, "opening the plugin's address reaches the same project form");
+    await settings(other.project_id);
+    assert.equal(await page.evaluate("Boolean(document.querySelector(" + JSON.stringify(menu) + "))"), false);
+  } finally { await browser.close(); }
+});
 
 // 44C-01/02 PSD-04 (batch 109-3): two publishers can no longer hold the same plugin id side by side (one installation per plugin in a Home), so
 // what the same-id case proved, settings that one place writes never showing in another, now holds between partitions: one installation runs

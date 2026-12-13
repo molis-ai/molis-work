@@ -363,9 +363,11 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     const slug = pathname.replace(/^\\/settings\\//, "").split("/")[0];
     if (!slug || slug === pathname) return "";
     if (declared(UNLISTED_ROWS, slug)) return UNLISTED_ROWS[slug];
-    const known = [...document.querySelectorAll("[data-directory-panel=settings] [data-settings-section]")]
-      .map((row) => row.dataset.settingsSection);
-    return known.includes(slug) ? slug : "";
+    const rows = [...document.querySelectorAll("[data-directory-panel=settings] [data-settings-section]")];
+    if (rows.some(row => row.dataset.settingsSection === slug)) return slug;
+    // A plugin's short address can pick a form only if this project has just one matching installation.
+    const forms = rows.filter(row => row.dataset.settingsFormOwner === slug);
+    return forms.length === 1 ? forms[0].dataset.settingsSection : "";
   };
   let opened = null;
   const covered = () => ["settings", "project-settings"].includes(host.coverKind?.() || "");
@@ -425,8 +427,10 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     opened = { kind: "settings", section };
     setDirectory?.("settings", true, true);
     setExclusive?.("settings");
-    if (section === "appearance" && pathname === "/settings/appearance") {
-      void globalSettings.loadSection("appearance");
+    const form = document.querySelector('[data-directory-panel=settings] [data-settings-form-owner][data-settings-section="' + CSS.escape(section) + '"]');
+    if (form || (section === "appearance" && pathname === "/settings/appearance")) {
+      // A form always loads with the workbench's own project, including after a direct address was redirected here.
+      void globalSettings.loadSection(section);
       return true;
     }
     // A page without a row (全部能力, 调用记录) opens under another's row but keeps what it reads itself.

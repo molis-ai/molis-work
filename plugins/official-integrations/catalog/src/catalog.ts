@@ -172,6 +172,9 @@ const CATALOG = [
         externalId: `sharepoint-${text(row.id)}`,
         title: text(row.displayName, row.name) || catalogFallback("catalog.fallback.sharepoint-site", undefined, ctx.locale),
         url: text(row.webUrl) || undefined,
+        sourceCreatedAt: text(row.createdDateTime),
+        sourceUpdatedAt: text(row.lastModifiedDateTime),
+        occurredAt: text(row.lastModifiedDateTime, row.createdDateTime),
       })),
     },
   }),
@@ -235,7 +238,10 @@ const CATALOG = [
       read: (json, ctx) => mapList(json, "notion", (row) => {
         const properties = asRecord(row.properties);
         const titleProp = properties ? Object.values(properties).map((value) => asRecord(value)).find((value) => value?.type === "title") : null;
-        const titleText = nestedText(asRecord(asList(titleProp?.title)[0]), ["plain_text"]);
+        const titleText = asList(titleProp?.title).map(part => {
+          const value = asRecord(part)?.plain_text;
+          return typeof value === "string" ? value : "";
+        }).join("").trim();
         return item({
           externalId: `notion-${text(row.id)}`,
           title: titleText || catalogFallback("catalog.fallback.untitled-page", undefined, ctx.locale),
@@ -413,6 +419,12 @@ const CATALOG = [
     },
     feed: {
       request: (ctx) => get("https://gitlab.com/api/v4/events?per_page=20", ctx.extra.auth_method === "oauth" ? bearer(ctx) : { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
+      nextPage: (_json, headers) => {
+        const page = headers.get("x-next-page")?.trim();
+        if (!page) return null;
+        if (!/^[1-9][0-9]*$/u.test(page)) throw new CatalogLiveError("provider", undefined, "GitLab 返回了无效页码");
+        return { page };
+      },
       read: (json, ctx) => mapList(json, "gitlab", (row) => item({
         externalId: `gitlab-${text(row.id)}`,
         title: text(row.action_name, nestedText(asRecord(row.target_title ? { t: row.target_title } : row), ["t"])) || catalogFallback("catalog.fallback.gitlab-activity", undefined, ctx.locale),
@@ -834,6 +846,13 @@ const CATALOG = [
     },
     feed: {
       request: (ctx) => get("https://api.stripe.com/v1/events?limit=20", bearer(ctx)),
+      nextPage: json => {
+        const result = asRecord(json);
+        if (!result?.has_more) return null;
+        const last = asRecord(asList(result.data).at(-1))?.id;
+        if (typeof last !== "string" || !last) throw new CatalogLiveError("provider", undefined, "Stripe 缺少下一页的事件标识");
+        return { starting_after: last };
+      },
       read: (json, ctx) => mapList(asRecord(json)?.data, "stripe", (row) => item({
         externalId: `stripe-${text(row.id)}`,
         title: text(row.type) || catalogFallback("catalog.fallback.stripe-event", undefined, ctx.locale),

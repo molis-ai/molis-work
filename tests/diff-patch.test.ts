@@ -31,6 +31,9 @@ function apply(before: string | null, patch: string): string {
 const lines = (count: number, at = (n: number) => `line ${n}`) => Array.from({ length: count }, (_v, i) => at(i + 1) + "\n").join("");
 
 test("VUX-33: the copied patch applies with git and gives exactly the text after", () => {
+  assert.equal(apply(null, unifiedPatch([], { path: "src/a.txt", created: true })), "");
+  const noEol = "@@ -1 +1 @@\n-old\r\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n";
+  assert.equal(apply("old\r", unifiedPatch(parseUnifiedDiff(noEol)[0]!.rows, { path: "src/a.txt" })), "new");
   const long = lines(40);
   const cases: Array<[string, string | null, string]> = [
     ["one changed line in the middle", long, long.replace("line 20\n", "line twenty\n")],
@@ -42,6 +45,7 @@ test("VUX-33: the copied patch applies with git and gives exactly the text after
     ["everything removed", "only\nlines\n", ""],
     ["indentation, blank lines and spaces at the ends are kept", "  a\n\n\tb  \n", "  a\n\n\n\tb   \n  "],
     ["no newline at the end, before and after", "a\nb", "a\nc"],
+    ["bare carriage returns belong to the same Git line", "one\rtwo\rthree\r", "one\rsecond\rthree\r"],
     ["a newline added at the end", "a\nb", "a\nb\n"],
     ["CRLF lines stay CRLF", "a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"],
   ];

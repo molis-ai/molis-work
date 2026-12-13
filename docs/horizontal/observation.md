@@ -23,7 +23,7 @@
 
 1. **动作调用出口。** kernel 结算每一次动作调用时，把输入、结果、起止时间、处理器是否已开始、调用层级（`invocation_id`、`parent_invocation_id`）交给 `CallReports.observed`。宿主把它转给 `ObservationLayer.observed`，记录 `action.call`，相同的成功查询可能合并（见下文「关联」）。什么情况留什么内容，见[设计 §7](../../specs/observation-collection/contract-design.md)。
 2. **平台服务的 sink。** 宿主装配时给每个服务一个只认它前缀的 `ObservationSink`。服务在一件事开始时（一轮 Agent 运行、一次唤醒、一次连接器拉取）`bind(origin)`，之后在回调里随时 `record(fact)`：即使那时动作的异步上下文已经结束，身份也不会丢。检索、读取与记忆写入是动作调用，随出口记，不另设 sink。
-3. **上报动作。** 外壳只经宿主签发入口凭据的界面阶段路由上报 `ui.*`；插件经 `services.actions.invoke` 调 `observation.report`（能不能调问统一权限服务，第 113 批 P），只能上报以自己 `plugin_id` 开头的事实。一次上报可带齐事实、来源与证据，内容在落盘前脱敏。L5-15（决定 87 `A4-1`）不设每日条数硬顶：宿主按上报者和 UTC 日在入队前核算 64 MiB 的 UTF-8 JSON 内容预算（覆盖 detail、subjects 与 evidence），超限整次拒收并记录缺失数，业务动作照常执行；观测库总量同时受 64 MiB 磁盘滚动上限约束，并默认启用 90 天滚动清理（滚出最旧非留存记录与无引用快照）。
+3. **上报动作。** 外壳只经宿主签发入口凭据的界面阶段路由上报 `ui.*`；插件经 `services.actions.invoke` 调 `observation.report`（能不能调问统一权限服务，第 113 批 P），只能上报以自己 `plugin_id` 开头的事实。一次上报可带齐事实、来源与证据，内容在落盘前脱敏。L5-15（决定 87 `A4-1`）不设上报方每日累计字节或条数限制。观测库总量受 64 MiB 磁盘滚动上限约束，并默认启用 90 天滚动清理（滚出最旧非留存记录与无引用快照）。
 
 重加保留日历库触发的窗口刷新沿用 `scheduler.due_wakeup`，成功刷新记为 `no_action`。分区总览的后台重建完成后，`home.overview_rebuild` 只记成功刷新数和失败数。前台总览查询沿用动作出口的读取记录。
 
@@ -49,7 +49,7 @@
 
 ### 业务结果与上报失败
 
-业务决定结果后在原授权范围内上报。只隔离上报自身的错误，不能吞业务错误、延长授权、在撤权后补写或因记录失败重做业务。暂停、拒收、额度不足或落盘失败时，保持原业务结果。[上报响应](../../horizontal/observation/src/report.ts)中的 `accepted` 不能证明已经落盘。
+业务决定结果后在原授权范围内上报。只隔离上报自身的错误，不能吞业务错误、延长授权、在撤权后补写或因记录失败重做业务。暂停、拒收或落盘失败时，保持原业务结果。[上报响应](../../horizontal/observation/src/report.ts)中的 `accepted` 不能证明已经落盘。
 
 ### 复用现有记录器
 
@@ -84,6 +84,6 @@
 
 ## 出了问题看哪里
 
-- 记录少了：先看 `coverage_gaps`。写不进去的批次记成 `lost`（`write_failed`、`queue_full`、`store_unavailable`），上次进程没写完就退出的记 `unknown_exit`，超出每天额度的记 `report_quota`，密钥取不到的记 `unavailable`。
+- 记录少了：先看 `coverage_gaps`。写不进去的批次记成 `lost`（`write_failed`、`queue_full`、`store_unavailable`），上次进程没写完就退出的记 `unknown_exit`，密钥取不到的记 `unavailable`。
 - 证据打不开：证据用 Home 密钥库里的 `system:observation:evidence:v1` 加密，摘要用 `system:observation:digest:v1`；密钥丢了，旧证据无法打开，新的写入记 `missing: not_obtained`。
 - 删了项目还有记录：删项目经 `ProjectDeletedOwner`（`id: "observation"`）清掉，之后对这个项目的写入一律丢弃，直到目录里再有同 id 的项目。

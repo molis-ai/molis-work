@@ -46,8 +46,12 @@ const LFH_SIG = 0x04034b50;
 const MAX_EOCD_SEARCH = 22 + 65_535;
 /** Excel's valid column range: A (1) .. XFD (16,384). */
 const MAX_XLSX_COLUMNS = 16_384;
-/** Maximum empty-column tab padding emitted for any single sparse column gap. */
-const MAX_SPARSE_COLUMN_GAP = 64;
+/** Show isolated cells beyond the tabular area by address instead of padding out thousands of blank columns. */
+function columnName(index: number): string {
+  let name = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
+  return name;
+}
 
 /** Tracks cumulative extracted text length across sheets/slides to prevent fan-out and sparse-padding OOM bombs (L5). */
 class OutputBudget {
@@ -576,6 +580,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     if (!sheetXml) continue;
 
     const rows: string[] = [];
+    let rowNumber = 0, tableWidth = 0;
     let inRow = false;
     let cells = new Map<number, string>();
     let nextCol = 0;
@@ -591,6 +596,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     scanXml(sheetXml, limits, {
       onOpen(_tag, local, attrs, selfClosing) {
         if (local === "row") {
+          rowNumber = Number.isSafeInteger(Number(attrs.r)) && Number(attrs.r) > 0 ? Number(attrs.r) : rowNumber + 1;
           inRow = !selfClosing;
           cells = new Map<number, string>();
           nextCol = 0;
@@ -649,14 +655,19 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
             const ordered = [...cells.entries()].sort((a, b) => a[0] - b[0]);
             const parts: string[] = [];
             let prevCol = -1;
+            // A dense heading establishes the width for later rows. Never move a value under a nearer heading.
+            const addressed = ordered.some(([col], i) => col >= tableWidth && col - (ordered[i - 1]?.[0] ?? -1) - 1 > 64);
+            if (!addressed) tableWidth = Math.max(tableWidth, nextCol);
             for (const [col, text] of ordered) {
               const gap = col - prevCol - 1;
-              const paddedGap = Math.min(gap, MAX_SPARSE_COLUMN_GAP);
-              if (paddedGap > 0) budget.consume(paddedGap);
-              if (prevCol === -1) {
-                if (paddedGap > 0) parts.push("\t".repeat(paddedGap));
+              budget.consume(gap);
+              if (addressed) {
+                const address = "[" + columnName(col) + rowNumber + "] ";
+                budget.consume(address.length);
+                if (prevCol !== -1) parts.push(" ");
+                parts.push(address);
               } else {
-                parts.push("\t".repeat(paddedGap + 1));
+                parts.push("\t".repeat(col - Math.max(0, prevCol)));
               }
               parts.push(text);
               prevCol = col;

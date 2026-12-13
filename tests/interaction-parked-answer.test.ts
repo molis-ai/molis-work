@@ -68,7 +68,7 @@ async function parkedWork(t: TestContext, name: string, onContinued?: () => Prom
     assert.equal(result.outcome, "queued");
   }
   await current.adapter.close(); current = await open();
-  const answer = () => service.outcomes.answer(workId, { run_id: runId, pending_id: pendingId, pending_revision: asked.rounds[0]!.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value: 45 }] },
+  const answer = (value = 45) => service.outcomes.answer(workId, { run_id: runId, pending_id: pendingId, pending_revision: asked.rounds[0]!.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value }] },
     { project_ref: project });
   return { home, bodies, service, workId, runId, pendingId, answer, current: () => current };
 }
@@ -299,13 +299,32 @@ test("AC-07 busy twice, the answer stays queued: one look and one more start, th
 test("AC-08 after a restart, two answers to the same parked question at once: one is taken, the other refused, the model hears it once", { timeout: 60_000 }, async t => {
   const fixture = await parkedWork(t, "twice");
   const calls = fixture.bodies.length;
-  const [one, two] = await Promise.allSettled([fixture.answer(), fixture.answer()]);
+  const [one, two] = await Promise.allSettled([fixture.answer(45), fixture.answer(75)]);
   const taken = [one, two].filter(result => result.status === "fulfilled"), refused = [one, two].filter(result => result.status === "rejected");
   assert.equal(taken.length, 1, "one answer is taken");
   assert.match(String((refused[0] as PromiseRejectedResult | undefined)?.reason?.code), /^agent\.(pending_not_open|session_busy)$/, "the other is refused as no longer open, or as the session being recovered");
   await until(async () => (await fixture.service.read(fixture.workId)).work.state === "completed", "the next round's end");
   const after = fixture.bodies.slice(calls);
-  assert.equal(after.filter(body => /answered-after-interruption/.test(body)).length >= 1, true);
+  assert.ok(after.length > 0);
+  assert.match(after[0]!, /answered-after-interruption/);
+  // The provider receives a JSON answer in a text block following the interrupted question.
+  const values: number[][] = [];
+  const visit = (content: unknown): void => {
+    if (typeof content === "string") {
+      for (const line of content.split("\n")) {
+        if (!line.trimStart().startsWith("{")) continue;
+        let parsed: unknown;
+        try { parsed = JSON.parse(line); } catch { continue; }
+        visit(parsed);
+      }
+    } else if (content && typeof content === "object") {
+      const value = content as { answered?: string; picked?: Array<{ value: number }> };
+      if (value.answered === fixture.pendingId) values.push((value.picked ?? []).map(answer => answer.value));
+      else for (const child of Object.values(content)) visit(child);
+    }
+  };
+  visit(JSON.parse(after[0]!).messages);
+  assert.deepEqual(values, [[one.status === "fulfilled" ? 45 : 75]], "one answer for this pending question, with only the winning value");
   assert.equal((await fixture.service.read(fixture.workId)).rounds.length, 2, "one next round, not two");
 });
 

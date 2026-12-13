@@ -73,7 +73,7 @@ if (options.expectPlatform && options.expectPlatform !== process.platform) die(`
 const today = options.today ?? new Date().toISOString().slice(0, 10);
 if (dayNumber(today) === null) die(`--today needs a real date written YYYY-MM-DD, not "${today}"`);
 
-const plan = readPlan(root);
+const plan = readPlan(root, today);
 if (!plan.applies) die(`${path.join(root, LIST_FILE)} does not exist; there is no product subset to run`);
 if (plan.problems.length) die(`the product subset's files break a rule, nothing was run:\n- ${plan.problems.join("\n- ")}`);
 const dating = datingProblems(plan, today);

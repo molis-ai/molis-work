@@ -1,0 +1,17 @@
+{
+  "09": {
+    "status": "waived",
+    "summary": "能力包目录页走查已获本人豁免，未实际走查。",
+    "source": "batches/09.md#batch-09-closing-check"
+  },
+  "113": {
+    "status": "approved",
+    "summary": "决定 70 和第 113 批入列已获批准。门禁修改和 SDK 换包另按各自授权核对。",
+    "source": "decisions.md#decision-70"
+  },
+  "90": {
+    "status": "pending",
+    "summary": "最终对账总表备齐后，请负责人审阅并签字收口。",
+    "source": "batches/90.md#batch-90"
+  }
+}

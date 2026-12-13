@@ -16,7 +16,10 @@ const unreadable = () => nameOnly("workbench.import.warning-unreadable");
 /** The bytes as text when they are valid UTF-8 with no NUL (a binary file almost always has one); null otherwise. */
 function utf8Text(bytes: Buffer): string | null {
   if (!bytes.length || bytes.includes(0)) return null;
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^﻿/u, "").trim() || null; } catch { return null; }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return text.trim() ? text : null;
+  } catch { return null; }
 }
 
 /** Why the macOS helper gave no text, said as the import's warning (a failure the person can act on keeps its own words). */

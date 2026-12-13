@@ -46,7 +46,7 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
       entry.box.hidden = !overFrame(root, owner.getBoundingClientRect(), entry.box, entry.frame, box);
       return;
     }
-    if (entries.has(message.id) || entries.size >= 4) return;
+    if (entries.has(message.id)) return;
     const frame = document.createElement("iframe"), box = document.createElement("div");
     entries.set(message.id, { frame, box });
     try {

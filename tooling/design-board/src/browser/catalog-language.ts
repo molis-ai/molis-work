@@ -96,6 +96,9 @@ const paintSelector = "button[data-color]";
 function measureContrast(): void {
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!context) return;
+  for (const sample of all(".mw-craft-radius")) {
+    sample.querySelector("small")!.textContent = getComputedStyle(sample).borderTopLeftRadius;
+  }
   measureSwatches(context);
   for (const cell of all("[data-lang-contrast]")) {
     const style = getComputedStyle(cell);

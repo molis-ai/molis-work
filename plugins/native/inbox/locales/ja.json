@@ -172,6 +172,8 @@
     "inbox.work-event.original-unavailable": "元の項目を今は読み込めません。この記録は残っているので、元の項目で確認できます。",
     "inbox.work-event.fact-from": "出典",
     "inbox.work-event.fact-state": "状態",
-    "inbox.work-event.fact-attached": "関連先"
+    "inbox.work-event.fact-attached": "関連先",
+    "inbox.ui.partial-load": "一部の情報源を読み込めませんでした。後で受信箱を更新してください。",
+    "inbox.ui.source-recovery": "ソース「{source}」を手動で復旧してください。"
   }
 }

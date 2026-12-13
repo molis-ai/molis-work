@@ -4,7 +4,7 @@ import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/a
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { contextWords } from "./assistant-context-words.js";
-import { methodKey, roleMaterialId, type MethodHandoff } from "./assistant-method-materials.js";
+import { methodKey, roundMaterialId, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -30,12 +30,13 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { MATERIAL_PART_UNITS, chunked } from "./assistant-material-parts.js";
 
+
 /** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
 function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
   let remaining = budgets.materialCharsPerSend;
   return materials.filter(material => material.method?.kind !== "role").map(material => {
     const formatted = formatSentMaterialBlock(material);
-    const item = planTextMaterial({ material_id: `material-${material.material_id}`, ...formatted }, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
+    const item = planTextMaterial({ material_id: roundMaterialId("material", material.material_id), ...formatted }, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
     if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });
@@ -50,7 +51,7 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
 
 /** A role is a scoped material. Keep its original intact even when it needs the range reader. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
-  const part = { material_id: roleMaterialId(material.material_id), title: material.title, text: material.text ?? "" };
+  const part = { material_id: roundMaterialId("role", material.material_id), title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
   return planTextMaterial(part, maxChars);
 }
@@ -112,7 +113,7 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
     checks.push(role.assertCurrent);
     const { kind, plugin_id, role_id, effective, user_revision, body, use } = role;
     const { text, span } = promptBody({ source: "plugin", kind, plugin_id, role_id, effective, user_revision }, body, use);
-    roles.push({ material_id: roleMaterialId(material.material_id), ...span });
+    roles.push({ material_id: roundMaterialId("role", material.material_id), ...span });
     out.push({ ...material, title: "Selected plugin role", method: { kind, plugin_id, role_id, name: role.name, plugin_title: role.plugin_title,
       effective, user_revision }, text });
   }
@@ -185,9 +186,10 @@ export class AssistantRoundMaterials {
       }));
       dynamic.push(...chunked({ title: "Tasks taken back by the person" }, "taken-back", JSON.stringify(taken)));
     }
-    // Background work it started: those still running, and those that ended since its latest round began.
+    // Background work it started and any ending not delivered in a started round.
+    const deliveredJobs: string[] = [];
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
-    const [jobs, handed] = await Promise.all([this.link.jobs.material(work).catch(() => undefined), this.link.delegations.material(work)]);
+    const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.material(work)]);
     if (jobs) dynamic.push(...chunked({ title: "Background jobs" }, "jobs", jobs));
     dynamic.push(...handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
@@ -221,7 +223,7 @@ export class AssistantRoundMaterials {
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
       const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id });
-      if (progress) dynamic.push(...chunked({ title: "Session progress" }, `session-${object.subject.id}`, progress));
+      if (progress) dynamic.push(...chunked({ title: "Session progress" }, roundMaterialId("session", object.subject.id), progress));
     }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
     try {
@@ -234,7 +236,7 @@ export class AssistantRoundMaterials {
       // Each catalog row gets a short handle. The Host/Gateway resolves it to the SkillSelection frozen for this round.
       const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref, "model").catch(() => [] as AssistantMethod[]);
       const chosen = new Map(materials.flatMap(item => item.kind === "method" && item.method
-        ? [[methodKey(item.method), `material-${item.material_id}`] as const] : []));
+        ? [[methodKey(item.method), roundMaterialId("material", item.material_id)] as const] : []));
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
       const methodsHeader = JSON.stringify({
@@ -297,7 +299,7 @@ export class AssistantRoundMaterials {
       if (needsBindings) instructions.push(SKILL_BINDINGS);
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       if (directory.text) instructions.push(ROUND_KNOWLEDGE);
-      return { instructions, materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
+      return { instructions, deliveredJobs, materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }

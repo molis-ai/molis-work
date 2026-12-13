@@ -86,7 +86,10 @@ function validateWindow(window: EvaluationSampleInput["window"]): void {
 
 function validateDeliverySources(input: EvaluationSampleInput): void {
   const platformPrefixes = Object.values(OBSERVATION_SERVICE_PREFIXES);
+  const ids = new Set<string>();
   for (const exp of input.expectations) {
+    if (ids.has(exp.expectation_id)) throw evaluationErrors.invalid("同一样本的预期编号不能重复");
+    ids.add(exp.expectation_id);
     if (exp.stage !== "delivery") continue;
     let facts: readonly string[];
     let role: string | undefined;

@@ -27,7 +27,6 @@ export const CONTEXTUAL_THRESHOLDS = {
   surface: 0.5,
 } as const;
 
-const INTENT_TITLES: Readonly<Record<string, string>> = Object.fromEntries(FRAGMENT_INTENTS.map(intent => [intent.id, intent.title]));
 const INTENT_ORDER: readonly FragmentIntent[] = FRAGMENT_INTENTS.map(intent => intent.id);
 
 /** Fixed identity that fits Jev's 64-character option key; titles and the fragment itself are not identity. */
@@ -351,11 +350,11 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
     const intent = byKey.get(key)!.intent;
     groups.set(intent, [...(groups.get(intent) ?? []), key]);
   }
-  const more: { intent: FragmentIntent | "whole"; title: string; keys: string[] }[] = [...groups.entries()]
+  const more: { intent: FragmentIntent | "whole"; keys: string[] }[] = [...groups.entries()]
     .sort((a, b) => intentScore(b[0]) - intentScore(a[0]) || INTENT_ORDER.indexOf(a[0]) - INTENT_ORDER.indexOf(b[0]))
-    .map(([intent, keys]) => ({ intent, title: INTENT_TITLES[intent] ?? intent, keys }));
+    .map(([intent, keys]) => ({ intent, keys }));
   // The whole object's own actions come last, in their declared order: acting on all of it is never the first guess.
-  if (wholes.length) more.push({ intent: "whole", title: "整篇", keys: wholes.map(candidate => candidate.key) });
+  if (wholes.length) more.push({ intent: "whole", keys: wholes.map(candidate => candidate.key) });
 
   let assistant: ContextualLayoutPlan["assistant"] = null;
   if (judged && judged.surface !== "none" && (judged.surface_probability ?? 0) >= CONTEXTUAL_THRESHOLDS.surface && ranked.length) {

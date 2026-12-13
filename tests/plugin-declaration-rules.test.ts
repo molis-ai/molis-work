@@ -326,8 +326,7 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称" },
   // A7: a method name has no length cap of its own (no C-/L5 basis); a long name is accepted as written.
   { rule: "a method with a long name is accepted", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "" },
-  { rule: "a method without a summary", manifest: declarationManifest({ methods: [method({ summary: "" })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
-  { rule: "a method with a summary over 300 characters", manifest: declarationManifest({ methods: [method({ summary: "s".repeat(301) })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
+  { rule: "a method without a summary", manifest: declarationManifest({ methods: [method({ summary: "" })] }), expected: "方法 summarize 需要适用说明" },
   // RAC-1757: renaming METHOD_TOOLS to SKILL_TOOLS and the SDK check to inspectSkillDeclarations (T-111) leaves these refusals word for word.
   { rule: "RAC-2636: a text-only method explicitly declares an empty tools array", manifest: declarationManifest({ methods: [method({ tools: [] })] }), expected: "" },
   { rule: "a method omitting its tools array", manifest: declarationManifest({ methods: [method({ tools: undefined })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、update-todo、find-tools、context-remaining、board-open、board-plan、board-revise、board-wait" },
@@ -377,6 +376,11 @@ function uiOf(over: Part = {}): Part {
 }
 function route(over: Part = {}): Part { return { route_id: "example.list", method: "GET", path: "/items", ...over }; }
 function requirement(over: Part = {}): Part { return { capability_id: "projects.read.v1", reason: "Read the current project", ...over }; }
+
+test("Manifest declarations allow a complete author summary", () => {
+  const manifest = declarationManifest({ methods: [method({ summary: "s".repeat(301) })] });
+  assert.equal(manifestProblems(manifest), "");
+});
 
 for (const { rule, manifest, expected } of MANIFEST_RULES) {
   test(`Manifest declarations: ${rule}`, () => {

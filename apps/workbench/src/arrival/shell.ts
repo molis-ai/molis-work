@@ -1,7 +1,7 @@
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
-import { t as uiText, escapeHtml, icon, renderEmpty, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderCaption, renderIconSprite, renderWordmark, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { t as uiText, escapeHtml, icon, renderEmpty, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ARRIVAL_MOTION_CLIENT_SCRIPT, renderCaption, renderIconSprite, renderWordmark, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { homePluginSideTabs } from "../home-plugin-navigation.js";
 import { renderSidePanel, renderSideStrip, SIDE_PANEL_SCRIPT, SIDE_PANEL_STYLES } from "../side-panel.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge, renderWorkbenchDocument } from "../document-shell.js";
@@ -9,6 +9,8 @@ import { createWorkbenchLocale } from "../i18n.js";
 import { renderInlinePageText, renderLanguageHead, type InlinePageText } from "../language-resource.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance, type WorkbenchAppearancePorts } from "../appearance-document.js";
 import { renderAppearanceNotice } from "../settings-appearance.js";
+import { LOGIN_PROVIDER_MARKS } from "./login-provider-marks.js";
+import { LOGIN_ENTRY_STYLES } from "../styles/login-entry.js";
 
 /**
  * The frame every arrival screen shares: a titlebar, a stage and the resident bottom bar on the desk. A screen is
@@ -67,9 +69,12 @@ interface ArrivalDocumentOptions {
   scripts: string;
 }
 
+function caption() {
+  return renderCaption({ label: uiText.text("workbench.shell.pause-title-animation"), playLabel: uiText.text("workbench.shell.play-title-animation"), title: uiText.text("workbench.shell.click-pause-play") });
+}
+
 export function createArrivalShell(p: ArrivalShellPrimitives) {
   const { escapeHtml, icon } = p;
-  const caption = () => renderCaption({ label: uiText.text("workbench.shell.pause-title-animation"), playLabel: uiText.text("workbench.shell.play-title-animation"), title: uiText.text("workbench.shell.click-pause-play") });
 
   function tools(options: ArrivalTitlebarOptions, sideStrip: string): string {
     const link = (path: string, glyph: PluginIconName, label: string, aria: string) =>
@@ -138,11 +143,59 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
   locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance): string {
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
     body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true},
-    head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${nativeBootstrap}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}${renderLanguageHead(locale.htmlLang())}`,
-    body_html: `${renderIconSprite()}<div class="arrival" data-screen="welcome"><header class="arrival-titlebar" data-tauri-drag-region="deep"><span class="arrival-brand">${icon("brand")}${renderWordmark()}</span></header>
-      <main class="arrival-stage"><section class="mw-empty">
-      <button type="button" data-unified-account-link hidden></button>
-      <p role="status" data-account-entry-status>${escapeHtml(message ?? (installationLogin ? "" : uiText.text("workbench.shell.opening-sign-in")))}</p><button class="mw-btn mw-btn--secondary" type="button" data-account-entry-retry${message ? "" : " hidden"}>${escapeHtml(uiText.text("common.control.retry"))}</button></section></main></div>${renderShellEnvironmentBadge(environmentName)}
+    head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${nativeBootstrap}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}<style>${LOGIN_ENTRY_STYLES}</style>`,
+    body_html: `${renderIconSprite()}<div class="arrival login-page" data-screen="welcome">
+      <header class="arrival-titlebar" data-region="titlebar" data-tauri-drag-region="deep"><span class="arrival-brand" data-tauri-drag-region="deep">${icon("brand")}</span></header>
+      <main class="arrival-stage"><div class="stage-single"><div class="stage-sheet opening login-layout">
+        <div class="opening-glow" aria-hidden="true"></div>
+        <div class="opening-copy">
+          <span class="login-rule" aria-hidden="true"></span>
+          <div class="opening-caption">${caption()}</div>
+          <h1 class="ob-greeting-wordmark">${renderWordmark()}</h1>
+        </div>
+        <div class="login-body">
+          ${LOGIN_PROVIDER_MARKS}
+          <template data-login-mark="login">${icon("key")}</template>
+          <template data-login-mark="signup">${icon("mail")}</template>
+          <template data-login-mark="phone">${icon("message")}</template>
+          <template data-login-mark="submit">${icon("arrow")}${renderSpinner()}</template>
+          <p role="status" data-account-entry-status>${escapeHtml(message ?? uiText.text("workbench.shell.opening-sign-in"))}</p>
+          <button type="button" class="mw-btn mw-btn--secondary" data-account-entry-retry${message ? "" : " hidden"}>${escapeHtml(uiText.text("common.control.retry"))}</button>
+          <button type="button" class="mw-btn mw-btn--primary" data-unified-account-link hidden>${uiText("workbench.account.sign")}</button>
+        </div>
+      </div></div></main>
+    </div>${renderShellEnvironmentBadge(environmentName)}
+      <script>${ARRIVAL_MOTION_CLIENT_SCRIPT}
+        (() => {
+          const mark = document.querySelector('.ob-greeting-wordmark [data-wordmark]');
+          // A native WebView can pass through this entry again while it connects to the signed-in window.
+          let continuing = false;
+          try {
+            if (${installationLogin || !!message}) sessionStorage.removeItem('molis-work:login-opening');
+            else continuing = sessionStorage.getItem('molis-work:login-opening') === '1';
+          } catch { /* Storage is optional. */ }
+          mark.dataset.pace = 'ritual';
+          molisArrival.settleWordmark(mark);
+          if (continuing) {
+            document.querySelector('.arrival').classList.remove('login-page');
+            document.querySelector('.opening').classList.remove('login-layout');
+          } else {
+            // Group the existing letters on either side of the space in the brand name.
+            const letters = [...mark.querySelectorAll('.mw-wordmark__l')];
+            const split = 'Molis'.length;
+            const first = document.createElement('span'), second = document.createElement('span');
+            first.className = second.className = 'login-word';
+            first.append(...letters.slice(0, split));
+            second.append(...letters.slice(split + 1), mark.querySelector('.mw-wordmark__caret'));
+            letters[split].classList.add('login-space');
+            mark.replaceChildren(first, letters[split], second);
+            if (${installationLogin} && !molisArrival.still()) {
+              document.querySelector('.login-layout').classList.add('login-moving');
+            }
+          }
+          molisArrival.mountCaption(document.querySelector('.opening-caption [data-caption]'));
+        })();
+      </script>
       <script>${UI_REQUEST_CLIENT_SCRIPT}${message ? `document.querySelector('[data-account-entry-retry]').onclick=()=>location.replace(location.pathname+location.search);` : installationLogin ? ACCOUNT_CLIENT_SCRIPT : `
       (() => {
         const status=document.querySelector('[data-account-entry-status]'),retry=document.querySelector('[data-account-entry-retry]');

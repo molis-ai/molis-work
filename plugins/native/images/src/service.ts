@@ -9,7 +9,6 @@ import type { GeneratedImage, ImageConnection, ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { checkedImage, normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ImagesStore, INTERRUPTED, pageCursor, pagePosition } from "./store.js";
 import type { ImagesConnectionChanges, ImagesConnections, StoredConnection } from "./connections.js";
 import { runImageJob } from "./service-job.js";
@@ -112,17 +111,16 @@ export class ImagesService {
    */
   async saveConnection(input: ImageConnectionInput, control: ImagesControl, may: { readonly changesAddress: boolean } = { changesAddress: false }): Promise<ImageConnection> {
     this.assertOpen();
-    if (input.id && input.create_id) throw imagesErrors.invalid("请选择新建或编辑服务");
-    const id = textField(input.id ?? input.create_id ?? randomUUID(), "服务 ID", 128);
+    const id = input.id ?? input.create_id ?? randomUUID();
     return this.changeConnection(id, async () => {
       const previous = this.options.connections.get(id, true);
       if (input.id !== undefined && !previous) throw imagesErrors.not_found("找不到要修改的生图服务。");
       if (previous?.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
       const now = new Date().toISOString();
       const connection: StoredConnection = { id, name: input.name.trim(), api_format: input.api_format,
-        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: input.model.trim(),
+        base_url: normalizeImageBaseUrl(input.base_url), model: input.model.trim(),
         created_at: previous?.created_at ?? now, updated_at: now };
-      if (input.create_id && previous) {
+      if (input.id === undefined && previous) {
         if (previous.name !== connection.name || previous.model !== connection.model || previous.base_url !== connection.base_url
           || previous.api_format !== connection.api_format) throw imagesErrors.request_conflict("同一个新建请求已用于其他服务设置。");
         return this.publicConnection(previous);
@@ -135,8 +133,7 @@ export class ImagesService {
     });
   }
 
-  async deleteConnection(id: string, control: ImagesControl): Promise<void> {
-    const key = textField(id, "服务 ID", 128);
+  async deleteConnection(key: string, control: ImagesControl): Promise<void> {
     return this.changeConnection(key, async () => {
       const existing = this.options.connections.get(key, true);
       if (!existing) throw imagesErrors.not_found("找不到要删除的生图服务。");
@@ -172,11 +169,11 @@ export class ImagesService {
     const page = this.store.historyPage(request);
     return { ...page, items: page.items.map(job => this.executionState(job)) };
   }
-  getJob(projectId: string, id: string): ImageJob { this.assertOpen(); this.partition(projectId); return this.executionState(this.store.getJob(textField(id, "任务 ID", 128))); }
+  getJob(projectId: string, id: string): ImageJob { this.assertOpen(); this.partition(projectId); return this.executionState(this.store.getJob(id)); }
 
   async deleteJob(projectId: string, id: string, control: ImagesControl): Promise<void> {
     this.partition(projectId);
-    const stored = this.store.getJob(textField(id, "任务 ID", 128));
+    const stored = this.store.getJob(id);
     if (stored.status === "running" && this.interruptions.has(stored.id)) {
       await this.writeWithRecovery(stored.project_id, control, () => undefined);
     }
@@ -204,7 +201,7 @@ export class ImagesService {
   async start(projectId: string, input: ImageGenerateInput, control: ImagesControl): Promise<ImageJob> {
     this.assertOpen();
     const projectIdValue = this.partition(projectId), requestId = input.request_id.trim();
-    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: input.prompt.trim(),
+    const normalized = { connection_id: input.connection_id, prompt: input.prompt.trim(),
       size: optionalText(input.size, "尺寸"), aspect_ratio: optionalText(input.aspect_ratio, "宽高比") };
     const inputHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
     const existing = this.store.findRequest(requestId, inputHash);
@@ -396,12 +393,11 @@ export class ImagesService {
   private assertOpen(): void { if (this.closed) throw imagesErrors.closed("图片服务已停止。"); }
 }
 
-/** A text field, edge whitespace trimmed. Only ids and the address carry a `maximum`; what the person writes (prompt, size, names) is taken whole. */
-function textField(value: unknown, name: string, maximum?: number): string {
+/** A text field the person writes, taken whole with its edge whitespace trimmed. */
+function textField(value: unknown, name: string): string {
   const text = typeof value === "string" ? value.trim() : "";
   if (!text) throw imagesErrors.invalid(`${name}不能为空。`);
-  if (maximum !== undefined && exceedsCharacters(text, maximum)) throw imagesErrors.invalid(`${name}最多 ${maximum} 个字符。`);
   return text;
 }
 function optionalText(value: string | undefined, name: string): string { return value === undefined || value === "" ? "" : textField(value, name); }
-function project(value: unknown): string { return textField(value, "当前项目", 256); }
+function project(value: unknown): string { return textField(value, "当前项目"); }

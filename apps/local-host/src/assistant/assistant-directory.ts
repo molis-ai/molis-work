@@ -1,5 +1,5 @@
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-dispatch.js";
-import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-round-actions.js";
@@ -19,16 +19,24 @@ export function agentActions(views: readonly ActionView[], limit: number): { off
 
 /** Keep the provider identity even when two installations share a display name. Schemas stay deferred until requested. */
 export function capabilityDirectory(offered: readonly ActionView[], unavailable: readonly ActionView[], confirm: ReadonlySet<string>): string {
-  const available = offered.map(view => ({
-    provider_id: view.provider.provider_id, capability_id: view.capability_id,
-    effect: view.action.effect, irreversible: isIrreversible(view.action.effect),
-    ...(view.action.effect !== "read" && { direct_with_undo: directEligible(view, offered, confirm) }),
-  }));
+  // A full directory can contain hundreds of actions. Keep every id, but send a given provider,
+  // effect and permission outcome just once. A large repeated index can force compaction on the first lookup.
+  const groups = new Map<string, { provider_id: string; effect: ActionView["action"]["effect"]; irreversible: boolean;
+    direct_with_undo?: boolean; capability_ids: string[] }>();
+  for (const view of offered) {
+    const provider_id = view.provider.provider_id, effect = view.action.effect;
+    const direct = effect !== "read" && directEligible(view, offered, confirm);
+    const key = JSON.stringify([provider_id, effect, direct]);
+    const group = groups.get(key);
+    if (group) group.capability_ids.push(view.capability_id);
+    else groups.set(key, { provider_id, effect, irreversible: isIrreversible(effect),
+      ...(effect !== "read" && { direct_with_undo: direct }), capability_ids: [view.capability_id] });
+  }
   const blocked = unavailable.slice(0, UNAVAILABLE_SHOWN).map(view => ({
     provider_id: view.provider.provider_id, capability_id: view.capability_id,
-    reason: view.availability.available ? undefined : view.availability.reason,
+    reason: view.availability.available ? undefined : actionReasonForModel(view.provider, view.availability),
   }));
-  return JSON.stringify({ available, unavailable: blocked, omitted: unavailable.length - blocked.length });
+  return JSON.stringify({ available: [...groups.values()], unavailable: blocked, omitted: unavailable.length - blocked.length });
 }
 
 /** What the Host reads for a round's situation besides the directory itself. */

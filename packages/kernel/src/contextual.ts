@@ -107,7 +107,7 @@ function subjectCandidates(directory: readonly ActionView[], kind: string, focus
     const unavailable = !choice.availability.available ? choice.availability.reason
       : isIrreversible(effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
     return { key: choice.key, offer_id: choice.offer_id, title: choice.title, intent: "advance" as const, apply: effect === "read" ? "result" as const : "record" as const,
-      hint: target?.action.description || choice.title, source: { capability_id: choice.source.capability_id, provider_id: choice.source.provider_id! },
+      hint: target?.action.description ?? "", source: { capability_id: choice.source.capability_id, provider_id: choice.source.provider_id! },
       action, provider_title: choice.provider_title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}), origin: "subject" as const };
   });
 }
@@ -181,7 +181,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
     object: { kind: focus.object.kind, ...(mine ? { private: true } : { title: focus.object.title }) },
     selection: passages.map(target => ({ role: target.role, ...(!mine && { text: target.text }) })),
     ...(!mine && { surroundings: around(focus.surroundings), parent: parent && {
-      kind: parent.kind, noun: parent.noun, title: parent.title, state: parent.state,
+      kind: parent.kind, title: parent.title, state: parent.state,
     } }),
     ...(!mine && !extras.privateLanding && { recent: extras.recent, memory: extras.memory?.map(({ kind, text }) => ({ kind, text })) }),
     ...(focus.place && focus.place !== "main" && { place: focus.place, tab: focus.side_tab }),

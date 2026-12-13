@@ -1,7 +1,7 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ActionError } from "./action-errors.js";
-import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
+import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { MaterialRef } from "./project-materials.js";
@@ -200,7 +200,7 @@ type RelationOutput<R extends PlacementRelationRole> = R extends "candidates" ? 
  * The shapes a relation part takes and returns, built when a part is defined: top-level schema objects that read the limits would stay
  * in every page bundle that imports this module, used or not.
  */
-function relationMaterialRefSchema(): object {
+const relationMaterialRefSchema = () => {
   const version = ARTIFACT_REFERENCE_SCHEMA;
   return { type: "object", properties: {
     subject: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] },
@@ -210,19 +210,20 @@ function relationMaterialRefSchema(): object {
       { type: "object", properties: { mode: { const: "snapshot" }, version }, required: ["mode", "version"] },
     ] },
     range: { type: "object", properties: { anchor: { type: "string", minLength: 1 }, line: { type: "integer", minimum: 1 }, length: { type: "integer", minimum: 1 }, page: { type: "integer", minimum: 1 } }, minProperties: 1 },
-  }, required: ["subject", "pin"] };
-}
+  }, required: ["subject", "pin"] } as const;
+};
 
-function relationInput(role: PlacementRelationRole): object {
-  const read = { type: "object", properties: { title: { type: "string" },
-    revision: { type: "string", minLength: 1 }, excerpt: { type: "string" } },
-  required: ["title"] };
-  if (role === "release") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA }, required: ["subject", "target"] };
-  if (role === "bind") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA, read, mode: { enum: ["live", "fixed"] }, material_ref: relationMaterialRefSchema() }, required: ["subject", "target"] };
-  if (role === "create") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1 },
-    request_id: { type: "string", minLength: 1 }, read }, required: ["subject", "name"] };
-  return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, ...(role === "candidates" ? PAGE_REQUEST_PROPERTIES : {}) }, required: ["subject"] };
-}
+const relationRead = { type: "object", properties: { title: { type: "string" }, revision: { type: "string", minLength: 1 }, excerpt: { type: "string" } },
+  required: ["title"] } as const;
+const relationInputs: { readonly [R in PlacementRelationRole]: () => ActionSchema } = {
+  list: () => inputSchemaFor<RelationInput<"list">>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] }),
+  candidates: () => inputSchemaFor<RelationInput<"candidates">>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, ...PAGE_REQUEST_PROPERTIES }, required: ["subject"] }),
+  bind: () => inputSchemaFor<RelationInput<"bind">>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA, read: relationRead,
+    mode: { enum: ["live", "fixed"] }, material_ref: relationMaterialRefSchema() }, required: ["subject", "target"] }),
+  release: () => inputSchemaFor<RelationInput<"release">>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA }, required: ["subject", "target"] }),
+  create: () => inputSchemaFor<RelationInput<"create">>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1 },
+    request_id: { type: "string", minLength: 1 }, read: relationRead }, required: ["subject", "name"] }),
+};
 function relationOutput(role: PlacementRelationRole): object {
   const item = role === "candidates" ? { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, current: { type: "boolean" } }, required: ["subject", "current"] }
     : ACTION_SUBJECT_SCHEMA;
@@ -250,7 +251,7 @@ export function definePlacementRelationAction<R extends PlacementRelationRole>(r
     audiences: [...options.audiences ?? (reads ? ["user", "agent", "workflow", "mcp"] : ["user", "agent", "mcp"])], permissions: [...options.permissions], subject_kinds: [...options.kinds],
     placement_relation: { relation, role, ...(role === "list" ? { target: options.target! } : {}) },
     input_type: placementRelationType(role, "input"), output_type: placementRelationType(role, "output"),
-    input_schema: inputSchemaFor<RelationInput<R>>()(relationInput(role) as never), output_schema: relationOutput(role) } } as ActionDefinition<RelationInput<R>, RelationOutput<R>>;
+    input_schema: relationInputs[role](), output_schema: relationOutput(role) } } as ActionDefinition<RelationInput<R>, RelationOutput<R>>;
 }
 
 /** The source partition is the caller's project; moving to where it already is has nothing to do. */

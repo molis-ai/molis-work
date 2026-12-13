@@ -1,5 +1,5 @@
 import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
@@ -64,7 +64,8 @@ export default definePlugin({
         // The words are in locales/<language>.json; `t` takes the language from the page. A name may hold ' and &: `t` escapes it for HTML.
         const count = savedCount();
         return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) }) + "</p></section>";
+          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) })
+          + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
       },
     });
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });

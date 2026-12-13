@@ -11,7 +11,6 @@ const goals_event_config = defineErrorCodes("goals.event_config", {
   field_id_required: "invalid",
   field_name_required: "invalid",
   field_purpose_required: "invalid",
-  fields_required: "invalid",
   invalid_type_id: "invalid",
   invalid_type_version: "invalid",
   no_changes: "invalid",
@@ -26,7 +25,6 @@ const goals_event_config = defineErrorCodes("goals.event_config", {
 });
 
 const goals_event_list = defineErrorCodes("goals.event_list", {
-  invalid_cursor: "invalid",
   invalid_limit: "invalid",
 });
 
@@ -61,7 +59,6 @@ export const eventErrors = {
   "goals.event_config.field_id_required": goals_event_config.field_id_required,
   "goals.event_config.field_name_required": goals_event_config.field_name_required,
   "goals.event_config.field_purpose_required": goals_event_config.field_purpose_required,
-  "goals.event_config.fields_required": goals_event_config.fields_required,
   "goals.event_config.invalid_type_id": goals_event_config.invalid_type_id,
   "goals.event_config.invalid_type_version": goals_event_config.invalid_type_version,
   "goals.event_config.no_changes": goals_event_config.no_changes,
@@ -73,7 +70,6 @@ export const eventErrors = {
   "goals.event_config.type_version_gap": goals_event_config.type_version_gap,
   "goals.event_config.unsupported_field_format": goals_event_config.unsupported_field_format,
   "goals.event_config.unsupported_property": goals_event_config.unsupported_property,
-  "goals.event_list.invalid_cursor": goals_event_list.invalid_cursor,
   "goals.event_list.invalid_limit": goals_event_list.invalid_limit,
   "goals.event_report.cross_goal_reference": goals_event_report.cross_goal_reference,
   "goals.event_report.forged_authority": goals_event_report.forged_authority,

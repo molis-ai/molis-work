@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AutomationEvidence } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { preparePrompt, promptFingerprint, promptRequest } from "../agent-definitions/instructions.js";
@@ -85,7 +85,7 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
     wording: () => JSON.stringify([promptFingerprint(home, AUTOMATION_FIT), modelRoundLocale(home)]),
     async judge(question, request) {
       const fence = `MATERIALS_${randomUUID().replaceAll("-", "")}`;
-      const prompt = preparePrompt(home, { accompanying: [MATERIALS_NOTICE], ...AUTOMATION_FIT, data: fencedMaterials(fitMaterials(question), fence) });
+      const prompt = preparePrompt(home, { material_notice_offsets: [0], ...AUTOMATION_FIT, data: fencedMaterials(fitMaterials(question), fence) });
       const result = await generate(prompt.user, promptRequest(prompt, {
         structured: { name: "automation_fit", schema: FIT_SCHEMA }, maxOutputTokens: "model-window",
         ...(question.projectDocuments.size ? { onContextOverflow: () => {

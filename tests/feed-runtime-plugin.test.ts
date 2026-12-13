@@ -2235,6 +2235,8 @@ test("F-pm3-03 Runtime Feed validates Gmail source scopes without throwing not-i
 
   const starred = await update("is:starred");
   assert.equal(starred.source.config.scope, "is:starred");
+  const unread = await update("IN:INBOX   is:unread");
+  assert.equal(unread.source.config.scope, "in:inbox is:unread");
   const important = await update("  IS:IMPORTANT  ");
   assert.equal(important.source.config.scope, "is:important");
   const defaulted = await update("");

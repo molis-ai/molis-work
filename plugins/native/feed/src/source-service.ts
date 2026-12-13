@@ -123,7 +123,7 @@ export class FeedSourceService {
       const options = entry?.presentation ? (await vocabulary?.presentation(entry.presentation, {}))?.scope_options : undefined;
       if (!options?.length) throw feedErrors.source_definition_unavailable("Source scopes are unavailable", undefined,
         { key: "feed.stage-ui.source-presentation-unavailable" });
-      scope ||= options[0]!.value;
+      scope = scope?.replace(/\s+/gu, " ").toLowerCase() || options[0]!.value;
       if (!options.some(option => option.value === scope)) throw feedErrors.source_invalid_configuration("Unsupported source scope", undefined,
         { key: "feed.sources.choose-scope" });
     }

@@ -675,8 +675,9 @@ async function authorizedSearchCatalog(index: Pick<SearchIndexPort, "sources" | 
   assertCurrent();
   const current = entrySources(currentViews, access.caller).filter(source => source.project_id === project && source.view.availability.available
     && before.some(original => original.key === source.key));
+  // A completed listing sets synced_at even when one unreadable body keeps the collection revision null for retry.
   const sources = index.sources({ project_id: project }).filter(source => source.project_id === project && source.state === "ready" && !source.error
-    && source.collection_revision !== null && current.some(live => live.key === source.source_key));
+    && source.synced_at !== null && current.some(live => live.key === source.source_key));
   const readable = (sourceKey: string, kind: string) => {
     const source = current.find(source => source.key === sourceKey);
     return source && sources.some(record => record.source_key === source.key) && source.kinds.has(kind) ? source : null;

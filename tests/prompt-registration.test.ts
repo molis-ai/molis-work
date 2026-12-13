@@ -470,21 +470,9 @@ test("a plugin cannot put a second instruction, a prebuilt fence, or a fixed fal
 /** Exact remaining sites on the platform branch. A plugin's delivery deletes its own entry.
  * No entry covers another call in the same file, and an entry stops passing once its site disappears. */
 const PENDING_PLUGIN_DATA: Readonly<Record<string, string>> = {
-  "plugins/native/cognia/src/ai.ts · prompt · cognia.answer": "127-2b(cognia)",
-  "plugins/native/cognia/src/ai.ts · reply · cognia.pick": "127-2b(cognia)",
-  "plugins/native/dataset/src/actions.ts · reply · dataset.name-column": "127-2b(dataset)",
-  "plugins/native/feed/src/information-plan.ts · reply · feed.information-plan": "127-2b(feed)",
-  "plugins/native/form/src/content-actions.ts · answer · form.receive-questions": "127-2b(form)",
-  "plugins/native/form/src/drafting.ts · answer · form.draft-questions": "127-2b(form)",
-  "plugins/native/goals/src/split-steps.ts · reply · goals.fragment.split": "127-2b(goals)",
-  "plugins/native/issues/src/naming.ts · result · issues.name": "127-2b(issues)",
-  "plugins/native/lingguang/src/actions.ts · conversationPrompt · lingguang.conversation": "127-2b(lingguang)",
-  "plugins/native/pages/src/ai-run.ts · output · pages.writing-assistant": "127-2b(pages)",
-  "plugins/native/pages/src/generate.ts · prompt · pages.generate-from-materials": "127-2b(pages)",
-  "plugins/native/ppt/src/actions.ts · result · ppt.draft-outline": "127-2b(ppt)",
-  "plugins/native/todo/src/organize-actions.ts · reply · data": "127-2b(todo)",
-  "plugins/native/todo/src/organize-model.ts · organizePrompt · data": "127-2b(todo)",
-  "plugins/native/workflows/src/model.ts · aiHandoffPrompt · workflows.ai-handoff": "127-2b(workflows)",
+  "plugins/native/feed/src/information-plan.ts · reply · feed.information-plan": "127-2b(feed) after 91-0c",
+  "plugins/native/pages/src/ai-run.ts · output · pages.writing-assistant": "127-2b(pages) after 91-0c",
+  "plugins/native/pages/src/generate.ts · prompt · pages.generate-from-materials": "127-2b(pages) after 91-0c",
 };
 
 test("plugin calls send fixed text by declaration and evidence by the materials field", () => {
@@ -507,11 +495,8 @@ test("fixed model instructions cannot slip into a host message, a child, a steer
 });
 
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
-  "plugins/native/coding/src/browser/subagent-cards.ts · retryButton · text": "127-2b(coding)",
-  "plugins/native/coding/src/routes-timeline.ts · ROUTES · text": "127-2b(coding)",
   "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
   "plugins/native/inbox/src/pages.ts · createInboxPagesHandlers · instructions": "127-2b(pages) after 91-0c",
-  "plugins/native/workflows/src/browser/click.ts · chain · instructions": "127-2b(workflows)",
 };
 
 test("Host, modules and plugins carry no undeclared text at indirect instruction entry points", () => {

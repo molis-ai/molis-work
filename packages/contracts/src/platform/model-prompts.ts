@@ -166,6 +166,35 @@ export function fencedMaterials(data: unknown, boundary: string): string {
   return `${UNTRUSTED_MATERIALS_NOTICE}\nBEGIN_${boundary}\n${json}\nEND_${boundary}`;
 }
 
+/**
+ * Coordinates of the notices emitted during assembly, in UTF-16 units relative to this task or material.
+ * No contents, authority, caller-selected prompt id or trust level. A quoted notice in someone's text
+ * does not mark a use. The Host verifies these positions and can attribute partial deliveries.
+ */
+export interface MaterialNotices { readonly material_notice_offsets?: readonly number[] }
+export type MaterialText = MaterialNotices & { readonly text: string };
+export const MATERIAL_NOTICE_OFFSETS_SCHEMA = { type: "array", items: { type: "integer", minimum: 0 } } as const;
+
+/** For agent tasks, supplements and materials assembled before passing through an executor.
+ * Single calls use PromptCall.materials instead. */
+export function fencedMaterialText(data: unknown, boundary = "MATERIALS_" + globalThis.crypto.randomUUID()): MaterialText {
+  return { text: fencedMaterials(data, boundary), material_notice_offsets: [0] };
+}
+
+/** Join whole pieces in order. Separators are explicit so authored whitespace is never lost. */
+export function joinMaterialText(...parts: readonly (string | MaterialText)[]): MaterialText {
+  let text = "";
+  const offsets: number[] = [];
+  for (const part of parts) {
+    if (typeof part === "string") text += part;
+    else {
+      for (const at of part.material_notice_offsets ?? []) offsets.push(text.length + at);
+      text += part.text;
+    }
+  }
+  return offsets.length ? { text, material_notice_offsets: offsets } : { text };
+}
+
 /** A call's user channel. Never infer trust, registration or the presence of evidence from the text itself. */
 export function promptCallData({ data, materials }: Pick<PromptCall, "data" | "materials">): string {
   if (materials === undefined) return data;

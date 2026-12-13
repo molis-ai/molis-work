@@ -1,3 +1,4 @@
+import type { MaterialNotices } from "../platform/model-prompts.js";
 import { isUuid } from "../platform/uuid.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
@@ -102,7 +103,7 @@ export interface AgentMaterialOrigin {
   overflow_materials?: AgentMaterialChecklistItem[];
 }
 
-export type AgentTextMaterial = {
+export type AgentTextMaterial = MaterialNotices & {
   material_id: string;
   title: string;
   /** Verbatim text the model may read. Frozen before the Run starts. */
@@ -616,7 +617,7 @@ export interface AgentFrozenRole {
   host_tools: string[];
 }
 
-interface AgentStartInputFields {
+interface AgentStartInputFields extends MaterialNotices {
   /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
   reask?: true;
   /** Start only from this ended Run and consume this exact original queued answer under the Session's admission lock. */

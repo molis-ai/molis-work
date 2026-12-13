@@ -21,6 +21,12 @@ function rejected(value: unknown): void {
   assert.throws(() => assertActionInput(schema, value), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid");
 }
 
+function checkedUnchanged(input: Record<string, unknown>) {
+  const checked = assertActionInput(schema, structuredClone(input));
+  assert.deepEqual(checked, input);
+  return checked;
+}
+
 // ADOPT-CONTROL-V2-01, RC-01, RCPT-321: the current control input and owner restriction survive the version reset.
 test("coding.runs.control uses version 1 and remains exclusive to the person at this computer", () => {
   assert.equal(control.definition.capability_id, "coding.runs.control");
@@ -127,7 +133,7 @@ test("AC-27-4 AC-28-5: the route reads the card's fields into values the publish
   // A value is words, a number or nothing, and never beside picks; the rest is the Runtime's to judge against the question.
   rejected({ ...base, ...asked, answers: [{ question: 0, value: { at: "now" } }] });
   const longAnswers = [{ question: 0, value: "x".repeat(2001) + "尾" }, { question: 1, indexes: [], other: "y".repeat(501) }];
-  const longInput = assertActionInput(schema, { ...base, ...asked, answers: longAnswers });
+  const longInput = checkedUnchanged({ ...base, ...asked, answers: longAnswers });
   assert.deepEqual((await runControl(longInput, async () => []) as { answers: unknown }).answers, longAnswers);
   rejected({ ...base, ...asked, answers: [{ question: 0, indexes: [1], value: 1 }] });
   withPageText("zh", ["coding"], () => {
@@ -144,23 +150,29 @@ test("AC-27-4 AC-28-5: the route reads the card's fields into values the publish
 });
 
 // AC-05 (specs/ai-interaction-experience): a reference question answered on Coding's page reached the schema as picked objects
-// and then was refused by the handler, which took only words, numbers or nothing. Coding reads only the shape, within the
-// SDK's limits; whether the picks fit their question is the Runtime's to judge, and whether the person may hand them over the Host's (S-26).
-test("AC-05: picked objects pass the handler as they are; too many, a missing field or one over the limit is refused", async t => {
+// and then was refused by the handler, which took only words, numbers or nothing. Coding checks the shape and selection count.
+// Whether the picks fit their question is the Runtime's to judge, and whether the person may hand them over the Host's (S-26).
+test("AC-05: picks keep long fields intact and reject more than 20 objects or missing, empty or non-text fields", async t => {
   t.after(installTextForTest({ locale: "zh", packs: [pagePack("coding", "zh")] }));
+  const word = pageText("zh", "coding");
   const asked = { kind: "answer", pending_id: "question-1", pending_revision: 3 };
-  const with_ = (value: unknown) => runControl({ ...asked, answers: [{ question: 0, value }] }, async () => []);
+  const answer = (value: unknown) => ({ ...asked, answers: [{ question: 0, value }] });
+  const with_ = (value: unknown) => runControl(answer(value), async () => []);
   const goal = { kind: "goal", id: "g1", label: "内部试用" };
   assert.deepEqual(await with_([goal, { kind: "page", id: "p2", label: "发布笔记" }]), { ...asked, answers: [{ question: 0, value: [goal, { kind: "page", id: "p2", label: "发布笔记" }] }] });
   assert.deepEqual(await with_([]), { ...asked, answers: [{ question: 0, value: [] }] }, "an empty pick goes on for the Runtime to judge against its question");
   const many = Array.from({ length: 21 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
-  await assert.rejects(with_(many), /最多选/);
-  await assert.doesNotReject(with_(many.slice(1)), "exactly the SDK's limit is taken");
-  await assert.rejects(with_([{ kind: "goal", id: "g1" }]), /选中的对象格式无效/);
-  await assert.rejects(with_([{ kind: "goal", id: 1, label: "x" }]), /选中的对象格式无效/);
-  await assert.rejects(with_([{ ...goal, label: "x".repeat(201) }]), /选中的对象格式无效/);
-  await assert.rejects(with_(["goal g1"]), /选中的对象格式无效/);
-  await assert.rejects(runControl({ ...asked, answers: [{ question: 0, value: [goal], other: "x" }] }, async () => []), /问题的回答格式无效/);
+  rejected({ ...base, ...answer(many) });
+  await assert.rejects(with_(many), { message: word("coding.server.pick-limit", { count: 20 }) });
+  const long = { kind: "k".repeat(201), id: "i".repeat(201), label: "x".repeat(200) + "尾" };
+  const atLimit = [long, ...many.slice(2)];
+  const checked = checkedUnchanged({ ...base, ...answer(atLimit) });
+  assert.deepEqual(await runControl(checked, async () => []), answer(atLimit));
+  for (const pick of [{ kind: "goal", id: "g1" }, { ...goal, id: 1 }, "goal g1", { ...goal, kind: "" }, { ...goal, id: "" }, { ...goal, label: "" }]) {
+    rejected({ ...base, ...answer([pick]) });
+    await assert.rejects(with_([pick]), { message: word("coding.server.pick-shape") });
+  }
+  await assert.rejects(runControl({ ...asked, answers: [{ question: 0, value: [goal], other: "x" }] }, async () => []), { message: word("coding.server.answer-shape") });
 });
 
 test("AC-05: the card's reference field, read by the SDK's questionAnswer, is a shape the handler takes: the page and the action send the same", async () => {

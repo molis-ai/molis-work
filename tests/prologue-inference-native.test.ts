@@ -1,9 +1,11 @@
+import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
@@ -639,6 +641,53 @@ test("a first-answer deadline stops a silent call but cannot cancel an active ma
     assert.equal(cancelled, 1);
   } finally { await inference.close(); }
   assert.equal(archived, 2);
+});
+
+test("reply language cannot move an identical saved instruction across the inline budget", async t => {
+  const home = await mkdtemp(join(tmpdir(), "language-at-budget-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const key = `${ASSISTANT_WORK_TITLE.owner_id}/${ASSISTANT_WORK_TITLE.prompt_id}`;
+  const register = homePrompts(home), tail = "END_OF_PERSONAL_TITLE_RULE";
+  const languages = WORKBENCH_LANGUAGES.languages.map(({ tag }) => ({ locale: tag, line: replyLanguageLine(replyLanguage(tag).name) }));
+  const room = DEFAULT_ASSISTANT_BUDGETS.instructionChars - Math.min(...languages.map(({ line }) => line.length)) - 2;
+  const prefix = "a".repeat(room - tail.length);
+  register.save(key, prefix + tail, allowedEditor("web-user"));
+  const requests: { system: string; messages: string; readers: string[] }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const system = typeof body.system === "string" ? body.system : body.system.map((part: { text: string }) => part.text).join("\n");
+    const readers = (body.tools ?? []).map((tool: { name: string }) => tool.name);
+    const messages = JSON.stringify(body.messages);
+    requests.push({ system, messages, readers });
+    if (readers.includes("read-role-prompt") && !messages.includes(tail)) {
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: key, offset: prefix.length, characters: tail.length } });
+    }
+    return cogniaScriptedResponse(undefined, "Summary");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.language-budget.test", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  t.after(() => adapter.close());
+  const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+    MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+  } })!;
+  const prefixes = new Set<string>();
+  for (const { locale, line: language } of languages) {
+    assert.ok(language.length <= REPLY_LANGUAGE.body.length, `${locale} exceeds the shared character reserve`);
+    const start = requests.length;
+    const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, locale, data: "My task" });
+    await generate(prepared.user, promptRequest(prepared));
+    const pair = requests.slice(start);
+    assert.deepEqual(pair.map(r => r.readers), [["read-role-prompt"], ["read-role-prompt"]], locale);
+    assert.ok(pair[1]!.messages.includes(tail), locale);
+    for (const { system } of pair) {
+      assert.ok(system.endsWith(language) && !system.includes(tail), locale);
+      assert.equal(system.split(language).length, 2);
+      prefixes.add(system.slice(0, -language.length));
+    }
+  }
+  assert.equal(prefixes.size, 1);
+  assert.equal(register.uses(key).length, languages.length);
 });
 
 test("BL-1002 one structured request keeps a long saved instruction separate from a document through the last reader turn", async t => {

@@ -1,5 +1,6 @@
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { systemTextOf } from "./fixtures/prompt-body.js";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -7,14 +8,14 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
+import { openBaselineHomeSqlite, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -192,18 +193,21 @@ for (const [race, name] of [
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), "molis-report-real-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const calls: string[] = [];
+  const prompts = homePrompts(home), reportKey = "system:assistant/round.report-only";
+  const instruction = prompts.definition("system:assistant", "round.report-only").body;
+  const calls: string[] = [], systems: string[] = [];
   const releaseModel = Promise.withResolvers<void>(), inReport = Promise.withResolvers<void>();
   t.signal.addEventListener("abort", () => releaseModel.resolve(), { once: true });
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     calls.push(JSON.stringify(body.messages));
+    systems.push(systemTextOf(body));
     if (race === "live" && calls.length === 1) { inReport.resolve(); await releaseModel.promise; }
     if (calls.at(-1)!.includes("PERSON_RUNNING")) await releaseModel.promise;
     return reply(undefined, "整理周报已经办完。");
   }));
   const openRuntime = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts, reviews: queue });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
@@ -282,6 +286,10 @@ for (const [race, name] of [
         assert.deepEqual(notices(), [first.work_id, second.work_id].sort());
         for (let i = 0; i < 300 && (await restarted.read(second.work_id)).work.state === "running"; i++) await new Promise(resolve => setTimeout(resolve, 20));
         assert.equal(calls.length, before + 1);
+        assert.deepEqual(systems.map(system => system.split(instruction).length - 1), speaks ? [1, 0, 1] : [1, 1]);
+        const receipts = prompts.uses(reportKey);
+        assert.equal(receipts.length, 2);
+        assert.notEqual(receipts[0]!.call_id, receipts[1]!.call_id);
         assert.ok(!calls.at(-1)?.includes("整理周报"));
         assert.equal(calls.filter(messages => messages.includes("FOLLOWING_661")).length, 1);
       } finally { restarted.continuations.close(); }
@@ -342,6 +350,13 @@ for (const [race, name] of [
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
+    assert.deepEqual(systems.map(system => system.split(instruction).length - 1), [1]);
+    assert.ok(systems.every(system => !system.includes("整理周报")));
+    const receipt = prompts.uses(reportKey);
+    assert.equal(receipt.length, 1);
+    assert.ok(receipt[0]!.call_id);
+    assert.equal(receipt[0]!.call_id, prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`)[0]!.call_id);
+    assert.equal(prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-work`).length, 0);
     const captions = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
       runWithLocale(locale, async () => (await service.read(work.work_id)).rounds[0]!.text)));
     assert.equal(new Set(captions).size, 3);
@@ -353,7 +368,7 @@ for (const [race, name] of [
       runWithLocale(locale, async () => (await service.read(work.work_id)).work.origin!.title!)));
     assert.ok(calls.every(messages => !origins.some(title => messages.includes(title))));
     assert.equal(new Set(origins).size, 3);
-  } finally { releaseModel.resolve(); service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+  } finally { releaseModel.resolve(); service.continuations.close(); db.close(); await adapter.close(); await local.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); }
 });
 
 test("RRC-01 RRC-02 rounds that only report neither use up nor start again what a work may do on its own, across a restart: it still stops at the cap", async () => {
@@ -565,7 +580,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
                 node_id: `job.${oldestWorkId}.0123456789abcdef`,
                 title: "旧后台任务",
                 state: "done",
-                job: { job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
+                job: { action: SOURCE, job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
               }];
             }
             return [];

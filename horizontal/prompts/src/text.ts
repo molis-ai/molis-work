@@ -34,3 +34,17 @@ export function replyLanguageLine(language: string): string {
   if (!name) throw promptErrors.invalid("The reply language has no name");
   return fillPrompt(REPLY_LANGUAGE.body, { language: name });
 }
+
+/** A delivery part is internal to the Host. Only the Host can attach the dynamic reply clause. */
+export type InstructionPart = {
+  readonly body: string;
+  readonly on_demand_id?: string;
+  readonly prompt_id?: string;
+  readonly position?: "round_tail" | "after_character";
+};
+
+/** Plan with the same template for every UI language. Its two unfilled slots reserve space for
+ * every shipped language name. The wire and the final SDK window check still use the actual text. */
+export function instructionBudgetText(part: InstructionPart): string {
+  return part.position === "round_tail" && part.prompt_id === REPLY_LANGUAGE.prompt_id ? REPLY_LANGUAGE.body : part.body;
+}

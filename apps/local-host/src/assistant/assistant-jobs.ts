@@ -143,7 +143,7 @@ export class AssistantJobs {
       && (!step.job.ended || !seen.has(step.node_id)));
     if (!told.length) return undefined;
     for (const step of told) if (step.job.ended) delivered.push(step.node_id);
-    return JSON.stringify(told.map(({ title, job }) => ({ title, job_id: job.job_id, state: job.ended ?? "running" })));
+    return JSON.stringify(told.map(({ job }) => ({ action: job.action, job_id: job.job_id, state: job.ended ?? "running" })));
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */

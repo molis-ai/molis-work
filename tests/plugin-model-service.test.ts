@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
 import { homePrompts } from "../apps/local-host/dist/agent-definitions/instructions.js";
@@ -555,6 +556,84 @@ test("RAC-194 an owner the platform registers itself is refused instructions fro
       assert.deepEqual(await todo.invoke(own.ask), { text: "摘要结果" });
     } finally { todo.store.close(); }
   }));
+
+async function stopProjects(...projects: ReturnType<typeof platformIn>[]): Promise<void> {
+  for (const item of projects) {
+    for (const install of item.platform.runtime.list()) if (install.state === "running") await item.platform.runtime.stop(install.install_id);
+    item.store.close();
+  }
+}
+
+test("two running defaults can differ in body alone, share an edit, and release the departed default",
+  withDirectory(async directory => {
+    const model = standIn(), a = platformIn(directory, { current: model.complete }), b = platformIn(directory, { current: model.complete });
+    const make = (body: string) => probe({ instructions: () => [instructionPrompt("summarize", body)] });
+    const first = make("Use the first outline."), second = make("Use the second outline.");
+    const key = `${first.id}/summarize`, mine = "本人指定の形式で。";
+    assert.deepEqual(first.definition.manifest, second.definition.manifest, "only the files differ");
+    const start = async (item: typeof a, plugin: typeof first) => {
+      assert.deepEqual((await item.platform.start([{ definition: plugin.definition, ...GRANTED }])).running, [plugin.id]);
+    };
+    try {
+      await start(a, first);
+      await start(b, second);
+      assert.equal(a.installId(first.id), b.installId(second.id));
+      const prompts = homePrompts(directory), editor = allowedEditor("tester");
+      await a.invoke(first.ask);
+      await b.invoke(second.ask);
+      assert.deepEqual(model.calls.map(row => row.options.system), ["Use the first outline.", "Use the second outline."]);
+      assert.equal(prompts.view(key).body, "Use the second outline.");
+      prompts.save(key, mine, editor);
+      await a.invoke(first.ask, { locale: "ja" });
+      await b.invoke(second.ask, { locale: "en" });
+      assert.deepEqual(model.calls.slice(-2).map(row => row.options.system), [mine, mine]);
+      prompts.reset(key, editor);
+      await b.platform.runtime.stop(b.installId(second.id));
+      assert.equal(prompts.view(key).body, "Use the first outline.");
+      assert.throws(() => prompts.inForce(first.id, "summarize", instructionPrompt("summarize", "Use the second outline.")),
+        { code: "prompts.not_found" });
+      await a.invoke(first.ask);
+      assert.equal(model.calls.at(-1)?.options.system, "Use the first outline.");
+      assert.deepEqual(prompts.uses(key).map(use => use.user_revision), [null, 1, 1, null, null]);
+    } finally {
+      await stopProjects(a, b);
+    }
+  }));
+
+for (const replacement of ["renamed", "none"] as const) {
+  test(`another project changes the prompt catalog (${replacement}) while the first project keeps running`,
+    withDirectory(async directory => {
+      const model = standIn(), a = platformIn(directory, { current: model.complete }), b = platformIn(directory, { current: model.complete });
+      const first = probe(), later = instructionPrompt("later", "Only the new declaration");
+      const newer = probe({ version: "changed", instructions: () => replacement === "renamed" ? [later] : [] });
+      const id = first.id, key = `${id}/summarize`;
+      try {
+        assert.deepEqual((await a.platform.start([{ definition: first.definition, ...GRANTED }])).running, [id]);
+        const prompts = homePrompts(directory), editor = allowedEditor("tester");
+        prompts.save(key, "The person's earlier edit", editor);
+        assert.deepEqual((await b.platform.start([{ definition: newer.definition, ...GRANTED }])).running, [id]);
+        assert.equal(a.installId(id), b.installId(id));
+        assert.deepEqual(prompts.views().filter(item => item.owner_id === id).map(item => item.prompt_id),
+          replacement === "renamed" ? ["later"] : [], "settings show only the newest content");
+        assert.throws(() => prompts.view(key), { code: "prompts.not_found" });
+        assert.throws(() => prompts.save(key, "Do not store", editor), { code: "prompts.not_found" });
+        await assert.rejects(b.invoke(newer.ask), refusal("instruction_refused"));
+        assert.equal(model.calls.length, 0);
+        await a.invoke(first.ask);
+        assert.equal(model.calls[0]!.options.system, "The person's earlier edit");
+        assert.equal(prompts.uses(key).length, 1);
+        await a.platform.runtime.stop(a.installId(id));
+        assert.throws(() => prompts.inForce(id, "summarize", first.summarize), { code: "prompts.not_found" });
+        if (replacement === "renamed") {
+          newer.on.ask = ({ model }) => model.complete(promptCall(later, "data"));
+          await b.invoke(newer.ask);
+          assert.equal(model.calls.at(-1)?.options.system, later.body);
+        }
+      } finally {
+        await stopProjects(a, b);
+      }
+    }));
+}
 
 test("an owner's own registration is its installation's: two installations of one plugin (two signatures) run together, each with its instructions, and the last one out withdraws them", { timeout: 60_000 },
   withDirectory(async directory => {

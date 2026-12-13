@@ -16,7 +16,7 @@ import type { RunDeps } from "./prologue-run.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
 import { CHILD_BUSINESS, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
-import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
 /** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board (its plan included),
@@ -33,7 +33,8 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
 
 export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const instructions = role.prompts.filter(prompt => prompt.position !== "round_tail").map(promptInstruction);
-  return rolePromptDelivery([...instructions, TASKBOARD_PROMPT], windowTokens, childTail(role).map(note => note.text), false, budgets);
+  const tail = role.prompts.filter(prompt => prompt.position === "round_tail");
+  return rolePromptDelivery([...instructions, TASKBOARD_PROMPT], windowTokens, tail.map(instructionBudgetText), false, budgets);
 }
 
 export function childTail(role: ChildRole) {

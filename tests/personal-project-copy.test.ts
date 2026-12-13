@@ -59,9 +59,11 @@ test('PCSYNC-OPT-15 foundation: copies project structure offline, rejects accoun
     assert.notEqual(mapping.targetId, mapping.sourceId, 'copied projects receive independent target identities');
   }
 
-  // Idempotent retry with same operationId returns exact same receipt without duplicating projects
-  const replay = await executeLocalProjectsCopy(ctx, { projectIds: [p1.project_id, p2.project_id], fingerprint: preview.preview.fingerprint, operationId: 'op-copy-1' });
-  assert.deepEqual(replay.receipt.plan.projects, first.receipt.plan.projects);
+  // S-122: a completed copy can be replayed even if the source project is no longer available.
+  const replay = await executeLocalProjectsCopy({
+    ...ctx, sourceWithCatalog: () => assert.fail('a completed copy must not reopen the source catalog'),
+  }, { projectIds: [p1.project_id, p2.project_id], fingerprint: preview.preview.fingerprint, operationId: 'op-copy-1' });
+  assert.deepEqual(replay.receipt, first.receipt);
 
   await withMolisWorkProjectCatalog({ homeDirectory: personalHome }, c => {
     const targetProjects = c.listProjects().filter(p => p.project_id !== 'personal');

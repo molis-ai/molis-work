@@ -1,6 +1,6 @@
 import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
-import { feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
+import { feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-feedback.js";
 import type { SkillReadPages } from "./prologue-skill-reads.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../round-skills.js";
@@ -11,7 +11,7 @@ import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts
 import { ActionError, actionReasonForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { createPrologueError, type ToolRunner } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionReads } from "./prologue-gateway-declared.js";
 
@@ -21,6 +21,21 @@ export interface ActionToolExecution {
   signal: AbortSignal;
   dispatchWrite<T>(name: string, send: () => Promise<T>, review?: HeldReview): Promise<T>;
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
+}
+
+/** Recognised before a provider is called. Only the gateway can explain the local handle. */
+export class UnknownSkillHandle extends ActionError {
+  constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body); }
+}
+
+/** A system handler's diagnostic is for the local service, just like a blocked directory entry.
+ * Keep the exact refusal code. An outside provider can supply its own reason without a UI key.
+ * Never turn an unclassified failure after sending a change into permission to retry it. */
+export function actionClientFailure(view: ActionView, error: unknown, dispatched = false): unknown {
+  if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
+  if (error instanceof ActionError) return new ActionError(error.code, error.code, { kind: error.kind });
+  const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";
+  return new ActionError(code, code);
 }
 
 /** Review failures are local diagnostics even when they have no display key. */
@@ -67,6 +82,9 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       const value = await lifetime.wait(result);
       return { value, assertReadCurrent };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw actionClientFailure(view, error, true);
     } finally {
       // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
       deadline?.signal.removeEventListener("abort", expire);
@@ -81,7 +99,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   } catch (error) {
     const code = (error as { code?: unknown })?.code;
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", modelActionFailure(error));
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${feedback("unknown")}`);
     }
     if (write && (signal.aborted || code === "actions.timeout")) {
       if (write.result) write.review?.keepLateResult?.(write.result);
@@ -122,7 +140,12 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
     skill_read_pages,
     async encode(value: unknown, client: AgentActionClient, view: ActionView, input: unknown,
       tool?: { callId?: string; signal: AbortSignal; assertReadCurrent?: () => void }): Promise<string> {
-      const current = () => { signal.throwIfAborted(); tool?.signal.throwIfAborted(); tool?.assertReadCurrent?.(); };
+      const guard = tool?.assertReadCurrent;
+      const assertReadCurrent = guard && (() => {
+        try { guard(); }
+        catch (error) { throw actionClientFailure(view, error); }
+      });
+      const current = () => { signal.throwIfAborted(); tool?.signal.throwIfAborted(); assertReadCurrent?.(); };
       current();
       const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
       checkPrompt(prompt);
@@ -144,9 +167,10 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         skill_read_pages[id] = page;
       }
       // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
-      entries.set(id, { text, prompt, assertReadCurrent: tool?.assertReadCurrent, async check() {
+      entries.set(id, { text, prompt, assertReadCurrent, async check() {
         await currentAction(client, view, feedback);
-        await client.check?.(reference, input);
+        try { await client.check?.(reference, input); }
+        catch (error) { throw actionClientFailure(view, error); }
       } });
       return pointer;
     },

@@ -111,7 +111,7 @@ function renderReader(label: string, list: string, detail: string, reading: bool
 }
 ```
 
-这个页面不需要目录贡献。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
+用到列表容器或多选条时，在 Manifest 的 `ui` 中加 `style_features: ["list-stage"]`，页面框才会加载这两个组件的样式。这个页面不需要目录贡献。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
 
 ### 按需提供导航
 

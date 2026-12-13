@@ -6,7 +6,7 @@ In the repository, use the [shared design guide](../../docs/design/DESIGN.md) fo
 
 Start with one real record and the task it supports. A reader can open an article, a planner can move an item on a timeline, and a person changing one value can edit it in place. Use a table for comparing records or a form for related inputs that must be validated together. Avoid generating a field for every stored property.
 
-Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
+Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
 ## Optional directory
 

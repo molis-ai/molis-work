@@ -63,7 +63,7 @@ export const formManifest: PluginManifest = {
   },
   push: { kinds: [{ kind: "form", pin_action: formActions.artifactPin.capability_id,
     preview_action: formActions.artifactPreview.capability_id, continue_action: formActions.artifactContinue.capability_id }] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
+  ui: { style_features: ["interaction"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
     help: {
       default_topic: "page",
       topics: [{

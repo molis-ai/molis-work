@@ -774,7 +774,7 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
   }] });
   const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
-  const receive = (signal?: AbortSignal) => harness.actions.invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+  const receive = (signal?: AbortSignal) => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS, signal }, action, input);
   await assert.rejects(receive(), { code: "form.invalid" });
   await assert.rejects(receive(), { code: "form.invalid" });

@@ -17,7 +17,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -102,7 +102,11 @@ test("a change that can be undone runs when asked without a confirmation, and th
   try {
     const sent = await service.send({ text: "记一下：周三前交方案", request_id: "undo-send-1" }, { project_ref: project });
     await until(() => requests[0], "first request");
-    assert.ok(requests[0]!.includes("Add a note（可撤销）"), "the directory marks what may run without asking");
+    const direct = (body: string) => roundMaterial(body, "capabilities").available.find(
+      (row: { provider_id: string; capability_id: string }) =>
+        row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && row.capability_id === "fixture.notes.add",
+    )?.direct_with_undo;
+    assert.equal(direct(requests[0]!), true, "the directory marks what may run without asking");
     assert.ok(JSON.parse(requests[0]!).tools.some((tool: { name: string }) => tool.name === "change-reversible"), JSON.stringify(JSON.parse(requests[0]!).tools.map((tool: { name: string }) => tool.name)));
     const done = await until(async () => { const v = await service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "round");
     assert.equal(done.reviews.length, 0, "nothing waited for a confirmation");
@@ -120,13 +124,14 @@ test("a change that can be undone runs when asked without a confirmation, and th
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});
     await until(async () => { const v = await service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
-    assert.ok(requests.at(-1)!.includes("用户撤销的修改") && requests.at(-1)!.includes("Notes · Add a note"), "the round is told what the person took back");
+    assert.deepEqual(roundMaterial(requests.at(-1)!, "undone"), [{ title: "Notes · Add a note", undone_at: undone.undoable![0]!.undone_at }],
+      "the next round sees the actual reversal and its time");
 
     // Set to confirm each time: the same change is no longer marked, the direct route is refused and the ordinary one asks.
     store.setConfirmAlways("web-user", actionKey({ capability_id: "fixture.notes.add", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }), true);
     const again = await service.send({ text: "记一下：周五复盘", request_id: "undo-send-2" }, { project_ref: project });
     const waiting = await until(async () => { const v = await service.read(again.work.work_id); return v.reviews.length ? v : undefined; }, "review");
-    assert.ok(requests.at(-1)!.includes("Add a note（修改）"));
+    assert.equal(direct(requests.at(-1)!), false, "the same capability now requires review");
     assert.equal(waiting.rounds[0]!.activity[0]!.state, "failed", "the direct route is refused for it");
     assert.equal(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "nothing ran before the person confirms");
   } finally { unregister(); service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); }
@@ -214,18 +219,19 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     f.flags.model = true;
     await f.service.send({ text: "继续", request_id: "undo-told-3", work_id: workId }, {});
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
-    // The role's own text names these sections, so what counts is the data line each puts in the round.
-    const told = (body: string) => { const { data } = roundParts(body);
-      return { undo: data.includes("下面这些你做过的修改，用户已经撤销："), job: data.includes("（任务 job-1）"), unsettled: data.includes("「Notes · Add a note」：停止后已完成") }; };
-    assert.deepEqual(told(f.requests.at(-1)!), { undo: true, job: true, unsettled: true }, "the round that started was told all three");
+    const beforeRetry = f.requests.at(-1)!;
+    const reversal = f.store.undos("web-user", workId)[0]!;
+    assert.deepEqual(roundMaterial(beforeRetry, "undone"), [{ title: "Notes · Add a note", undone_at: reversal.undone_at }]);
+    assert.deepEqual(roundMaterial(beforeRetry, "jobs"), [{ title: "Research · Start research", job_id: "job-1", state: "unchecked" }]);
+    assert.deepEqual(roundMaterial(beforeRetry, "unsettled"), [{ title: "Notes · Add a note", state: "completed" }]);
     // ADH-12: the data says what happened; what follows from it (not redoing, not re-sending) is the role's, said once.
     const round = roundParts(f.requests.at(-1)!);
-    assert.doesNotMatch(round.data, /除非用户再次要求|不要重新做|不要再次提交/);
+    assert.doesNotMatch(round.data, /除非用户再次要求|不要重新做|不要再次提交|Do not redo a change|never resubmit it/);
     assert.ok(round.role.includes("Do not redo a change the person undid unless requested again") && round.role.includes("never resubmit it"), "the role says it");
     assert.deepEqual(untold(), { undos: 0, unsettled: 0 }, "told once the round has started");
     await f.service.send({ text: "再继续", request_id: "undo-told-4", work_id: workId }, {});
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 3 && v.work.state === "completed"; }, "third round");
-    assert.ok(!told(f.requests.at(-1)!).undo && !told(f.requests.at(-1)!).job && !told(f.requests.at(-1)!).unsettled, "and not told again");
+    for (const id of ["undone", "jobs", "unsettled"]) assert.equal(roundMaterial(f.requests.at(-1)!, id), undefined, id + " is not repeated");
   } finally { await f.close(); }
 });
 

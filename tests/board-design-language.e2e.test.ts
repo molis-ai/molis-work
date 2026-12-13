@@ -31,8 +31,13 @@ test("board language, live appearance, calendar and composition examples follow 
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=zh` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.querySelector('[data-lang-contrast] small')?.textContent.includes(':')");
-  await click("[data-board-skin=workbench]");
-  await click("#board-colors [data-theme-option=light]");
+  // Skin and theme sit in the board's colours popover (#3084): open it as a person would whenever it is closed.
+  const inColours = async (target: string) => {
+    if (!await evaluate<boolean>("document.getElementById('board-colors').matches(':popover-open')")) await click('[popovertarget="board-colors"]');
+    await click(target);
+  };
+  await inColours("[data-board-skin=workbench]");
+  await inColours("#board-colors [data-theme-option=light]");
   const before = await evaluate<Reading[]>(readings);
   assert.ok(before.length > 0);
   assert.deepEqual(before.map(x => x.displayed), before.map(x => x.expected));
@@ -95,10 +100,10 @@ test("board language, live appearance, calendar and composition examples follow 
     stage.append(buttons);
   })()`);
   await board.setViewport(1260, 870);
-  await click("#board-colors [data-theme-option=dark]");
+  await inColours("#board-colors [data-theme-option=dark]");
   await waitFor("Number(document.querySelector('[data-budget-readout] [data-budget-key=buttons][data-over] b')?.textContent) >= 13");
   const over = await evaluate<number>("Number(document.querySelector('[data-budget-readout] [data-budget-key=buttons] b').textContent)");
   await evaluate("document.querySelector('#test-extra-buttons').remove()");
-  await click("#board-colors [data-theme-option=light]");
+  await inColours("#board-colors [data-theme-option=light]");
   await waitFor(`Number(document.querySelector('[data-budget-readout] [data-budget-key=buttons] b').textContent) === ${over - 13}`);
 });

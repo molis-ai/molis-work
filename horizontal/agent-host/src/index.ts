@@ -62,6 +62,7 @@ export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+export type { DelegationRefusal } from "./gateway-feedback.js";
 export { DELEGATION_TOOLS } from "./gateway-prompts.js";
 export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
 export { effectiveContextWindow, effectiveCompactionAboveTokens, fitsModelInput, windowOutputCeiling } from "./adapters/prologue-frozen.js";

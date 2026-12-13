@@ -147,6 +147,9 @@ test("pick route reports the window result and does not open one without a proje
     { error: "这台电脑打不开目录选择窗口" },
   ]);
   assert.deepEqual(calls.slice(1).map((call) => call.status), [200, 200, 409, 503]);
+  const unexpected = new Error("unexpected picker failure");
+  await assert.rejects(handleProjectWorkspaceHttp({ ...base, pickDirectory: async () => { throw unexpected; } }), unexpected);
+  assert.equal(calls.length, 5, "an unexpected exception goes to the server without writing its message here");
   // Every refusal answers by its kind and with its code (SC-3): an action service that is down or not redeemed is unavailable (503), a missing permission forbidden (403).
   for (const [failure, expectedStatus] of [
     [new ActionError("actions.service_unavailable", "项目目录服务尚未装配"), 503],

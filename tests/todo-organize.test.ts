@@ -15,7 +15,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
 const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
@@ -393,16 +393,18 @@ test("organizing keeps a prose-wrapped answer whole in the saved review batch", 
   assert.equal(saved.materials[0]?.read, "failed");
 });
 
-test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async () => {
+test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async t => {
+  t.after(inChinese()); // Monday starts the week, so Sunday Sep 27 belongs to the preceding week.
   const { readDueWhen, todoDateExpression } = await import("@molis-ai/molis-work-plugin-todo");
   const when = (value: Record<string, unknown>) => todoDateExpression({ time: null, ambiguity: null, ...value })!;
-  const monday = new Date(2026, 8, 28, 9, 12).toISOString(), sunday = new Date(2026, 8, 27, 16, 0).toISOString();
+  const monday = "2026-09-28T09:12:00+08:00", sunday = "2026-09-27T16:00:00+08:00";
   assert.deepEqual(readDueWhen("周四上午10点", when({ kind: "weekday", weekday: 4, time: "10:00" }), monday, "2026-09-28"), { date: "2026-10-01", time: "10:00", ambiguous: null });
   assert.deepEqual(readDueWhen("today before I leave", when({ kind: "days", offset: 0 }), monday, "2026-09-28"), { date: "2026-09-28", time: null, ambiguous: null });
   assert.equal(readDueWhen("今天下班前", when({ kind: "days", offset: 0 }), "2026-09-28T10:05:00+08:00", "2026-09-28")?.date, "2026-09-28", "按写信人的当地日期读，不换算到本机时区");
   // "下周一" said on a Sunday: the model says which day it described and what else it could be; that note decides, not a word list.
-  const nextMonday = readDueWhen("来週の月曜まで", when({ kind: "week", offset: 1, weekday: 1, ambiguity: "Could also mean 10/5." }), sunday, "2026-09-28")!;
-  assert.deepEqual([nextMonday.date, nextMonday.ambiguous], ["2026-09-28", "Could also mean 10/5."]);
+  const ambiguity = "Could also mean 10/5.";
+  const nextMonday = readDueWhen("来週の月曜まで", when({ kind: "week", offset: 1, weekday: 1, ambiguity }), sunday, "2026-09-28")!;
+  assert.deepEqual([nextMonday.date, nextMonday.ambiguous], ["2026-09-28", ambiguity]);
   assert.equal(readDueWhen("下周一前", when({ kind: "week", offset: 1, weekday: 1 }), sunday, "2026-09-28")!.ambiguous, null, "no note from the model, no ambiguity invented");
   assert.ok(readDueWhen("周五前", when({ kind: "weekday", weekday: 5 }), null, "2026-09-28")!.ambiguous, "a relative day with no material time to count from is not a due date");
   assert.deepEqual(readDueWhen("10月2日", when({ kind: "date", year: null, month: 10, day: 2 }), null, "2026-09-28"), { date: "2026-10-02", time: null, ambiguous: null });
@@ -410,13 +412,16 @@ test("the model's reading of a date phrase is counted against when the material 
 });
 
 test("a due phrase the model reads with two fair meanings becomes a suggestion with the model's note, in its own words", async t => {
+  t.after(installTextForTest({ locale: "en-US", packs: [shippedPagePack("todo", "en")] }));
+  const ambiguity = "Written on a Sunday: may mean Sep 28 or Oct 5.";
   const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "Send the deck", owner: { who: "你", stated: true },
-    due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Written on a Sunday: may mean Sep 28 or Oct 5." },
+    due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity },
     evidence: [{ material: 1, excerpt: "Please send the deck by next Monday." }] }] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text: "Please send the deck by next Monday.", received_at: "2026-09-27T16:00:00+08:00" }] });
   const candidate = batch.candidates[0]!;
-  assert.deepEqual([candidate.due_date, candidate.suggested_date], [null, "2026-09-28"]);
-  assert.ok(candidate.uncertain.includes("Written on a Sunday: may mean Sep 28 or Oct 5."));
+  // In a Sunday-first calendar Sep 28 is still this week. Count from the phrase even when the model gave that date.
+  assert.deepEqual([candidate.due_date, candidate.suggested_date], [null, "2026-10-05"]);
+  assert.ok(candidate.uncertain.includes(ambiguity));
 });
 
 test("a stated due date that differs from an existing todo is an update, or a conflict when the person set that date, even if the model says same", async t => {

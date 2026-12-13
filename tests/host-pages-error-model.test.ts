@@ -4,7 +4,7 @@ import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-2812: complete Artifact HTTP error-model regression after the platform route rename.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -14,6 +14,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import * as hostModule from "@molis-ai/molis-work-app-local-host";
+import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as artifactsModule from "@molis-ai/molis-work-module-artifacts";
 import * as functionsModule from "@molis-ai/molis-work-module-judgment-rules";
@@ -258,6 +259,8 @@ test("the plugin routes of the settings tell a missing project from every other 
       headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": `host-pages-key-${++sequence}-${Date.now()}` } });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
+  const expired = await call("POST", "/api/settings/web-service/confirm", { plan_id: "no-such-plan", decision: "declined" });
+  assert.deepEqual([expired.status, expired.body.code], [400, "installer.service.plan_missing"]);
   const missing = await call("POST", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([missing.status, missing.body.code], [404, "catalog.project_not_found"]);
   const unknown = await call("POST", `/api/settings/projects/${project.project_id}/plugins`, { plugin_id: testPluginUuid("no-such-plugin"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
@@ -450,6 +453,8 @@ test("a project reference that cannot be opened is a coded failure of the Host's
   await mkdir(outside, { recursive: true });
   await writeFile(join(root, "docs", "plan.md"), "# plan\n");
   await writeFile(join(root, "docs", "binary.bin"), new Uint8Array([0, 1, 2]));
+  await writeFile(join(root, "docs", "invalid.txt"), new Uint8Array([0xc3, 0x28]));
+  await writeFile(join(root, "docs", "literal.txt"), "a\uFFFDb");
   await writeFile(join(outside, "secret.txt"), "outside the project");
   await symlink(join(outside, "secret.txt"), join(root, "docs", "link.txt"));
   const refused = (locator: string, code: string, status: number) => {
@@ -461,6 +466,8 @@ test("a project reference that cannot be opened is a coded failure of the Host's
   refused("project://docs/link.txt", "host.project_reference_invalid", 400);
   refused("project://docs", "host.project_reference_invalid", 400);
   refused("project://docs/binary.bin", "host.project_reference_invalid", 400);
+  refused("project://docs/invalid.txt", "host.project_reference_invalid", 400);
+  assert.equal(hostModule.readProjectReference(root, "project://docs/literal.txt").content.toString("utf8"), "a\uFFFDb");
   refused("project://docs/missing.md", "host.project_reference_not_found", 404);
   const noRoot = capture(() => hostModule.readProjectReference(join(base, "no-such-root"), "project://docs/plan.md"));
   assert.ok(noRoot instanceof ActionError && noRoot.code === "host.project_reference_not_found");
@@ -472,7 +479,11 @@ test("a project reference that cannot be opened is a coded failure of the Host's
 test("the project-reference route answers by kind, and an escape that does not decode is the caller's mistake, not a 500", async t => {
   const failure: { current: unknown } = { current: undefined };
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure.current; } };
-  const edge = await serve((request, response, url) => hostModule.handleLocalProjectReferenceHttp(request, response, url, actions), t);
+  // Include the server's outer error handler. The route delegates unexpected exceptions to it.
+  const edge = await serve((request, response, url) => withCallId(newCallId(), async () => {
+    try { return await hostModule.handleLocalProjectReferenceHttp(request, response, url, actions); }
+    catch (error) { hostModule.sendUnhandledWebError(response, error, request); }
+  }), t);
   const get = (reference: string) => edge.send("GET", `/api/project-references/${reference}`);
   failure.current = new ActionError("actions.forbidden", "没有权限");
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [403]);
@@ -482,8 +493,19 @@ test("the project-reference route answers by kind, and an escape that does not d
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [409]);
   const bad = await get("%E0%A4%A");
   assert.deepEqual([bad.status, bad.body.code], [400, "host.project_reference_invalid"]);
+  const { messages } = JSON.parse(readFileSync(join(REPOSITORY, "apps/workbench/resources/locales/zh.json"), "utf8"));
+  failure.current = new ActionError("account.conflict", "The account changed", { kind: "conflict", text_key: "common.error.account-changed" });
+  const keyed = await get("project%3A%2F%2Fa.md");
+  assert.deepEqual([keyed.status, keyed.body.code, keyed.body.error], [409, "account.conflict", messages["common.error.account-changed"]]);
+  assert.equal(keyed.body.diagnostic_id, undefined);
+  const log: hostModule.HostLogEntry[] = [];
+  t.after(hostModule.captureHostLog(log));
   failure.current = new Error("读取失败");
-  assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [500]);
+  const failed = await get("project%3A%2F%2Fa.md");
+  assert.deepEqual([failed.status], [500]);
+  assert.deepEqual([failed.body.code, failed.body.error], ["actions.execution_failed", messages["common.error.internal"]]);
+  assert.ok(failed.body.diagnostic_id);
+  assert.equal(log.find(entry => entry.event === "request_failed")?.call_id, failed.body.diagnostic_id);
 });
 
 // ---- 5b. The Host's error edge reads the generic and the input-mismatch sentences by their keys, never by their words --------------

@@ -22,7 +22,7 @@ type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : neve
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
-  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials" | "selectPrompt">,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials">,
   none: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,

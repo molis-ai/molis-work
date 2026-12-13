@@ -1,7 +1,7 @@
 import type { Runtime, ScenarioPack, ToolRunner } from "@prologue/sdk";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createCodeIntelligence, unavailableSymbolIndex, unconfiguredSymbolIndex } from "../code-intelligence/index.js";
-import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, withSymbolTool } from "../code-intelligence/symbol-tools.js";
+import { createCodeIntelligence } from "../code-intelligence/index.js";
+import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, unavailableSymbolIndex, withSymbolTool } from "../code-intelligence/symbol-tools.js";
 import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { registerWriteChecks } from "./prologue-write-checks.js";
@@ -11,7 +11,7 @@ export interface RoundExtensionPrepareContext {
   readonly runtime: Runtime;
   readonly state: RoundState;
   readonly options: PrologueNodeAdapterOptions;
-  readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "root_path" | "session_id">
+  readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "root_path" | "session_id" | "selectPrompt">
     & { character: Pick<PrologueStartInput["character"], "tools"> };
   readonly none: boolean;
   readonly hasGateway: boolean;
@@ -79,6 +79,7 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
     const codeIntelligence = codeServers !== undefined
       ? createCodeIntelligence({
         servers: codeServers.servers,
+        selectPrompt: input.selectPrompt,
         rootPath: input.root_path!,
         findProgram: codeServers.findProgram,
         // Q5: a server that is not installed is fetched into this Home's isolated tools root, only if the person allowed it.
@@ -114,11 +115,9 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
       await codeIntelligence?.close();
     };
     const symbolToolName = SYMBOL_TOOL_PREFIX + packScope;
-    const symbolIndex = codeProblem !== undefined
-      ? unavailableSymbolIndex(codeProblem)
-      : codeIntelligence === undefined
-        ? unconfiguredSymbolIndex
-        : codeIntelligence.symbolIndex;
+    const symbolIndex = codeIntelligence && codeProblem === undefined
+      ? codeIntelligence.symbolIndex
+      : unavailableSymbolIndex(codeProblem === undefined ? "no-server" : "settings", input.selectPrompt);
     const tools: readonly RoundExtensionToolAugmentation[] = [{
       hostTool: FIND_SYMBOL_HOST_TOOL,
       name: symbolToolName,

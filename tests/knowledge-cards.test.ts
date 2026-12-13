@@ -527,6 +527,9 @@ test("BL-knowledge-restore-partial-catalog cards survive an emptied and partly l
   const before = { cards: f.cards.list("a"), rows: rows(), quota: organizer.quota("a"), written: f.written.length };
   assert.deepEqual(before.cards.map(item => [item.subject.id, item.state]).sort(), [["g1", "ready"], ["g2", "ready"], ["g3", "listed"], ["p1", "ready"]]);
   assert.equal(before.written, 3);
+  const locked = f.goals.get("g3")!;
+  assert.equal(card(f, "g3").content_policy, "summary");
+  assert.ok(!f.written.some(input => input.title === locked.title), "a refused body never reaches the writer");
 
   // Restore: the index holds nothing, though every owner still lists its pieces.
   for (const source of f.index.sources().filter(record => record.project_id === "a")) f.index.removeSource(source.source_key);
@@ -555,6 +558,13 @@ test("BL-knowledge-restore-partial-catalog cards survive an emptied and partly l
   await organizer.reconcile("a");
   assert.equal(f.cards.get("a", { kind: "goal", id: "g1" }), null, "a piece its owner removed goes once its source is listed completely");
   assert.deepEqual([card(f, "g2").state, card(f, "g2").excluded, card(f, "p1").state, card(f, "p1").brief], ["missing", true, "missing", "本人写的简介"]);
+
+  // A complete listing still retries a previously locked body, even without a new revision.
+  locked.refuse = false;
+  await f.indexAll();
+  await organizer.kick("a");
+  assert.equal(card(f, "g3").state, "ready");
+  assert.deepEqual(f.written.slice(before.written).map(input => [input.title, input.text]), [[locked.title, locked.body]]);
 });
 
 test("PMAT-01 managing cards is the person's own: user-only actions under knowledge:manage", () => {

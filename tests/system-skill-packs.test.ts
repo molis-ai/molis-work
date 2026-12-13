@@ -51,7 +51,7 @@ test("SKL-41-2 packaging refuses secondary bodies at folder, manifest and packag
   assert.throws(() => completeContentPackagePayload({ ...draft, files: [...draft.files, extra] }, publisher), invalid);
 });
 
-test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no install, `auto`, from the system; all languages read the same body; switching one off is kept and it can be switched back", sandboxTimeout, async () => {
+test("SKL-41-2 a new Home lists system Skills as `auto` without installation, localizes their names, serves one English body and keeps changes to their state", sandboxTimeout, async () => {
   const base = await mkdtemp(join(tmpdir(), "molis-work-system-skills-")), home = join(base, "home");
   await mkdir(home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });

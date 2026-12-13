@@ -1,10 +1,9 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { localWebActionContext } from "./local-web-actions.js";
 import { homePluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions } from "./plugin-install-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
 const DOOR: Readonly<Record<string, { capability_id: string }>> = {
@@ -32,7 +31,7 @@ export async function handlePluginPermissionSettingsHttp({ request, response, ur
     const result = await homePluginPermissionSettingsDoor.enter(caller, null, entry => localHost.homeActionClient().invoke(entry, target, input));
     sendLocalWebJson(response, 200, result);
   } catch (error) {
-    const failure = actionErrorResponse(error); sendLocalWebJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }
   return true;
 }

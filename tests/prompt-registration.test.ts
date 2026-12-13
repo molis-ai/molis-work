@@ -139,6 +139,17 @@ test("the Host registers exactly the owners and ids defined in platform code, in
     export const b = definePlatformPrompt({ owner_id: owner, prompt_id: "forgotten", body: "Try this." });
   `);
   assert.deepEqual(probe, ["system:example/missing", "system:example/forgotten"]);
+  const family = platformKeys("modules/example/src/inventory.ts", `
+    ([{ id: "one" }, { id: unknown() }] as const).map(({ id: key }) =>
+      definePlatformPrompt({ owner_id: "system:example", prompt_id: key }));
+    [["two"]].map(([prompt_id]) => definePlatformPrompt({ owner_id: "system:example", prompt_id }));
+    [{ id: "decoy" }].map(({ id }) => definePlatformPrompt({ owner_id: "system:example", prompt_id: runtimeId }));
+  `);
+  assert.equal(family.length, 4);
+  assert.equal(family[0], "system:example/one");
+  assert.match(family[1]!, /dynamic id/);
+  assert.equal(family[2], "system:example/two");
+  assert.match(family[3]!, /unknown prompt declaration/);
 });
 
 test("RAC-194 a Plugin's prompts reach the register through its own Manifest, each once with one body, and only the platform's own sit in the Host list", () => {
@@ -510,6 +521,31 @@ test("fixed model instructions cannot slip into a host message, a child, a steer
     assert.equal(result.length, 1, expression);
   }
   assert.deepEqual(inlineInstructions(path, 'port.steer({ text: input }); send({ role: "user", content: message });'), []);
+});
+
+test("tool hints, parameter examples and denied receipts count even when their text is local to a helper", () => {
+  const path = "horizontal/example/src/pack.ts";
+  for (const expression of [
+    'add({ registration: { name, description: raw, parameters, effectKind: "read" } })',
+    'add({ name, description, parameters: { properties: { field: option } }, effectKind })',
+    'add({ name, description, parameters: options, effectKind: "external_send" })',
+    'const offer = parameters => ({ name, parameters, effectKind }); offer(options)',
+    'function offer(parameters) { return { name, parameters, effectKind }; } offer({ properties: { item: option } })',
+    'add({ kind: "deny" as const, why: hidden })', 'answer({ admit: false, code, note: hidden })',
+    'throw createPrologueError("TOOL_ARGUMENTS_INVALID", hidden)',
+    'return JSON.stringify({ result, note: hidden })', 'return JSON.stringify({ unchecked: raw })',
+  ]) {
+    const result = inlineInstructions(path, `function run() {
+      const raw = "Use only this value", hidden = raw, option = { type: "string", description: hidden };
+      const options = { properties: { item: { type: "string", examples: [raw] } } };
+      ${expression};
+    }`);
+    assert.equal(result.length, 1, expression);
+  }
+  assert.deepEqual(inlineInstructions(path, `
+    const display = { name, description: "A button for the person" };
+    add({ name, description: view.description, parameters: { properties: { id: { type: "string", enum: ["read"] } } }, effectKind });
+    return JSON.stringify({ note: userInput, code: "skipped" });`), []);
 });
 
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {

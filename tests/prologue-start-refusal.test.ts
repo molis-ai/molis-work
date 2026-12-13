@@ -1,4 +1,4 @@
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,7 +12,9 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("a round the runtime refuses while packing its context leaves the session usable, across a restart; the window and context use are recorded", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-start-refusal-"));
+  let sent = 0;
   const modelEndpoint = await loopbackModel(t, async () => {
+    sent++;
     const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
     emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 1234, output_tokens: 0 } } });
     emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
@@ -29,7 +31,7 @@ test("a round the runtime refuses while packing its context leaves the session u
   let adapter = await make();
   const directory = { canonical_path: root, realpath_verified: true };
   const role = { role_id: "reader", execution: "read-only" as const, host_tools: ["read-file"],
-    prompts: [agentPrompt("base", "Keep this instruction. ".repeat(200), { layer: "base" as const })] };
+    prompts: [resolvedPrompt("base", "Keep this instruction. ".repeat(200), { layer: "base" as const })] };
   const start = (history?: "digest") => adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Say done.", role, ...(history ? { history } : {}) } as never);
   const settle = async (ref: { session_id: string; run_id: string }) => {
     for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 10))) {
@@ -42,12 +44,14 @@ test("a round the runtime refuses while packing its context leaves the session u
   try {
     // A 200-token window cannot hold the role's instructions: refused before any run exists.
     await assert.rejects(start(), (error: { code?: string }) => error.code === "CONTEXT_BUDGET_EXCEEDED");
+    assert.equal(sent, 0, "a reference without room to read it cannot start a model request");
     assert.equal((await adapter.readSession(session)).recovery, undefined, "a refusal is not an unknown outcome");
     assert.deepEqual((await adapter.recovery!.inspect(session)).blockers, [], "nor does it block closing a later interrupted round");
 
     window = undefined;
     const first = await settle((await start()).ref);
     assert.equal(first.phase, "completed");
+    assert.equal(sent, 1, "the same instructions can still run when there is enough room");
     assert.deepEqual(first.frozen.model_context, { window_tokens: 120_000, window_unknown: true, prompt_includes_cache: false }, "no stated window: the runtime default, marked unknown");
     assert.deepEqual(first.usage.context, { tokens: 1234, coverage: "partial" }, "Anthropic-style cache fields were not reported, so the prompt is at least this");
 
@@ -85,7 +89,7 @@ test("BL-1002: existing history can require paging a second instruction before t
   const directory = { canonical_path: root, realpath_verified: true };
   const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" };
   const session = await adapter.createSession({ ...owner, directory, title: "Role repack" });
-  const run = async (task: string, prompts: ReturnType<typeof agentPrompt>[]) => {
+  const run = async (task: string, prompts: ReturnType<typeof resolvedPrompt>[]) => {
     const started = await adapter.start({ ...owner, session, directory, role_id: "reader", task,
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts } });
     return new Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunView>(resolve => {
@@ -95,8 +99,8 @@ test("BL-1002: existing history can require paging a second instruction before t
     });
   };
   assert.equal((await run(request, [])).phase, "completed");
-  const second = await run("Continue.", [agentPrompt("base", "a".repeat(75_000) + "BASE-END", { layer: "base" }),
-    agentPrompt("writer", "b".repeat(24_000) + "WRITER-END", { layer: "role" })]);
+  const second = await run("Continue.", [resolvedPrompt("base", "a".repeat(75_000) + "BASE-END", { layer: "base" }),
+    resolvedPrompt("writer", "b".repeat(24_000) + "WRITER-END", { layer: "role" })]);
   assert.equal(second.phase, "completed", second.stop_reason);
   assert.equal(bodies.length, 4, "no model dispatch during the packing retry");
   const data = JSON.stringify(bodies[1]!.messages);

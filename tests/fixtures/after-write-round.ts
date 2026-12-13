@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AgentReviewRequest, AgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { promptDispatch } from "../../horizontal/agent-host/dist/model-dispatch.js";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./test-permissions.js";
@@ -66,14 +68,18 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
     }
     return undefined;
   };
+  const prompts = homePrompts(root);
   return {
-    project, queue, adapter, requests, session, result,
+    project, queue, adapter, requests, session, result, prompts,
     /** Takes the project's authorization of the workspace back (or gives it again). */
     authorize(value: boolean) { authorized = value; },
     /** Starts a round; `turns` raises the round's tool turns above the default of 8. */
-    start: (tools: readonly string[] = ["read-file", "write"], turns?: number) => adapter.start({ ...OWNER, directory, session, task: "Write the files.", role_id: "writer",
-      role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools] }, ...(turns ? { budget: { max_turns: turns } } : {}) },
-    setup.beforeDispatch ? { beforeDispatch: setup.beforeDispatch } : undefined),
+    start: (tools: readonly string[] = ["read-file", "write"], turns?: number) => {
+      const dispatch = promptDispatch(prompts, OWNER.plugin_id);
+      return adapter.start({ ...OWNER, directory, session, task: "Write the files.", role_id: "writer",
+        role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools] }, ...(turns ? { budget: { max_turns: turns } } : {}) },
+      { beforeDispatch: modelDispatch(() => setup.beforeDispatch?.(), dispatch.sent, dispatch.select) });
+    },
     /** The next review not yet answered, of this kind. */
     pending: (kind: AgentReviewRequest["document"]["kind"], seen: ReadonlySet<string> = new Set()) =>
       until(() => queue.list(OWNER.project_id, "pending").find(row => row.document.kind === kind && !seen.has(row.review_id)), `a pending ${kind} review`),

@@ -12,3 +12,11 @@ export function shippedPrompts(definition: Pick<PluginDefinition, "manifest" | "
 export const codingPrompts: readonly PromptDefinition[] = shippedPrompts(createCodingPlugin());
 export const schedulePrompts: readonly PromptDefinition[] = shippedPrompts(createSchedulePlugin());
 export const todoPrompts: readonly PromptDefinition[] = shippedPrompts(createTodoPlugin());
+
+/** A real register, outside the builder's workspace, including all Host-owned instructions and tool clauses. */
+export async function registeredCodingPrompts(home: string, owner_id: string) {
+  const { homePrompts } = await import("@molis-ai/molis-work-app-local-host");
+  const register = homePrompts(home);
+  register.register({ owner_id, source: { kind: "plugin", plugin_id: owner_id, title: "Coding", state: "enabled" }, prompts: codingPrompts });
+  return register;
+}

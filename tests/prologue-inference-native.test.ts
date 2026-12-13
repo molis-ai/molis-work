@@ -740,6 +740,43 @@ test("BL-1002 a multibyte document reaches the last sentence by the model's own 
   } finally { await adapter.close(); }
 });
 
+test("a bad material cursor lets the model restart on the same source without leaking the diagnostic or spending the page early", async t => {
+  const home = await mkdtemp(join(tmpdir(), "notice-retry-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), errorKey = "system:agent-host/tool.read-material.cursor";
+  const evidence = fencedMaterialText({ source: "mail", body: "SELECTED_ORIGINAL_87 唯一の末尾" });
+  const samples: { correction: number; evidence: number; last: string }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    samples.push({ correction: register.uses(errorKey).length,
+      evidence: register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).length,
+      last: JSON.stringify(body.messages.at(-1)) });
+    if (samples.length > 2) return cogniaScriptedResponse(undefined, "Read.");
+    return cogniaScriptedResponse({ name: "read_text_material",
+      input: { material_id: "picked", page_size: 1000, ...(samples.length === 1 ? { cursor: "stale-position" } : {}) } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.material-retry", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, locale: "en", data: "Use the attachment." });
+    const result = await generate(prepared.user, promptRequest(prepared, { text_materials: [
+      { material_id: "picked", title: "Original", ...evidence, delivery: "on-demand" },
+    ] }));
+    assert.equal(result.value, "Read.");
+    assert.deepEqual(samples.map(s => s.last.includes("SELECTED_ORIGINAL_87")), [false, false, true]);
+    assert.doesNotMatch(samples[1]!.last, /翻页位置|重新读取/);
+    assert.match(samples[1]!.last, /cursor/i);
+    assert.deepEqual(samples.map(s => [s.correction, s.evidence]), [[0, 0], [1, 0], [1, 1]]);
+    assert.ok(samples[1]!.last.includes(register.inForce("system:agent-host", "tool.read-material.cursor").body));
+    assert.deepEqual(register.uses(errorKey).map(row => row.call_id), register.uses(prepared.use.key).map(row => row.call_id));
+    assert.doesNotMatch(JSON.stringify(register.uses(errorKey)), /SELECTED_ORIGINAL_87|stale-position/);
+  } finally { await adapter.close(); }
+});
+
 test("material paging respects live authority, cancellation and the encoded budget even with escapes or a budget too small for one page", async () => {
   const material = { material_id: "one", delivery: "on-demand" as const, title: "private title", text: '🌱\n\\\t"'.repeat(500) };
   const budgets = { ...DEFAULT_ASSISTANT_BUDGETS, observationBytes: 500 };
@@ -756,6 +793,11 @@ test("material paging respects live authority, cancellation and the encoded budg
   const { text, next_cursor } = JSON.parse(raw);
   assert.ok(next_cursor && text && material.text.startsWith(text));
   assert.deepEqual(ranges, [[material.material_id, 0, text.length]], "only the chosen page, never a sizing attempt");
+  // A one-shot caller's explicit reply limit also applies to the reader, even below the default output reserve.
+  const narrow = (output: number) => inferenceMaterialReader([material], async () => {}, 1000, budgets, "current", 800, undefined, undefined, output);
+  const first = JSON.parse(await read(narrow(100)));
+  assert.ok(first.text && material.text.startsWith(first.text) && first.next_cursor);
+  assert.throws(() => narrow(800), { code: "CONTEXT_BUDGET_EXCEEDED" });
   await assert.rejects(read(make(2)), /budget/);
   await assert.rejects(read(reader, undefined, undefined, "other"), /session/);
   await assert.rejects(read(make(budgets.observationBytes, "other"), next_cursor, undefined, "other"), { code: "actions.input_invalid" });

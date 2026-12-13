@@ -1,3 +1,5 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CollaborationHost, ExactRef, Runtime } from "@prologue/sdk";
@@ -44,6 +46,7 @@ export type ContinuationStarts = ReturnType<typeof createContinuationStarts>;
 
 /** What the Host asks of a parent round before its child is let out: the round's own pre-dispatch check (authority, install, cancel). */
 export interface DispatchChecks {
+  selectPrompt(runId: string): SelectPrompt | undefined;
   forRun(runId: string): import("./prologue-node-kit.js").DispatchGuard | undefined;
   onAdmitted?(request: { parentRunId: string; parentSessionId: string; childSessionId: string; node: string;
     character?: import("@prologue/sdk").ExactRef<"character">; tools: readonly string[] }): void | Promise<void>;
@@ -77,11 +80,15 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
       } finally { done(); }
     },
     async admitDispatch(request) {
-      const check = checks.forRun(request.parent.run.id);
-      if (!check) return { admit: false, code: "agent.collaboration_not_bound", note: "这一轮没有可用的派出检查" };
-      try { const fence = await check(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } catch (error) {
-        return { admit: false, code: (error as { code?: unknown }).code === undefined ? "agent.dispatch_refused" : String((error as { code: unknown }).code).slice(0, 64),
-          note: (error instanceof Error ? error.message : String(error)) };
+      const run = request.parent.run.id;
+      const check = checks.forRun(run);
+      // Both verdict fields appear in the parent's next tool result. An exception can include private operator data.
+      if (!check) return { admit: false, code: "agent.collaboration_not_bound", note: toolReply(TOOL_PROMPTS.childDispatch, checks.selectPrompt(run)) };
+      try {
+        const fence = await check();
+        requireSynchronous(fence?.(), "最终派发检查必须同步完成");
+      } catch {
+        return { admit: false, code: "agent.dispatch_refused", note: toolReply(TOOL_PROMPTS.childDispatch, checks.selectPrompt(run)) };
       }
       try {
         await checks.onAdmitted?.({
@@ -92,12 +99,8 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
           character: request.character,
           tools: request.tools,
         });
-      } catch (error) {
-        return {
-          admit: false,
-          code: "agent.storage_busy",
-          note: `子任务节点索引保存失败：${(error instanceof Error ? error.message : String(error))}`,
-        };
+      } catch {
+        return { admit: false, code: "agent.storage_busy", note: toolReply(TOOL_PROMPTS.childSetup, checks.selectPrompt(run)) };
       }
       return { admit: true };
     },

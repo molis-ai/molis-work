@@ -36,7 +36,7 @@ export { contentPackageDraft, contentPackagePayload, skillFromFolder, type Conte
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
 export { transferSyncParts } from './sync-parts.js';
-export { definePluginSyncErrors, syncFailureCode, syncReasonTextKey } from "./sync-errors.js";
+export { definePluginSyncErrors, syncFailureCode, syncReasonText } from "./sync-errors.js";
 export { parseSyncDocumentValue } from "./sync-document-state.js";
 export { openPrivateSyncDocument } from './private-sync-document.js';
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
@@ -122,7 +122,7 @@ export type {
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
   PluginIdempotencyRecord, PluginIdempotencyPut,
-  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelSchemaOutput,
+  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 /** What a plugin tells a model: its Manifest's `prompts`, and what `context.services.model` is handed for one of them. */
 export { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";

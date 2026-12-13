@@ -8,14 +8,15 @@ export function sampleArtifactType(pluginId: string): { artifact_type_id: string
   return { artifact_type_id: `${pluginId}.result`, schema_version: 1, title: "Sample result", preview: { capability_id: `${pluginId}.results.preview` } };
 }
 
-/** Permissions declared by the generated local sample, each with a localized `reason_text` key. */
-export function samplePluginPermissions(owner: string): PluginPermissionDeclaration[] {
-  return [
-    { permission: "storage:private", reason: "Save private counter data for this sample plugin", reason_text: { key: `${owner}.permission.storage-private.reason` } },
-    { permission: "artifact:write", reason: "Save sample results into the artifact library", reason_text: { key: `${owner}.permission.artifact-write.reason` } },
-    { permission: "artifact:read", reason: "Read previously saved versions of sample results", reason_text: { key: `${owner}.permission.artifact-read.reason` } },
-    { permission: "ui:register", reason: "Show the sample plugin page in the workbench", reason_text: { key: `${owner}.permission.ui-register.reason` } },
+/** The generated Manifest reads the same keys as its language files. */
+export function sampleManifestWords() {
+  const permissions: PluginPermissionDeclaration[] = [
+    { permission: "storage:private", reason: "Save private counter data for this sample plugin", reason_text: { key: "notes.permission.storage-private.reason" } },
+    { permission: "artifact:write", reason: "Save sample results into the artifact library", reason_text: { key: "notes.permission.artifact-write.reason" } },
+    { permission: "artifact:read", reason: "Read previously saved versions of sample results", reason_text: { key: "notes.permission.artifact-read.reason" } },
+    { permission: "ui:register", reason: "Show the sample plugin page in the workbench", reason_text: { key: "notes.permission.ui-register.reason" } },
   ];
+  return { name: { key: "notes.main.title" }, helper: { key: "notes.agent-prompt.helper.title" }, permissions };
 }
 
 /** Serialized once into the generated manifest; handlers read these same definitions. */
@@ -52,7 +53,7 @@ export function sampleStateMachine(pluginId: string): StateMachineDeclaration<"e
 
 /** Uses only the packed public SDK, never repository implementation paths. */
 export const samplePluginSource = `import { definePlugin, defineAction, defineErrorCodes, pollingSource, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
@@ -112,7 +113,8 @@ export default definePlugin({
         // The words live in locales/<language>.json (en/zh/ja by default); \`t\` reads the active language from the page with no language branches. Values like ' and & are escaped for HTML by \`t\`, and a list is joined the way the page's language joins one.
         const count = savedResult()?.count ?? 0;
         return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) }) + "</p></section>";
+          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) })
+          + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
       },
     });
     const provider = {

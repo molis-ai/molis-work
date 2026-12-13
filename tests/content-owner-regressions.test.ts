@@ -8,6 +8,8 @@ import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";

@@ -224,7 +224,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // 「请 AI 重新问」: the Host writes the round's words; the page names only the question.
   let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
   // What this round is asked, before the digest of earlier rounds or the files named with @ are put around it (rounds.ts).
-  const request = body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again") : task;
+  const request = body.reask !== undefined ? codingText("coding.turn.ask-again") : task;
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
   if (plan && record.runtime_session_id && continueOf === undefined) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };

@@ -210,7 +210,11 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
     const inspect = (item: ts.Expression | undefined) => fixed(item, new Set(seen).add(input));
     const literal = literalString(node);
     if (literal !== undefined) return !!literal.trim() && literal !== "{}" && literal !== "[]";
-    if (ts.isTemplateExpression(node)) return !!node.head.text.trim() || node.templateSpans.some(span => !!span.literal.text.trim() || inspect(span.expression));
+    if (ts.isTemplateExpression(node)) {
+      // A separator between a registered clause and JSON is just formatting.
+      const content = (fragment: string) => /[^\s:.,]/.test(fragment);
+      return content(node.head.text) || node.templateSpans.some(span => content(span.literal.text) || inspect(span.expression));
+    }
     if (ts.isIdentifier(node)) {
       const declaration = binding(node);
       return !!declaration && ts.isVariableDeclaration(declaration) && inspect(declaration.initializer);
@@ -289,16 +293,57 @@ export function fixedPluginData(path: string, text: string): string[] {
   return sites;
 }
 
+// Follow the schema handed to a tool, including separately declared fields and branches.
+// Type tags, required keys, enums and limits carry protocol data, not model-facing hints.
+function toolHints(binding: ReturnType<typeof localBindings>, schema: ts.Expression, check: (kind: string, value?: ts.Expression) => void) {
+  const seen = new Set<ts.Expression>();
+  const walk = (input?: ts.Expression) => {
+    if (!input || seen.has(input)) return;
+    seen.add(input);
+    const item = unwrapExpression(input);
+    if (ts.isIdentifier(item)) {
+      const source = binding(item);
+      if (source && ts.isVariableDeclaration(source)) walk(source.initializer);
+      if (source && ts.isParameter(source)) {
+        const fn = source.parent;
+        const owner = ts.isFunctionDeclaration(fn) ? fn : ts.isVariableDeclaration(fn.parent) ? fn.parent : undefined;
+        if (!owner) return;
+        const index = fn.parameters.indexOf(source);
+        const visit = (n: ts.Node) => {
+          if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && binding(n.expression) === owner) walk(n.arguments[index]);
+          ts.forEachChild(n, visit);
+        };
+        visit(item.getSourceFile());
+      }
+    } else if (ts.isConditionalExpression(item)) {
+      walk(item.whenTrue);
+      walk(item.whenFalse);
+    } else if (ts.isArrayLiteralExpression(item)) item.elements.forEach(walk);
+    else if (ts.isObjectLiteralExpression(item)) {
+      for (const p of item.properties) {
+        if (ts.isSpreadAssignment(p)) walk(p.expression);
+        if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p)) continue;
+        const name = ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) ? p.name.text : "";
+        const value = ts.isPropertyAssignment(p) ? p.initializer : p.name;
+        if (["description", "examples", "example"].includes(name)) check("tool." + name, value);
+        walk(value);
+      }
+    }
+  };
+  walk(schema);
+}
+
 /** These routes can carry host text without passing through model.complete. Check the instruction slot
  * at the destination, including local constants and helper returns, before considering transport exceptions. */
 export function inlineInstructions(path: string, text: string) {
-  if (!/\b(?:steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|hostNote|instructions)\b/.test(text)) return [];
+  if (!/\b(?:steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|hostNote|instructions|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
-  let inspect: ReturnType<typeof fixedText> | undefined;
+  let bindings: ReturnType<typeof localBindings> | undefined, inspect: ReturnType<typeof fixedText> | undefined;
+  const local = () => bindings ??= localBindings(source);
   const found: string[] = [];
   const check = (name: string, value?: ts.Expression) => {
     if (!value) return;
-    inspect ??= fixedText(localBindings(source));
+    inspect ??= fixedText(local());
     if (inspect(value)) found.push(textSite(path, value, name));
   };
   const visit = (node: ts.Node) => {
@@ -311,6 +356,20 @@ export function inlineInstructions(path: string, text: string) {
       const scenario = ts.isPropertyAssignment(node.parent) && ts.isIdentifier(node.parent.name) && node.parent.name.text === "agent_scenario";
       if (!declared && !scenario) check("instructions", fieldValue(node, "instructions"));
       check("childInstructions", fieldValue(node, "childInstructions"));
+      if (literalString(fieldValue(node, "kind")) === "deny") check("deny", fieldValue(node, "why"));
+      if (fieldValue(node, "admit")?.kind === ts.SyntaxKind.FalseKeyword) check("admit", fieldValue(node, "note"));
+      const parameters = fieldValue(node, "parameters");
+      if (parameters && fieldValue(node, "effectKind")) {
+        const parent = node.parent;
+        // SDK-only after-write executors are absent from every model's tool list.
+        const privateCheck = ts.isPropertyAssignment(parent) && ts.isIdentifier(parent.name)
+          && parent.name.text === "registration" && ts.isObjectLiteralExpression(parent.parent)
+          && fieldValue(parent.parent, "afterWriteCheck")?.kind === ts.SyntaxKind.TrueKeyword;
+        if (!privateCheck) {
+          check("tool.description", fieldValue(node, "description"));
+          toolHints(local(), parameters, check);
+        }
+      }
     }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "childInstructions") check(node.name.text, node.initializer);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)
@@ -318,6 +377,15 @@ export function inlineInstructions(path: string, text: string) {
     if (ts.isCallExpression(node)) {
       const target = unwrapExpression(node.expression);
       const name = ts.isIdentifier(target) ? target.text : ts.isPropertyAccessExpression(target) ? target.name.text : "";
+      const errorCode = name === "createPrologueError" && literalString(node.arguments[0]);
+      if (errorCode && (errorCode.startsWith("TOOL_") || errorCode.startsWith("TASKBOARD_"))) check(name, node.arguments[1]);
+      if (name === "stringify" && ts.isPropertyAccessExpression(target) && ts.isIdentifier(target.expression)
+        && target.expression.text === "JSON" && node.arguments[0]) {
+        const receipt = unwrapExpression(node.arguments[0]);
+        if (ts.isObjectLiteralExpression(receipt)) {
+          for (const key of ["note", "unchecked"]) check("receipt." + key, fieldValue(receipt, key));
+        }
+      }
       if (name === "composePrompt") for (const part of node.arguments) check(name, part);
       if (name === "stageTextResource") check(name, node.arguments[1]);
       if (name === "hostNote" || name === "textResource" || name === "steer" || name === "childInstructions") {
@@ -671,14 +739,18 @@ export function platformKeys(path: string, text: string): string[] {
           continue;
         }
       }
-      // A table of [prompt_id, …] tuples mapped to declarations (shared work policies).
+      // Resolve only the binding used as the id. A different identifier or non-literal row cannot hide a declaration.
       const map = ts.isCallExpression(fn.parent) && fn.parent.expression;
-      if (map && ts.isPropertyAccessExpression(map) && map.name.text === "map") {
-        const rows = unwrapExpression(map.expression), pattern = fn.parameters[0]?.name;
-        if (ts.isArrayLiteralExpression(rows) && pattern && ts.isArrayBindingPattern(pattern) && ts.isIdentifier(id)
-          && binding(id) === pattern.elements[0]) {
+      if (map && ts.isPropertyAccessExpression(map) && map.name.text === "map" && ts.isIdentifier(id)) {
+        const rows = unwrapExpression(map.expression), pattern = fn.parameters[0]?.name, slot = binding(id);
+        if (ts.isArrayLiteralExpression(rows) && pattern && slot && ts.isBindingElement(slot) && slot.parent === pattern) {
+          const field = slot.propertyName ?? slot.name;
           for (const row of rows.elements) {
-            const key = ts.isArrayLiteralExpression(row) && constant(row.elements[0]);
+            const item = unwrapExpression(row);
+            const key = ts.isObjectBindingPattern(pattern) && ts.isIdentifier(field) && ts.isObjectLiteralExpression(item)
+              ? constant(fieldValue(item, field.text))
+              : ts.isArrayBindingPattern(pattern) && ts.isArrayLiteralExpression(item)
+                ? constant(item.elements[pattern.elements.indexOf(slot)]) : undefined;
             result.push(key ? `${owner}/${key}` : textSite(path, row, "dynamic id"));
           }
           continue;

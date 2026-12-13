@@ -1170,7 +1170,7 @@
     "coding.recovery.end-failed": "中断ターンを終了できませんでした：{reason}",
     "coding.recovery.ended": "中断ターンを終了しました。元のタスクと確認済みの結果は保持されています。続ける場合は次のターンの指示を入力してください。",
     "coding.recovery.failed": "実行失敗（一部反映されている可能性あり）",
-    "coding.recovery.inputs": "次のターン開始時に、待機中の補足 {count} 件をまとめて送信します：{inputs}",
+    "coding.recovery.inputs": "次のターン開始時に、待機中の補足 {count} 件をまとめて送信します：",
     "coding.recovery.loading": "実行記録とレシートを読み込んでいます…",
     "coding.recovery.no-operations": "永続記録された副作用のある操作は見つかりませんでした。元のタスクが完了したという意味ではありません。",
     "coding.recovery.none": "終了できる中断ターンはありません。まだ確認待ちと表示される場合は、下のレビューや実行記録をご確認ください。",
@@ -1842,6 +1842,7 @@
     "coding.turn-changes.rewind": "巻き戻しをプレビュー",
     "coding.turn-changes.rewind-label": "{path} への書き込み前への巻き戻しをプレビュー",
     "coding.turn-changes.summary": "このターンで書き込んだファイル {count} 件",
+    "coding.turn.ask-again": "AIに聞き直してもらう",
     "coding.turn.attached": "{what} を添付（送信時点の内容）",
     "coding.turn.attached-files": {
       "plural_arg": "count",

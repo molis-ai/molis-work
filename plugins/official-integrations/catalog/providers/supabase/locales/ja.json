@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "supabase.project.list": "Supabase · プロジェクト一覧",
-    "supabase.project.list.help": "Supabase プロジェクトのリージョンと状態を一覧表示します。",
+    "supabase.project.list.help": "組織のスラッグを指定して Supabase プロジェクトのリージョンと状態を一覧表示します。",
     "supabase.table.schema": "Supabase · テーブル構造を読む",
     "supabase.table.schema.help": "Supabase プロジェクトのデータ API が公開するテーブル定義を読みます。",
     "supabase.cli.note": "Supabase CLI 2.118.0以降が必要です。",

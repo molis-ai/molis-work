@@ -23,6 +23,10 @@
     "jira.setup.create-atlassian-api-token": "创建 Atlassian API Token",
     "jira.setup.view-jira-cloud-authentication-guide": "查看 Jira Cloud 认证说明",
     "jira.permission.network.reason": "读取 Jira 账号数据，并执行你确认的外部操作",
-    "jira.permission.secret.reason": "使用已安全保存的 Jira 连接凭据"
+    "jira.permission.secret.reason": "使用已安全保存的 Jira 连接凭据",
+    "jira.task.update": "Jira · 提交任务修改",
+    "jira.task.update.help": "提交单个 Jira 任务的负责人或截止日期修改，返回排队编号。需要批量修改权限。",
+    "jira.task.transition": "Jira · 提交状态变更",
+    "jira.task.transition.help": "按流转 ID 提交单个 Jira 任务的状态变更，返回排队编号。需要批量修改权限。"
   }
 }

@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "vercel.deployment.list": "Vercel · List deployments",
-    "vercel.deployment.list.help": "List Vercel deployments for a project or team.",
+    "vercel.deployment.list.help": "List a Vercel project's deployments by project ID.",
     "vercel.deployment.read": "Vercel · Read deployment and build logs",
     "vercel.deployment.read.help": "Read a Vercel deployment and its build log events.",
     "vercel.deployment.redeploy": "Vercel · Redeploy",

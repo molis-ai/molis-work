@@ -65,4 +65,47 @@ const create = serviceAction("jira.task.create", {
   return { id, key };
 });
 
-export default { actions: [search, read, create], additional_scopes: ["write:jira-work"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+// Jira's fixed submission endpoints queue the change. Restrict each review to one issue and one change.
+const selectedIssueIdsOrKeys = { ...arraySchema(str), minItems: 1, maxItems: 1 };
+const sendBulkNotification = { type: "boolean", const: false } as const;
+const submitted = objectSchema({ taskId: str });
+const edit = { method: "POST", path: "/rest/api/3/bulk/issues/fields" } as const;
+const assignee = objectSchema({ fieldId: { type: "string", const: "assignee" },
+  user: { ...objectSchema({ accountId: str }), additionalProperties: false } });
+const due = objectSchema({ fieldId: { type: "string", const: "duedate" },
+  date: { ...objectSchema({ formattedDate: str }), additionalProperties: false } });
+const update = serviceAction("jira.task.update", {
+  title: "Jira · Submit a task edit", description: "Queue an assignee or due date change for one issue. Requires Jira bulk change permission.",
+  title_text: { key: "jira.task.update" }, description_text: { key: "jira.task.update.help" },
+  account: { ...account, scopes: ["write:jira-work"], send: edit }, effect: "external_send",
+  input: { ...objectSchema({ selectedIssueIdsOrKeys, sendBulkNotification,
+    selectedActions: { type: "array", items: str },
+    editedFieldsInput: { ...objectSchema({
+      singleSelectClearableUserPickerFields: { ...arraySchema({ ...assignee, additionalProperties: false }), minItems: 1, maxItems: 1 },
+      datePickerFields: { ...arraySchema({ ...due, additionalProperties: false }), minItems: 1, maxItems: 1 },
+    }, []), additionalProperties: false, maxProperties: 1 },
+  }), oneOf: [
+    { properties: { selectedActions: { const: ["assignee"] }, editedFieldsInput: { required: ["singleSelectClearableUserPickerFields"] } } },
+    { properties: { selectedActions: { const: ["duedate"] }, editedFieldsInput: { required: ["datePickerFields"] } } },
+  ] }, output: submitted,
+}, async (input, { request }) => {
+  const { data } = await request(edit.path, { method: edit.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify(input), response: submitted });
+  return { taskId: data.taskId };
+});
+
+const transition = { method: "POST", path: "/rest/api/3/bulk/issues/transition" } as const;
+const change = { ...objectSchema({ selectedIssueIdsOrKeys, transitionId: str }), additionalProperties: false };
+const state = serviceAction("jira.task.transition", {
+  title: "Jira · Submit a status change", description: "Queue a transition for one issue by transition ID. Requires Jira bulk change permission.",
+  title_text: { key: "jira.task.transition" }, description_text: { key: "jira.task.transition.help" },
+  account: { ...account, scopes: ["write:jira-work"], send: transition }, effect: "external_send",
+  input: objectSchema({ bulkTransitionInputs: { ...arraySchema(change), minItems: 1, maxItems: 1 }, sendBulkNotification }),
+  output: submitted,
+}, async (input, { request }) => {
+  const { data } = await request(transition.path, { method: transition.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify(input), response: submitted });
+  return { taskId: data.taskId };
+});
+
+export default { actions: [search, read, create, update, state], additional_scopes: ["write:jira-work"], scope_upgrade: "reconnect" } satisfies ServiceActions;

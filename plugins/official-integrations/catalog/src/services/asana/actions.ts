@@ -1,4 +1,4 @@
-import { arraySchema, objectSchema, serviceAction, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, arraySchema, isRecord, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
@@ -64,4 +64,53 @@ const create = serviceAction("asana.task.create", {
   return { gid: data.data.gid };
 });
 
-export default { actions: [search, read, create], additional_scopes: ["stories:read", "tasks:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+// The fixed batch endpoint carries one reviewed task operation. HTTP 200 alone is not its receipt.
+const batch = { method: "POST", path: "/api/1.0/batch" } as const;
+const operation = objectSchema({ status_code: { type: "integer" }, body: objectSchema({ data: receipt }, []) });
+const response = objectSchema({ data: { ...arraySchema(operation), minItems: 1, maxItems: 1 } });
+async function deliver(input: unknown, { request, refuse }: ServiceCall) {
+  const { data } = await request(batch.path, { method: batch.method, headers: { "content-type": "application/json" },
+    body: JSON.stringify(input), response });
+  const { status_code: status, body } = data.data[0]!;
+  if (status === 401) return refuse("reauth_required");
+  if (status === 403) return refuse("forbidden");
+  if (status === 404) return refuse("not_found");
+  if (status === 429) return refuse("rate_limited");
+  if (status >= 400 && status < 500 && status !== 408) return refuse("invalid");
+  if (status < 200 || status >= 300 || !body.data) {
+    throw new ActionError("actions.outcome_unknown", "Unconfirmed Asana operation", { text_key: "common.service.unknown" });
+  }
+  return { gid: body.data.gid };
+}
+
+const edit = objectSchema({
+  method: { type: "string", const: "put" }, relative_path: { type: "string", pattern: "^/tasks/[0-9]+$" },
+  data: { ...objectSchema({ name: str, completed: { type: "boolean" }, assignee: str, due_on: { type: "string", format: "date" } }, []),
+    minProperties: 1, additionalProperties: false },
+});
+const update = serviceAction("asana.task.update", {
+  title: "Asana · Edit a task", description: "Edit one Asana task's name, completion, assignee or due date.",
+  title_text: { key: "asana.task.update" }, description_text: { key: "asana.task.update.help" },
+  account: { ...account, scopes: ["tasks:write"], send: batch }, effect: "external_send",
+  input: objectSchema({ data: { ...objectSchema({
+    actions: { ...arraySchema({ ...edit, additionalProperties: false }), minItems: 1, maxItems: 1 },
+  }), additionalProperties: false } }), output: receipt,
+}, deliver);
+
+const post = objectSchema({
+  method: { type: "string", const: "post" }, relative_path: { type: "string", pattern: "^/tasks/[0-9]+/stories$" },
+  data: { ...objectSchema({ text: str }), additionalProperties: false },
+});
+const postComment = serviceAction("asana.task.comment", {
+  title: "Asana · Comment on a task", description: "Post a comment to one Asana task.",
+  title_text: { key: "asana.task.comment" }, description_text: { key: "asana.task.comment.help" },
+  account: { ...account, scopes: ["stories:write"], send: batch }, effect: "external_send",
+  input: objectSchema({ data: { ...objectSchema({
+    actions: { ...arraySchema({ ...post, additionalProperties: false }), minItems: 1, maxItems: 1 },
+  }), additionalProperties: false } }), output: receipt,
+}, deliver);
+
+export default {
+  actions: [search, read, create, update, postComment],
+  additional_scopes: ["stories:read", "tasks:write", "stories:write"], scope_upgrade: "reconnect",
+} satisfies ServiceActions;

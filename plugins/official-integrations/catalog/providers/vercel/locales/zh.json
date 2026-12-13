@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "vercel.deployment.list": "Vercel · 查询部署",
-    "vercel.deployment.list.help": "按项目或团队查询 Vercel 部署。",
+    "vercel.deployment.list.help": "按项目 ID 查看 Vercel 部署列表。",
     "vercel.deployment.read": "Vercel · 读取部署和构建日志",
     "vercel.deployment.read.help": "读取一次 Vercel 部署及其构建日志。",
     "vercel.deployment.redeploy": "Vercel · 重新部署",

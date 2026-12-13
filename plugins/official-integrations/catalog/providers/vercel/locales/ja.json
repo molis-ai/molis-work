@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "vercel.deployment.list": "Vercel · デプロイ一覧",
-    "vercel.deployment.list.help": "プロジェクトまたはチームの Vercel デプロイを一覧表示します。",
+    "vercel.deployment.list.help": "プロジェクト ID を指定して Vercel のデプロイを一覧表示します。",
     "vercel.deployment.read": "Vercel · デプロイとビルドログを読む",
     "vercel.deployment.read.help": "Vercel のデプロイとビルドログを読みます。",
     "vercel.deployment.redeploy": "Vercel · 再デプロイ",

@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "supabase.project.list": "Supabase · List projects",
-    "supabase.project.list.help": "List Supabase projects and their regions and status.",
+    "supabase.project.list.help": "List projects, regions and status by Supabase organization slug.",
     "supabase.table.schema": "Supabase · Read table schemas",
     "supabase.table.schema.help": "Read table definitions exposed by the Supabase project’s Data API.",
     "supabase.cli.note": "Supabase CLI 2.118.0 or later is required.",

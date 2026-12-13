@@ -2,17 +2,26 @@ import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-p
 import type { ServiceActions } from "../../service-actions.js";
 
 const str = { type: "string", minLength: 1 } as const;
+const cursor = { type: ["string", "null"] } as const;
+const count = { type: "integer", minimum: 0 } as const;
 const account = { service_id: "supabase", methods: ["oauth", "token"] } as const;
 const project = objectSchema({ ref: str, name: str, region: str, status: str });
 const schema = objectSchema({ definitions: objectSchema({}) });
 
 const projects = serviceAction("supabase.project.list", {
-  title: "Supabase · List projects", description: "List Supabase projects and their regions and status.",
+  title: "Supabase · List projects", description: "List projects, regions and status by Supabase organization slug.",
   title_text: { key: "supabase.project.list" }, description_text: { key: "supabase.project.list.help" },
-  account: { ...account, scopes: ["projects:read"] }, effect: "read", input: objectSchema({}), output: arraySchema(project),
-}, async (_, { request }) => {
-  const { data } = await request("/v1/projects", { response: arraySchema(project) });
-  return data.map(({ ref, name, region, status }) => ({ ref, name, region, status }));
+  account: { ...account, scopes: ["projects:read"] }, effect: "read",
+  input: objectSchema({ organization: { ...str, pattern: "^[a-z0-9-]+$" }, cursor }, ["organization"]),
+  output: objectSchema({ items: arraySchema(project), next_cursor: cursor }),
+}, async ({ organization }, { request, cursor }) => {
+  const url = `/v1/organizations/${organization}/projects?offset=${cursor.read() ?? "0"}`;
+  const { data } = await request(url, { response: objectSchema({
+    projects: arraySchema(project), pagination: objectSchema({ count, offset: count }),
+  }) });
+  const next = data.pagination.offset + data.projects.length;
+  return { items: data.projects.map(({ ref, name, region, status }) => ({ ref, name, region, status })),
+    next_cursor: next < data.pagination.count ? cursor.next(String(next)) : null };
 });
 
 const tables = serviceAction("supabase.table.schema", {

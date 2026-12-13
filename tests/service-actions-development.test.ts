@@ -33,6 +33,11 @@ test("development and task actions reach the provider through the selected accou
       withConnectorProtocols(home, store => store.save({ connectionId: account, serviceId, protocol: "token", grantedScopes }));
     }
     return {
+      invoke,
+      async invalid(id: string, fields: object) {
+        await assert.rejects(invoke(id, fields), { code: "actions.input_invalid" });
+        assert.deepEqual(calls, []);
+      },
       async read(id: string, input: object, scopes: string[], responses: [string, unknown][], expected: unknown) {
         await assert.rejects(invoke(id, input, cli.connection_id), { code: "service.method_unsupported" });
         if (scopes.length) await assert.rejects(invoke(id, input), { code: "service.scope_required" });
@@ -43,6 +48,7 @@ test("development and task actions reach the provider through the selected accou
         assert.deepEqual(calls.splice(0), responses.map(([path]) => ({ method: "GET", url: origin + path })));
       },
       async send(id: string, path: string, scope: string, fields: object, reply: unknown, receipt: unknown, mutation?: string) {
+        grant([]);
         const properties = action(id).action.input_schema.properties as Record<string, { const: string }>;
         const input = mutation ? { query: properties.query!.const, variables: fields } : fields;
         await assert.rejects(invoke(id, input, cli.connection_id), { code: "service.method_unsupported" });
@@ -86,6 +92,10 @@ test("development and task actions reach the provider through the selected accou
 
   await t.test("Vercel combines build events with a deployment and redeploys it", async () => {
     const vercel = connect("vercel", "https://api.vercel.com");
+    const deployment = { uid: "dpl_1", name: "site", url: "site.example.org", state: "READY" };
+    await vercel.read("vercel.deployment.list", { projectId: "prj_1" }, [], [
+      ["/v7/deployments?projectId=prj_1", { deployments: [deployment], pagination: { next: null } }],
+    ], { items: [deployment], next_cursor: null });
     const detail = { id: "dpl_1", name: "site", url: "site.example.org", readyState: "READY" };
     await vercel.read("vercel.deployment.read", { deploymentId: detail.id, teamId: "t1" }, [], [
       ["/v13/deployments/dpl_1?teamId=t1", detail],
@@ -98,6 +108,10 @@ test("development and task actions reach the provider through the selected accou
 
   await t.test("Cloudflare lists Workers under the specified account", async () => {
     const cloudflare = connect("cloudflare", "https://api.cloudflare.com");
+    const zone = { id: "z1", name: "example.org" };
+    await cloudflare.read("cloudflare.zone.list", { accountId: "tenant" }, [], [
+      ["/client/v4/zones?account.id=tenant&page=1", { success: true, result: [zone], result_info: { page: 1, total_pages: 1 } }],
+    ], { items: [zone], next_cursor: null });
     const worker = { id: "w1", name: "cache" };
     await cloudflare.read("cloudflare.worker.list", { accountId: "tenant" }, ["workers-scripts.read"], [
       ["/client/v4/accounts/tenant/workers/workers?page=1", { success: true, result: [worker], result_info: { page: 1, total_pages: 1 } }],
@@ -117,6 +131,10 @@ test("development and task actions reach the provider through the selected accou
 
   await t.test("Supabase reads table definitions without running SQL", async () => {
     const supabase = connect("supabase", "https://api.supabase.com");
+    const project = { ref: "abcdefghijklmnopqrst", name: "Demo", status: "ACTIVE_HEALTHY", region: "us-east-1" };
+    await supabase.read("supabase.project.list", { organization: "work" }, ["projects:read"], [
+      ["/v1/organizations/work/projects?offset=0", { projects: [project], pagination: { offset: 0, count: 1 } }],
+    ], { items: [project], next_cursor: null });
     const definitions = { tasks: { properties: { title: { type: "string" } } } };
     await supabase.read("supabase.table.schema", { ref: "abcdefghijklmnopqrst", schema: "team" }, ["database:read"],
       [["/v1/projects/abcdefghijklmnopqrst/database/openapi?schema=team", { definitions, paths: {} }]], { definitions });
@@ -144,6 +162,16 @@ test("development and task actions reach the provider through the selected accou
     await jira.send("jira.task.create", "/rest/api/3/issue", "write:jira-work",
       { fields: { project: { id: "10001" }, issuetype: { id: "5" }, summary: "Review" } },
       { id: "6", key: "DEMO-2", self: "private" }, { id: "6", key: "DEMO-2" });
+    const edit = { selectedIssueIdsOrKeys: ["DEMO-2"], selectedActions: ["assignee"], sendBulkNotification: false,
+      editedFieldsInput: { singleSelectClearableUserPickerFields: [{ fieldId: "assignee", user: { accountId: "a1" } }] } };
+    await jira.invalid("jira.task.update", { ...edit, selectedIssueIdsOrKeys: ["DEMO-2", "DEMO-3"] });
+    await jira.invalid("jira.task.update", { ...edit, selectedActions: ["duedate"] });
+    await jira.send("jira.task.update", "/rest/api/3/bulk/issues/fields", "write:jira-work", edit,
+      { taskId: "100" }, { taskId: "100" });
+    const transition = { selectedIssueIdsOrKeys: ["DEMO-2"], transitionId: "4" };
+    await jira.invalid("jira.task.transition", { bulkTransitionInputs: [transition, transition], sendBulkNotification: false });
+    await jira.send("jira.task.transition", "/rest/api/3/bulk/issues/transition", "write:jira-work",
+      { bulkTransitionInputs: [transition], sendBulkNotification: false }, { taskId: "101" }, { taskId: "101" });
   });
 
   await t.test("Asana excludes system stories and creates a workspace task", async () => {
@@ -157,6 +185,18 @@ test("development and task actions reach the provider through the selected accou
     ], { ...task, comments: [{ gid: "b", text: "Hi" }], next_cursor: null });
     await asana.send("asana.task.create", "/api/1.0/tasks", "tasks:write", { data: { workspace: "7", name: "Sketch" } },
       { data: { gid: "2", name: "Sketch" } }, { gid: "2" });
+    const update = { relative_path: "/tasks/2", method: "put", data: { completed: true } };
+    await asana.invalid("asana.task.update", { data: { actions: [update, update] } });
+    await asana.invalid("asana.task.update", { data: { actions: [{ ...update, method: "delete" }] } });
+    await asana.send("asana.task.update", "/api/1.0/batch", "tasks:write", { data: { actions: [update] } },
+      { data: [{ status_code: 200, body: { data: { gid: "2" } } }] }, { gid: "2" });
+    const comment = { relative_path: "/tasks/2/stories", method: "post", data: { text: "Looks good!" } };
+    await asana.invalid("asana.task.comment", { data: { actions: [{ ...comment, relative_path: "/projects/2" }] } });
+    await asana.send("asana.task.comment", "/api/1.0/batch", "stories:write", { data: { actions: [comment] } },
+      { data: [{ status_code: 201, body: { data: { gid: "3" } } }] }, { gid: "3" });
+    replies.push({ data: [{ status_code: 403, body: { errors: [{ message: "Access denied" }] } }] });
+    await assert.rejects(asana.invoke("asana.task.comment", { data: { actions: [comment] } }), { code: "service.forbidden" });
+    assert.equal(calls.splice(0).length, 1);
   });
 
   await t.test("ClickUp forwards a tag filter", async () => {

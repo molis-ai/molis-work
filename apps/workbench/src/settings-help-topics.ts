@@ -2,6 +2,7 @@ import type { UiHelpDeclaration } from "@molis-ai/molis-work-contracts/platform/
 import type { PlatformSettingsHelpId } from "./platform-settings-registry.js";
 import { renderHelpButton, renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
+type HelpField = "title" | "what" | "how" | "scope";
 const SETTINGS_HELP = {
   appearance: {
     title: "workbench.settings-help.appearance.title", what: "workbench.settings-help.appearance.what",
@@ -99,7 +100,7 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.call-history.title", what: "workbench.settings-help.call-history.what",
     how: "workbench.settings-help.call-history.how", scope: "workbench.settings-help.call-history.scope",
   },
-} as const satisfies Record<PlatformSettingsHelpId, HelpKeys>;
+} as const satisfies Record<PlatformSettingsHelpId, Record<HelpField, string>>;
 
 const SURFACE_HELP = {
   home: {
@@ -116,7 +117,8 @@ const SURFACE_HELP = {
   },
 } as const;
 
-type HelpKeys = Readonly<Record<"title" | "what" | "how" | "scope", string>>;
+type HelpKey = (typeof SETTINGS_HELP)[PlatformSettingsHelpId][HelpField] | (typeof SURFACE_HELP)[keyof typeof SURFACE_HELP][HelpField];
+type HelpKeys = Readonly<Record<HelpField, HelpKey>>;
 
 function helpDeclaration(topicId: string, keys: HelpKeys): UiHelpDeclaration {
   return {

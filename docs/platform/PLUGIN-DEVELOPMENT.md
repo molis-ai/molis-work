@@ -415,6 +415,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - Runtime 插件调模型用 `context.services.model`（装好的代码包同样用它），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `{ prompt_id, data, materials? }`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。文件、网页以及 `services.materials` 的读取结果都要经上述 `materials` 通道发送。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。
 - 模型请求可带 `selection: { provider_id, model_id }`，可用性用 `services.model.availability(selection)`；明确选择失败不改用默认模型。仅指定已有目录项，地址、凭据和供应商配置仍由 Host 管理。
 - `services.model.choices()` 只返回当前可用模型的名称与能力，不解密或联网。原图输入用 `images: [{ bytes, label? }]`，首次等待前复制，插件服务不设张数与大小上限（所选模型与供应商收不收照旧由它们答），不收路径或 URL；Host 临时副本和 SDK intake 各自清理。成功结果带真实 `execution` 回执和同步 `validateResult()`，失败及 JSON 解码失败在已有推理事实时也保留回执；未知用量保持未知。写业务前先 `await caller.beforeEffect()`，随后立即 `result.validateResult()` 再同步提交；失败记账用相同检查，不能借另一动作或新模型绑定提交旧结果。细节与示例见 Prologue AI 手册第 4 节。
+- 对于付费回答已经生成、临时保存失败后能从原卡重试的操作，生成时可指定 `retain_for_retry: true`。只在当次插件运行的内存中保留回答、原输入和 `result.retry`。同一人原样重试，先 `await retry.recheck()`，再在写前执行本次 `await caller.beforeEffect()` 并核对业务对象。复核失败不得写入或自动重新生成。成功、换答案或原卡失效后调用 `retry.release()`。原来的 `validateResult()` 仍只对原调用有效。
 - 门禁 `tests/prompt-registration.test.ts`：没登记的指令、收裸字符串的端口、绕开登记直接调模型的 Host 模块都会失败；确需过渡的写进清单并写明原因。
 - 设置“Prompt 与 Character”底部的“开发者诊断”列出每个来源登记了什么、哪些没有生效及原因。
 

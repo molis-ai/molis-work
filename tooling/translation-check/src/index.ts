@@ -59,7 +59,7 @@ type PluginScope = { manifest: PluginLocaleManifest; reader: PluginLocaleReader 
 function checkCall(call: TranslationCall, words: Map<string, string>, plugin?: PluginScope): TranslationIssue | undefined {
   const { key, callee, file, line } = call;
   const issue = (code: string, reason: string, fix: string) =>
-    ({ file, line, locale: plugin?.reader?.default ?? "", key, code, reason, fix, blocking: !plugin || code === "ui.locale_missing_key" });
+    ({ file, line, locale: plugin?.reader?.default ?? "", key, code, reason, fix, blocking: !plugin || code === "ui.locale_missing_key" && !call.inferred });
   if (!STABLE_KEY.test(key)) return issue("ui.locale_key", `expected a stable text key at ${callee}: ${JSON.stringify(key)}`,
     plugin && !plugin.reader ? DECLARE_LOCALES : "Use a full key.");
 

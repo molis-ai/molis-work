@@ -53,8 +53,8 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const owner = kind === "system" ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(view.provider);
     const resolve = manifestWordResolver(reader, locale);
     const system = kind === "system" ? SYSTEM_LIBRARY_WORDS[`${provider_id}/${view.capability_id}`] : undefined;
-    const title = view.action.title_text ?? (system && { key: system.title });
-    const description = view.action.description_text ?? (system?.description && { key: system.description });
+    const title = view.action.title_text ?? system?.title;
+    const description = view.action.description_text ?? system?.description;
     if (title) titles.set(view, resolveManifestText(owner, view.action.title, title, resolve));
     if (description) descriptions.set(view, resolveManifestText(owner, view.action.description, description, resolve));
     if (view.provider.title_text !== undefined) {

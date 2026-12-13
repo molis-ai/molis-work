@@ -1,8 +1,8 @@
-import { offeredChild, declaredPrompts } from "./fixtures/agent-prompts.js";
+import { offeredChild } from "./fixtures/agent-prompts.js";
 // Code intelligence on the Host side (specs/coding-plugin/next-requirements.md A4/A4-1，用户 2026-11-12 定宿主侧):
 // the executor behind the official coding pack's `coding.find-symbol`，按文件类型按需起语言服务器、会话结束关闭。
 
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -255,7 +255,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
   const home = workspace();
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-child-symbol-"));
   let parentStep = 0;
-  let parentSymbolResult = "";
+  let parentSymbolResult = "", symbolDescription = "";
   let childVisited = false;
   const sse = (frames: ReadonlyArray<Record<string, unknown>>) => new Response(
     frames.map((frame) => `event: ${String(frame.type)}\ndata: ${JSON.stringify(frame)}\n\n`).join(""),
@@ -280,7 +280,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as {
       messages: Array<{ role: string; content: unknown }>;
       system?: unknown;
-      tools?: Array<{ name: string }>;
+      tools?: Array<{ name: string; description: string }>;
     };
     if (!body.tools?.length) {
       return doneText('{"last":"result","changed":""}');
@@ -292,7 +292,9 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
       return doneText("Verified src/a.ts via child reader.");
     }
     parentStep += 1;
-    const symbolTool = body.tools.find((tool) => tool.name.includes("find-symbol"))?.name;
+    const symbol = body.tools.find((tool) => tool.name.includes("find-symbol"));
+    symbolDescription = symbol?.description ?? "";
+    const symbolTool = symbol?.name;
     assert.ok(symbolTool, "coordinator parent receives scoped coding.find-symbol tool");
     if (parentStep === 1) {
       return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
@@ -322,9 +324,10 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     resolveCredential: () => "test-only",
   });
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-    host.register(adapter);
     const owner = { project_id: "proj-sym", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1", actor_id: "user" };
+    const prompts = await registeredCodingPrompts(runtimeDir, owner.plugin_id);
+    const host = new AgentHost({ prompts, reviews: queue });
+    host.register(adapter);
     const directory = { canonical_path: home.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Coordinator symbol + child" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Locate greet and dispatch child reader." }, {
@@ -349,6 +352,9 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
       { languages: [{ language: "typescript", command: process.execPath, state: "ready", source: "this_machine" }] });
     assert.match(parentSymbolResult, /src\/a\.ts:3:10/);
     assert.equal(childVisited, true, "coordinator dispatched coding-reader cleanly alongside session pack symbol tool");
+    const uses = prompts.uses("system:agent-host/tool.symbol-page");
+    assert.equal(uses.length, 1, "only the coordinator saw the paging extension");
+    assert.ok(symbolDescription.endsWith(prompts.inForce("system:agent-host", "tool.symbol-page").body));
   } finally {
     delete process.env.FAKE_LSP_LOG;
     await adapter.close();

@@ -4,7 +4,7 @@ import { tokenLabel } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, bindActionHandler, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
@@ -36,7 +36,7 @@ function undoErrorText(error: unknown): OwnedTextRef {
       : null;
     if (shared) return shared;
     const kind = error.kind ?? platformErrorKind(error.code);
-    if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: `common.error.${kind.replaceAll("_", "-")}` };
+    if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: ACTION_ERROR_TEXT_KEYS[kind] };
   }
   return { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" };
 }

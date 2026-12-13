@@ -1,3 +1,5 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-role-materials.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
@@ -40,7 +42,7 @@ export function childTail(role: ChildRole) {
 
 /** The SDK builds a first child's messages itself. Add only this admitted session's frozen tail at its public submit hook.
  * A continuation submits its own messages directly. No parent messages or user text are inspected. */
-export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal): void {
+export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal, select?: SelectPrompt): void {
   const tail = childTail(role);
   if (!tail.length) return;
   done.throwIfAborted();
@@ -49,7 +51,7 @@ export function attachChildTail(runtime: Runtime, session: string, role: ChildRo
   runtime.hooks.register({ id, event: "prompt-submit", blocking: true, forSession: session, handler: ({ input }) => {
     release();
     const original = (input as { messages?: unknown })?.messages;
-    if (!Array.isArray(original)) return { kind: "deny", why: "Missing child prompt messages" };
+    if (!Array.isArray(original)) return { kind: "deny", why: toolReply(TOOL_PROMPTS.childMessages, select) };
     return { kind: "rewrite", input: [...original.filter(m => m.role === "system"), ...tail, ...original.filter(m => m.role !== "system")] };
   } });
   done.addEventListener("abort", release, { once: true });

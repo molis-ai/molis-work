@@ -303,9 +303,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("diff", f => f.startsWith("plugins/native/diff/src/browser/"));
   checkScanOwner("form", f => f === "plugins/native/form/src/ui.ts" || f.startsWith("plugins/native/form/src/browser/"));
   checkScanOwner("git", f => f.startsWith("plugins/native/git/src/browser/"));
-  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/browser/"), {
-    allowDynamic: call => readFileSync(call.file, "utf8").split("\n")[call.line - 1]?.includes("t.text(relationWordKey(") ?? false,
-  });
+  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/browser/") || f === "plugins/native/goals/src/event-history-keys.ts");
   checkScanOwner("images", f => f === "plugins/native/images/src/ui.ts" || f.startsWith("plugins/native/images/src/browser/"), {
     allowHan: key => SHARED_IMAGES_PHRASES.includes(key),
   });

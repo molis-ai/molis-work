@@ -1,7 +1,8 @@
 // molis/no-handwritten-action-input: what an action takes is written once, in its schema. Its type is read from there
 // (`InferActionInput`) and the handler is bound with `bindActionHandler`, so a field renamed in the schema fails the build wherever the
 // old name is still read. Flags a handler that asserts or annotates its input parameter, an input type written by hand at
-// `createActionDefinition`, and a definition asserted, annotated or checked (`satisfies`) as `ActionDefinition<X, …>`. Out of scope: packages/contracts, where a public contract keeps
+// `createActionDefinition`, and a definition asserted, annotated or checked (`satisfies`) as `ActionDefinition<X, …>`, where X is anything but
+// `unknown` or `InferActionInput<…>` itself (joined with a hand-written type it is a second copy again). Out of scope: packages/contracts, where a public contract keeps
 // its interface by hand and `inputSchemaFor` holds the two together, and tests, which build shapes by hand. It does not see an input
 // type a store writes for itself, or a handler written apart from its binding; those stay with review.
 language js(typescript);
@@ -11,6 +12,10 @@ pattern asserts($input) {
     TsAsExpression(expression = or { $input, `($input)` }),
     TsTypeAssertionExpression(expression = or { $input, `($input)` })
   } as $cast where { reports($cast) }
+}
+
+pattern inferred() {
+  or { `unknown`, TsReferenceType(name = r"(?:[\w.]+\.)?InferActionInput") }
 }
 
 pattern defines($input) {
@@ -39,7 +44,7 @@ or {
   JsCallExpression(callee = r"(?:[\w.]+\.)?bindActionHandler", arguments = JsCallArguments(args = $args)) where {
     $args <: some or { JsArrowFunctionExpression(parameters = $params), JsFunctionExpression(parameters = $params) },
     $params <: JsParameters(items = [JsFormalParameter(type_annotation = TsTypeAnnotation(ty = $type)) as $at, ...]),
-    $type <: not or { `unknown`, r"InferActionInput<[\s\S]*" },
+    $type <: not inferred(),
     reports($at)
   },
   JsCallExpression(callee = r"(?:[\w.]+\.)?defineAction", arguments = JsCallArguments(args = $args)) where {
@@ -54,7 +59,7 @@ or {
     TsTypeAssertionExpression(ty = defines($type)),
     JsVariableDeclarator(variable_annotation = TsTypeAnnotation(ty = defines($type)))
   } as $at where {
-    $type <: not or { `unknown`, `never`, r"InferActionInput<[\s\S]*" },
+    $type <: not or { `never`, inferred() },
     reports($at)
   }
 }

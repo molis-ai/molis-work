@@ -58,6 +58,7 @@ export const TRUSTED_REVIEW_LOOKUP_SCHEMA = { type: "object", properties: {
   action: { type: "object", properties: { capability_id: id, provider_id: id },
     required: ["capability_id", "provider_id"] }, request_id: id, draft: { type: "object" },
 }, required: ["action", "request_id"] } as const;
+inputSchemaFor<TrustedReviewLookup>()(TRUSTED_REVIEW_LOOKUP_SCHEMA);
 export const TRUSTED_REVIEW_READ_SCHEMA = { type: "object", properties: { ...TRUSTED_REVIEW_LOOKUP_SCHEMA.properties, reference },
   oneOf: [
     { required: ["action", "request_id"], not: { required: ["reference"] } },

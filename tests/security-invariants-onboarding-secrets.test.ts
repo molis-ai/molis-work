@@ -20,6 +20,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
 import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 
 const SECRET_TOKEN_A = ["sk", "live", "secret9876543210abcdef123456"].join("-");
 const SECRET_TOKEN_B = ["ghp", "99887766554433221100aabbccddeeff"].join("_");
@@ -428,6 +429,59 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
   releaseModel();
   const settled = await waitContextJourney(dir, idRun);
   assert.equal(settled.phase, "review");
+});
+
+test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is staged changes no file, no journey and no running pass", async t => {
+  const { dir, host, served, stageFile } = await setupOnboardingHarness(t);
+  const id = randomUUID();
+  await served.web.post("/api/onboarding/context", { id });
+  const readme = await stageFile(id, "README.md", "# 公开说明\n普通项目介绍。"), env = await stageFile(id, ".env.local", SECRET_ENV);
+  await served.web.post(`/api/onboarding/context/${id}/selection`, {
+    sources: [{ kind: "files", selected: true, files: [{ path: readme.path, staged: readme.staged }, { path: env.path, staged: env.staged }] }],
+  });
+  // A pass that has read everything and waits for the model, with the secret file held.
+  const asked = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
+  startContextJourney(dir, id, { withCatalog: async (_options, use) => use({} as never), model: async () => ({ runtimeLabel: "slow-fixture",
+    completeText: async () => { asked.resolve(); await answer.promise; return onboardingProposal("原来那一轮", "只用公开材料", ["S1"]); } }) });
+  await asked.promise;
+  const row = () => withContextJourneys(dir, store => JSON.stringify(store.get(id)));
+  const files = async () => (await readdir(join(dir, "context-onboarding", "journeys", id), { recursive: true })).sort();
+  const before = { row: row(), files: await files() }, held = (JSON.parse(before.row) as JourneyView).sources[0]!.held_secrets![0]!;
+
+  const realHomeClient = host.homeActionClient.bind(host);
+  let change: "cancelled" | "withdrawn" | "withdrawn and granted again" | null = null;
+  host.homeActionClient = () => {
+    const inner = realHomeClient();
+    return { ...inner, invoke: (caller, ref, input) => {
+      if (change === null || ref.capability_id !== "onboarding.context.secret") return inner.invoke(caller, ref, input);
+      // The call lives on the session it came in with; every check before the decision is staged passes, and the change lands right after the last.
+      const cancel = new AbortController(), original = {};
+      let session: object | null = original, checks = 0;
+      const end = () => { if (change === "cancelled") cancel.abort(new Error("call_ended")); else session = change === "withdrawn" ? null : {}; };
+      return inner.invoke({ ...caller, signal: cancel.signal,
+        validate_authority: async target => { checks += 1; await caller.validate_authority?.(target); },
+        assert_authority_current: (target, required) => {
+          if (session !== original) throw new Error("call_ended");
+          caller.assert_authority_current?.(target, required);
+          if (checks >= 2) queueMicrotask(end);
+        } }, ref, input);
+    } };
+  };
+  for (const decision of ["strip", "raw", "exclude"] as const) {
+    for (change of ["cancelled", "withdrawn", "withdrawn and granted again"] as const) {
+      await assert.rejects(served.web.post(`/api/onboarding/context/${id}/secret`, { key: held.key, decision }), /call_ended/, `${decision} ${change}`);
+      assert.deepEqual({ row: row(), files: await files() }, before, `${decision} ${change}: the round and its files are as they were`);
+    }
+  }
+  change = null;
+  answer.resolve();
+  const settled = await waitContextJourney(dir, id);
+  assert.deepEqual([settled.phase, settled.summary?.title], ["review", "原来那一轮"], "the running pass was not stopped");
+  assert.equal(settled.sources[0]!.held_secrets?.length, 1, "the file is still held");
+  // The next request is served.
+  await served.web.post(`/api/onboarding/context/${id}/secret`, { key: held.key, decision: "strip" });
+  const decided = await waitContextJourney(dir, id);
+  assert.equal(decided.sources[0]!.references?.some(ref => ref.path === ".env.local" && ref.secret_mode === "strip"), true);
 });
 
 test("F-hc-13: startContextJourney forwards its AbortSignal to readSource and aborts it on reopen", async t => {

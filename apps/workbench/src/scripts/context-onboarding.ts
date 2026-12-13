@@ -476,11 +476,18 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     },
   };
   const refreshRight = () => render(undefined, 'right');
-  function startOpening() {
+  function startOpening(fromLogin = false) {
     const wordmark = app.querySelector('.ob-greeting-wordmark [data-wordmark]'), titleMark = document.querySelector('.arrival-titlebar [data-wordmark]');
     if (titleMark) titleMark.style.visibility = 'hidden';
-    const handle = arrival.typeWordmark(wordmark, {pace:'ritual', delay:400, onDone:() => app.querySelector('.opening')?.classList.add('is-done', 'is-ready')});
     arrival.mountCaption(app.querySelector('.opening-caption [data-caption]'));
+    if (fromLogin) {
+      // The name has already expanded into place. Continue it without a blank frame or a second typing sequence.
+      wordmark.dataset.pace = 'ritual';
+      arrival.settleWordmark(wordmark);
+      app.querySelector('.opening').classList.add('is-done', 'is-ready');
+      return;
+    }
+    const handle = arrival.typeWordmark(wordmark, {pace:'ritual', delay:400, onDone:() => app.querySelector('.opening')?.classList.add('is-done', 'is-ready')});
     const glow = app.querySelector('.opening-glow'); arrival.arrive(glow, [{opacity:0},{opacity:1}], {duration:1600});
     openingHandle = handle;
     // The way on arrives a moment after the name is typed (about 2.9s), not after the caret has finished blinking.
@@ -862,9 +869,23 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   }catch(e){loadError=e;error=keepFailure(e);render();}};
   (async()=>{try{
     arrival.mountCaption(document.querySelector('.arrival-titlebar > [data-caption]'));
-    const cold = (() => { try { if (sessionStorage.getItem('molis-work:arrived')) return false; sessionStorage.setItem('molis-work:arrived', '1'); return true; } catch { return true; } })();
+    const arrived = (() => {
+      try {
+        const previous = sessionStorage.getItem('molis-work:arrived');
+        sessionStorage.setItem('molis-work:arrived', '1');
+        return previous;
+      } catch { return null; }
+    })();
     const mark = document.querySelector('.arrival-titlebar [data-wordmark]');
-    if (introStep !== 'opening') { if (cold) arrival.typeWordmark(mark, {pace:'quick', delay:250}); else arrival.settleWordmark(mark); }
+    if (introStep === 'opening' && arrived === 'login') {
+      // Paint the same sheet while the journey loads. The normal render supplies its controls when ready.
+      frame.dataset.screen = lastView = 'opening';
+      app.innerHTML = opening().html;
+      startOpening(true);
+    } else if (introStep !== 'opening') {
+      if (!arrived) arrival.typeWordmark(mark, {pace:'quick', delay:250});
+      else arrival.settleWordmark(mark);
+    }
   }catch(e){loadError=e;error=keepFailure(e);render();return;}await load();})();
 })();
 `;

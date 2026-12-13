@@ -6,36 +6,7 @@ import { renderAcknowledgementBody, type AcknowledgementContext } from "./event-
 import { reopenReasonText, shownTitle, unmetReasonText, workEventHeading } from "./event-title.js";
 import type { GoalHistoryIndexItem } from "./event-history-map.js";
 import { goalRelationLabel } from "./relation-presentation.js";
-
-/** Each record sort's words, by system operation, record kind or journal type. */
-export const HISTORY_TYPE_KEYS: Record<string, string> = {
-  progress_summary: "goals.history.type.progress-summary",
-  observation_note: "goals.history.type.observation-note",
-  concern_opened: "goals.history.type.concern-opened",
-  concern_resolved: "goals.history.type.concern-resolved",
-  concern_accepted: "goals.history.type.concern-accepted",
-  concern_overturned: "goals.history.type.concern-overturned",
-  decision_requested: "goals.history.type.decision-requested",
-  user_decision: "goals.history.type.user-decision",
-  decision_cited: "goals.history.type.decision-cited",
-  agreement_set: "goals.history.type.agreement-set",
-  closure_submitted: "goals.history.type.closure-submitted",
-  completion_reopened: "goals.history.type.completion-reopened",
-  work_resumed: "goals.history.type.work-resumed",
-  event_owner_continued: "goals.history.type.event-owner-continued",
-  input_acknowledged: "goals.history.type.input-acknowledged",
-  report: "goals.history.type.report",
-  configuration: "goals.history.type.configuration",
-  system: "goals.history.type.system",
-  "goal.created": "goals.history.journal.created",
-  "goal.updated": "goals.history.journal.updated",
-  "goal.accepted": "goals.history.journal.accepted",
-  "relation.added": "goals.history.journal.relation-added",
-  "relation.deactivated": "goals.history.journal.relation-deactivated",
-  record: "goals.history.type.record",
-};
-
-export const historyTypeLabel = (type: string) => uiText.text(HISTORY_TYPE_KEYS[type]!);
+import { historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 
 export function renderProgressSource(source: GoalProgressArtifactSource | undefined, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]): string {
   if (!source) return "";
@@ -58,7 +29,7 @@ export function renderHistoryItemBody(
   const { translate: readText, escapeHtml } = primitives;
   if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgedActorKind);
   if (item.source === "journal" && lookups.journal) return renderJournal(lookups.journal, readText, escapeHtml, item.relation);
-  const fallbackType = item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key) ? historyTypeLabel(item.type_key) : item.type_label;
+  const fallbackType = isHistoryType(item.type_key) ? historyTypeLabel(item.type_key, uiText.text) : item.type_label;
   return `<article class="event"><h2>${escapeHtml(item.title)}</h2><p class="event-meta">${escapeHtml(fallbackType)} · ${escapeHtml(item.actor_id)}</p><p>${uiText("goals.event-history-body.original-text-currently-unreadable-record-still-keeps-original")}</p></article>`;
 }
 
@@ -73,7 +44,7 @@ export function renderWorkEventBody(
     ? (event.type?.name || uiText.text("goals.event-history-body.work-record"))
     : event.kind === "configuration"
       ? uiText.text("goals.event-history-body.config")
-      : (Object.hasOwn(HISTORY_TYPE_KEYS, event.payload.operation) ? uiText.text(HISTORY_TYPE_KEYS[event.payload.operation]!) : uiText.text("goals.event-history-body.system-record"));
+      : (isHistoryType(event.payload.operation) ? historyTypeLabel(event.payload.operation, uiText.text) : uiText.text("goals.event-history-body.system-record"));
   const meta = `${typeName} · ${event.actor_id} · ${formatEventTime(event.received_at)}`;
   if (event.kind === "report") {
     const fields = (event.type?.fields ?? []).map((field) => {
@@ -189,7 +160,7 @@ function renderJournal(event: GoalsDecisionEvent, _readText: GoalsDocumentUiPrim
     ? uiText.text("goals.event-history-body.relation-between-type", { from: String(payload.from_goal_id), to: String(payload.to_goal_id), type: goalRelationLabel(payload.type, "out") ?? String(payload.type) })
     : "";
   const sentence = event.reason?.trim() || relation || uiText.text("goals.event-history-body.record-keeps-what-happened-time");
-  const typeName = Object.hasOwn(HISTORY_TYPE_KEYS, event.type) ? uiText.text(HISTORY_TYPE_KEYS[event.type]!) : uiText.text("goals.event-history-body.capture");
+  const typeName = isHistoryType(event.type) ? historyTypeLabel(event.type, uiText.text) : uiText.text("goals.event-history-body.capture");
   return `<article class="event"><h2>${escapeHtml(sentence)}</h2><p class="event-meta">${escapeHtml(typeName)} · ${escapeHtml(event.actor_id)} · ${escapeHtml(formatEventTime(event.at))}</p>
     <details class="form-disclosure"><summary>${uiText("goals.event-history-body.show-original-record-identifier")}</summary><code>${escapeHtml(event.object_id)}</code></details>
   </article>`;

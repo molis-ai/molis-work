@@ -972,7 +972,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
       [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));
     const submitResult = input.character.result_schema
-      ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect) : undefined;
+      ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt) : undefined;
     const surfaceControl = { ...dispatchGuard,
       assertCurrent: () => { if (!accepted) requireSynchronous(input.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertDispatchCurrent(); },
       beforeEffect: async () => { if (accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },
@@ -1072,7 +1072,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const tools: DynamicTool[] = [];
       if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent,
         windowTokens, deps.options.budgets, input.materialDispatch?.deferInstructions(delivery.originals.keys())));
-      if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent));
+      if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent, input.selectPrompt));
       return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
     };
     let prepared = await prepareRole(false);

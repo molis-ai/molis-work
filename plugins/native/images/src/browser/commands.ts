@@ -69,18 +69,18 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
 }
 
 async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string) {
-  const field = page.field<HTMLTextAreaElement>("copy-text");
-  const draft = page.s.copyDraft;
+  const submitted = page.s.copyDraft!;
+  const { field } = submitted, prompt = field.value;
   const context = page.projectId();
   await whileBusy(page, target, async () => {
     field.readOnly = true;
     try {
-      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt: field.value });
-      // A refresh can redraw this copy before the save returns. Clear through the visible editor so its next
-      // draft starts from the cleared value. Anything typed after reopening belongs to the next save.
-      const reopened = page.s.context === context && page.s.jobId === id && page.s.copyDraft !== draft;
-      if (!reopened) await draft?.clear();
-      else if (page.field<HTMLTextAreaElement>("copy-text").value === field.value) await page.s.copyDraft?.clear();
+      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt });
+      // A refresh may already have redrawn the copy. Its draft can still be loading, and a later edit must survive.
+      const open = page.s.context === context && page.s.jobId === id ? page.s.copyDraft : undefined;
+      await open?.restored;
+      const editor = open && page.s.copyDraft === open ? open : submitted;
+      if (editor.field.value === prompt) await editor.form.clear();
       if (!page.life.alive || page.projectId() !== context) return;
       rememberJob(page, job);
       if (page.s.jobId === id) page.say(uiText.text("images.status.saved"));

@@ -7,7 +7,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { molisWorkHostProjectReference, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ArtifactContinueResult, ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -153,33 +153,56 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       await reopen(label);
       assert.notEqual((await api("GET", "/jobs/" + open.id)).job.prompt, label);
       if (kind === "image_job") {
+        await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, factory) {
+          target[key] = host => { window.imageDrafts = host.drafts; return factory(host); };
+          return true;
+        } });`);
         await navigate(() => command("Page.reload", {}, sessionId));
         await clientReady();
         await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
         await click(row);
         await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(label));
       }
-      // The write invalidates the list before its response reaches the editor. Hold the real receipt until the refresh has redrawn it.
-      const held = Promise.withResolvers<void>();
-      const off = browser.on("Fetch.requestPaused", (_event, session) => { if (session === sessionId) held.resolve(); });
-      await command("Fetch.enable", { patterns: [{ urlPattern: `*/jobs/${open.id}/edit*`, requestStage: "Response" }] }, sessionId);
-      const next = label + " 2";
-      try {
+      // Deliver the real edit response after a list refresh, optionally before the redrawn editor reads its draft.
+      const saveAfterRefresh = async (title: string, lateDraft: boolean) => {
+        await evaluate(`(() => {
+          const request = molisWorkRequest, save = window.imageSave = { button: document.querySelector('[data-images-save-copy]') };
+          window.molisWorkRequest = Object.assign(async (...args) => {
+            const result = await request(...args);
+            if (args[1]?.method === "POST") {
+              window.molisWorkRequest = request;
+              await new Promise(resolve => save.finish = resolve);
+            }
+            return result;
+          }, request);
+          if (${lateDraft}) {
+            const read = window.imageDrafts.read;
+            window.imageDrafts.read = async key => {
+              window.imageDrafts.read = read;
+              save.key = key;
+              const value = await read(key);
+              await new Promise(resolve => save.read = resolve);
+              return value;
+            };
+          }
+        })()`);
         await click("[data-images-save-copy]");
-        await held.promise;
+        await waitFor("!!window.imageSave.finish");
         await click("[data-images-workspace] [data-images-refresh]");
-        await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(label));
-        if (kind === "generated_image") await input("[data-images-copy-text]", next);
-      } finally {
-        off();
-        await command("Fetch.disable", {}, sessionId);
-      }
-      await waitFor("!document.querySelector('[data-images-note]').hidden && !document.querySelector('[data-images-note]').classList.contains('is-error')");
+        await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(title));
+        if (!lateDraft && kind === "generated_image") await input("[data-images-copy-text]", next);
+        if (lateDraft) await waitFor("!!window.imageSave.read");
+        await evaluate("window.imageSave.finish()");
+        if (lateDraft) await evaluate("window.imageSave.read()");
+        await waitFor("!window.imageSave.button.disabled && !document.querySelector('[data-images-note]').hidden && !document.querySelector('[data-images-note]').classList.contains('is-error')");
+      };
+      const next = label + " 2";
+      await saveAfterRefresh(label, false);
       if (kind === "image_job") await input("[data-images-copy-text]", next);
       await reopen(next);
       assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, label);
-      await click("[data-images-save-copy]");
-      await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(next));
+      await saveAfterRefresh(next, true);
+      assert.equal(await evaluate("window.imageDrafts.read(window.imageSave.key)"), null, "a late draft read does not resurrect submitted text");
       await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
       await click("[data-images-workspace] [data-images-refresh]");
       await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");

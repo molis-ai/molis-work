@@ -6,6 +6,7 @@
 import type { ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadiness,
   type WorkflowHandoff, type WorkflowInstance, type WorkflowLink, type WorkflowPayload, type WorkflowVerdict } from "./model.js";
+import { BRIEF_PRESET, usesBriefPreset } from "./template-fields.js";
 import type { ContinueInput } from "./action-schema.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
 import { withPending } from "./continuation.js";
@@ -113,7 +114,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     output = { title: reply.title.trim() || handed.title, body: reply.body, url: handed.url ?? null, source: handed.source ?? null };
     validateModelAnswer = answer.validateResult;
     actor = "ai";
-    rule = link.instructions;
+    rule = usesBriefPreset(link) ? { preset: BRIEF_PRESET } : link.instructions;
   }
   if (!output.body.trim()) throw workflowsErrors.invalid("交接后的正文是空的，没有交过去");
   const pending: Pending = { key: handoffKey(current, from), kind: link.kind, actor, at: new Date().toISOString(), input: handed, output,

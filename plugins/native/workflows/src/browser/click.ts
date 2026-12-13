@@ -1,4 +1,5 @@
 import { handLink } from "./chain.js";
+import { BRIEF_PRESET } from "../template-fields.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { targetOf, uid } from "./dom.js";
@@ -32,7 +33,7 @@ export function wireClicks(page: WorkflowsPage) {
         const example = act === "example";
         const chain: Chain = example
           ? { stations: [{ station_id: uid(), plugin: "feed" }, { station_id: uid(), plugin: "inbox" }, { station_id: uid(), plugin: "pages" }],
-              links: [handLink(), { kind: "ai", title_template: "", body_template: "", instructions: uiText.text("workflows.example.instructions") }] }
+              links: [handLink(), { kind: "ai", title_template: "", body_template: "", instructions: "", preset: BRIEF_PRESET }] }
           : { stations: [], links: [] };
         const created = await page.api<SaveAnswer>("", { title: example ? uiText.text("workflows.example.title") : "", chain });
         await loadList(page);

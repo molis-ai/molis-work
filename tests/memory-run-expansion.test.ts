@@ -1,3 +1,4 @@
+import { offeredAction } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,7 +29,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     const key = JSON.stringify(request.messages).includes("C1_RUN_A") ? "A" : "B", turns = seen[key]; turns.push(request);
     if (turns.length <= 2) {
-      const tool = request.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(memoryActions.list.action.title));
+      const tool = offeredAction(request.tools, MEMORY_PROVIDER_ID, memoryActions.list.capability_id);
       assert.ok(tool, "the actual granted Memory Action is offered to this Run");
       if (turns.length === 1) { reached[key].resolve(); await release.promise; }
       return cogniaScriptedResponse({ name: tool.name, input: { scope: "project", query: `C1_SOURCE_${key}` } });

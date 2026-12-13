@@ -89,7 +89,8 @@ test("S-42 a workspace taken back by the time the check is asked for is not chec
   round.authorize(false);
   await round.approve(edit);
   await round.ended(handle.ref);
-  await assertTurnedAway(round, "工作区授权已撤回");
+  await assertTurnedAway(round, "Workspace authorization was withdrawn");
+  assert.equal(round.prompts.uses("system:agent-host/tool.after-write.workspace").length, 1);
 });
 
 test("S-42 a round whose authorization was taken back (its check before dispatch throws) is not checked: nothing is reviewed, run or kept", { timeout: 60_000 }, async t => {
@@ -108,7 +109,8 @@ test("S-42 a round whose authorization was taken back (its check before dispatch
   await round.approve(edit);
   await round.ended(handle.ref);
   assert.equal(thrown, true, "the executor asked the round's own check");
-  await assertTurnedAway(round, "这一轮的授权已收回");
+  await assertTurnedAway(round, "Authorization for this round was withdrawn");
+  assert.equal(round.prompts.uses("system:agent-host/tool.after-write.round").length, 1);
 });
 
 test("S-42 “本会话不再询问” for one command does not approve the changed checker's command for the same file", { timeout: 90_000 }, async t => {

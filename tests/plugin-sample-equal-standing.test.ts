@@ -8,13 +8,14 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
+import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { defineSettingsActions, defineSubjectOffersAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { judgmentRecommendationKeys, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import {
-  defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
+  bindActionClient, defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
   intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
   LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -26,7 +27,8 @@ import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -522,8 +524,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   assert.deepEqual(await record(), []);
   const before = await findRecord();
   const writer = byId("artifact.save");
-  const chrome = locateTestChrome(); assert.ok(chrome, "dedicated test browser");
-  const browser = await ChromeHarness.start(home.home, { executable: chrome }); assert.ok(browser);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() }); assert.ok(browser);
   try {
     await exerciseReview(t, home, project.reference, writer, { word: "mineralogyonereview" }, browser);
     const saved = await record();
@@ -690,12 +691,12 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real e
 /** A signed package with one project-layer setting it keeps in its own storage, and its notes; the same release in every project. */
 function partitionSettingsPackage() {
   const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", key = "greeting", title = "Shared settings";
-  const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1" }] };
+  const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1", layers: { project: "Hello" } }] };
   const settings = defineSettingsActions({ scope: "project",
     read: { capability_id: "fixture.settings.read", title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
     write: { capability_id: "fixture.settings.write", title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
   return codeBundle(packageAuthor("partition-settings"), (files, manifest) => {
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title, "settings.other": "Not a setting label" } });
     files["index.mjs"] = PACKAGE_CODE.replace("return { views: [], actions: [", `const initial = ${JSON.stringify(example)};
     const get = () => JSON.parse(storage.get("setting") ?? JSON.stringify(initial));
     return { views: [], actions: [
@@ -703,7 +704,7 @@ function partitionSettingsPackage() {
       { capability_id: "fixture.settings.write", version: 1, handle: (_caller, input) => {
         const state = get(), row = state.values[0];
         if (input.expected_revision !== row.revision || input.key !== row.key) throw Error("stale setting");
-        row.value = input.change.set; row.revision = String(Number(row.revision) + 1);
+        row.value = input.change.set; row.layers.project = row.value; row.revision = String(Number(row.revision) + 1);
         storage.set("setting", JSON.stringify(state)); return state;
       } },`);
     Object.assign(manifest, { name: title, actions: [...manifest.actions ?? [], settings.read, settings.write],
@@ -767,4 +768,57 @@ test("44C-01/02 PSD-04 one installation's settings and data stay with each parti
     assert.deepEqual(await notes(1), []);
     assert.deepEqual(await notes(0), ["only-in-a"]);
   } finally { await f.host.close(); }
+});
+
+test("a scene opened first after restart shows the installed setting's name and result only in its project", sandboxTimeout, async t => {
+  const setup = await serveHomeRuntime(t), project = await setup.project("Writing"), other = await setup.project("Other");
+  const client = setup.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
+  const install = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: partitionSettingsPackage() }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: install.preview_id, consent: true });
+
+  const person = await setup.host.localPersonContext(project.reference), user = bindActionClient(client, () => person);
+  const title = { literal: "Start writing" };
+  const { draft } = await user.invoke(blueprintActions.draftSave, { expected_revision: null, blueprint: {
+    title, purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title },
+    parts: [{ part_id: "welcome", layer: "project", required: true, proposal: { kind: "setting", key: "greeting", value: "Welcome" } },
+      { part_id: "note", layer: "project", required: false, proposal: { kind: "content", type: "notes.outline.v1", body: {} } }],
+    steps: [{ step_id: "start", title, part_ids: ["welcome", "note"] }],
+    example_task: { title, input: title, step_ids: ["start"], result: { part_id: "note", location: title } },
+  } });
+  const part_ids = ["welcome"];
+  const preview = await user.invoke(blueprintActions.preview, { source: draft.source, target: { kind: "current_project" }, part_ids });
+  const result = await user.invoke(blueprintActions.apply, { preview_id: preview.preview_id, part_ids, request_id: "welcome" });
+  assert.equal(result.steps[0]?.state, "applied");
+  await setup.host.close();
+
+  const home = await serveHomeRuntime(t, { homeDirectory: setup.home });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser, "dedicated test browser");
+  try {
+    const page = await browser.page();
+    const scene = (id: string) => "/projects/" + id + "/onboarding?scene=";
+    await page.command("Page.navigate", { url: home.origin + scene(project.project_id) + "&adoption=" + result.adoption_id });
+    await page.wait("document.querySelector('[data-scene-main] summary')");
+    const [summary, state] = await page.evaluate<[string, string]>(
+      "[document.querySelector('[data-scene-main] summary').textContent, globalThis.t.text('workbench.scene.applied')]");
+    assert.ok(summary.includes("Shared settings") && summary.includes(state), summary);
+    assert.equal(await page.evaluate("document.querySelector('[data-ui-page-text]').textContent.includes('settings.other')"), false, "only setting labels travel");
+    const outside = await home.request(scene(other.project_id));
+    assert.equal(outside.status, 200);
+    assert.ok(!(await outside.text()).includes("settings.title"), "another project does not get the package's words");
+
+    const plugin = preview.parts[0]?.title;
+    assert.ok(plugin && "owner" in plugin);
+    await home.web.post("/projects/" + project.project_id + "/api/plugin-trust/installed/disable", { plugin_id: plugin.owner });
+    const disabled = await browser.page();
+    await disabled.command("Page.navigate", { url: home.origin + scene(project.project_id) + "&adoption=" + result.adoption_id });
+    await disabled.wait("document.querySelector('[data-scene-main] summary')");
+    assert.ok(await disabled.evaluate(`document.querySelector('[data-scene-main] summary').textContent
+      .includes(globalThis.t.text('workbench.scene.position', { n: 1, total: 1 }))`), "an unavailable owner is identified by position");
+    await disabled.evaluate(`[...document.querySelectorAll('[data-scene-aside] button')]
+      .find(button => button.textContent === globalThis.t.text('workbench.scene.revert')).click()`);
+    await disabled.wait(`document.querySelector('[data-scene-main] summary')?.textContent.includes(globalThis.t.text('workbench.scene.skipped'))`);
+    assert.ok(await disabled.evaluate(`document.querySelector('[data-scene-main] summary').textContent
+      .includes(globalThis.t.text('workbench.scene.position', { n: 1, total: 1 }))`), "the skipped undo still identifies the original setting");
+  } finally { await browser.close(); }
 });

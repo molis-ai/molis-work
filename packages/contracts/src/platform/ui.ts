@@ -45,6 +45,7 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "input-receipts",
   "interaction",
   "keep-edits",
+  "list-stage",
   "presentation-form",
   "settings-document",
   "source-ladder",

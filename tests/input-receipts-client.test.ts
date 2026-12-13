@@ -57,15 +57,14 @@ type Translate = ReturnType<typeof pageText>;
 function receipts(locale = "zh") {
   const body = new Node("body");
   let keys = 0;
-  // The page's one announcer (U-S): what was said last, as the page's polite region would hold it.
-  let last: string | undefined;
-  const window = { molisAnnounce: (text: string) => { last = text; } };
+  const messages: string[] = [];
+  const window = { molisAnnounce: (text: string) => { messages.push(text); } };
   const program = vm.runInNewContext(`(${INPUT_RECEIPTS_CLIENT_SCRIPT})`, {
     document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, window, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
   }) as (read: Translate) => { line(owner: object, turn: Turn, round?: object, act?: Actions): Node | null; tray(owner: object, queued: object[] | undefined, round?: object, act?: Pick<Actions, "withdraw">): Node | null;
     link(owner: object, inputId: string, first?: () => void, kind?: "about" | "origin"): Node | null; step(state: string): string };
   const ui = program(pageText(locale));
-  const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(last === undefined ? [] : [last]), 0));
+  const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(messages.splice(0)), 0));
   return { ui, body, said };
 }
 const supplement = (steer: Record<string, unknown>): Turn => ({ turn_id: "t1", kind: "user", text: "顺便把注册接口也覆盖一下", steer: { id: "steer-1", ...steer } });
@@ -107,9 +106,9 @@ test("RCPT-312, RC-15: a change is made in place and said once on the page's sta
   first.setAttribute("open", "");
   assert.equal(ui.line(here, supplement({ state: "applied" })), first);
   assert.deepEqual(await said(), [], "an unchanged redraw is not news");
-  assert.equal(ui.line(here, supplement({ state: "read" })), first, "the same element, so an open detail stays open");
+  assert.equal(ui.line(here, supplement({ state: "read", questions: [{ pending_id: "p", state: "open" }] })), first, "the same element, so an open detail stays open");
   assert.equal(first.getAttribute("open"), "");
-  assert.deepEqual(await said(), ["你的补充「顺便把注册接口也覆盖一下」：AI 已读到"]);
+  assert.deepEqual(await said(), ["你的补充「顺便把注册接口也覆盖一下」：AI 已读到", pageText("zh")("common.input-receipts.question-about-waits-answer")]);
 });
 
 test("RCPT-312, RC-15, D28: a receipt is known by its round and input; turn ids repeat in every round", async () => {
@@ -326,8 +325,7 @@ test("RCPT-334, 3b-2c: a queue that was not read is not an empty one, and a new 
   ui.line(here, read(answered), { run_id: "run-4" });
   assert.equal(ui.tray(here, [], { run_id: "run-4" }), null);
   const told = (await said()).filter(text => text.includes("处理完"));
-  assert.equal(told.at(-1)?.split("；").at(-1), "没有还没处理完的了", "read and empty: that one is said");
-  assert.doesNotMatch(told.join("；"), /\d 条还没处理完/u, "RCPT-334 the count a new round starts with is not said as a change in the last one's");
+  assert.deepEqual(told, [pageText("zh")("common.input-receipts.nothing-still-open")], "only the empty queue is announced");
 });
 
 test("RCPT-337, 3b-2c: one tray per surface that draws it, so the Assistant and a Coding page showing the same round each keep their own", async () => {
@@ -453,7 +451,6 @@ test("RCPT-348: one receipt per surface that draws it; a correction updates ever
   assert.equal(ui.link({} as Element, "steer-1"), null, "a surface that drew none has no link");
   assert.match(ui.tray(beside, undefined, { run_id: "run-1" })!.text, /顺便把注册接口/u, "the surface's tray lists its own receipts");
   assert.equal(ui.tray({} as Element, undefined, { run_id: "run-1" }), null, "and a surface that drew none has nothing open");
-  const announced = (await said()).join("；");
-  assert.equal(announced.split("你的补充「顺便把注册接").length - 1, 0, "RCPT-348 two copies drawn once each say nothing twice");
+  assert.deepEqual(await said(), [], "RCPT-348 two copies drawn once each say nothing twice");
   focus.on = null;
 });

@@ -6,8 +6,8 @@ import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/mol
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, projectRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { hostAssetEditPermission } from "./board-permission.js";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { holdAssetEditPermission } from "./board-permission.js";
 
 type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; scenes: ActionSceneClient; projectId?: string };
 
@@ -18,8 +18,8 @@ type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; s
  * so a delete asks `local_write` too; the delete itself stays destructive where the action is dispatched. Only an `allow` lets it
  * through; a prompt, a refusal, a check that throws, or a Host without a permission service is a refusal.
  */
-export function hostJudgmentRuleEditPermission(service: UnifiedPermissionService | undefined): (id: string, caller: ActionCallContext) => boolean {
-  return hostAssetEditPermission(service, "judgment-rule");
+export function hostJudgmentRuleEditPermission(service: LocalPermissionService | undefined): FunctionsActionPorts["holdEdit"] {
+  return holdAssetEditPermission(service, "judgment-rule");
 }
 
 /** Ephemeral registrations reflect the existing function store; this is not a second function catalog. */
@@ -35,9 +35,9 @@ export class SystemFunctionsActions {
   readonly read: FunctionsActionPorts["read"] = operation => operation(this.service());
 
   constructor(private readonly registry: ActionRegistryPort, private readonly home: string, private readonly options: FunctionsHostOptions, context: FunctionContext,
-    permissions: UnifiedPermissionService | undefined) {
+    permissions: LocalPermissionService | undefined) {
     this.ports = {
-      mayEdit: hostJudgmentRuleEditPermission(permissions),
+      holdEdit: hostJudgmentRuleEditPermission(permissions),
       read: this.read,
       run: async operation => operation(this.service()),
       credentialAvailable: () => functionsCredentialConfigured(home, options), connectionStatus: () => functionsConnectionSnapshot(home, options),

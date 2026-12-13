@@ -205,7 +205,7 @@ test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表
 test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存真实回复", async t => {
   const f = await serveLingguang(t, { completeText: async () => "可以先记录明天窗边光线的变化。" });
   const { spark } = await f.http<{ spark: LingguangSpark }>("", { title: "种子", body: "从这一句往下聊" });
-  const updated = await f.http<{ spark: LingguangSpark }>(`/${spark.id}`, { title: "种子", body: "改过的正文", expected_updated_at: spark.updated_at });
+  const updated = await f.http<{ spark: LingguangSpark }>(`/${spark.id}`, { title: "种子", body: "改过的正文" });
   assert.equal(updated.spark.body, "改过的正文");
   const opened = await f.http<LingguangConversationState>("/conversations", { spark_ids: [spark.id] });
   assert.equal(opened.sparks[0]?.body, "改过的正文");

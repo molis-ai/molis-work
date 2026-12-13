@@ -37,7 +37,7 @@ export function entryMark(entry: KitEntry): string {
 export type PackGroup = "on" | "na" | "off";
 export interface PackState { word: string; mark: string; group: PackGroup; body: string }
 
-/** A pack's state and the one sentence under it (README rule 5): only availability counts, never a newer default. */
+/** A pack's state and the details under it (README rule 5): only availability counts, never a newer default. */
 export function packState(kit: Kit, pack: KitPack): PackState {
   const state = pack.state;
   const make = (word: string, tone: "idle" | "hold" | "quiet", ring: "ready" | "unavailable" | "paused", group: PackGroup, body: string) =>
@@ -50,7 +50,7 @@ export function packState(kit: Kit, pack: KitPack): PackState {
   }
   if (state.kind === "attention") {
     const items = state.items.map(item => kit.byKey.get(item.entry)).filter((entry): entry is KitEntry => Boolean(entry));
-    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", globalThis.format.list.text(items.map(entry => entry.name + colon() + reasonWord(entry))));
+    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", items.map(entry => entry.name + colon() + reasonWord(entry)).join("\n"));
   }
   return make(readText("workbench.appearance-picker.use"), "idle", "ready", "on", readText("workbench.kit.all-available"));
 }

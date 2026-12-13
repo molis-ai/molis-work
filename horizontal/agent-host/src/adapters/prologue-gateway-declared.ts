@@ -6,6 +6,9 @@ import type { AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/ag
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
 
+/** This tool has exactly one target, fixed by the plugin that started the read-only round. */
+export const ROUND_REPORT_TOOL = "report-round";
+
 /** Carry the declared effect alongside its projection. A title or a tool result cannot select a label. */
 export function actionEffect(view: ActionView): OwnedPrompt {
   return actionReads(view) ? ACTION_EFFECTS.read : isIrreversible(view.action.effect) ? ACTION_EFFECTS.irreversible : ACTION_EFFECTS.change;
@@ -80,9 +83,13 @@ export function declaredCapabilities(gateway: Gateway) {
   };
   // One bounded projection at a time. Match the entire declared branch when the SDK hands back
   // the request. No text parsing, and no plugin schema can add a label to this table.
+  // The report is bound before discovery. It keeps its effect when find-capabilities rebuilds the other tools.
+  const report = gateway.report && actionEffect(gateway.report.view);
   const effects = new Map<string, OwnedPrompt>();
+  if (report) effects.set(ROUND_REPORT_TOOL, report);
   const allocate = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
     effects.clear();
+    if (report) effects.set(ROUND_REPORT_TOOL, report);
     const tools: Tool[] = ["read-capability", "change-capability", "change-reversible", "suggest-action"];
     const per = new Map(tools.map(tool => [tool, [] as Record<string, unknown>[]] as const));
     // Keep the newest suffix that fits all declaring tools. Project a given schema only once,

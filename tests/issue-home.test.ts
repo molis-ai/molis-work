@@ -40,9 +40,9 @@ test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and
   assert.equal("supplement" in saved.context, false);
   assert.equal("images" in store.list({}).items[0]!, false);
   assert.equal(JSON.stringify(store.list({})).includes("base64"), false);
-  await store.update({ id: saved.id, expected_version: 1, title: "只改标题" }, caller);
+  await store.update({ id: saved.id, title: "只改标题" }, caller);
   assert.deepEqual(store.read(saved.id).images, [picture]);
-  await store.update({ id: saved.id, expected_version: 2, images: [{ ...picture, name: "新截图.png" }] }, caller);
+  await store.update({ id: saved.id, images: [{ ...picture, name: "新截图.png" }] }, caller);
   assert.equal(store.read(saved.id).images[0]!.name, "新截图.png");
   assert.equal(store.read(saved.id).image_count, 1);
   await store.update({ id: saved.id, images: [] }, caller);
@@ -85,10 +85,10 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and al
   assert.equal(issue.entered_via, "mcp"); assert.equal(issue.context.caller.actor_id, "external-client"); assert.equal(issue.context.page, null);
   assert.equal(second.read(issue.id).title, original.title);
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
-  const delayed = first.update({ id: issue.id, expected_version: 1, title: "晚到的修改" }, { ...caller,
+  const delayed = first.update({ id: issue.id, title: "晚到的修改" }, { ...caller,
     beforeEffect: async () => { entered.resolve(); await waiting.promise; } });
   await entered.promise;
-  const saved = await second.update({ id: issue.id, expected_version: 1, title: "另一窗口的修改" }, caller);
+  const saved = await second.update({ id: issue.id, title: "另一窗口的修改" }, caller);
   assert.equal(saved.version, 2); assert.equal(first.read(issue.id).title, "另一窗口的修改");
   waiting.resolve();
   const afterDelayed = await delayed;
@@ -96,7 +96,7 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and al
   assert.equal(second.read(issue.id).description, original.description);
   assert.equal(new IssueStore(two.client, "another-owner").list({}).items.length, 0);
   assert.throws(() => new IssueStore(two.client, "another-owner").read(issue.id), { code: "actions.missing" });
-  await first.delete({ id: issue.id, expected_version: 1 }, caller);
+  await first.delete({ id: issue.id }, caller);
   assert.throws(() => second.read(issue.id), { code: "actions.missing" });
 });
 
@@ -114,7 +114,7 @@ test("ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a 
   assert.equal(typeof page.next_cursor, "string");
   t.mock.timers.tick(1);
   await store.create({ ...original, title: "newer" }, caller);
-  await store.delete({ id: page.items[1]!.id, expected_version: 1 }, caller);
+  await store.delete({ id: page.items[1]!.id }, caller);
   const rest = store.list({ type: "experience", page_size: 5, cursor: page.next_cursor });
   assert.deepEqual([...page.items, ...rest.items].map(item => item.id), before);
   assert.equal(rest.next_cursor, null);
@@ -183,9 +183,9 @@ test("RAC-1662 decision 91: an issue's title, description and image name are kep
   const created = await store.create({ title, type: "bug", description, images: [{ ...picture, name }] }, caller);
   assert.deepEqual([created.title, created.description, created.images[0]!.name], [title, description, name], "create keeps all three whole");
   const short = await store.create(original, caller);
-  const updated = await store.update({ id: short.id, expected_version: 1, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] }, caller);
+  const updated = await store.update({ id: short.id, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] }, caller);
   assert.deepEqual([updated.title, updated.description, updated.images[0]!.name], [title + "!", description + "!", name + "!"], "update keeps all three whole");
-  await assert.rejects(store.update({ id: updated.id, expected_version: 2, title: "   " }, caller), { code: "actions.input_invalid", text_key: "issues.error.title-invalid" });
+  await assert.rejects(store.update({ id: updated.id, title: "   " }, caller), { code: "actions.input_invalid", text_key: "issues.error.title-invalid" });
   assert.deepEqual(store.read(updated.id), updated, "the refused update changed nothing");
 });
 
@@ -217,8 +217,8 @@ test("C-08 S-issues-discard-token: issues.discard requires the one-time creation
   const plugin: ActionCallContext = { ...ownerCtx, actor_id: "plugin:other", audience: "plugin", principal: simulatedPrincipal("plugin", "plugin:other") };
   assert.ok(service.discover(plugin).some(view => view.capability_id === "issues.discard"), "same-space plugin reaches local_write issues.discard and must be stopped by creation_token");
   for (const actor of [agent, plugin, ownerCtx]) {
-    await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id, expected_version: victim.version } as never), { code: "actions.input_invalid" });
-    await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id, creation_token: "forged-token", expected_version: victim.version } as never), { code: "actions.missing" });
+    await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id } as never), { code: "actions.input_invalid" });
+    await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id, creation_token: "forged-token" } as never), { code: "actions.missing" });
     await assert.rejects(service.invoke(actor, issuesActions.discard, { id: victim.id, creation_token: decoy.creation_token! }), { code: "actions.missing" });
   }
   assert.equal(store.list({}).items.length, 2, "refused discards delete 0 rows");
@@ -243,7 +243,7 @@ test("C-08 S-issues-discard-token: issues.discard requires the one-time creation
   await assert.rejects(bound.invoke(issuesActions.discard, { id: decoy.id, creation_token: decoy.creation_token! }), { code: "actions.missing" });
 });
 
-test("Issues update and delete succeed without expected_version or with stale expected_version", async t => {
+test("Issues update and delete save over whatever is there now", async t => {
   const root = mkdtempSync(join(tmpdir(), "issues-local-cas-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const issuesOwner = openIssuesSyncStore(join(root, "issues-home"), "alice");
@@ -253,12 +253,12 @@ test("Issues update and delete succeed without expected_version or with stale ex
     permissions: ["issues:read", "issues:write"], beforeEffect: async () => {},
   };
   const issue = await issuesOwner.store.create({ title: "Initial", type: "bug", description: "desc" }, issueCaller);
-  const issueV2 = await issuesOwner.store.update({ id: issue.id, title: "No version" }, issueCaller);
-  assert.equal(issueV2.title, "No version");
+  const issueV2 = await issuesOwner.store.update({ id: issue.id, title: "First change" }, issueCaller);
+  assert.equal(issueV2.title, "First change");
   assert.equal(issueV2.version, 2);
-  const issueV3 = await issuesOwner.store.update({ id: issue.id, expected_version: 1, title: "Stale version ok" }, issueCaller);
-  assert.equal(issueV3.title, "Stale version ok");
+  const issueV3 = await issuesOwner.store.update({ id: issue.id, title: "Second change" }, issueCaller);
+  assert.equal(issueV3.title, "Second change");
   assert.equal(issueV3.version, 3);
-  const deleted = await issuesOwner.store.delete({ id: issue.id, expected_version: 1 }, issueCaller);
+  const deleted = await issuesOwner.store.delete({ id: issue.id }, issueCaller);
   assert.equal(deleted.deleted, true);
 });

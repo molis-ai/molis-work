@@ -51,7 +51,7 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
     const selection = stage === "tool" ? (call.tools ??= new PromptSelection()) : call.used;
     if (!resolver || prompt.class !== "internal") throw agentErrors.capability_unavailable("缺少已登记的内部提示词");
     const { owner_id, prompt_id } = prompt;
-    if ("body" in prompt && selection.has(promptKey(owner_id, prompt_id))) return;
+    // Repeated replies share one receipt, but every body must still match the declaration.
     const { use } = resolver.inForce(owner_id, prompt_id, "body" in prompt ? prompt : undefined);
     if (!("body" in prompt) && (use.hash !== prompt.hash || use.user_revision !== null)) {
       throw agentErrors.capability_unavailable("补充的内部指令已变化，不能沿用原记录");

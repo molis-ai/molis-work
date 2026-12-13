@@ -97,8 +97,9 @@ html[data-resolved-theme="dark"] .login-body dialog.login-sheet {
 .login-methods .account-modes .mw-btn[aria-pressed="true"] { display: none; }
 .login-methods > span { display: flex; flex: 1 0 100%; margin-bottom: 4px; gap: 14px; align-items: center; color: var(--sign-muted); font-size: 12px; }
 .login-methods > span::before, .login-methods > span::after { content: ""; height: 1px; background: var(--sign-line); opacity: .8; flex: 1; }
+.login-methods .mw-btn { display: flex; }
 .login-methods .mw-btn, .login-methods .mw-btn--secondary:hover:not(:disabled) {
-  display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; min-width: 0; padding: 0; gap: 0;
+  align-items: center; justify-content: center; width: 46px; height: 46px; min-width: 0; padding: 0; gap: 0;
   font-size: 0; line-height: 0; color: var(--sign-ink); border-radius: 50%; background: transparent; border: 1px solid var(--sign-line); box-shadow: none;
 }
 .login-methods .mw-btn:is(:hover, :focus-visible):not(:disabled) { background: var(--surface-soft); border-color: var(--sign-muted); }

@@ -170,7 +170,10 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
           const mark = document.querySelector('.ob-greeting-wordmark [data-wordmark]');
           // A native WebView can pass through this entry again while it connects to the signed-in window.
           let continuing = false;
-          try { continuing = ${!installationLogin && !message} && sessionStorage.getItem('molis-work:arrived') === 'login'; } catch { /* Storage is optional. */ }
+          try {
+            if (${installationLogin || !!message}) sessionStorage.removeItem('molis-work:login-opening');
+            else continuing = sessionStorage.getItem('molis-work:login-opening') === '1';
+          } catch { /* Storage is optional. */ }
           mark.dataset.pace = 'ritual';
           molisArrival.settleWordmark(mark);
           if (continuing) {

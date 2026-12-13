@@ -1,6 +1,6 @@
 import { openAccountManagement } from "./account-management.js";
 import { openAccountTenants } from "./account-tenants.js";
-import { expandLoginOpening } from "./login-arrival.js";
+import { expandLoginOpening, rememberLoginOpening } from "./login-arrival.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { AccountView, LoginCapabilities } from "@molis-ai/molis-work-contracts/services/account";
 
@@ -189,7 +189,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         if (directEntry && entry) {
           entry.inert = true;
           try { await expandLoginOpening(entry); } catch { /* A cancelled animation cannot hold up a completed sign-in. */ }
-          try { sessionStorage.setItem('molis-work:arrived', 'login'); } catch { /* Opening can play normally without storage. */ }
+          rememberLoginOpening();
         }
         dialog.close();
         if (status) {

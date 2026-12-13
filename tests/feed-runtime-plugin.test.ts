@@ -1187,8 +1187,10 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
   // Batch 113-4 ②: Feed keeps its own WAL partition library (`databases.partition`) and uses `services.due`, with no Home half.
   assert.equal(feedManifest.runtime, undefined);
   assert.deepEqual(Object.keys(feedManifest.databases ?? {}).sort(), ["partition"]);
-  // Deleting a source with its local history gives its bodies back, which deletes them: the only action that does declares evidence:collect.
-  assert.deepEqual(feedManifest.actions!.filter(action => action.action.permissions.includes("evidence:collect")).map(action => action.capability_id), [feedSourceActions.delete.capability_id]);
+  // Deleting local history releases its bodies, and the next pull reclaims bodies this instance left in an interrupted pull.
+  assert.deepEqual(feedManifest.actions!.filter(action => action.action.permissions.includes("evidence:collect")).map(action => action.capability_id).sort(), [
+    feedSourceActions.delete.capability_id, feedSourceActions.sync.capability_id, feedSourceActions.tick.capability_id, "feed.sources.wake",
+  ]);
 });
 
 test("RAC-1025 each Runtime Feed action that uses an account declares what it needs", () => {

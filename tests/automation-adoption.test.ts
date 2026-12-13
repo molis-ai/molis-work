@@ -1,4 +1,4 @@
-import { serviceInstance } from "./fixtures/integration-plugins.js";
+import { fixtureIntegrations, serviceInstance } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, offerProjectAutomation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, offerProjectAutomation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -133,6 +133,8 @@ test("§7 AUT-02: skills and roles are suggested on the text model's verdict, as
 
 test("§7 AUT-03 SCAF-04: a cold report takes hints from declared dependencies, files and Git remotes", { timeout: 60_000 }, async t => {
   const fixture = await openTestHome(t);
+  // Register in a separate instance so the cold scan sees only the services saved in the Home.
+  await fixtureIntegrations(() => assert.fail("a scan never binds a provider"), undefined, new IntegrationRegistry({}, fixture.home));
   const project = await fixture.createProject("Hints project");
   const folder = join(fixture.home, "hinted");
   await mkdir(join(folder, ".git"), { recursive: true });

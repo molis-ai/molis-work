@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
@@ -81,6 +81,7 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
   const stage = () => client().invoke(owner, feedQueryActions.stage, {});
   const catalog = (await stage()).source_catalog.find(row => row.id === "field-notes");
   assert.equal(catalog?.setup.presets?.[0]?.label, "Field notes");
+  assert.ok(!(await homeConnectorDirectory(home.home)).some(row => row.connector_id === "field-notes"));
   const sync = (source_id: string, idempotency_key: string) => client().invoke(owner, feedSourceActions.sync, { source_id, idempotency_key });
   const ids: string[] = [];
   for (const [url, title, input] of [

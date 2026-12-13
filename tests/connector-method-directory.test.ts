@@ -25,7 +25,7 @@ const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(official.flatMap(({ manife
   const fallback = pluginLocaleReader(manifest, connectionText.readLocale)?.pack("zh");
   const project = (word: PluginConnectionWord): string => typeof word === "string" ? word : "literal" in word ? word.literal : String(
     (word.key.startsWith("common.") ? workbenchPlatformText.pack("zh") : fallback)?.messages[word.key] ?? "");
-  return (manifest.connection_services ?? []).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({
+  return (manifest.connection_services ?? []).filter(service => service.guides?.length).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({
     ...method, note: project(method.note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
   }))] as const);
 }));

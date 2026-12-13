@@ -4,18 +4,17 @@ use crate::drop_wheel_macos;
 use crate::native_language::{text, words, ShelfNoticeCode};
 use crate::shelf_hotkeys::{
     self, capture_decision, capture_failure, capture_hotkey_notice, classify_front, decide_front,
-    document_title, html_to_markdown, no_browser_hotkey_notice, paths_from_text, website_markdown,
-    BrowserKind, CaptureDecision, FrontFileFailure, FrontFileKind, HotKeyAvailability, HotKeyChord,
-    ToggleAction, FINDER_BUNDLE, HOTKEY_CAPTURE, HOTKEY_FILES, HOTKEY_TOGGLE,
+    no_browser_hotkey_notice, paths_from_text, BrowserKind, CaptureDecision, FrontFileFailure,
+    FrontFileKind, HotKeyAvailability, HotKeyChord, ToggleAction, FINDER_BUNDLE, HOTKEY_CAPTURE,
+    HOTKEY_FILES, HOTKEY_TOGGLE,
 };
 use crate::{shelf_clipboard_macos, shelf_http};
 use objc2::msg_send;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::MainThreadMarker;
 use std::ffi::c_void;
-use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::mpsc;
@@ -359,12 +358,12 @@ fn on_capture() {
     }
     // Browser kind was selected before yielding; never re-read the new front app on the worker.
     start_io(move |_| {
-        let (url, title) = browser_page(kind, &bundle).map_err(|denied| {
+        let (url, _title) = browser_page(kind, &bundle).map_err(|denied| {
             let (message, _, code) = capture_failure(Some(kind), ax, !denied);
             let (text, coded) = capture_hotkey_notice(&message, code);
             (text, Some(coded))
         })?;
-        admit_page(&url, &title)
+        admit_page(&url)
             .map(|_| None)
             .map_err(|error| (error, None))
     });
@@ -417,71 +416,25 @@ fn on_files() {
     });
 }
 
-fn admit_page(url: &str, title: &str) -> Result<(), String> {
-    let html = fetch_html(url);
-    let markdown_body = html
-        .as_deref()
-        .map(html_to_markdown)
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_default();
-    let resolved_title = html
-        .as_deref()
-        .and_then(document_title)
-        .unwrap_or_else(|| title.trim().to_string());
-    let page = website_markdown(&resolved_title, url, &markdown_body);
-    shelf_http::admit_website(&resolved_title, url, &page).map(|_| ())
+/// C-04: route browser tab URL capture through the local Host's `shelf.admit` ->
+/// `shelfActions.capture` -> `material-web.ts` SSRF-guarded fetch chain instead of raw `curl`.
+fn admit_page(url: &str) -> Result<(), String> {
+    admit_page_with(url, |trimmed| shelf_http::admit_url(trimmed).map(|_| ()))
 }
 
-const FETCH_HTML_MAX_BYTES: u64 = 16 * 1024 * 1024;
-
-fn fetch_html_curl_args(url: &str, max_bytes: u64) -> Vec<String> {
-    vec![
-        "-fsSL".to_string(),
-        "--max-time".to_string(),
-        "20".to_string(),
-        "--max-filesize".to_string(),
-        max_bytes.to_string(),
-        "-A".to_string(),
-        "MolisWork/Shelf".to_string(),
-        "--".to_string(),
-        url.to_string(),
-    ]
-}
-
-fn read_bounded_utf8(reader: impl Read, max_bytes: u64) -> Option<String> {
-    let mut bytes = Vec::new();
-    reader.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > max_bytes {
-        return None;
+fn admit_page_with(url: &str, send: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
+    let trimmed = url.trim();
+    let parsed = tauri::Url::parse(trimmed)
+        .map_err(|_| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err(text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).to_string());
     }
-    String::from_utf8(bytes).ok()
-}
-
-fn fetch_html_with(program: &str, args: &[String], max_bytes: u64) -> Option<String> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
-    let html = read_bounded_utf8(stdout, max_bytes);
-    if html.is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    }
-    let status = child.wait().ok()?;
-    if !status.success() {
-        return None;
-    }
-    html
-}
-
-fn fetch_html(url: &str) -> Option<String> {
-    let args = fetch_html_curl_args(url, FETCH_HTML_MAX_BYTES);
-    fetch_html_with("/usr/bin/curl", &args, FETCH_HTML_MAX_BYTES)
+    send(trimmed)
 }
 
 fn browser_page(kind: BrowserKind, bundle: &str) -> Result<(String, String), bool> {
@@ -760,10 +713,7 @@ fn unregister() {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        fetch_html_curl_args, fetch_html_with, read_bounded_utf8, register_chord, HotKeyChord,
-        FETCH_HTML_MAX_BYTES,
-    };
+    use super::{admit_page_with, register_chord, HotKeyChord};
     use std::ptr;
     #[test]
     fn d0061_unmodified_hotkey_is_refused_before_calling_carbon() {
@@ -777,43 +727,41 @@ mod tests {
     }
 
     #[test]
-    fn native03_fetch_html_enforces_curl_max_filesize_and_bounded_stream() {
-        let args = fetch_html_curl_args("https://example.com/page", FETCH_HTML_MAX_BYTES);
-        let pair = args
-            .windows(2)
-            .find(|window| window[0] == "--max-filesize")
-            .expect("curl args must include --max-filesize pair");
-        assert_eq!(pair[1], FETCH_HTML_MAX_BYTES.to_string());
-        assert_eq!(
-            args.last().map(String::as_str),
-            Some("https://example.com/page")
-        );
+    fn p1_27_c04_admit_page_routes_only_http_urls_through_host_and_propagates_ssrf_refusal() {
+        let mut forwarded = Vec::new();
+        admit_page_with("  https://example.com/docs?q=1  ", |url| {
+            forwarded.push(url.to_string());
+            Ok(())
+        })
+        .expect("public https url forwards cleanly");
+        assert_eq!(forwarded, vec!["https://example.com/docs?q=1"]);
 
-        // Bounded stream reader accepts payloads up to max_bytes and refuses larger ones.
-        assert_eq!(
-            read_bounded_utf8("hello".as_bytes(), 5).as_deref(),
-            Some("hello")
-        );
-        assert!(read_bounded_utf8("hello!".as_bytes(), 5).is_none());
+        // Non-HTTP(S) schemes and malformed URLs are rejected before calling the Host.
+        for bad in [
+            "",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "ftp://example.com/a",
+            "https://example.com/a\nhttp://169.254.169.254/",
+            "not a url",
+        ] {
+            let mut called = false;
+            assert!(
+                admit_page_with(bad, |_| {
+                    called = true;
+                    Ok(())
+                })
+                .is_err(),
+                "invalid URL must be refused: {bad:?}"
+            );
+            assert!(!called, "invalid URL must not reach Host sender: {bad:?}");
+        }
 
-        // Live subprocess streaming bound kills an oversized chunked-like producer cleanly.
-        let small = fetch_html_with(
-            "/bin/sh",
-            &["-c".into(), "printf '<html>ok</html>'".into()],
-            64,
-        );
-        assert_eq!(small.as_deref(), Some("<html>ok</html>"));
-        let oversized = fetch_html_with(
-            "/bin/sh",
-            &[
-                "-c".into(),
-                "dd if=/dev/zero bs=1024 count=64 2>/dev/null | tr '\\0' 'a'".into(),
-            ],
-            1024,
-        );
-        assert!(
-            oversized.is_none(),
-            "oversized response must be cut off and return None"
-        );
+        // Host C-04 SSRF refusal (e.g. IMDS/private address) is surfaced directly without any local fetch.
+        let refusal = admit_page_with("http://169.254.169.254/latest/meta-data/", |_| {
+            Err("不能读取本机或内网地址".to_string())
+        })
+        .expect_err("Host SSRF refusal must propagate");
+        assert_eq!(refusal, "不能读取本机或内网地址");
     }
 }

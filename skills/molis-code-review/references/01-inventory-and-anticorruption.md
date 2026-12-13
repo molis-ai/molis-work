@@ -40,7 +40,7 @@
   - 重点看默认分支、提前返回、异常处理、异步 `await` 后继续执行、事务提交前后与 `finally` 清理。**给每条重要约束举一个会使它失效的具体输入或执行顺序，再找本来应该挡住它的代码。**
   - 继续核查各模块自己承诺的**组合约束**：例如分页与权限过滤同时存在时，读清两者的先后顺序、跨空过滤页续读和计数口径；一个旧请求晚于新请求返回时，读清提交前复核（`beforeEffect`）与撤销语义如何配合。
 - **各语言易漏语义核查（定位到具体语句，结合 Biome/Grit 与 `native-checks`）**：
-  - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作收什么是否只写在 schema 里——处理器入参用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X`，存储与路由用到的输入类型也从 schema 读、没有第二份同形接口；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
+  - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作收什么是否只写在 schema 里——处理器入参用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X`（静态检查看不见存储层另写的同形接口和与绑定解耦的处理器，评审时留心）；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
   - **SQLite（`node:sqlite`）**：空值 `NULL` 参与比较和唯一约束的三值语义、`CHECK` 约束与 `UPDATE ... WHERE` 条件能否表达同一条规则；是否零 `better-sqlite3`、零 `ALTER TABLE` / `ensureSqliteColumn`。
   - **Rust / Swift**：桌面壳、Sync Worker 与 Swift Helper（`materials` / `computer`）跨进程传递错误时保留或剥离了哪些信息，环境变量净化是否严守白名单，是否零警告通过 `cargo clippy -D warnings` 与 `swiftc -typecheck`。
   - **Shell / Node / Python 脚本**：何时退出（缺工具退 `2` 不退 `0`）、输出是否刷盘写完、失败会留下什么残留目录或进程（停进程只按 `pid`，禁 `pkill`/`killall`），是否通过 `shellcheck --severity=warning` 与 `python3 -I` `ast.parse`。
@@ -48,42 +48,39 @@
   - 对怀疑未接入或已废弃的符号，用 `rg` 查定义、引用、合同键和历史名，再核动态注册、字符串动作名、Manifest、事件订阅、条件编译、原生绑定、包导出、生成清单及发布文件。区分「生产可达 / 仅测试或开发可达 / **供外部调用（注意：没有仓内直接 import 的 `plugin-sdk` 或 `contracts` 公开导出也可能服务外部插件作者）** / 确已废弃 / 暂无法判定」。
   - 对可疑漏洞同时查推翻判断的证据（如上游已绑定的分区上下文和已有 `security-invariants-*` 拒绝测试），确认多层配合后再定性。能从源码严格推出的错误写明推导和触发条件；依赖运行环境、时间顺序或数据规模的结论写明实测依据或尚缺证据。
 
-## 3. 四项防腐硬原则与 `hardcoding-remediation` 全量排查
+## 3. 防腐硬原则与硬编码排查
 
-对照 `CODE-QUALITY-AND-ANTICORRUPTION.md` §§4、6-8 与 `specs/hardcoding-remediation/spec.md`（及 `inventory.md`），逐文件核查：
+对照 [`CODE-QUALITY-AND-ANTICORRUPTION.md`](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §§4、6-9 逐文件核查（不在此复制 `L5` 登记表，直接核对唯一权威表）：
 
-### 门禁 1：无硬编码 - 谁说了算就由谁定（R1 / R2 / R5 / R6 / R7 / R8 + P1/P3-P10）
+### 门禁 1：无硬编码 - 谁说了算就由谁定（R1 / R2 / R5 / R6 / R7 / R8 + A7）
 
-- **R1 平台不分插件出身（对齐 P1 / P1b，A 组）**：
-  - 严查平台直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 决定行为（须统一走 `effectivePluginManifests(partition)` 并监听 `plugin.changed` 事件失效缓存，严禁首次读后缓存到重启！重点核查同步来的项目报第三方插件「未安装」、伙伴插件/页面路由/可达性只看自带插件等问题）。
-  - 严查按插件的种类、来源或是否内置区别对待的判断、从目录名推算插件身份或另设路由键（目录、页面、深链、侧栏、设置、看板与资源地址只认 `manifest.plugin_uuid`，界面显示名称）、在提示词/JSON 预设/正则（如 `/coding/`）/合同枚举（如 `coding-basics`）点名具体插件或 UUID，以及向模型透传 `official` 字段。
-  - **唯一允许保留的两种自带差异**：① `C-10` 进程内同步绑定（前提是同一能力对所有外装插件均有声明式路径）；② 安装期确认（自带随构建视同已确认，外装在安装时确认一次，确认后本人权限与运行待遇 100% 相同，`Q3`）。新项目默认插件预设（如 Schedule / `Pages + Todo + Jelly`）须放在发行/蓝图配置而非平台源码写死 UUID（`Q5`）。
-- **R2 零无依据业务上限、零静默截断、零死墙钟（对齐 P3 / P4，C 组 & `A7` 唯一登记表）**：
-  - **对照 `A7` 唯一合法硬保护表逐一验明正身**：平台仅允许保留 `C-01..C-12`、16 项物理/DoS 护栏 **`L5-01..L5-16`**（`L5-01` 压缩比 200；`L5-02` Office/包安装 64 MiB & 单文件 8 MiB & 4000/5000 条目 & 导入归档 20 MiB；`L5-03` gunzip 防爆；`L5-04/05` 清单与 OAuth 正则长 256/重复 100；`L5-06/07` JSON 深度 100/节点 100 万 & UI 令牌递归 12；`L5-08` LCS 步数 20 万仍返完整 diff；`L5-09/10` 路径 64 段/255 字/`PATH_MAX` 4096；`L5-11` Node 单块 Buffer 上限超走流式；`L5-12` 32 位 `MAX_TIMER_MS`；`L5-13` SQLite `busy_timeout = 5000`；`L5-14` `mutationKeys <= 4096` 环表 & DNS 64 KiB；`L5-15` 观测库 64 MiB & 90 天滚动清理［无每日条数顶］；`L5-16` 同步 JSON 请求体 256 KiB、VCS 单次缓冲 8 MiB 超抛 `vcs.output_too_large` 不截断、网页抓取 4 MiB & 5 跳重定向超抛 `material.too_large` 不截断）及 `A7` 明确登记的外部上下文/内存有界缓冲（模型流空闲保护 `assistant.model_idle_minutes` 默认 10 分钟、Skill 正文 2 万字、Sessions 归属建议预算、Shelf 18 万字/50 图/32-128 MB/请求体 3 MB/剪贴板环表 10 条——全部超出时结构化报错拒绝，从不静默截断）。
-  - **重点清查 `C` 组典型漏网硬上限与死墙钟**：单次 100 轮运行上限（`Q1` 已定删除，子任务/追问/续做改为设置可调）、MCP 传输与连接器动作固定 30 秒超时、写入检查器 60 秒硬上限、先 `slice`/`LIMIT`（如文件 2000 个、代码引用 50 条、工作视图 30 轮、关系 40 条）再分页导致漏数据、用户配置第 51 条关注规则或动作日志被挤掉、选择器压低插件请求的 `max`、**任务结束汇报重试 5 次后静默放弃（`assistant-task-reports.ts`，应退避或告知本人）**、以及**批准前 diff 硬截 600 行却缺「看完整改动」入口（违 `C-08` 知情批准，`C6`）**。
+- **R1 平台不分插件出身与种类（决定 95）**：
+  - 严查平台直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 决定行为（须统一走 `effectivePluginManifests(partition)` / 实时生效 Manifest 读取并监听 `plugin.changed` 失效缓存，严禁首次读后缓存到重启、或只给内置插件做多语译名而让外装降级显示原名）。
+  - 严查按插件的 `kind`、来源或是否内置区别对待的判断、从目录名推算插件身份或另设短名路由键（目录、页面、深链、侧栏、设置、看板与资源地址只认 `manifest.plugin_uuid`，界面按当前语言显示名称）、在提示词/预设/正则/合同枚举里点名具体插件或 UUID，以及向模型透传 `official` 字段。
+  - **服务归平台、账号归用户、插件只声明**：卸载插件不删用户账号，仍有账号在用时保留服务；新项目默认插件预设放发行/蓝图配置而非平台源码写死 UUID。
+- **R2 零无依据业务上限、零静默截断、零死墙钟（对齐 `A7` 唯一登记表）**：
+  - **严格对照 [平台常量登记表（A7）](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#4-平台常量--cl5-依据登记表a7) 验明正身**：平台仅允许保留 `C-01..C-12`、已登记的 `L5-01..L5-16` 物理/DoS 护栏及表中明示的外部上下文/有界缓冲（全部超限时结构化拒绝，从不静默截断）。
+  - **重点清查**：未登记的业务条数/字数/轮次/并发顶、无取消通道的硬墙钟超时、先 `slice`/`LIMIT` 再分页造成漏数据、选择器压低调用方请求的上限、重试耗尽后静默放弃且不告知本人、批准前 diff 截断缺「看完整改动」入口（违 `C-08`）。
+  - **状态标记透传与外部上限**：底层 `truncated` / `json_invalid` 状态标记须透传给调用方与界面，不静默当成完整结果；按模型窗口或比例派生上限时，兼顾外部协议/服务商硬顶。
   - 用量只统计不越权设限，且**缺报记未知（`null`/`unknown`），绝不写 `0`**。给人的列表走 `{ items, next_cursor, omitted? }`；给模型的超长非本人材料走 `agent-host` 统一英文截断标记并附可读回 `<ref>`。
-- **R5 一份事实一个主人（对齐 P6 / P7 / P8 / P9，E 组）**：
-  - **地址与端口（`P6`）**：清查散落的 `"127.0.0.1:4173"`、同步 `8788`、协作 `4187` 字面量、自写回环正则与 5 份本地域名后缀清单（统一走 `platform/loopback` 的 `isLocalOnlyHostname`/`loopbackOrigin` 与 `homeHostUrl()` 读 Home 实际端口文件）。
-  - **材料提取清单（`P7`）**：清查散落十余处的可读文件扩展名与跳过目录副本（统一走 `contracts/services/materials` 查询口）。
-  - **集成与外部来源（`P8`）**：清查 Feed 手写 35 服务表、Inbox 抄 Feed 组织来源集合、产物库外部来源白名单、Todo 来源枚举写死 `lingguang`、宿主内置 B 站/小红书抓取与硬编码 UA、工作台连接器 `model-api`/`mcp-bearer` 分组特判（统一由 `integration-declarations` 目录声明 `category` / `document_import` 驱动，站点抓取归 `plugins/official-integrations`）。
-  - **外部工具与浏览器（`P9`）**：清查按外部工具名的 `if/switch` 硬分支（统一由 `EXTERNAL_TOOLS` 数据驱动推出），以及桌面 Rust 浏览器检测未从 `BrowserKind` 统一推导。
-- **R6 / R7 语言、时区、地区与环境变量动态化（对齐 P5，D / G / H 组）**：
-  - 严查 `lang === "zh"` 二元分支、三语内联表写死回落 `zh`（须用 `DEFAULT_WEB_LOCALE`）、硬编码 `Intl.*Format("zh-CN")`（`no-hardcoded-locale-format.grit`）、UTC `toISOString().slice(0, 10)` 冒充本地「今天」（涉及工作记录、Goals、Jelly、Pages、Workflows 等，统一改用 SDK `localDate(tz?)`）、时间示例写死 `+08:00`、写死周一开头（须用 `weekStart(locale)` / `firstDayOfWeek`，`ja` 跟随运行时为周日不写例外 `Q6`）、按地区写死搜索引擎或字幕语言、本地协作续接页无 `t()` 写死 `zh-CN`、工作流模板用中文占位符再剥 `标题：` 前缀。
-  - **严查把「未命名文档 / 未命名文件夹 / 未命名演示稿」等翻译文案直接写进数据库（`R4` / `D6`）**：库里必须存空标题或 `untitled: true` 结构化标记，展示期再按当前界面语言 `t()`！
-  - **环境变量边界（`R7` / `H` 组）**：`TYPESAFE_API_KEY`、`MINIMAX_API_KEY` 等仅允许在开发与测试档位生效，严禁在生产路径悄悄覆盖本人在界面选择的连接（`HOST_CREDENTIAL_NAMES` 作 `C-02` 子进程净化清单保留并标 `R8`）；Cloudflare Worker 等部署配置缺失档位时必须直接报错（fail-closed），严禁静默回落 `dev`。
+- **R5 一份事实一个主人**：
+  - 凡已有唯一主人的共享清单与判断（回环地址与端口走 `platform/loopback` 与 `homeHostUrl()`；可读扩展名与跳过目录走 `contracts/services/materials`；集成/来源/连接器分类走 `integration-declarations` 目录声明；外部工具与浏览器从唯一数据定义推导；UUID/HTML 转义/语种匹配走公共原语），严禁在第二处复制一份。
+- **R6 / R7 语言、时区、地区与环境变量动态化**：
+  - 严查 `lang === "zh"` 二元分支、硬编码回落 `zh`（须用 `DEFAULT_WEB_LOCALE`）、硬编码 `Intl.*Format("zh-CN")`（`no-hardcoded-locale-format.grit`）、UTC `toISOString().slice(0, 10)` 冒充本地「今天」（统一用 SDK `localDate` / `addLocalDays`）、写死时区或周一开头（用 `firstDayOfWeek`）、按地区写死外部站点或语种、把「未命名…」等界面译文写进数据库（库里存空标题或结构化标记，显示期再 `t()`）。
+  - **环境变量边界（`R7`）**：开发/测试用密钥环境变量仅限开发与测试档位生效，严禁在生产路径悄悄覆盖本人在界面选择的连接（`HOST_CREDENTIAL_NAMES` 作 `C-02` 子进程净化清单保留并标 `R8`）；部署配置缺失档位必须 fail-closed 报错，严禁静默回落 `dev`。
 - **界面文字归属（决定 97，规范第 9 节）**：谁的话谁说。平台词典的句子写死插件名、拿插件显示名选目标或判权限、出口新增「原句直接给人看」或判断语言的分支，按平台零特例与决定 90 抓；取词编号要让语法树认得出（完整编号或对照表），删了引用要同删各语言词条。[门禁已覆盖的形式](../../../tooling/gates/README.md#interface-words-part-of-guardrail-6)评审不重复。仍要核对跨归属、命名空间或再次导出的包装函数，靠展开或赋值组装的引用，只有同名字符串却没有实际使用的词，以及跨作用域、改过值或经其他包装函数取得的列表分隔符。第三方只提供一种语言、措辞风格不卡。
 - **R8 保留项逐处旁注**：凡合法保留项（守 `C-xx`、`L5-xx`、第三方固定格式兜底、单向否决、目录数据、有决定编号的产品预设、`C-10` 进程内绑定）旁边必须有一行注释写明依据；**缺注释的一并检出**。
 
 ### 门禁 2：词表与自然语言正则边界（决定 90 / R4）
 
-- 关键词数组、自然语言正则、`startsWith`/`includes` 某句话、拿显示文案/`label`/`error.message` 走分支、约定写「无 / none / 0」再识别清洗，**只许三种用途且每处旁必须有一行注释写明属于哪种**：① **守 `C-01..C-12`**（只严不宽，从不据此放行）；② **第三方无结构化码时的保守兜底**（先读状态码/错误码/类别，文字最后读，只落通用保守提示不驱动业务决定）；③ **单向否决**（只少做不多做，且同步告知模型）。
-- **严禁**：① 用词表/正则猜意图、内容、语言（如 `title_language` 按字符猜语种）、日期说法、相关性、该不该记记忆、是否「只说没做」、某 Skill/角色是否适配项目；② **自家写出的文字（步骤备注、停止原因、续轮标记、拼进提示词的标题、报错文字）再用正则或 `startsWith` 读回当状态或作者身份**（写入时必存 `code`/`kind`/`decision`/`stop_category`/`by.kind`）；③ 输入框识别「无/none/0」代控件或让模型写「无」再清洗。
+- 关键词数组、自然语言正则、`startsWith`/`includes` 某句话、拿显示文案/`label`/`error.message` 走分支、约定写「无 / none / 0」再识别清洗，**只许三种用途且每处旁必须有一行注释写明属于哪种**：① **守 `C-01..C-12`**（只严不宽，从不据此放行，且**必须覆盖产品全部支持语种，含繁简中文、英文、日文**）；② **第三方无结构化码时的保守兜底**（先读状态码/错误码/类别，文字最后读，只落通用保守提示不驱动业务决定）；③ **单向否决**（只少做不多做，且同步告知模型）。
+- **严禁**：① 用词表/正则猜意图、内容、语种、日期说法、相关性或是否「只说没做」；② **自家写出的文字（步骤备注、停止原因、续轮标记、拼进提示词的标题、报错文字）再用正则或 `startsWith` 读回当状态或作者身份**（写入时必存 `code`/`kind`/`decision`/`stop_category`/`by.kind`）；③ 输入框识别「无/none/0」代控件或让模型写「无」再清洗。
 
-### 门禁 3：工具化供模型调用，而非写死文本格式与手调打分（R3 + P2/P10，B / F 组）
+### 门禁 3：工具化供模型调用，而非写死文本格式与手调打分（R3）
 
-- **单次调用双线结构化（`P2` / `Q7`）**：插件一律传 `output: { schema, name? }`（宿主 `draftText` 同理）、平台模块走 `structured`；由 `agent-host` 按协议能力自动选**原生 `json_schema`（OpenAI 兼容线）**或**唯一必调「提交答案」工具 `toolChoice: "required"`（Anthropic 兼容线）**，仅双线均不可用才回退本地校验（不合 Schema 仍保留已付费原文并标 `json_invalid: true`）。严查剥代码块、扫大括号（`kept-json.ts` / `salvagedList` / `parsedJson`）、取 `firstLine`、按 Markdown 切幻灯片（`slidesFromMarkdown` 仅限本人粘贴导入）。
-- **多步 Agent 真工具化**：计划提议（如 `coding.plan.propose`）、步骤进度（如 `step-progress`，禁 `PROGRESS_UPDATE_RE`）、每轮重要性汇报（如 `schedule.round.report`，禁首行 `IMPORTANT: yes/no`）、引用 `cited[]` 与业务动作，必须注册为真实工具，只从工具调用参数取值。
-- **统一全文检索与去私有分词/手调权重（`P10` / `F` 组）**：清查**只认拉丁字母+汉字导致日文假名、韩文、带音标拉丁字母切不出词的私有分词函数**（统一复用 `packages/storage` FTS 全文索引）；清查记忆召回、Cognia、连接器摘要与项目推荐里的手调 `KIND_WEIGHT`/`SOURCE_WEIGHT`/`0.85` 合并阈值或按项目名模糊打分（候选走 FTS 或登记目录路径精确匹配，相关性挑选用模型 + 用户可调，`Q4`）；编码符号提取走 `code-intelligence` 语言服务而非手搓正则。
+- **单次调用双线结构化**：插件一律传 `output: { schema, name? }`（宿主 `draftText` 同理）、平台模块走 `structured`；由 `agent-host` 按协议能力自动选**原生 `json_schema`** 或**唯一必调「提交答案」工具 `toolChoice: "required"`**，仅双线均不可用才回退本地校验（不合 Schema 仍保留已付费原文并标 `json_invalid: true`）。严查剥代码块、扫大括号、取首行、按纯文本标记拆分模型回复。
+- **多步 Agent 真工具化**：计划提议、步骤进度、每轮重要性汇报、引用 `cited[]` 与业务动作必须注册为真实工具，只从工具调用参数取值。
+- **统一全文检索与去私有分词/手调权重**：清查只认拉丁字母+汉字而漏掉日文假名/韩文/带音标字符的私有分词（统一复用 `packages/storage` FTS），清查手调权重阈值或按名称模糊打分（候选走 FTS 或登记目录精确匹配，相关性交模型与用户可调）；编码符号提取走 `code-intelligence` 语言服务而非手写正则。
 
 ### 门禁 4：本人输入一字不改（决定 91 / R2'）
 

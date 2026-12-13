@@ -226,7 +226,15 @@ export function inboxClient(host: InboxHost): void {
     updateMaterials();
     const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form); if (title) title.value = draft.title; if (instructions) instructions.value = draftRequirements(draft);
     saveDraft();
-    if (!dialog.open) dialog.showModal(); const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
+    if (!composeBusy) {
+      const status = q("[data-inbox-compose-status]", form);
+      if (status) status.textContent = "";
+    }
+    if (!dialog.open) {
+      dialog.showModal();
+      q(".mw-form__body", form)?.scrollTo(0, 0);
+    }
+    const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
   };
   const off = host.onRefresh?.(({ signal, target }) => refresh({ signal, target }).catch(failure => { if (!signal.aborted) error(failure); }));
   if (off) scope.own(off);

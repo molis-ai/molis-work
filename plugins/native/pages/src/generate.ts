@@ -1,3 +1,4 @@
+import { readPagesText } from "./ui-text-safe.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -61,7 +62,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     signal?.throwIfAborted();
     const output = result.text.trim();
     // However long, the document the model wrote is kept (113-6 ③ C5): only an empty answer has nothing to keep.
-    if (!output) throw pagesErrors.invalid("模型返回的文稿是空的");
+    if (!output) throw pagesErrors.invalid(readPagesText("pages.generate.empty-result", "模型返回的文稿是空的"));
     // The appendix after the model's text is Pages' own words, in the language of the person who asked; the materials' titles, labels and
     // bodies are put in as they are (decision 91).
     const appendix = request.inputs.map((item, index) => {

@@ -3,6 +3,7 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "ja",
   "messages": {
+    "pages.generate.empty-result": "モデルが返した文書に内容がありません。",
     "pages.offer.explain.hint": "語句や文章の意味、背景、暗黙の前提を説明します。",
     "pages.offer.counter.hint": "意見や判断に対する反例、反論、リスクを挙げます。",
     "pages.offer.reader.hint": "読み手にとって分かりにくい点や、説得力や根拠に欠ける点を示します。",

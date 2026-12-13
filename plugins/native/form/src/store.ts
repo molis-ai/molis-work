@@ -107,15 +107,7 @@ export class FormStore {
   }
 
   createOnce(title: string, requestId?: string): FormRecord {
-    if (!requestId) return this.create({ title });
-    return this.atomically(() => {
-      const key = "create:" + requestId;
-      const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", [key]);
-      if (prior) return this.get(String(prior.target_id));
-      const made = this.create({ title });
-      this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", [key, "", made.id, made.updated_at]);
-      return made;
-    });
+    return this.once(requestId && "create:" + requestId, null, () => this.create({ title }));
   }
 
   create(input: FormCreate & Pick<FormRecord, "source_text">): FormRecord {
@@ -327,15 +319,19 @@ export class FormStore {
 
   /** New question and option IDs, no submissions or collection state. Only a direct placement copy carries the author's handoff. */
   copyDraft(content: FixedForm, requestId: string | undefined, versionUuid: string | null, sourceText?: string): FormRecord {
+    const key = requestId && (versionUuid ? "continue:" : "copy:") + requestId;
+    return this.once(key, versionUuid, () => this.newDraft(content, sourceText));
+  }
+
+  private once(key: string | undefined, versionUuid: string | null, create: () => FormRecord): FormRecord {
     return this.atomically(() => {
-      if (!requestId) return this.newDraft(content, sourceText);
-      const key = (versionUuid ? "continue:" : "copy:") + requestId;
+      if (!key) return create();
       const prior = this.db.get("SELECT target_id, version_uuid FROM form_copies WHERE request_id = ?", [key]);
       if (prior) {
         if (prior.version_uuid !== versionUuid) throw formErrors.request_conflict("这次另存请求已经用于其他版本");
         return this.get(String(prior.target_id));
       }
-      const copy = this.newDraft(content, sourceText);
+      const copy = create();
       this.db.run("INSERT INTO form_copies (request_id, version_uuid, target_id, created_at) VALUES (?, ?, ?, ?)", [key, versionUuid, copy.id, copy.created_at]);
       return copy;
     });

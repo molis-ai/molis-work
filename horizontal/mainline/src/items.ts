@@ -1,7 +1,7 @@
 import { resolveActionSubject, pageCaller, pageByKey, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, isItemPartAction, parseItemPartReference, platformErrorKind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type WorkItemCreateResult, type WorkItemNextResult,
   type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -90,9 +90,8 @@ async function readable(caller: ActionCallContext, client: ActionClient, subject
 }
 
 /**
- * The source's own request id for a 「建成」: from the caller's request id (else the call's), the person, the project, the kind and what is
- * made (a name, or the item it converts). A request retried after a cancel or a conflict makes the same object; two different things
- * asked in one operation make two; nobody else's request reproduces this person's object.
+ * Scope a source request to the person, project and kind. Creation uses the caller's request id (else the call's) and name.
+ * Conversion uses the light item's identity so a retry from a new call still finds the original object.
  */
 const sourceRequestId = (caller: ActionCallContext, requestId: string | undefined, kind: string, what: readonly string[]) => `mainline:${createHash("sha256")
   .update(JSON.stringify([caller.actor_id, caller.project_id ?? null, requestId ?? caller.call_id ?? randomUUID(), kind, ...what])).digest("hex").slice(0, 40)}`;
@@ -219,11 +218,26 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
 export async function convertItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemConvertRequest): Promise<MainlineItemResult> {
   const source = sourceOf(await itemSources(caller, client, ports), request.kind, "create");
   await caller.beforeEffect();
-  const name = await withStore(caller, ports, store => store.beginConversion(request.item_id, request.kind));
-  const subject = await makeSource(caller, client, source, name,
-    sourceRequestId(caller, "convert", request.kind, ["item", request.item_id]));
-  await caller.beforeEffect();
-  return withStore(caller, ports, store => { const converted = store.convert(request.item_id, subject); return { mainline: store.read(), item: converted }; });
+  const attempt = withStore(caller, ports, store => store.beginConversion(request.item_id, {
+    kind: request.kind, provider_id: source.provider_id, request_id: sourceRequestId(caller, "convert", request.kind, ["item", request.item_id]),
+  }));
+  try {
+    const { request: { name, request_id }, previous } = attempt;
+    const subject = await makeSource(caller, client, source, name, request_id).catch(async error => {
+      // A refusal on replay says nothing about the original call. Lost answers and failures after creation keep the original input too.
+      const kind = error instanceof ActionError ? error.kind ?? platformErrorKind(error.code) : undefined;
+      if (previous !== undefined && (kind === "invalid" || kind === "forbidden")) {
+        await caller.beforeEffect();
+        withStore(caller, ports, store => store.refuseConversion(request.item_id, previous));
+      }
+      throw error;
+    });
+    await caller.beforeEffect();
+    return withStore(caller, ports, store => {
+      const converted = store.convert(request.item_id, subject, name);
+      return { mainline: store.read(), item: converted };
+    });
+  } finally { attempt.release(); }
 }
 
 const arranged = (caller: ActionExecutionContext, ports: MainlineItemPorts, change: (store: MainlineStore) => void): Promise<MainlineResult> =>

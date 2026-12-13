@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { deflateSync } from "node:zlib";
 import { decodePng, diffImages, encodePng } from "../scripts/visual/png.mjs";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { visualStyleSnapshot } from "./fixtures/visual-style-snapshot.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { diffStyles, readStyles } from "../scripts/visual/styles.mjs";
@@ -177,6 +178,6 @@ test("visual comparison observes both a shell button and a sandboxed plugin butt
   };
   const diff = diffStyles(await capture(100), await capture(200));
   const buttons = diff.changes.filter(change => change.label.includes("#style-comparison-probe") && change.prop === "width");
-  assert.deepEqual(buttons.map(change => [change.path.startsWith("frame-goals-"), change.before, change.after]),
+  assert.deepEqual(buttons.map(change => [change.path.startsWith("frame-" + builtinPluginUuid("goals") + "-"), change.before, change.after]),
     [[false, "100px", "200px"], [true, "100px", "200px"]]);
 });

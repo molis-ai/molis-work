@@ -9623,6 +9623,7 @@
     "workbench.mainline.error.subject-unreadable": "Couldn’t read this content, so it couldn’t be added to the item.",
     "workbench.mainline.error.owner-answer-invalid": "Couldn’t read the result returned by the source plugin. Please try again.",
     "workbench.mainline.error.item-missing": "This item isn’t on the mainline.",
+    "workbench.mainline.error.conversion-renamed": "Check the source to see whether the last conversion went through. To retry it, rename the item back to “{name}”. You can also keep the new name and choose another type.",
     "workbench.mainline.error.create-input-invalid": "Provide a name, an existing item, or a new source item when creating a mainline item.",
     "workbench.mainline.error.group-required": "Please specify which group to update.",
     "workbench.mainline.error.group-name-required": "Please enter a group name.",

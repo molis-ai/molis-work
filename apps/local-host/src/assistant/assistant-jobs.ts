@@ -140,9 +140,9 @@ export class AssistantJobs {
     const graph = AssistantJobs.graphOf(work);
     if (!graph) return undefined;
     const told = (await this.#steps(graph)).filter(step => step.node_id.startsWith(`job.${work.work_id}.`)
-      && (!step.job.ended || !seen.has(step.job.job_id)));
+      && (!step.job.ended || !seen.has(step.node_id)));
     if (!told.length) return undefined;
-    for (const step of told) if (step.job.ended) delivered.push(step.job.job_id);
+    for (const step of told) if (step.job.ended) delivered.push(step.node_id);
     return told.map(step => `- 「${step.title}」（任务 ${step.job.job_id}）：${step.job.ended ? { done: "已完成", failed: "没有完成", expired: "已到跟进期限", unchecked: "不再跟进" }[step.job.ended] : "仍在进行"}`).join("\n");
   }
 

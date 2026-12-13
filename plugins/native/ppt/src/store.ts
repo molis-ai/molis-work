@@ -77,15 +77,7 @@ export class PptStore {
   }
 
   createOnce(title: string, requestId?: string): PptRecord {
-    if (!requestId) return this.create({ title });
-    return this.atomically(() => {
-      const key = "create:" + requestId;
-      const prior = this.db.get("SELECT target_id FROM presentation_copies WHERE request_id = ?", [key]);
-      if (prior) return this.get(String(prior.target_id));
-      const made = this.create({ title });
-      this.db.run("INSERT INTO presentation_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", [key, "", made.id, made.updated_at]);
-      return made;
-    });
+    return this.once(requestId && "create:" + requestId, null, () => this.create({ title }));
   }
 
   create(input: PptCreate): PptRecord {

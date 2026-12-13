@@ -96,7 +96,7 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 }
 
 export interface StoredRound {
-  /** Ended jobs actually included when this round started. */
+  /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
   run_id: string;
   /** This run's initial task included the Host's handover brief; its first user turn displays `text`. */

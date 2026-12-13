@@ -11,7 +11,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { openFormStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { openDatasetStore, openFormStore, openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // specs/archive/work-placement AC6 through the whole stack: where things are, how they relate, what was copied or moved, and a
@@ -25,6 +25,7 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   const interviews = await catalog.createProject({ display_name: "客户访谈计划", actor_id: "placement-test" });
   // Every partition, the personal space too, starts with no plugin of these (decision 66): the person adds them where they are used.
   for (const projectId of [q4.project_id, interviews.project_id, "personal"]) for (const plugin_id of ["pages", "form"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "placement-test" });
+  for (const plugin_id of ["ppt", "dataset"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: q4.project_id, plugin_id, actor_id: "placement-test" });
   catalog.close();
   const token = "placement-restart-control-token-0123456789";
   const start = async () => {
@@ -82,10 +83,31 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
     forms.submit(form.id, { score: "5" }, { source: "preview", requestId: "one" });
     forms.submit(form.id, { score: "4" }, { source: "preview", requestId: "two" });
   } finally { forms.close(); }
+  const blanks = [
+    { station: "ppt", open: openPptStore, title: "季度演示" },
+    { station: "form", open: openFormStore, title: "试用问卷" },
+    { station: "dataset", open: openDatasetStore, title: "进展表" },
+  ];
+  const createdBlanks = [];
+  for (const { station, open, title } of blanks) {
+    const input = { station, project_id: q4.project_id, request_id: randomUUID(), title };
+    const created = await before.call<{ object: Placed }>("/api/placement/create", input);
+    assert.equal(created.object.project_id, q4.project_id);
+    createdBlanks.push({ input, open, object: created.object });
+  }
   await before.stop();
 
   // After: a new Host on the same Home tells the same story.
   const after = await start();
+  for (const { input, open, object } of createdBlanks) {
+    const replay = await after.call<{ object: Placed; title: string }>("/api/placement/create", input);
+    assert.deepEqual(replay.object, object);
+    assert.equal(replay.title, input.title);
+    const library = open(home, q4.project_id);
+    try {
+      assert.deepEqual(library.list().filter(row => row.title === input.title).map(row => row.id), [object.id]);
+    } finally { library.close(); }
+  }
   const again = await after.call<Description>("/api/placement/describe", { object: checklist.object });
   assert.deepEqual([again.state, again.title, again.location?.title], ["ok", "上线前检查清单", "个人空间"]);
   const uses = again.associations.filter(link => link.type === "used_in").map(link => link.target.project_id);

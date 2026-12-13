@@ -8872,6 +8872,7 @@
     "workbench.mainline.error.subject-unreadable": "暂时读不到这项内容，无法放进事项",
     "workbench.mainline.error.owner-answer-invalid": "来源插件返回的结果暂时读不了，请稍后再试",
     "workbench.mainline.error.item-missing": "主线上没有这件事项",
+    "workbench.mainline.error.conversion-renamed": "上次转换的结果还未确认，请先到来源核对。要继续上次转换，请把事项改回「{name}」后重试。也可以保留新名称，选择其他类型。",
     "workbench.mainline.error.create-input-invalid": "新建事项时，请在名称、已有内容或来源新建之间任选一项",
     "workbench.mainline.error.group-required": "请先指定要修改的分组",
     "workbench.mainline.error.group-name-required": "请填写分组名称",

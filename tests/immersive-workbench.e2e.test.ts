@@ -52,8 +52,9 @@ test("EGCD-01 EGCD-02 EGCD-03 empty Goals offers creation on entry, stays closed
     await waitFor(home);
   };
   const enter = async () => {
-    await click('[data-plugin-strip] [data-work-surface-open="goals"]');
-    await waitFor("document.body.dataset.desktopSurface === 'goals'");
+    const goalSurface = builtinPluginUuid("goals");
+    await click('[data-plugin-strip] [data-work-surface-open="' + goalSurface + '"]');
+    await waitFor("document.body.dataset.desktopSurface === " + JSON.stringify(goalSurface));
     await goals.clientReady();
   };
   const dialog = "document.querySelector('[data-create-dialog]')";

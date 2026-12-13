@@ -8722,6 +8722,7 @@
     "workbench.mainline.error.subject-unreadable": "この内容を読み取れないため、項目に追加できませんでした。",
     "workbench.mainline.error.owner-answer-invalid": "提供元プラグインの結果を読み取れませんでした。しばらくしてからもう一度お試しください。",
     "workbench.mainline.error.item-missing": "メインラインにこの項目が見つかりませんでした。",
+    "workbench.mainline.error.conversion-renamed": "前回の変換が完了したか、まず提供元でご確認ください。再試行するには、項目名を「{name}」に戻してください。新しい名前のまま別の種類を選ぶこともできます。",
     "workbench.mainline.error.create-input-invalid": "項目を新規作成するには、名前・既存の内容・提供元からの新規作成のいずれか1つを指定してください。",
     "workbench.mainline.error.group-required": "変更するグループを指定してください。",
     "workbench.mainline.error.group-name-required": "グループ名を入力してください。",

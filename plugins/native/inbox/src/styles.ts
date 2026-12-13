@@ -24,6 +24,7 @@ export const INBOX_STYLES = `
   .inbox-compose-dialog header, .inbox-compose-dialog footer, .inbox-compose-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .inbox-compose-dialog h2, .inbox-compose-dialog p { margin: 0; }
   .inbox-compose-dialog h2 { font-size: 15px; font-weight: var(--weight-title, 600); }
+  .inbox-compose-dialog .mw-form__body { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
   .inbox-compose-dialog .mw-form__body > label { display: grid; gap: 8px; }
   .inbox-compose-dialog :is(.mw-input, .mw-textarea) { width: 100%; }
   .inbox-compose-dialog fieldset { min-width: 0; overflow-wrap: anywhere; max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }

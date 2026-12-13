@@ -119,7 +119,7 @@ test("development and task actions reach the provider through the selected accou
     const content = { raw: "Thanks!" };
     const input = { ...repo, id: 3, content };
     await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.scope_required" });
-    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest:write", input,
+    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest", input,
       { id: 6, content }, { id: 6 }, { method: "POST", body: { content } });
     bitbucket.replies.push(new Response(null, { status: 403 }));
     await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.forbidden" });
@@ -208,7 +208,7 @@ test("development and task actions reach the provider through the selected accou
     await linear.query("linear.task.read", { id: "abc" }, [], "/graphql", { id: "abc" },
       { issue: { ...task, comments: { nodes: [comment], pageInfo } } }, { ...task, comments: [comment], next_cursor: null });
     const variables = { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } };
-    const update = await linear.send("linear.task.update", "/graphql", "write", variables,
+    const update = await linear.send("linear.task.update", "/graphql", "issues:create", variables,
       { data: { result: { success: true, record: { id: "abc" } } } }, { id: "abc" }, "issueUpdate");
     for (const [status, code] of [[400, "service.invalid"], [403, "service.scope_required"]] as const) {
       linear.replies.push(new Response(null, { status }));

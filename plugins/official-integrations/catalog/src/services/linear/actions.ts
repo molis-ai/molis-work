@@ -68,7 +68,7 @@ const create = serviceAction("linear.task.create", {
 const update = serviceAction("linear.task.update", {
   title: "Linear · Edit a task", description: "Change a Linear issue title, state, assignee or due date.",
   title_text: { key: "linear.task.update" }, description_text: { key: "linear.task.update.help" },
-  account: { ...account, scopes: ["write"], send }, effect: "external_send",
+  account: { ...account, scopes: ["issues:create"], send }, effect: "external_send",
   input: objectSchema({
     query: { type: "string", const: "mutation($id:String!,$input:IssueUpdateInput!){result:issueUpdate(id:$id,input:$input){success record:issue{id}}}" },
     variables: { ...objectSchema({ id: str, input: { ...objectSchema(fields, []), minProperties: 1, additionalProperties: false } }), additionalProperties: false },
@@ -85,4 +85,4 @@ const comment = serviceAction("linear.task.comment", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [search, read, create, update, comment], additional_scopes: ["issues:create", "write", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, read, create, update, comment], additional_scopes: ["issues:create", "comments:create"], scope_upgrade: "reconnect" } satisfies ServiceActions;

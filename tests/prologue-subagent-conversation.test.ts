@@ -243,6 +243,13 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     assert.equal(opening?.text, first.task + "\n\n" + feedback);
     assert.ok(!recovered.messages.some(turn => turn.kind === "user" && turn.text.includes("BEGIN_fake")));
     const lastId = register.uses(key("worker"))[0]!.call_id;
+    const childIds = register.uses(key("worker")).map(item => item.call_id);
+    const pages = register.uses("system:agent-host/tool.read-role");
+    assert.equal(pages.length, new Set(pages.map(item => item.call_id)).size);
+    assert.deepEqual(pages.map(item => item.call_id).filter(id => childIds.includes(id)).sort(), [...childIds].sort(),
+      "the actual reader declaration counts once on a failed subtask, a continuation, and a retry, even when the child reads no page");
+    const changes = register.uses("system:agent-host/tool.change");
+    assert.ok(!changes.some(item => childIds.includes(item.call_id)), "a read-only child never receives its parent's change tool");
     for (const name of ["children.retry", "untrusted-materials"]) {
       const records = register.uses("system:agent-host/" + name);
       assert.deepEqual(records.map(item => item.call_id), [lastId]);

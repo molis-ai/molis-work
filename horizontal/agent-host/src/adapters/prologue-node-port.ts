@@ -1,3 +1,4 @@
+import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -576,7 +577,7 @@ async function continueSubagentAttempt(
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const continued = await deps.dispatchGuards.run({ ...control, bindModelDispatch: () => dispatch?.sent }, () => runtime.subagents.continue({
+  const continued = await deps.dispatchGuards.run({ ...control, bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent) }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },

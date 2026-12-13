@@ -1,3 +1,4 @@
+import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -18,7 +19,7 @@ import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session
 import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, projectInputReceipts, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime, type ModelRequestObserved } from "@prologue/sdk";
+import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, projectInputReceipts, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -114,25 +115,9 @@ type Session = NonNullable<Awaited<ReturnType<Runtime["sessions"]["open"]>>>;
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 type ChildDispatches = {
   readonly prepared: Map<string, ReturnType<ChildPromptDispatch>>;
-  readonly runs: Map<string, () => void>;
+  readonly runs: Map<string, ReturnType<ChildPromptDispatch>["sent"]>;
 };
 
-/** The first child shares its parent's authority, never its pending prompt pages. Once the round
- * branches, match the transport's proof of a send to the SDK's exact run receipt by handle. The two
- * can arrive in either order on cancellation. Neither the request body nor a guessed event is needed. */
-function bindRoundDispatch(state: RoundState, input: PrologueStartInput, children: ChildDispatches, callId: string) {
-  if (!children.runs.size) return input.onModelDispatch;
-  let written = false, record: (() => void) | undefined;
-  const match = (request: ModelRequestObserved) => {
-    if (request.callId !== callId) return;
-    state.modelRequests.delete(match);
-    if (request.status === "not-dispatched") return;
-    record = request.sessionId === input.session_id ? input.onModelDispatch : children.runs.get(request.runId);
-    if (written) record?.();
-  };
-  state.modelRequests.add(match);
-  return () => { written = true; record?.(); };
-}
 type ChildMaterials = Awaited<ReturnType<typeof childSetup>>["childMaterials"];
 type Mode = { readonly none: boolean; readonly business: boolean };
 
@@ -978,7 +963,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     };
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch,
-      bindModelDispatch: (id: string) => bindRoundDispatch(state, input, childDispatches, id),
+      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
       [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));

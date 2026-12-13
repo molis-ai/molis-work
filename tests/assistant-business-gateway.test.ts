@@ -343,6 +343,13 @@ test("a project work finds, reads and — after the person approves the exact in
     const verbs = done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`);
     assert.deepEqual(verbs, ["lookup:completed", "read:completed", "change:completed"]);
     assert.equal(done.rounds[0]!.activity[2]!.target, "Notes · Save a note");
+    const registry = homePrompts(f.home);
+    const text = registry.inForce("system:agent-host", "tool.read-text");
+    const tools: Array<{ name: string; description: string }> = f.requests[0].tools;
+    assert.equal(tools.find(tool => tool.name === "read-round-text")?.description, text.body);
+    const usage = registry.uses(text.use.key);
+    assert.deepEqual(usage.map(item => item.call_id), [registry.uses("system:agent-host/duty.operate")[0]!.call_id]);
+    assert.equal(registry.uses("system:agent-host/tool.read-role").length, 0);
   } finally { await f.close(); }
 });
 

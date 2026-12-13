@@ -26,14 +26,15 @@ export interface MaterialDispatch {
 }
 
 type Fence = () => void;
-type Sent = (sidePrompt?: string) => void;
+/** The SDK reports the tool surface separately, after its response. Never spend a pending page on that later receipt. */
+export type Sent = (sidePrompt?: string, tools?: readonly OwnedPrompt[]) => void;
 type Check = () => void | Fence | Promise<void | Fence>;
 export type SelectPrompt = (prompt: OwnedPrompt | SupplementClause, sidePrompt?: string) => PromptUse | undefined;
 
 /** Resolve fixed clauses at composition and account only for the calls that cross the dispatch fence.
  * Each logical send owns a set, including clauses selected after a tool result. A retry reuses the set. */
 export function promptDispatch(resolver: AgentPromptResolver | undefined, pluginId: string, callId?: string) {
-  const calls = new Map<string | undefined, { id: string; used: PromptSelection }>();
+  const calls = new Map<string | undefined, { id: string; used: PromptSelection; tools?: PromptSelection }>();
   function scope(side?: string) {
     let call = calls.get(side);
     if (!call) {
@@ -45,20 +46,23 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
   function add(use: PromptUse, side?: string) {
     scope(side).used.add(use);
   }
-  function select(prompt: OwnedPrompt | SupplementClause, side?: string) {
+  function select(prompt: OwnedPrompt | SupplementClause, side?: string, selection = scope(side).used) {
     if (!resolver || prompt.class !== "internal") throw agentErrors.capability_unavailable("缺少已登记的内部提示词");
     const { owner_id, prompt_id } = prompt;
-    if ("body" in prompt && scope(side).used.has(promptKey(owner_id, prompt_id))) return;
+    if ("body" in prompt && selection.has(promptKey(owner_id, prompt_id))) return;
     const { use } = resolver.inForce(owner_id, prompt_id, "body" in prompt ? prompt : undefined);
     if (!("body" in prompt) && (use.hash !== prompt.hash || use.user_revision !== null)) {
       throw agentErrors.capability_unavailable("补充的内部指令已变化，不能沿用原记录");
     }
-    add(use, side);
+    selection.add(use);
     return use;
   }
-  function sent(side?: string) {
-    const call = calls.get(side);
-    if (call && resolver) call.used.sent(use => resolver.recordUse(use, `agent:${pluginId}`, call.id));
+  function sent(side?: string, tools?: readonly OwnedPrompt[]) {
+    if (!resolver) return;
+    const call = scope(side);
+    const selection = tools ? (call.tools ??= new PromptSelection()) : call.used;
+    for (const part of tools ?? []) select(part, side, selection);
+    selection.sent(use => resolver.recordUse(use, `agent:${pluginId}`, call.id));
   }
   function deferInstructions(ids: Iterable<string>) {
     const { used } = scope();

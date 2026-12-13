@@ -49,7 +49,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   let received = "", next: number | null = 0, pages = 0;
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { system: unknown; tools: Array<{ name: string }>; messages: Array<{ content: string | Block[] }> };
-    requests.push(JSON.stringify(body.system));
+    requests.push(JSON.stringify({ system: body.system, tools: body.tools }));
     const last = body.messages.flatMap(message => typeof message.content === "string" ? [] : message.content).filter(block => block.type === "tool_result").at(-1);
     if (last) {
       const page = JSON.parse(last.content!) as { text: string; next_offset: number | null };
@@ -84,9 +84,9 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     assert.ok(pages > 1 && next === null);
     for (const original of [savedRule, savedSkill, skillName, skillDescription, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
     assert.ok(view.frozen.text_materials.some(material => material.delivery === "on-demand"));
-    for (const id of ["character.import", "name.read-only", "duty.read-only"]) {
+    for (const id of ["character.import", "name.read-only", "duty.read-only", "tool.read-role"]) {
       const clause = register.inForce("system:agent-host", id);
-      assert.ok(requests.every(system => system.split(clause.body).length === 2), id);
+      assert.ok(requests.every(request => request.split(clause.body).length === 2), id);
       const uses = register.uses(clause.use.key);
       assert.deepEqual(uses.map(item => item.call_id), [handle.frozen.call_id], id);
       assert.ok(!JSON.stringify(uses).includes("End of Skill"));

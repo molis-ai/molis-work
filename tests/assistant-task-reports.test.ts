@@ -565,7 +565,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
                 node_id: `job.${oldestWorkId}.0123456789abcdef`,
                 title: "旧后台任务",
                 state: "done",
-                job: { job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
+                job: { action: SOURCE, job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
               }];
             }
             return [];

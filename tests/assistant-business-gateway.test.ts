@@ -1178,7 +1178,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "市场" } } }),
     () => reply(undefined, "已开始研究，后台进行中。"),
-    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "jobs"), [{ title: "Research · Start research", job_id: "job-1", state: "done" }]); return reply(undefined, "研究已完成。"); },
+    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "jobs"), [{ action: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", capability_id: "fixture.jobs.status" }, job_id: "job-1", state: "done" }]); return reply(undefined, "研究已完成。"); },
     body => { assert.equal(roundMaterial(JSON.stringify(body.messages), "jobs"), undefined, "told once"); return reply({ name: "suggest-action", input: { title: "再研究一次", summary: "再开一轮研究", capability_id: "fixture.jobs.start", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", input: { topic: "成本" } } }); },
     () => reply(undefined, "给了一个按钮。"),
   ]);
@@ -1244,12 +1244,17 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     const ask = async (round: number) => {
       await f.service.send({ work_id, text: "查看进度", request_id: "jobs-status-" + round }, {});
       await finished(round);
-      return JSON.stringify(f.requests.at(-1).messages);
+      return roundMaterial(JSON.stringify(f.requests.at(-1).messages), "jobs");
     };
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "completed"), "first result");
     const second = await ask(2);
-    assert.match(second, /Research · Start research」（任务 1）：已完成/);
-    assert.match(second, /Accounting · Start research」（任务 1）：仍在进行/);
+    const job = (provider_id: string, state: string) => ({
+      action: { provider_id, capability_id: "fixture.jobs.status" }, job_id: "1", state,
+    });
+    assert.equal(second.length, 2);
+    assert.deepEqual(new Set(second), new Set([
+      job(research.provider.provider_id, "done"), job(accounting.provider.provider_id, "running"),
+    ]));
     later.value = "failed";
     await until(async () => (await f.service.read(work_id)).jobs?.some(job => job.state === "failed"), "second result");
     const boards = f.adapter.collaboration!.boards!;
@@ -1257,13 +1262,12 @@ test("same-numbered jobs are delivered once per provider, including after a temp
     let misses = 0;
     try {
       boards.read = async () => { misses++; throw new Error("temporary board failure"); };
-      assert.doesNotMatch(await ask(3), /(?:Research|Accounting) · Start research」（任务 1）/);
+      assert.equal(await ask(3), undefined);
       assert.ok(misses > 0);
     } finally { boards.read = read; }
     const recovered = await ask(4);
-    assert.match(recovered, /Accounting · Start research」（任务 1）：没有完成/);
-    assert.doesNotMatch(recovered, /Research · Start research」（任务 1）/);
-    assert.doesNotMatch(await ask(5), /(?:Research|Accounting) · Start research」（任务 1）/);
+    assert.deepEqual(recovered, [job(accounting.provider.provider_id, "failed")]);
+    assert.equal(await ask(5), undefined);
   } finally { await f.close(); }
 });
 

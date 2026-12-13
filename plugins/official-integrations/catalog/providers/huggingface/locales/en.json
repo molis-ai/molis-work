@@ -3,6 +3,8 @@
   "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
   "locale": "en",
   "messages": {
+    "huggingface.readme.read.help": "Read the main README of a model or dataset.",
+    "huggingface.readme.read": "Read a Hugging Face README",
     "huggingface.model.search": "Hugging Face · Search models",
     "huggingface.model.search.help": "Find the first page of matching Hugging Face models.",
     "huggingface.dataset.search": "Hugging Face · Search datasets",

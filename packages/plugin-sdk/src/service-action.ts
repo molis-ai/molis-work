@@ -13,9 +13,14 @@ const errors = defineErrorCodes("service", {
 });
 type Failure = keyof typeof errors;
 
+const selector = { account: { type: "string", minLength: 1 } } as const;
+type ServiceSchema<S> = S & { properties: typeof selector };
+
+type ServiceRequest<S> = NonNullable<Parameters<ActionAccountClient["request"]>[1]> & { response: S; parameters?: Record<string, unknown> };
+
 export interface ServiceCall {
-  request<const S extends ActionSchema>(path: string, init: Parameters<ActionAccountClient["request"]>[1] & { response: S }):
-    Promise<{ data: InferActionInput<S>; hasNext: boolean }>;
+  request<const S extends ActionSchema>(path: string, init: ServiceRequest<S>):
+    Promise<{ data: InferActionInput<S>; hasNext: boolean; nextCursor?: string; header?: string }>;
   readonly cursor: ActionAccountClient["cursor"];
   refuse(providerCode?: string): never;
 }
@@ -38,40 +43,43 @@ function checkRead({ status, headers }: PluginConnectionResponse) {
   refuse(status >= 400 && status < 500 ? "invalid" : "upstream");
 }
 
-function serviceInput<const S extends ActionSchema & { properties: object }>(input: S) {
-  return { ...input, properties: { ...input.properties, account: { type: "string", minLength: 1 } }, additionalProperties: false } as const;
-}
-
-/** The Host consumes the optional selector and supplies a call-bound request port. */
-export function serviceAction<const S extends ActionSchema & { properties: object }, O>(id: string,
+/**
+ * The Host consumes the optional selector and supplies a call-bound request port.
+ * A pasted token without reported scopes gets one send attempt. Map a definite provider scope refusal to scope_required.
+ */
+export function serviceAction<const S extends ActionSchema, O>(id: string,
   options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & {
     input: S; output: ActionSchema;
   } & ({ effect: "read"; account: ActionAccount & { send?: never } }
-    | { effect: "external_send"; account: ActionAccount & { send: NonNullable<ActionAccount["send"]> } }), run: (input: Omit<InferActionInput<ReturnType<typeof serviceInput<S>>>, "account">, call: ServiceCall) => Promise<O>
-) {
+    | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }),
+  run: (input: Omit<InferActionInput<ServiceSchema<S>>, "account">, call: ServiceCall) => Promise<O>
+): { definition: ActionDefinition<InferActionInput<ServiceSchema<S>>, O>; handler: ActionHandlerBinding } {
   const { input, output, effect, ...metadata } = options;
   const write = effect === "external_send";
-  const schema = serviceInput(input);
-  const definition = createActionDefinition<InferActionInput<typeof schema>, O>(id, write ? effect : "query", {
+  const definition = createActionDefinition<InferActionInput<ServiceSchema<S>>, O>(id, write ? effect : "query", {
     ...metadata, scheduling: "concurrent", permissions: [PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
     ...(write ? { external: true, delegation: "confirmation-only", audiences: ["user", "agent"] as const }
       : { audiences: ACCOUNT_READ_AUDIENCES }),
-    input_schema: schema,
+    input_schema: { ...input, properties: { ...input.properties as object, ...selector }, additionalProperties: false },
     output_schema: output,
   });
   const handler = bindActionHandler(definition, (fields, caller) => {
     const account = caller.account;
     if (!account) throw new ActionError("actions.forbidden", "Missing Host account", { text_key: SERVICE_REFUSAL_KEYS.account_required });
+    let requested = false;
     function rejected(code?: string): never {
-      if (!write) return refuse(code && Object.hasOwn(errors, code) ? code as Failure : "upstream");
+      if (!write || !requested) return refuse(code && Object.hasOwn(errors, code) ? code as Failure : "upstream");
       const failures = options.account.send.definite_failures;
-      if (!code || !Object.hasOwn(failures, code)) throw serviceOutcomeUnknown();
+      if (!code || !failures || !Object.hasOwn(failures, code)) throw serviceOutcomeUnknown();
       return refuse(failures[code]!, { provider_code: code });
     }
     return run(fields, { cursor: account.cursor, refuse: rejected,
-      async request<S extends ActionSchema>(path: string, { response, ...init }: Parameters<ActionAccountClient["request"]>[1] & { response: S }) {
+      async request<S extends ActionSchema>(path: string, { response, parameters, ...init }: ServiceRequest<S>) {
         assertJsonSchema(response, () => refuse("invalid"));
-        const reply = await account.request(path, init);
+        const post = options.account.post;
+        requested = true;
+        const reply = await account.request(path, post ? { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify(post.graphql ? { query: post.graphql, variables: parameters ?? {} } : { ...post.fixed, ...parameters }) } : init);
         if (!write) checkRead(reply);
         else if (reply.status < 200 || reply.status >= 300) rejected(String(reply.status));
         const invalid = (): never => {
@@ -81,8 +89,7 @@ export function serviceAction<const S extends ActionSchema & { properties: objec
         let data: unknown;
         try { data = JSON.parse(reply.body); } catch { return invalid(); }
         assertJsonMatches(response, data, invalid);
-        // RFC 8288. A link reports continuation only. Its address is never requested.
-        return { data: data as InferActionInput<S>, hasNext: /;\s*rel="?next"?(?:[,;\s]|$)/iu.test(reply.headers.link ?? "") };
+        return { data: data as InferActionInput<S>, hasNext: reply.hasNext, nextCursor: reply.nextCursor, header: reply.header };
       },
     });
   });

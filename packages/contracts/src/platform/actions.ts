@@ -234,7 +234,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Protected HTTP provenance only; never copied from Action/model arguments or carried into background work. */
   readonly original_input?: HostOfferedOriginalInput;
   /** The Agent's held review, issued only by the Host for this exact delivery. */
-  readonly reviewed_account?: (reference: ExactActionReference, input: unknown, account: string) => void;
+  readonly reviewed_account?: (reference: ExactActionReference, input: unknown, selection: ServiceSelection) => void;
+  /** Only files explicitly attached to this turn by the person. Never populated from tool arguments. */
+  readonly selected_files?: {
+    readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
+    readonly refs: readonly import("./material-ref.js").MaterialRef[];
+  };
   readonly account_visible?: (id: string) => boolean;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
@@ -282,9 +287,19 @@ export interface RetainedActionAuthority {
   readonly dispose?: () => void;
 }
 
+export interface ServiceSelection {
+  readonly account: string;
+  readonly label: string;
+  readonly delivery?: {
+    readonly method: string;
+    readonly url: string;
+    readonly content: string | { name: string; bytes: number; content_type: string; sha256: string };
+  };
+}
+
 export interface ActionInputAuthority {
   assertCurrent(): void;
-  readonly selection?: { account: string; label: string };
+  readonly selection?: ServiceSelection;
   open?(caller: ActionExecutionContext): ActionAccountClient;
   /** A sent operation can lose its reply at any point, including during the last authority check. */
   rethrow?(error: unknown): never;
@@ -292,7 +307,9 @@ export interface ActionInputAuthority {
 }
 
 export interface ActionAccountClient {
-  request(path: string, init?: Pick<import("./plugin-connections.js").PluginConnectionRequest, "method" | "headers" | "body">): Promise<import("./plugin-connections.js").PluginConnectionResponse>;
+  request(path: string, init?: Pick<import("./plugin-connections.js").PluginConnectionRequest, "method" | "headers" | "body">): Promise<import("./plugin-connections.js").PluginConnectionResponse & {
+    hasNext: boolean; nextCursor?: string; header?: string;
+  }>;
   readonly cursor: { read(): string | null; next(value: string): string };
 }
 
@@ -333,12 +350,22 @@ export interface ActionAccount {
   readonly service_id: string;
   readonly methods: readonly ("token" | "oauth")[];
   readonly scopes?: readonly string[];
-  /** A single JSON delivery of the reviewed input, without the Host's account selector. */
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly response?: "text" | "empty" | { readonly material: string };
+  readonly response_header?: string;
+  readonly cursor?: { readonly link: string } | { readonly header: string };
+  /** One fixed POST read. The only variable keys are named in parameters. */
+  readonly post?: { readonly path: string; readonly parameters: readonly string[] } & (
+    { readonly graphql: string; readonly fixed?: never } | { readonly fixed: Readonly<Record<string, unknown>>; readonly graphql?: never }
+  );
+  /** Path fields are not included in the JSON body. A file replaces the body entirely. */
   readonly send?: {
     readonly method: "POST" | "PUT" | "PATCH";
     readonly path: string;
+    readonly query?: Readonly<Record<string, string>>;
+    readonly upload?: { readonly field: string; readonly content_type: string };
     /** Provider codes that guarantee no delivery, mapped to the refusal the caller can act on. */
-    readonly definite_failures: Readonly<Record<string, typeof SERVICE_SEND_FAILURES[number]>>;
+    readonly definite_failures?: Readonly<Record<string, typeof SERVICE_SEND_FAILURES[number]>>;
   };
 }
 

@@ -289,7 +289,8 @@ export class MolisWorkLocalHost {
         const document = documentAuthority(caller, definition, provider, input);
         if (!definition.action.account) return document;
         if (!options.homeDirectory || document) throw new ActionError("actions.forbidden", "Invalid service action context", { text_key: "common.error.forbidden" });
-        return resolveActionAccount(options.homeDirectory, caller, definition, provider, input, this.permissions?.service);
+        return resolveActionAccount(options.homeDirectory, caller, definition, provider, input, this.permissions?.service,
+          () => this.host.openRuntimes().find(runtime => runtime.project_id === caller.project_id));
       },
       actionProvidersChanged: (provider, scenes, offersChanged) => {
         this.search?.providerChanged(provider);

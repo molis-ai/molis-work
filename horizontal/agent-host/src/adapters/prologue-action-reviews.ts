@@ -77,7 +77,7 @@ export class PrologueActionReviews {
       automaticReview.assertCurrent();
     };
     const heldControl = {
-      accountLabel: original.accountLabel, reviewedAccount: original.reviewedAccount,
+      accountSelection: original.accountSelection, reviewedAccount: original.reviewedAccount,
       assertCurrent: () => { control.assertCurrent(); if (usedAutomatic) assertAutomatic(); },
       beforeEffect: async () => { await (usedAutomatic ? automaticReview!.beforeEffect() : control.beforeEffect()); if (usedAutomatic) assertAutomatic(); },
     };

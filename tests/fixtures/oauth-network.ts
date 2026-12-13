@@ -65,7 +65,7 @@ export function oauthNetwork(t: TestContext, answer: OAuthNetworkAnswer): string
                 onResponse(Object.assign(stream, { statusCode: response.status, headers }));
                 return;
               }
-              const bytes = Buffer.from(await response.text());
+              const bytes = Buffer.from(await response.arrayBuffer());
               onResponse(Object.assign(Readable.from([bytes]), { statusCode: response.status, headers }));
             }, (failure: Error) => outgoing.emit("error", failure));
         });

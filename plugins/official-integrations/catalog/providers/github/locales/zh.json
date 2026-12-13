@@ -14,7 +14,7 @@
     "github.issue.comment": "GitHub · 添加评论",
     "github.issue.comment.help": "在指定的 GitHub 议题或拉取请求下发表评论。",
     "github.issue.close": "GitHub · 关闭议题",
-    "github.issue.close.help": "按节点 ID 关闭指定的 GitHub 议题。",
+    "github.issue.close.help": "按仓库和议题编号关闭 GitHub 议题。",
     "github.issue.reopen": "GitHub · 重新打开议题",
     "github.issue.reopen.help": "按节点 ID 重新打开指定的 GitHub 议题。",
     "github.pull.close": "GitHub · 关闭拉取请求",

@@ -3,6 +3,8 @@
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
   "locale": "en",
   "messages": {
+    "linear.task.read.help": "Read a Linear issue by its ID or identifier.",
+    "linear.task.read": "Read a Linear issue",
     "linear.task.create": "Linear · Create a task",
     "linear.task.create.help": "Create an issue for a Linear team.",
     "linear.task.update": "Linear · Edit a task",

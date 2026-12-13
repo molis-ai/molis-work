@@ -61,7 +61,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
       [reviewField("本次完整参数", subject.input, "exact-arguments", { format: "exact" })]);
     const selected = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if (!selected) throw new Error("原能力审查授权不可读取");
-    return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountLabel);
+    return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
   }
   if (subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) {
     if (typeof subject.input !== "string") throw new Error("Action arguments are unavailable");
@@ -70,8 +70,8 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     if (!selected) throw new Error("Action is outside this run's frozen tools");
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
-    if ((held?.view.action.agent_scenario?.review || held?.control.accountLabel) && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
-      return actionToolReview(held.view, subject.name, args, held.control.accountLabel);
+    if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
+      return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
     return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary }, [
       reviewField("Capability", selected.capability_id, "capability"),
       reviewField("Provider", selected.provider_id, "provider"), reviewField("Arguments", JSON.stringify(args, null, 2), "arguments"),

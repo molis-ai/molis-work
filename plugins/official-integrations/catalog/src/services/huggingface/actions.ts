@@ -44,4 +44,17 @@ const read = serviceAction("huggingface.card.read", {
   return { id, ...(cardData && { cardData }), ...(description !== undefined && { description }) };
 });
 
-export default { actions: [models, datasets, read] } satisfies ServiceActions;
+const text = { type: "string" } as const;
+const readme = serviceAction("huggingface.readme.read", {
+  title: "Read a Hugging Face README", description: "Read the main README of a model or dataset.",
+  title_text: { key: "huggingface.readme.read" }, description_text: { key: "huggingface.readme.read.help" },
+  account: { ...account, response: "text" }, effect: "read",
+  input: objectSchema({ kind: { type: "string", enum: ["models", "datasets"] }, owner: segment, name: segment }, ["kind", "name"]),
+  output: objectSchema({ text }),
+}, async ({ kind, owner, name }, { request }) => {
+  const path = (kind === "datasets" ? "/datasets" : "") + (owner ? "/" + encodeURIComponent(owner) : "") + "/" + encodeURIComponent(name);
+  const { data } = await request(path + "/raw/main/README.md", { response: text });
+  return { text: data };
+});
+
+export default { actions: [models, datasets, read, readme] } satisfies ServiceActions;

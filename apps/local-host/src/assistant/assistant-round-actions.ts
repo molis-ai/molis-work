@@ -137,6 +137,7 @@ export function assistantRoundActions(
   autoSkills = true,
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void,
   accountChoice = invokeDirectly,
+  selected_files?: ActionCallContext["selected_files"],
 ): AgentStartAuthority {
   const reference = workReference(work);
   // This round's number: the request that sent the message when there is one, else a new one. The tools run later, in the Runtime's loop,
@@ -144,7 +145,7 @@ export function assistantRoundActions(
   const callId = currentCallId() ?? newCallId();
   // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
   let autoChars: number | undefined;
-  const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), runtime_session_id: sessionId, page_context: pageContext?.(),
+  const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, page_context: pageContext?.(),
     // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
     // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
@@ -260,7 +261,9 @@ export function assistantRoundActions(
         };
         assertEnabled();
         const account_visible = view.action.account ? await accountChoice.visibility() : undefined;
-        const held = localHost.prepareActionReview({ ...caller, account_visible, permissions: [...view.action.permissions, ...related?.action.permissions ?? []],
+        const permissions = view.action.account?.send?.upload ? (await currentContext()).permissions
+          : [...view.action.permissions, ...related?.action.permissions ?? []];
+        const held = localHost.prepareActionReview({ ...caller, account_visible, permissions,
           allowed_actions: related ? [action, actionReference(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReference(related));
         const mcp = await localHost.connectorMcp?.holdTool(view);
         const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };

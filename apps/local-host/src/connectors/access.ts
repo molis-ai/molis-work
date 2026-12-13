@@ -1,9 +1,10 @@
 import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
-import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAccount, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebSearchDriverResult } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS,
+  PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { connectorRequestServiceFrom, type IntegrationSourceBinding, type IntegrationSourceReadMethod, type PluginConnectionServiceDeclaration, type PluginConnectionCredentialDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { type ConnectorCallControl, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorRequestService, type SourceAccountClient, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -130,14 +131,21 @@ export async function resolveApiConnection(home: string, id: string, control: Co
 
 /** A worker gets a call-bound port. Neither a connection selector nor a key travels over the bridge. */
 type AccountTarget = { kind: "candidate"; token: string; scopes?: string[] } | { kind: "saved"; connection: ConnectorConnectionRecord };
+interface AccountAction {
+  readonly declaration: ActionAccount;
+  readonly upload?: Uint8Array;
+  scopeRefused?(): never;
+  readonly material?: (bytes: Buffer) => Promise<unknown>;
+}
+
 type AccountScope = Pick<SourceAccountCall, "readMethods" | "requestService"> &
-  (Pick<SourceAccountCall, "granted"> & { delivery?: never } | { delivery: PluginConnectionMethod | undefined });
+  (Pick<SourceAccountCall, "granted"> & { identity?: true; action?: never } | { action: AccountAction; identity?: never });
 
 /** The action has already bound its method, destination and payload to the reviewed proposal. */
 export function actionAccountRequest(home: string, service: PluginConnectionServiceDeclaration, connection: ConnectorConnectionRecord,
-  requestService: ConnectorRequestService, caller: ConnectorCallControl, request: PluginConnectionRequest) {
+  requestService: ConnectorRequestService, caller: ConnectorCallControl, request: PluginConnectionRequest, action: AccountAction) {
   return withConnectorRequest(home, connection.connection_id, caller.signal, signal => withAccount(home, service, { kind: "saved", connection },
-    { requestService, delivery: request.method !== "GET" && request.method !== "HEAD" ? request.method : undefined },
+    { requestService, action },
     { ...caller, signal }, call => call.account!.request(request)));
 }
 
@@ -166,10 +174,9 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
   let access = "access" in target ? target.access : undefined;
   const connection = target.kind === "saved" ? target.connection : access?.connection;
   const exchange = declaration.card?.credential?.exchange;
-  // S-69: only the owner's document reader can use its confirmed exchange origin. It is never a slot origin.
-  const service = reader === "document_import" && exchange && !exchange.as_query && declaration.account_reader?.origin === new URL(exchange.url).origin
-    ? connectorRequestServiceFrom({ origins: [declaration.account_reader.origin], request_credential: declaration.request_credential })
-    : scope.requestService;
+  const service = scope.requestService;
+  const action = scope.action, delivery = action?.declaration.send;
+  const identity = scope.identity;
   if (!service) throw pluginRequestErrors.service_unknown("服务没有声明账号请求地址");
   const method = connection?.auth_method ?? "token";
   const cli = reader === "document_import" && method === "cli" && access?.fetchImpl;
@@ -188,7 +195,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const origin = reachable(service, dispatch.url, "检查账号");
       if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
       refuseCredentialHeaders(service, dispatch);
-      if (connection && !scope.delivery) checkAccountRead(home, id, connection.connection_id, dispatch);
+      if (connection && !delivery && !action?.declaration.post) checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection.connection_id, dispatch);
       if (cli) {
         const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
         const body = await response.text();
@@ -204,24 +211,32 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
           if (!exchanged) {
             const result = await exchangeCredential(dispatch, exchange, parts.username!, parts.token, reader);
             if ("status" in result) return result;
-            if (!reader) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
+            if (identity && !exchange.as_query) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
             exchanged = result.token;
           }
           current();
         }
-        const headers = credentialHeader(scheme!, exchanged ? { token: exchanged } : parts);
+        const headers = exchanged && exchange?.as_query
+          ? queryCredential(url, exchange.as_query, exchanged)
+          : credentialHeader(scheme!, exchanged ? { token: exchanged } : parts);
         if (parts.header) {
           const { header, query, value } = parts.header;
           if (Object.hasOwn(dispatch.headers, header) || url.searchParams.has(query)) throw new ActionError("plugin.connections_request_invalid", "凭据只来自人绑定的账号");
           headers[header] = value;
           url.searchParams.set(query, value);
         }
-        const secrets = [parts.token, ...Object.values(headers).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
+        const secrets = [parts.token, ...(exchanged ? [exchanged] : []), ...Object.values(headers).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
         const signal = reader === "recent_mail" ? AbortSignal.any([dispatch.signal, AbortSignal.timeout(20_000)]) : dispatch.signal;
-        const reply = await sendOnce({ ...dispatch, url, signal }, headers, undefined, {}, secrets, reader);
+        const reply = await sendOnce({ ...dispatch, url, signal }, headers, undefined, {}, secrets, reader, action);
+        if (identity && exchange?.as_query && reply.status === 200) {
+          let result;
+          try { result = JSON.parse(reply.body); } catch { return { ...reply, status: 502, body: "" }; }
+          if (!result || typeof result !== "object" || Array.isArray(result)) return { ...reply, status: 502, body: "" };
+          return { ...reply, body: JSON.stringify({ ...result, login: parts.username }) };
+        }
         if (target.kind === "candidate" && declaration.additional_scopes && reply.status >= 200 && reply.status < 300) {
           const listed = reply.headers["x-oauth-scopes"]?.split(/[,\s]+/u);
-          target.scopes = declaration.additional_scopes.filter(scope => listed?.includes(scope));
+          if (listed) target.scopes = declaration.additional_scopes.filter(scope => listed.includes(scope));
         }
         return reply;
       };
@@ -229,7 +244,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const connectionId = connection!.connection_id;
       const first = await sendWith(access ?? await resolveApiConnection(home, connectionId, control, id));
       // A document restarts the entire read on a structured refusal. Mail retries one request in the whole call.
-      if (scope.delivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
+      if (delivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
       refreshed = reader === "recent_mail";
       const next = await resolveApiConnection(home, connectionId, control, id, "if_available");
       if (!next) return first;
@@ -239,10 +254,16 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
   };
   try {
     await lifetime.wait(control.beforeEffect());
-    const account = createDeclaredSourceAccountClient(port, control, scope.delivery ? [scope.delivery] : scope.readMethods ?? ["GET", "HEAD"], Boolean(service.tenant));
+    const account = createDeclaredSourceAccountClient(port, control, delivery ? [delivery.method] : action?.declaration.post ? ["POST"] : scope.readMethods ?? ["GET", "HEAD"], Boolean(service.tenant));
     try { return await lifetime.wait(read({ ...control, account })); }
     finally { await control.beforeEffect(); }
   } finally { lifetime.dispose(); }
+}
+
+function queryCredential(url: URL, field: string, token: string): Record<string, string> {
+  if (url.searchParams.has(field)) throw pluginRequestErrors.origin_refused("The Host supplies the account credential");
+  url.searchParams.set(field, token);
+  return {};
 }
 
 /** An application credential proves the application id. Neither the exchange reply nor its temporary key belongs to the reader. */
@@ -266,16 +287,6 @@ async function exchangeCredential(dispatch: PluginConnectionDispatch, exchange: 
     });
   }
   if (typeof token !== "string" || !token) return answer(401);
-  if (exchange.as_query) {
-    dispatch.url.searchParams.set(exchange.as_query, token);
-    const check = await sendOnce(dispatch, {}, undefined, {}, [secret, token]);
-    if (check.status !== 200) return check;
-    try {
-      const result = JSON.parse(check.body);
-      if (!result || typeof result !== "object" || Array.isArray(result)) return answer(502);
-      return { ...check, body: JSON.stringify({ ...result, login: username }) };
-    } catch { return answer(502); }
-  }
   return { token };
 }
 
@@ -288,7 +299,7 @@ export async function readPluginIdentity(home: string, service: string, target: 
   if (!reader) throw pluginErrors.integration_unavailable("Account reader is unavailable");
   const { origin, read_methods } = declaration.account_reader;
   const requestService = connectorRequestServiceFrom(origin ? { origins: [origin], request_credential: declaration.request_credential } : declaration);
-  const result: AccountIdentity = await withAccount(home, declaration, target, { granted: scope.granted, readMethods: read_methods, requestService },
+  const result: AccountIdentity = await withAccount(home, declaration, target, { identity: true, granted: scope.granted, readMethods: read_methods, requestService },
     control, async call => {
       try { return await reader.identity(call); }
       catch { return { ok: false as const, failure: "network", message: "无法读取账号" }; }
@@ -540,7 +551,7 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       if (!service) throw pluginRequestErrors.service_unknown(`平台没有登记服务 ${target.service_id} 的请求来源`);
       const what = `连接槽 ${target.slot_id}`, origin = reachable(service, dispatch.url, what);
       const connection = boundConnection(home, target, service, origin);
-      return sendThrough(home, target.service_id, service, connection, dispatch, what, options);
+      return sendThrough(home, { service_id: target.service_id }, service, connection, dispatch, what, options);
     },
     describe(target) {
       if (target.service_kind === "source") return homeIntegrationRegistry(home).then(registry =>
@@ -607,7 +618,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       const lifetime = createExecutionLifetime({ signal: checked.signal,
         watch: { check: granted, subscribe: changed => onHomePermissionRevoked(home, changed) } });
       try {
-        const response = await lifetime.wait(sendThrough(home, call.service_id, service, connection, { ...checked, signal: lifetime.signal }, what, options));
+        const response = await lifetime.wait(sendThrough(home, call, service, connection, { ...checked, signal: lifetime.signal }, what, options));
         lifetime.assertActive();
         checked.current();
         return response;
@@ -636,16 +647,34 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
   return origin;
 }
 
-/** Only a reviewed delivery can use an upgraded grant to write. */
-function checkAccountRead(home: string, id: string, connectionId: string, dispatch: PluginConnectionDispatch) {
-  const service = integrationRegistryFor(home).connectionService(id);
+export function matchesDeliveryPath(template: string, url: URL): boolean {
+  const parts = decodeURIComponent(url.pathname).split("/");
+  const expected = decodeURIComponent(template).split("/");
+  return parts.length === expected.length && expected.every((segment, i) => segment.startsWith("{") || segment === parts[i]);
+}
+
+type AccountReader = Pick<SourceAccountCall, "service_id" | "readMethods">;
+
+/** Identity and feed readers can share a GraphQL endpoint with actions. A slot has no reader grant. */
+function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) {
+  if (dispatch.method !== "POST" || !reader.readMethods?.includes("POST") || !dispatch.body) return false;
+  let query: unknown;
+  try { query = JSON.parse(dispatch.body)?.query; } catch { return false; }
+  return isGraphqlRead(query) && dispatch.body === JSON.stringify({ query });
+}
+
+/** Only a reviewed delivery can use an upgraded grant to write, including through a GET endpoint. */
+function checkAccountRead(home: string, reader: AccountReader, connectionId: string, dispatch: PluginConnectionDispatch) {
+  const service = integrationRegistryFor(home).connectionService(reader.service_id);
   const additional = service?.declaration.additional_scopes;
-  if (!service || !additional?.length || !withConnectorProtocols(home, store =>
-    store.get(connectionId)?.grantedScopes?.some(scope => additional.includes(scope)), true)) return;
+  if (!service) return;
+  const upgraded = additional?.length && withConnectorProtocols(home, store =>
+    store.get(connectionId)?.grantedScopes?.some(scope => additional.includes(scope)), true);
+  const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
+  if (!upgraded && (!write || readerQuery(reader, dispatch))) return;
   const check = (url: URL) => {
-    const delivery = service.sendRequests.some(({ method, path }) => method === dispatch.method &&
-      decodeURIComponent(url.pathname) === decodeURIComponent(new URL(path, url.origin).pathname));
-    if (delivery || dispatch.method !== "GET" && dispatch.method !== "HEAD") {
+    const delivery = service.sendRequests.some(({ method, path }) => method === dispatch.method && matchesDeliveryPath(path, url));
+    if (upgraded && write || delivery) {
       throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
     }
   };
@@ -670,7 +699,7 @@ function refuseCredentialHeaders(service: ConnectorRequestService, dispatch: Plu
   // Refuse plugin-supplied headers matching any custom `{ header }` credential scheme declared on this service, even on unbound
   // slots or alongside OAuth (C-02, S-57, S-69, S-95).
   // A caller cannot change the method the Host approved for this credential.
-  const reserved = new Set(["x-http-method-override", "x-http-method", "x-method-override"]);
+  const reserved = new Set(METHOD_OVERRIDE_HEADERS);
   for (const scheme of Object.values(service.credential)) {
     if (scheme && typeof scheme === "object" && "header" in scheme) {
       reserved.add(scheme.header.toLowerCase());
@@ -682,16 +711,18 @@ function refuseCredentialHeaders(service: ConnectorRequestService, dispatch: Plu
 }
 
 /** Sends with the connection's credential (refreshed once on a 401 the Host can refresh), or as the plugin wrote it when there is none. */
-async function sendThrough(home: string, service_id: string, service: ConnectorRequestService, connection: UsableConnection | null,
+async function sendThrough(home: string, reader: AccountReader, service: ConnectorRequestService, connection: UsableConnection | null,
   dispatch: PluginConnectionDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
   refuseCredentialHeaders(service, dispatch);
+  const { service_id } = reader;
   const origin = dispatch.url.origin, tenant = service.tenant;
   if (connection === null) {
     if (tenant) throw pluginRequestErrors.origin_refused(`${what}要先由人选好账号，才知道请求哪个站点`);
     return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options);
   }
   const { connection_id, auth_method, revision, pinned } = connection, scheme = service.credential[auth_method]!;
-  const checkRead = checkAccountRead(home, service_id, connection_id, dispatch);
+  const checkRead = checkAccountRead(home, reader, connection_id, dispatch);
+  const exchange = auth_method === "token" && integrationRegistryFor(home).connectionService(service_id)?.declaration.card?.credential?.exchange;
   return withConnectorRequest(home, connection_id, dispatch.signal, async signal => {
     // The token, refreshed or not, stays here: a refusal names no credential, and the refreshed token is not in the answer.
     const current = () => { signal.throwIfAborted(); dispatch.current(); };
@@ -708,6 +739,14 @@ async function sendThrough(home: string, service_id: string, service: ConnectorR
     // An OAuth connection to a gateway service goes to the gateway of the site it was authorized for; the credential as its scheme writes it.
     const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
       const url = tenant?.gateway && auth_method === "oauth" ? gatewayUrl(tenant, service_id, dispatch.url, origin, authExtras) : dispatch.url;
+      if (exchange) {
+        const parts = tokenParts(service_id, token, home);
+        const result = await exchangeCredential({ ...dispatch, ...control }, exchange, parts.username!, parts.token);
+        if ("status" in result) return result;
+        const target = new URL(dispatch.url);
+        const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
+        return sendOnce({ ...dispatch, ...control, url: target }, header, undefined, options, [parts.token, result.token]);
+      }
       let header: Record<string, string>;
       try { if (!url) throw new Error("no gateway"); header = credentialHeader(scheme, auth_method === "token" ? tokenParts(service_id, token, home) : { token }); }
       catch { throw pluginRequestErrors.connection_unavailable("所绑定的账号缺少发请求要用的信息，请在设置里重新连接"); }
@@ -841,9 +880,10 @@ async function send(dispatch: PluginConnectionDispatch, credential: Record<strin
 }
 
 async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: ((next: URL) => void) | undefined,
-  options: PluginConnectionsPortOptions, secrets: string[] = [], reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse> {
+  options: PluginConnectionsPortOptions, secrets: string[] = [], reader?: ReaderTarget["kind"], action?: AccountAction): Promise<PluginConnectionResponse> {
   const headers = { "user-agent": "Molis-Work", ...dispatch.headers, ...credential };
-  const response = await sendPublicHttps({ url: dispatch.url, method: dispatch.method, headers, ...(dispatch.body === undefined ? {} : { body: dispatch.body }),
+  const body = action?.upload ?? dispatch.body;
+  const response = await sendPublicHttps({ url: dispatch.url, method: dispatch.method, headers, body,
     signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: check ? { check, credentials: Object.keys(credential ?? {}) } : "manual",
     ...(options.lookup ? { lookup: options.lookup } : {}),
     ...(options.allowAddress ? { allowAddress: options.allowAddress } : {}), ...(options.testServer ? { testServer: options.testServer } : {}),
@@ -853,12 +893,29 @@ async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<s
           : serviceOutcomeUnknown();
       }
       return FAILURES[reason](check ? detail : "账号请求失败");
-    } }, reader);
+    } }, action?.material ? "material" : reader);
+  const declaration = action?.declaration;
+  const cursor = declaration?.cursor;
+  const cursorHeader = cursor && "header" in cursor ? cursor.header.toLowerCase() : undefined;
   const visible: Record<string, string> = {};
-  for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && (visibleHeader(name) || !check && name === "x-oauth-scopes")) visible[name] = value;
+  for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && (visibleHeader(name) || !check && name === "x-oauth-scopes" || name === declaration?.response_header?.toLowerCase() || name === cursorHeader)) visible[name] = value;
   if (secrets.some(secret => [response.body, ...Object.values(visible)].some(value => credentialEcho(value, secret))))
     throw pluginRequestErrors.upstream("服务响应包含凭据");
-  return { status: response.status, headers: visible, body: response.body, authenticated: credential !== undefined };
+  // RFC 6750 §3.1. A generic 403 alone says nothing about the missing grant.
+  if (response.status === 403 && action?.scopeRefused) {
+    const challenge = response.headers["www-authenticate"];
+    if (typeof challenge === "string" && /^Bearer\s/iu.test(challenge) && /(?:\s|,)error="insufficient_scope"(?:\s|,|$)/u.test(challenge)) action.scopeRefused();
+  }
+  let result = response.body;
+  if (response.status >= 200 && response.status < 300) {
+    if (action?.material) result = JSON.stringify(await action.material(response.bytes!));
+    else if (declaration?.response === "text") result = JSON.stringify(result);
+    else if (declaration?.response === "empty") {
+      if (result) throw pluginRequestErrors.upstream("Expected an empty response");
+      result = "null";
+    }
+  }
+  return { status: response.status, headers: visible, body: result, authenticated: credential !== undefined };
 }
 
 // ---------------------------------------------------------------------------
@@ -1109,11 +1166,6 @@ function refusal(integration_id: string): ConnectorPullReceipt {
     result: { ok: false, mode: "live", failure: "needs_auth", message: "这个来源还没有选好可用的账号连接", action: "请在设置的“服务连接”里为这个来源选择账号" } };
 }
 
-const SOURCE_CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "private-token", "x-figma-token"]);
-const SOURCE_TRANSPORT_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect"]);
-const SOURCE_HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,128}$/u;
-const SOURCE_HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
-
 /**
  * Builds the Host-confined `SourceAccountClient` (`control.account`) for one call of `integrationId` against `connectionId`,
  * enforcing the integration's Manifest origins, credential scheme, refresh policy, and `read_methods` (C-02, C-04, S-69, S-95).
@@ -1183,9 +1235,9 @@ function createDeclaredSourceAccountClient(
       if (entries.length > 32) throw new ActionError("plugin.connections_request_invalid", "请求头至多 32 个");
       for (const [name, value] of entries) {
         const key = name.toLowerCase();
-        if (SOURCE_CREDENTIAL_HEADERS.has(key)) throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
-        if (SOURCE_TRANSPORT_HEADERS.has(key) || !SOURCE_HEADER_NAME.test(key)) throw new ActionError("plugin.connections_request_invalid", `不能设置请求头 ${name}`);
-        if (typeof value !== "string" || value.length > 8 * 1024 || SOURCE_HEADER_VALUE_INVALID.test(value)) {
+        if (CREDENTIAL_HEADERS.has(key)) throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
+        if (TRANSPORT_HEADERS.has(key) || !HEADER_NAME.test(key)) throw new ActionError("plugin.connections_request_invalid", `不能设置请求头 ${name}`);
+        if (typeof value !== "string" || value.length > 8 * 1024 || HEADER_VALUE_INVALID.test(value)) {
           throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 的值无效`);
         }
         headers[key] = value;
@@ -1219,9 +1271,9 @@ function connectionViews(homeDirectory: string, rows: (store: ConnectorConnectio
     const protocol = row.auth_method === "mcp" ? readProtocol<StoredMcpConfiguration>(row.connection_id) : null;
     const endpoint = agentMcpEndpoint(protocol);
     const custom = protocol?.protocol === "mcp" && protocol.transport !== "stdio" && protocol.serviceId === CUSTOM_MCP_SERVICE && row.service_id === CUSTOM_MCP_SERVICE ? protocol : undefined;
-    const granted = row.auth_method === "oauth" ? readProtocol(row.connection_id)?.grantedScopes : undefined;
+    const granted = readProtocol(row.connection_id)?.grantedScopes;
     const service = row.auth_method === "oauth" ? syncIntegrationRegistry(homeDirectory)?.connectionService(row.service_id)?.declaration : undefined;
-    const missing = service?.additional_scopes?.filter(scope => !granted?.includes(scope));
+    const missing = row.auth_method === "token" && !granted ? undefined : service?.additional_scopes?.filter(scope => !granted?.includes(scope));
     const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
       ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint } : {}),
       ...(replacedOAuthShape(row) ? { reauth_note: REPLACED_OAUTH_NOTE } : {}) };

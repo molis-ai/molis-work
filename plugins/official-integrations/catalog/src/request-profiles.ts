@@ -113,11 +113,10 @@ export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogSe
     request_credential: { token: "bare", oauth: "bare" },
     refresh: "host",
   },
-  // OAuth identity-only origins: never exposed as plugin `services.connections` request origins (S-69, RAC-1082).
-  feishu: { account_origins: ["https://open.feishu.cn"] },
-  lark: { account_origins: ["https://open.larksuite.com"] },
-  wechat: { account_origins: ["https://qyapi.weixin.qq.com"] },
-  bitbucket: { account_origins: ["https://api.bitbucket.org"], request_credential: { token: "basic", oauth: "bearer" } },
+  feishu: { origins: ["https://open.feishu.cn"], request_credential: BEARER },
+  lark: { origins: ["https://open.larksuite.com"], request_credential: BEARER },
+  wechat: { origins: ["https://qyapi.weixin.qq.com"], request_credential: { token: "bearer" } },
+  bitbucket: { origins: ["https://api.bitbucket.org"], request_credential: { token: "basic", oauth: "bearer" } },
   adobe: { account_origins: ["https://ims-na1.adobelogin.com"] },
 };
 

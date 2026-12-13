@@ -187,26 +187,26 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
   return capture;
 }
 
+/**
+ * A pinned version read back exactly. A snapshot must be one this service wrote under its current signature; a fixed version is the
+ * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference.
+ */
+export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id">, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
+  if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw unavailable("这份固定的资料已不在，或已失效");
+  const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
+  if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || record.producer_binding_signature !== SYSTEM_MATERIALS_SOURCE.signature || !file)) {
+    throw new ActionError("actions.subject_incompatible", "这不是平台资料固定下来的版本");
+  }
+  if (record.scope === "personal" && record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "不能读取其他人固定的资料");
+  if (!file) return { record, content: null, selection: undefined };
+  const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
+  const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
+  if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "引用与固定的资料不是同一个文件");
+  return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
+}
+
 /** Reading a reference back under the caller's current authority: a pinned version exactly, a current file whole or in windows. */
 function materialsReader({ projectId, ports, cursors, folders, read }: MaterialsCore) {
-  /**
-   * A pinned version read back exactly. A snapshot must be one this service wrote under its current signature; a fixed version is the
-   * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference.
-   */
-  function pinnedOf(caller: ActionExecutionContext, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
-    if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw unavailable("这份固定的资料已不在，或已失效");
-    const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
-    if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || record.producer_binding_signature !== SYSTEM_MATERIALS_SOURCE.signature || !file)) {
-      throw new ActionError("actions.subject_incompatible", "这不是平台资料固定下来的版本");
-    }
-    if (record.scope === "personal" && record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "不能读取其他人固定的资料");
-    if (!file) return { record, content: null, selection: undefined };
-    const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
-    const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
-    if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "引用与固定的资料不是同一个文件");
-    return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
-  }
-
   async function readRef(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean, cursor?: string): Promise<MaterialsReadResult> {
     const title = (path: readonly string[]) => path.at(-1) ?? "资料";
     // A fixed version is the 成果库's: the source owner checks its own permission, as every other reader of it does. snapshots are this
@@ -217,7 +217,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     }
     if (ref.pin.mode === "snapshot" || ref.pin.mode === "fixed") {
       const system = ref.pin.mode === "snapshot", store = system ? ports.processItems : ports.artifacts;
-      const { record, content, selection } = pinnedOf(caller, store.query.getArtifactVersion(projectId, ref.pin.version), ref.subject.id, system);
+      const { record, content, selection } = pinnedFile(caller, store.query.getArtifactVersion(projectId, ref.pin.version), ref.subject.id, system);
       if (!content && withText) throw new ActionError("actions.subject_incompatible", "这份成果不是文本资料，请在成果库里打开");
       const owned: MaterialRef = { subject: ref.subject, pin: ref.pin, ...(ref.range ? { range: ref.range } : {}) };
       const named = content ? title(content.path) : typeof record.metadata.title === "string" && record.metadata.title ? record.metadata.title : "成果";
@@ -252,7 +252,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
   function pinned(caller: ActionExecutionContext, versions: readonly ArtifactReference[]): MaterialsPinnedResult {
     return { items: versions.map(version => {
       try {
-        const { record, content } = pinnedOf(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
+        const { record, content } = pinnedFile(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
         if (!content) throw unavailable("这份固定的资料已不在，或已失效");
         const subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(content.workspace.workspace_id, content.path) };
         return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? "资料", read_revision: record.content_digest };

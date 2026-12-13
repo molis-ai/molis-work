@@ -149,7 +149,7 @@ export interface PublicHttpsRequest {
   readonly url: URL;
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly body?: string;
+  readonly body?: string | Uint8Array;
   readonly signal: AbortSignal;
   readonly redirect: PublicHttpsRedirect;
   /** Rechecked after each hop's address is known, right before its connection opens. */
@@ -167,6 +167,7 @@ export interface PublicHttpsResponse {
   readonly status: number;
   readonly headers: IncomingHttpHeaders;
   readonly body: string;
+  readonly bytes?: Buffer;
 }
 
 /** One request on the way: where it goes and what it carries. A redirect makes the next one. */
@@ -373,7 +374,7 @@ function nextHop(hop: Hop, status: number, location: string, redirect: Exclude<P
 }
 
 // L5-16: the Host chooses the buffer for the operation. Slots and OAuth retain the S-57 ceiling.
-export async function sendPublicHttps(request: PublicHttpsRequest, reader?: "document_import" | "recent_mail"): Promise<PublicHttpsResponse> {
+export async function sendPublicHttps(request: PublicHttpsRequest, reader?: "document_import" | "recent_mail" | "material"): Promise<PublicHttpsResponse> {
   const limit = reader === "document_import" ? DOCUMENT_RESPONSE_BYTES : reader === "recent_mail" ? 3 * MAIL_RESPONSE_CHARS : MAX_BODY;
   const { url, method, body, signal, failure } = request;
   const outcome = new Outcome();
@@ -411,7 +412,7 @@ export async function sendPublicHttps(request: PublicHttpsRequest, reader?: "doc
     const encoded = encoding.trim() !== '' && encoding.trim().toLowerCase() !== 'identity';
     const text = reader === "document_import" ? new TextDecoder("utf-8", { fatal: true }).decode(data) : data.toString('utf8');
     if (reader === "recent_mail" && text.length > MAIL_RESPONSE_CHARS) throw problem('too_large', 'Response exceeds the reader limit');
-    return { status: response.statusCode ?? 0, headers: encoded ? decodedHeaders : response.headers, body: text };
+    return { status: response.statusCode ?? 0, headers: encoded ? decodedHeaders : response.headers, body: text, ...(reader === "material" ? { bytes: data } : {}) };
   } finally { signal.removeEventListener('abort', abort); }
 }
 

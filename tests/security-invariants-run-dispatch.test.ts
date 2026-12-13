@@ -100,7 +100,8 @@ for (const tool of ["run-command", "start-command"] as const) {
   test(`APR-11: unchanged ${tool} still performs the approved real command`, { timeout: 30_000 }, async t => {
     const f = await fixture(t, tool, { beforeDispatch: async () => {}, assertBeforeDispatch: () => {} });
     await f.approve();
-    const value = await until(async () => readFile(join(f.root, "effect.txt"), "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; }), "approved command never wrote its result");
+    // writeFileSync creates the file before it writes, so an empty file is a command still writing, not its result.
+    const value = await until(async () => readFile(join(f.root, "effect.txt"), "utf8").then(text => text || undefined).catch(error => { if (error.code === "ENOENT") return undefined; throw error; }), "approved command never wrote its result");
     assert.equal(value, "executed"); await f.settled();
   });
 }

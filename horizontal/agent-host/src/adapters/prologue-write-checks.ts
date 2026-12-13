@@ -1,3 +1,4 @@
+import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
@@ -66,7 +67,7 @@ export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWr
         diagnostics: { state: "unchecked", cause: "incomplete", reason },
         formatting: { state: "unavailable", cause: "incomplete", reason },
       });
-      return lifetime.signal.aborted ? { kind: "deny" as const, why: "Round ended before the write check finished" } : { kind: "allow" as const };
+      return lifetime.signal.aborted ? { kind: "deny" as const, why: GATEWAY_FEEDBACK.closed.body } : { kind: "allow" as const };
     }
     keepWriteCheck(store, writeCheckKey(input.sessionId, file, checked.text), checked.checks);
     if (checked.text === after) return { kind: "allow" as const };

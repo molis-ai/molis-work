@@ -1,7 +1,8 @@
 import type { PluginSourceVocabulary, PublicFeedAddressedDefinition, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { feedErrors } from "./contract/feed.js";
 import type { FeedSourceRecord } from "./projection.js";
-import type { FeedSourceProviders, RegisterFeedSourceInput } from "./source-ports.js";
+import type { FeedSourceRegistration } from "./action-schema.js";
+import type { FeedSourceProviders } from "./source-ports.js";
 import { checkedQuery } from "./source-input.js";
 const WEB_QUERY_DEFINITION_ID = "web-search";
 /** How many of a web query's first results Feed asks the platform to read the page of: Feed's own choice, the platform fixes none. */
@@ -18,7 +19,7 @@ export function addressedDefinition(vocabulary: Pick<PluginSourceVocabulary, "ad
   if (!definition) throw feedErrors.source_definition_unavailable("这种来源现在没有能读取它的集成");
   return definition.definition_id;
 }
-export function normalizeRegistration(input: RegisterFeedSourceInput, providers: FeedSourceProviders): {
+export function normalizeRegistration(input: FeedSourceRegistration, providers: FeedSourceProviders): {
   kind: string;
   definitionId: string;
   config: Record<string, unknown>;
@@ -39,7 +40,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       description: "读取 GitHub 研究库已发布成果，保留证据与限制；使用本机 Git 凭据。" };
   }
   if (input.kind === "rss") {
-    const definitionId = input.definition_id?.trim();
+    const definitionId = input.definition_id.trim();
     const catalog = providers.listCatalog().find((source) => source.sourceId === definitionId && source.enabled);
     if (!catalog) throw feedErrors.source_definition_unavailable("RSS 目录来源不存在");
     return {
@@ -47,7 +48,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       definitionId: catalog.sourceId,
       config: { feed_url: catalog.feedUrl },
       matches: () => true,
-      name: catalog.name,
+      name: input.name?.trim() || catalog.name,
       description: "公开 RSS 来源；注册不联网，只在手动同步时读取。",
     };
   }

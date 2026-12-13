@@ -253,11 +253,12 @@ const accountServiceUnavailable = ["zh", "en", "ja"].map(locale =>
 test("ASR-02 installation first login refuses locked Keychain without anonymous fallback or repeated unlock prompts",
   { skip: process.platform !== "darwin" }, () => withKeychainFixture(async ({ home, calls }) => {
     const file=join(home,"security","secrets.json"),before=readFileSync(file),token="keychain-first-login-control-0123456789";
-    const config={MOLIS_WORK_ACCOUNT_CONFIG:JSON.stringify({...trialAccountConfig("https://auth.example.test","http://127.0.0.1:4173"),environmentKind:"TEST"})};
-    const previous=Object.fromEntries(Object.keys(config).map(key=>[key,process.env[key]]));Object.assign(process.env,config);
+    const previous={MOLIS_WORK_ACCOUNT_CONFIG:process.env.MOLIS_WORK_ACCOUNT_CONFIG};
     const server=createMolisWorkWebServer({homeDirectory:home,controlToken:token});
     try{
       await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));const address=server.address();assert.ok(address&&typeof address==="object");const origin=`http://127.0.0.1:${address.port}`;
+      // The login callback is pinned to the configured product origin (#3136), so configure this server's own origin to reach the Keychain.
+      process.env.MOLIS_WORK_ACCOUNT_CONFIG=JSON.stringify({...trialAccountConfig("https://auth.example.test",origin),environmentKind:"TEST"});
       for(let attempt=0;attempt<3;attempt++){
         const response=await fetch(origin+"/api/personal/login",{method:"POST",headers:{Origin:origin,"content-type":"application/json","x-molis-work-control-token":token,"x-molis-work-idempotency-key":"locked-first-login-"+attempt},body:"{}"});
         assert.equal(response.status,503,"credential failure remains a failed real installation login");assert.ok(accountServiceUnavailable.includes((await response.json()).error),"the refusal is the account-service-unavailable word, in the Host's language");

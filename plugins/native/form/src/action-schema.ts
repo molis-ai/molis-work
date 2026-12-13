@@ -4,7 +4,7 @@ import { objectSchema as object, arraySchema as array } from "@molis-ai/molis-wo
 export const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
 export const identity = { id } as const;
 export const optionFields = { id: text, label: text } as const;
-export const questionFields = { id: text, type: { enum: ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"] }, title: text, required: { type: "boolean" }, order: { type: "integer" } } as const;
+export const questionFields = { id: text, type: { enum: ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"] }, title: text, required: { type: "boolean" } } as const;
 const questionInput = object({ ...questionFields, options: array(object(optionFields, [])) }, []);
 export const answers = { type: "object", additionalProperties: text } as const;
 

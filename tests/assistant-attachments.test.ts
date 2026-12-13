@@ -1,13 +1,11 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
 
-// The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
-// Host's text context installed, as a running Host has it.
+// Only display captions for the person use the language of this page.
 installHostUiText();
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,7 +13,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, LocalHost, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
@@ -25,7 +23,39 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+import { runInNewContext } from "node:vm";
+import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
+import { formatSentMaterialBlock } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { pageText } from "./fixtures/page-text.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ASSISTANT_MATERIAL_TITLE, ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+
+test("the same file reads in the page language while what the model reads stays the same in every page language", () => {
+  const file = { material_id: "doc", title: "Q1, 2026.pdf", kind: "file" as const, explicit: true, text: "Report", pages: 3, chunks: 2, truncated: true };
+  for (const locale of ["zh", "ja", "en"] as const) {
+    const read = pageText(locale);
+    const notes = listArg([read("workbench.assistant-attachments.pages", { count: 3 }), read("workbench.assistant-attachments.chunks", { count: 2 }), read("workbench.assistant-attachments.partial")]);
+    const title = runInNewContext("(" + ASSISTANT_MATERIAL_TITLE + ")", { readText: read, listArg });
+    assert.equal(title(file), read("workbench.assistant-attachments.title", { name: file.title, notes }));
+  }
+  // Reuse the same input identity so the evidence fence is deterministic across these requests.
+  const sent = (["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, () => ({
+    block: formatSentMaterialBlock(file),
+    supplement: new AssistantInputs().compose("", [file], null, undefined, undefined, "same-input").text,
+  })));
+  assert.deepEqual(sent[0], sent[1]);
+  assert.deepEqual(sent[0], sent[2]);
+  const { block, supplement } = sent[0]!;
+  assert.equal(block.title, file.title);
+  assert.equal(block.text.split("\n\n").at(-1), file.text);
+  assert.ok(supplement.includes(file.title) && supplement.includes(file.text));
+  for (const text of [block.text, supplement]) {
+    for (const [name, value] of Object.entries({ pages: 3, chunks: 2, truncated: true })) {
+      assert.ok(text.includes(`"${name}":${value}`), text);
+    }
+  }
+});
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -91,34 +121,37 @@ function pdf(lines: string[]): Buffer {
   return Buffer.from(body, "latin1");
 }
 
-test("B35-R5 a PDF the person brings is kept as a conversation attachment and read once by the platform's material readers into bounded text; what cannot be read says why", { timeout: 60_000 }, async t => {
-  const modelEndpoint = await loopbackModel(t, () => { throw new Error("this round sends no model request"); });
+test("B35-R5 a PDF the person brings is kept as a conversation attachment and read once by the platform's material readers into bounded text; what cannot be read says why", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attachments-"));
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attachments-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  host.register(adapter);
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
   const attachments = assistantAttachments(home);
-  const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home"], host: async () => host, attachments,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) }, "web-user");
+  const access = new AssistantMaterialAccess(store, "web-user", attachments);
   try {
     const brief = pdf(["Q4 plan brief", "Weekly sync moves to Wednesday"]);
-    const material = await service.materialAccess.readAttachment({ name: "brief.pdf", data: brief.toString("base64") });
+    const material = await access.readAttachment({ name: "brief.pdf", data: brief.toString("base64") });
     assert.equal(material.kind, "file");
     const digest = createHash("sha256").update(brief).digest("hex");
     assert.equal(attachments.holds(material.file_attachment!), true);
     assert.equal(existsSync(join(home, "conversation-attachments", "blobs", digest)), true);
     assert.deepEqual((await attachments.read(material.file_attachment!, { as: "original" })).original, brief);
     assert.equal(material.explicit, true);
-    assert.equal(material.title, "brief.pdf（1 页）");
+    assert.equal(material.title, "brief.pdf");
+    const materials = await access.documentInputs(access.checkSend([material]));
+    const work = store.create({ actor_id: "web-user", title: "Report", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    store.addRound(work.work_id, { run_id: "pdf", text: "Read", materials, context: null, started_at: new Date().toISOString() });
+    const stored = store.rounds(work.work_id)[0]!.materials[0]!;
+    assert.equal(stored.title, material.title);
+    assert.equal(stored.pages, 1);
+    const sent = formatSentMaterialBlock(stored);
+    assert.equal(sent.title, "brief.pdf");
+    assert.equal(JSON.parse(sent.text.split("\n\n")[0]!).pages, 1);
     assert.match(material.text ?? "", /Q4 plan brief[\s\S]*Weekly sync moves to Wednesday/);
-    await assert.rejects(service.materialAccess.readAttachment({ name: "broken.pdf", data: Buffer.from("%PDF-1.4\nnot really a pdf").toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /PDF/i.test(error.message), "a damaged PDF says why");
-    await assert.rejects(service.materialAccess.readAttachment({ name: "archive.zip", data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /这种文件还读不了/.test(error.message));
+    await assert.rejects(access.readAttachment({ name: "broken.pdf", data: Buffer.from("%PDF-1.4\nnot really a pdf").toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /PDF/i.test(error.message), "a damaged PDF says why");
+    await assert.rejects(access.readAttachment({ name: "archive.zip", data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /这种文件还读不了/.test(error.message));
     // Batch 112: audio and video are not transcribed, and the refusal says so.
-    await assert.rejects(service.materialAccess.readAttachment({ name: "clip.mp3", data: Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /音视频不转写/.test(error.message));
-    await assert.rejects(service.materialAccess.readAttachment({ name: "empty.pdf", data: "" }), /没有收到文件/);
-  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+    await assert.rejects(access.readAttachment({ name: "clip.mp3", data: Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /音视频不转写/.test(error.message));
+    await assert.rejects(access.readAttachment({ name: "empty.pdf", data: "" }), /没有收到文件/);
+  } finally { store.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 test("a picture the person brings is kept by the platform's attachments and shown to the model in that round only; a model marked as not seeing images gets nothing", { timeout: 60_000 }, async t => {
@@ -130,7 +163,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     return reply();
   }));
   let vision: boolean | undefined, configured = true;
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-images-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => configured ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) } : null,
     resolveCredential: () => "fixture-only" });
@@ -153,8 +186,14 @@ test("a picture the person brings is kept by the platform's attachments and show
     const first = requests.at(-1)!;
     assert.ok(first.includes(bytes), "the model call carries the picture itself");
     assert.match(first, /"type":"image"/);
-    assert.ok(first.includes("看不到图片内容就直接说看不到"), "the model is told not to guess");
-    assert.ok(first.includes(UNMARKED_IMAGES.body), "the platform tells an unmarked model too, as it does every caller's round (decision 51)");
+    const register = homePrompts(home);
+    const round = register.inForce("system:assistant", "round.context");
+    const { system } = JSON.parse(first);
+    assert.equal(typeof system, "string");
+    assert.ok(system.includes(round.body), "the round's registered rules about image access reach the model");
+    assert.equal(system.split(UNMARKED_IMAGES.body).length, 2, "an unmarked model gets one request-specific instruction (decision 51)");
+    const visionUses = () => register.uses(`${UNMARKED_IMAGES.owner_id}/${UNMARKED_IMAGES.prompt_id}`);
+    assert.deepEqual(visionUses().map(row => row.call_id), register.uses(round.use.key).map(row => row.call_id));
     assert.equal((await service.read(sent.work.work_id)).rounds[0]!.materials[0]!.kind, "image");
     // The picture can be looked at again from the work (the side panel shows it), exactly as it was brought.
     assert.deepEqual(await service.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
@@ -167,6 +206,8 @@ test("a picture the person brings is kept by the platform's attachments and show
     await service.send({ text: "继续说说颜色的含义", request_id: "image-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     assert.ok(!requests.at(-1)!.includes(bytes), "a later round does not see the picture again");
+    assert.ok(!requests.at(-1)!.includes(UNMARKED_IMAGES.body));
+    assert.equal(visionUses().length, 1);
     assert.deepEqual(roundMaterial(requests.at(-1)!, "situation").previous_images, ["chart.png"], "it is told a picture came earlier, so it does not disown what it saw");
 
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
@@ -174,6 +215,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     const before = requests.length;
     await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
     assert.equal(requests.length, before, "no model call ran");
+    assert.equal(visionUses().length, 1, "a refused image has no usage receipt");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
     // LH4C-1 a refusal of the Host's own, before the round is handed to the runtime, is a known no: the request is let go (not left
     // pending forever) and the same request can be sent again. So is a missing model, with no code of its own in the Assistant now.
@@ -302,7 +344,8 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.equal(long.total_chars, longBody.length);
     assert.ok((long.chunks ?? 0) >= 4, "long text reports multiple readable chunks");
     assert.equal(long.text, longBody, "readAttachment keeps the full extracted text without silently cutting the tail");
-    const inputs = await service.materialAccess.documentInputs([long]);
+    const inputs = await service.materialAccess.documentInputs(service.materialAccess.checkSend([long]));
+    assert.equal(inputs[0]!.chunks, long.chunks);
     assert.deepEqual(inputs.map(item => item.text), [longBody]);
     const last = await service.materialAccess.readAttachmentChunks(long.file_attachment!, { index: long.chunks });
     assert.ok(last.chunk?.text.endsWith("TAIL_MARKER_END"));
@@ -312,7 +355,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     // Decision 91: the person's file name is kept as they gave it (here 244 UTF-16 units, every 🟢 whole).
     const name = `${"报告🟢".repeat(60)}.txt`;
     const named = await service.materialAccess.readAttachment({ name, data: Buffer.from("正文", "utf8").toString("base64") });
-    assert.ok(named.title.startsWith(name), "the whole name, then what the platform says about the file");
+    assert.equal(named.title, name);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

@@ -56,9 +56,9 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, provider_id: receiver.provider.provider_id }] }, content.receive,
       { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
-    const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited", expected_updated_at: spark.updated_at })).spark;
-    // D6 LWW: a stale expected_updated_at baseline still saves cleanly and returns `previous` for undo.
-    const latestUpdate = await bound.invoke(actions.update, { id: spark.id, body: "Edited again", expected_updated_at: spark.updated_at });
+    const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited" })).spark;
+    // D6: the last save stands and returns `previous` for undo.
+    const latestUpdate = await bound.invoke(actions.update, { id: spark.id, body: "Edited again" });
     assert.deepEqual(latestUpdate.previous, edited);
     assert.equal(latestUpdate.spark.body, "Edited again");
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited again");
@@ -93,7 +93,7 @@ test("BCDR-02 Lingguang pages past a discarded anchor without repeating a newer 
 test("lingguang.discard with the updated_at of the copy that was read keeps a spark another caller has since written to", async () => {
   await fixture(async ({ bound, client, caller }) => {
     const { spark } = await bound.invoke(actions.create, {});
-    await bound.invoke(actions.update, { id: spark.id, body: "The Assistant noted this meanwhile", expected_updated_at: spark.updated_at });
+    await bound.invoke(actions.update, { id: spark.id, body: "The Assistant noted this meanwhile" });
     await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: spark.updated_at } }), { code: "lingguang.conflict" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "refused: the spark and its words stay");
     const current = (await bound.invoke(actions.get, { id: spark.id })).spark;
@@ -236,7 +236,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
     // The page's own discard: the copy it read is named, and a spark written to since is refused (409) and stays.
     const blank = (await http(path, {})).spark;
-    await bound.invoke(actions.update, { id: blank.id, body: "Written elsewhere", expected_updated_at: blank.updated_at });
+    await bound.invoke(actions.update, { id: blank.id, body: "Written elsewhere" });
     const refused = await http(`${path}/discard`, { ids: [blank.id], expected_updated_at: { [blank.id]: blank.updated_at } }, 409);
     assert.equal(refused.code, "lingguang.conflict");
     assert.equal((await bound.invoke(actions.get, { id: blank.id })).spark.status, "inbox");
@@ -347,7 +347,7 @@ test("a streamed reply shows the model's text as it comes; closing the request s
 test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted and changes nothing; an unchanged one leaves the list", async () => {
   await fixture(async ({ bound, client, caller }) => {
     const { spark } = await bound.invoke(actions.create, { title: "Noted", body: "As noted" });
-    const edited = (await bound.invoke(actions.update, { id: spark.id, title: "Edited elsewhere", expected_updated_at: spark.updated_at })).spark;
+    const edited = (await bound.invoke(actions.update, { id: spark.id, title: "Edited elsewhere" })).spark;
     await assert.rejects(bound.invoke(actions.revert, { id: spark.id, expected_updated_at: spark.updated_at }), { code: "lingguang.conflict" });
     assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, edited, "neither discarded nor changed");
     await assert.rejects(client.invoke({ ...caller, permissions: ["lingguang:read"] }, actions.revert, { id: spark.id, expected_updated_at: edited.updated_at }),

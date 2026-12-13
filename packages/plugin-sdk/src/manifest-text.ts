@@ -2,9 +2,9 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /** Attach a plugin's explicit locale keys to its catalog actions, in declaration order. */
-export function localizeManifestActions(
+export function localizeManifestActions<const Keys extends Readonly<Record<string, readonly [title: string, description: string]>>>(
   definitions: readonly ActionDefinition[],
-  keys: Readonly<Record<string, readonly [title: string, description: string]>>,
+  keys: Keys,
 ): ActionDefinition[] {
   return definitions.map(definition => {
     const pair = Object.hasOwn(keys, definition.capability_id) ? keys[definition.capability_id] : undefined;
@@ -14,9 +14,9 @@ export function localizeManifestActions(
 }
 
 /** Apply the owner's default reason and translation key without changing which permissions are requested. */
-export function localizeManifestPermissions(
+export function localizeManifestPermissions<const Reasons extends Readonly<Record<string, { readonly reason: string; readonly key: string }>>>(
   permissions: readonly PluginPermissionDeclaration[],
-  reasons: Readonly<Record<string, { readonly reason: string; readonly key: string }>>,
+  reasons: Reasons,
 ): PluginPermissionDeclaration[] {
   return permissions.map(item => {
     const text = Object.hasOwn(reasons, item.permission) ? reasons[item.permission] : undefined;

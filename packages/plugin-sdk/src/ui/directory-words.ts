@@ -55,6 +55,10 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.actions ?? []).flatMap(({ capability_id, action }) => [
     ...(action.title_text === undefined ? [] : [[`动作 ${capability_id} 的 title_text`, action.title_text] as const]),
     ...(action.description_text === undefined ? [] : [[`动作 ${capability_id} 的 description_text`, action.description_text] as const]),
+    ...(action.fragment_offer_choices ?? []).flatMap(choice => [
+      [`动作 ${capability_id} 的 ${choice.offer_id}.title_text`, choice.title_text] as const,
+      [`动作 ${capability_id} 的 ${choice.offer_id}.hint_text`, choice.hint_text] as const,
+    ]),
   ]),
   ...(typeof manifest.overview_projection === "object" && manifest.overview_projection !== null && manifest.overview_projection.title_text !== undefined
     ? [["overview_projection.title_text", manifest.overview_projection.title_text] as const] : []),

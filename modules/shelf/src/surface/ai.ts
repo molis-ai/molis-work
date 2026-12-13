@@ -35,7 +35,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     const evidence = { recipe: input.recipe, option: optionId,
       ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage };
     const call = { prompt_id: shelfPromptId(input.recipe, optionId), data: "", materials: evidence };
-    if (promptCallData(call).length > 180_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
+    if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
     // The extracted fields depend on the materials. Only the top-level object is fixed.
     const output = input.recipe === "extract_structure" && optionId === "json"
       ? { schema: { type: "object" }, name: "shelf_extract_structure" }

@@ -5,13 +5,79 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, actionReachesAudience, bindActionClient, findSubjectReader, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createExtractablePdf, isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { openTestShelfStore, saveShelfSettings, testShelfRoot } from "./shelf-direct-actions.js";
+import { openTestShelfStore, saveShelfSettings, shelfStoreProvider, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+test("a work card reaches the Shelf whole within the local JSON budget", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Card handoff");
+  const send = (text: string) => f.request(`/projects/${project.project_id}/api/mainline/receive`, {
+    method: "POST", body: { title: "长标题".repeat(80), text },
+  });
+  const text = "x".repeat(200_001) + "结尾🌿";
+  const received = await send(text);
+  assert.equal(received.status, 200, await received.clone().text());
+  const { item } = await received.json() as { item: { item_id: string } };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
+  const stored = await bindActionClient(f.host.homeActionClient(), () => caller).invoke(a.readText, { item_id: item.item_id });
+  assert.equal(stored.text, text);
+  assert.equal((await send("字".repeat(90_000))).status, 413);
+});
+
+test("C-03: Shelf checks the current caller on both item reads and search, including nested calls", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-sensitive-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const store = openTestShelfStore(home);
+  const text = "private note";
+  const item = await store.admit({ filename: "personal.md", bytes: Buffer.from(text), sensitive: true });
+  const reads = t.mock.method(store, "readFile");
+  const provider = shelfStoreProvider(() => store);
+  const service = new ActionService();
+  t.after(service.registerProvider(provider));
+  const person: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
+  const page = { cursor: null, limit: 10 }, input = { item_id: item.item_id };
+  let allowed = true;
+  const client = bindActionClient(service, () => ({ ...person, permissions: allowed ? person.permissions : [] }));
+  assert.equal((await client.invoke(a.readText, input)).text, text);
+  const { entries } = await client.invoke(a.searchEntries, page);
+  assert.deepEqual(entries.map(entry => [entry.subject.id, entry.title, entry.summary]), [[item.item_id, item.name, ""]]);
+  assert.equal((await client.invoke(a.subject, { subject_id: item.item_id })).content, "");
+  assert.deepEqual((await client.invoke(a.files, page)).entries.map(entry => entry.subject.id), [item.item_id]);
+  const before = reads.mock.callCount();
+  assert.ok(before > 0);
+
+  // Exercise Shelf's own checks even for calls the Host would refuse before dispatch.
+  const read = provider.handlers.find(row => row.capability_id === a.readText.capability_id)!;
+  const listings = [a.searchEntries, a.files].map(action => provider.handlers.find(row => row.capability_id === action.capability_id)!);
+  const plugin = "00000000-0000-4000-8000-000000000099";
+  for (const indirect of [
+    { parent_action: { provider_id: plugin, capability_id: "example.read" } },
+    { enclosing_plugins: [plugin] },
+    { audience: "agent" as const },
+    { principal: { kind: "plugin" as const, plugin_uuid: plugin } },
+  ]) {
+    const caller = { ...person, ...indirect, beforeEffect: async () => {} };
+    await assert.rejects(async () => read.handle(caller, input), { code: "shelf.forbidden", details: { floor: "C-03" } });
+    for (const listing of listings) {
+      const result = await listing.handle(caller, page) as { entries: unknown[] };
+      assert.deepEqual(result.entries, []);
+    }
+  }
+
+  allowed = false;
+  await assert.rejects(client.invoke(a.readText, input), { code: "actions.forbidden" });
+  await assert.rejects(client.invoke(a.searchEntries, page), { code: "actions.forbidden" });
+  await assert.rejects(client.invoke(a.files, page), { code: "actions.forbidden" });
+  assert.equal(reads.mock.callCount(), before, "denied reads must stop before touching the stored copy");
+});
 
 test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and local paths stay with the local user", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "shelf-actions-"));

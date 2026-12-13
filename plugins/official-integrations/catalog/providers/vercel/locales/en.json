@@ -3,7 +3,13 @@
   "owner": "0662db99-b6a7-4465-82d1-ed746055e453",
   "locale": "en",
   "messages": {
-    "vercel.connection.auth-help": "Use a Vercel account token. The integration only reads the deployment list.",
+    "vercel.deployment.list": "Vercel · List deployments",
+    "vercel.deployment.list.help": "List Vercel deployments for a project or team.",
+    "vercel.deployment.read": "Vercel · Read deployment and build logs",
+    "vercel.deployment.read.help": "Read a Vercel deployment and its build log events.",
+    "vercel.deployment.redeploy": "Vercel · Redeploy",
+    "vercel.deployment.redeploy.help": "Redeploy the specified Vercel deployment using its existing settings.",
+    "vercel.connection.auth-help": "Use a Vercel account token to connect your account.",
     "vercel.connection.inbound": "Feed retrieves deployments and previews",
     "vercel.connection.summary": "Deployments and previews.",
     "vercel.connection.token-label": "Vercel Token",
@@ -12,9 +18,9 @@
     "vercel.guide.mcp-link": "View the official Vercel MCP",
     "vercel.guide.mcp-note": "The official MCP service is in beta and may require client approval. Molis Work hasn’t integrated it yet.",
     "vercel.guide.oauth-link": "View Vercel OAuth integration",
-    "vercel.oauth.note": "Use a Vercel REST Integration. Set a fixed callback and read permissions in its dashboard.",
+    "vercel.oauth.note": "Set a fixed callback in the Vercel REST Integration dashboard. Redeploying requires read and write access to deployments.",
     "vercel.setup.create-vercel-token": "Create Vercel token",
-    "vercel.permission.network.reason": "Read your Vercel account info and latest updates",
+    "vercel.permission.network.reason": "Read Vercel account data and perform the external actions you approve",
     "vercel.permission.secret.reason": "Use your securely stored Vercel connection credentials"
   }
 }

@@ -3,6 +3,10 @@
   "owner": "74a19c1b-b3ed-4089-870a-762768491521",
   "locale": "ja",
   "messages": {
+    "supabase.project.list": "Supabase · プロジェクト一覧",
+    "supabase.project.list.help": "Supabase プロジェクトのリージョンと状態を一覧表示します。",
+    "supabase.table.schema": "Supabase · テーブル構造を読む",
+    "supabase.table.schema.help": "Supabase プロジェクトのデータ API が公開するテーブル定義を読みます。",
     "supabase.cli.note": "Supabase CLI 2.118.0以降が必要です。",
     "supabase.connection.auth-help": "Supabase Management API アクセストークンを入力してください。プロジェクト一覧を取得します。",
     "supabase.connection.inbound": "Feed でプロジェクト一覧を取得",

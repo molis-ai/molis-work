@@ -3,6 +3,12 @@
   "owner": "4714ab28-e190-42f8-ac23-ce576136ddd7",
   "locale": "zh",
   "messages": {
+    "jira.task.search": "Jira · 搜索任务",
+    "jira.task.search.help": "使用 JQL 搜索 Jira 任务。",
+    "jira.task.read": "Jira · 读取任务",
+    "jira.task.read.help": "按编号读取 Jira 任务和评论。",
+    "jira.task.create": "Jira · 新建任务",
+    "jira.task.create.help": "指定项目 ID、任务类型 ID 和标题，新建 Jira 任务。",
     "jira.connection.auth-help": "Atlassian API token，格式 站点|邮箱|token。Cloud 站点不要带 https://。",
     "jira.connection.inbound": "Feed 拉 Issue 与项目",
     "jira.connection.summary": "Issue 与项目。",
@@ -16,7 +22,7 @@
     "jira.oauth.site-url": "Atlassian 站点",
     "jira.setup.create-atlassian-api-token": "创建 Atlassian API Token",
     "jira.setup.view-jira-cloud-authentication-guide": "查看 Jira Cloud 认证说明",
-    "jira.permission.network.reason": "读取 Jira 账号信息与最新动态",
+    "jira.permission.network.reason": "读取 Jira 账号数据，并执行你确认的外部操作",
     "jira.permission.secret.reason": "使用已安全保存的 Jira 连接凭据"
   }
 }

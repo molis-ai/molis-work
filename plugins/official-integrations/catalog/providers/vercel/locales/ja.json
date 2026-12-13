@@ -3,7 +3,13 @@
   "owner": "0662db99-b6a7-4465-82d1-ed746055e453",
   "locale": "ja",
   "messages": {
-    "vercel.connection.auth-help": "Vercel アカウントトークンを入力してください。デプロイ一覧のみを読み取り専用で取得します。",
+    "vercel.deployment.list": "Vercel · デプロイ一覧",
+    "vercel.deployment.list.help": "プロジェクトまたはチームの Vercel デプロイを一覧表示します。",
+    "vercel.deployment.read": "Vercel · デプロイとビルドログを読む",
+    "vercel.deployment.read.help": "Vercel のデプロイとビルドログを読みます。",
+    "vercel.deployment.redeploy": "Vercel · 再デプロイ",
+    "vercel.deployment.redeploy.help": "指定した Vercel デプロイを既存の設定で再デプロイします。",
+    "vercel.connection.auth-help": "Vercel のアカウントトークンで接続します。",
     "vercel.connection.inbound": "Feed でデプロイとプレビューを取得",
     "vercel.connection.summary": "デプロイとプレビュー。",
     "vercel.connection.token-label": "Vercel Token",
@@ -12,9 +18,9 @@
     "vercel.guide.mcp-link": "Vercel 公式 MCP を見る",
     "vercel.guide.mcp-note": "公式 MCP はベータ版のため、クライアントの承認が必要な場合があります。Molis Work ではまだ接続していません。",
     "vercel.guide.oauth-link": "Vercel OAuth インテグレーションを見る",
-    "vercel.oauth.note": "Vercel REST Integration を使います。ダッシュボードで固定コールバックと読み取り権限を設定してください。",
+    "vercel.oauth.note": "Vercel REST Integration で固定コールバックを設定します。再デプロイにはデプロイの読み書き権限が必要です。",
     "vercel.setup.create-vercel-token": "Vercel Token を作成",
-    "vercel.permission.network.reason": "Vercel のアカウント情報と最新の更新を読み取ります",
+    "vercel.permission.network.reason": "Vercel のアカウントデータを読み、承認された外部操作を実行します",
     "vercel.permission.secret.reason": "安全に保存された Vercel の接続資格情報を使用します"
   }
 }

@@ -3,6 +3,24 @@
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
   "locale": "en",
   "messages": {
+    "github.pull.search": "GitHub · Search pull requests",
+    "github.pull.search.help": "Search GitHub pull requests visible to this account.",
+    "github.issue.read": "GitHub · Read an issue or pull request",
+    "github.issue.read.help": "Read the description and conversation comments on GitHub.",
+    "github.file.read": "GitHub · Read a repository file",
+    "github.file.read.help": "Read a GitHub file as Base64 at a branch, tag or commit.",
+    "github.issue.create": "GitHub · Create an issue",
+    "github.issue.create.help": "Create a GitHub issue in the repository identified by its node ID.",
+    "github.issue.comment": "GitHub · Add a comment",
+    "github.issue.comment.help": "Comment on the specified GitHub issue or pull request.",
+    "github.issue.close": "GitHub · Close issue",
+    "github.issue.close.help": "Close the GitHub issue identified by its node ID.",
+    "github.issue.reopen": "GitHub · Reopen issue",
+    "github.issue.reopen.help": "Reopen the GitHub issue identified by its node ID.",
+    "github.pull.close": "GitHub · Close pull request",
+    "github.pull.close.help": "Close the GitHub pull request identified by its node ID.",
+    "github.pull.reopen": "GitHub · Reopen pull request",
+    "github.pull.reopen.help": "Reopen the GitHub pull request identified by its node ID.",
     "github.issue.search": "Search issues",
     "github.issue.description": "Search issues visible to the selected GitHub account.",
     "github.repository.read": "Read files in repositories you enter, including private repositories accessible to your local Git",
@@ -20,7 +38,7 @@
     "github.guide.token-note": "Create a PAT with notifications and read:user access, then paste it here.",
     "github.setup.create-a-personal-access-token": "Create a Personal Access Token",
     "github.setup.register-an-oauth-app": "Register an OAuth App",
-    "github.permission.network.reason": "Read your GitHub account info and unread notifications",
+    "github.permission.network.reason": "Read GitHub account data and perform the external actions you approve",
     "github.permission.secret.reason": "Use your securely stored GitHub connection credentials"
   }
 }

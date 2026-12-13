@@ -3,6 +3,12 @@
   "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
   "locale": "zh",
   "messages": {
+    "huggingface.model.search": "Hugging Face · 搜索模型",
+    "huggingface.model.search.help": "查询 Hugging Face 的首批匹配模型。",
+    "huggingface.dataset.search": "Hugging Face · 搜索数据集",
+    "huggingface.dataset.search.help": "查询 Hugging Face 的首批匹配数据集。",
+    "huggingface.card.read": "Hugging Face · 读取仓库说明",
+    "huggingface.card.read.help": "读取模型或数据集的说明卡元数据，以及可用的数据集简介。",
     "huggingface.connection.auth-help": "Hugging Face access token。通过 whoami 验证账号后读取你的模型列表。",
     "huggingface.connection.inbound": "Feed 读取账号模型列表",
     "huggingface.connection.summary": "模型、数据集与 Spaces。",

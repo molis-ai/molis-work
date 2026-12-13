@@ -3,6 +3,10 @@
   "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "en",
   "messages": {
+    "sentry.issue.search": "Sentry · Search issues",
+    "sentry.issue.search.help": "Search the first page of Sentry issues in an organization.",
+    "sentry.issue.read": "Sentry · Read an issue and stack traces",
+    "sentry.issue.read.help": "Read a Sentry issue and stack frames from its latest event.",
     "sentry.cli.note": "This connects to the official Sentry cloud service at sentry.io.",
     "sentry.connection.auth-help": "Use a Sentry user or organization auth token with event:read and org:read.",
     "sentry.connection.inbound": "Feed reads the error list",

@@ -3,6 +3,12 @@
   "owner": "9a07a30c-cc00-432b-aba5-d6939e1392c3",
   "locale": "zh",
   "messages": {
+    "airtable.table.list": "Airtable · 查询表",
+    "airtable.table.list.help": "查看 Airtable 数据库中的表和字段类型。",
+    "airtable.record.list": "Airtable · 查询记录",
+    "airtable.record.list.help": "查询 Airtable 表中的记录，可用公式筛选。",
+    "airtable.record.read": "Airtable · 读取记录",
+    "airtable.record.read.help": "按 ID 读取一条 Airtable 记录。",
     "airtable.connection.auth-help": "Airtable PAT，需要 schema.bases:read。",
     "airtable.connection.inbound": "Feed 拉表格与记录",
     "airtable.connection.summary": "表格与记录。",

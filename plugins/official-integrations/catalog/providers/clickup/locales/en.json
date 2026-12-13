@@ -3,6 +3,10 @@
   "owner": "53f66fd0-d205-4d48-9d95-e6cfb0c90d21",
   "locale": "en",
   "messages": {
+    "clickup.task.search": "ClickUp · Find tasks",
+    "clickup.task.search.help": "Filter ClickUp workspace tasks by status, assignee or tag.",
+    "clickup.task.read": "ClickUp · Read a task",
+    "clickup.task.read.help": "Read one ClickUp task and its comments.",
     "clickup.connection.auth-help": "Create an API token in ClickUp Settings › Apps. Send it in the Authorization header without the Bearer prefix.",
     "clickup.connection.inbound": "Feed retrieves tasks and documents",
     "clickup.connection.summary": "Tasks and documents.",

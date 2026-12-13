@@ -3,6 +3,12 @@
   "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
   "locale": "ja",
   "messages": {
+    "huggingface.model.search": "Hugging Face · モデルを検索",
+    "huggingface.model.search.help": "Hugging Face で該当するモデルの最初のページを検索します。",
+    "huggingface.dataset.search": "Hugging Face · データセットを検索",
+    "huggingface.dataset.search.help": "Hugging Face で該当するデータセットの最初のページを検索します。",
+    "huggingface.card.read": "Hugging Face · リポジトリカードを読む",
+    "huggingface.card.read.help": "モデルやデータセットのカード情報と、公開されているデータセットの説明を読みます。",
     "huggingface.connection.auth-help": "Hugging Face アクセストークンを入力してください。whoami でアカウントを確認した後、モデル一覧を取得します。",
     "huggingface.connection.inbound": "Feed でアカウントのモデル一覧を取得",
     "huggingface.connection.summary": "モデル、データセット、Spaces。",

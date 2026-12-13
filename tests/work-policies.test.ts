@@ -15,6 +15,8 @@ import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../apps/l
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { roundSourceTexts } from "./fixtures/round-parts.js";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -147,6 +149,7 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
       read(path), () => cogniaModelResponse(revised),
       read(target), () => cogniaScriptedResponse({ name: "write", input: { path: target, text: "4\n" } }),
       () => cogniaModelResponse("Set the worker count to four."),
+      read(target), () => cogniaModelResponse("The file now contains two."),
     ];
     const { adapter, home, host, queue, register, requests } = await policyRuntime(t, () => {
       const next = choices.shift();
@@ -215,8 +218,44 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
     assert.deepEqual(reviews, ["text-edit"]);
     assert.equal(await readFile(join(root, target), "utf8"), "4\n");
     assert.equal(await readFile(join(root, path), "utf8"), second);
-    assert.equal(choices.length, 0);
     for (const id of expected) assert.equal(register.uses(`system:agent-host/${id}`).length, 3);
+    const rewind = register.inForce("system:agent-host", "checkpoint-rewind");
+    assert.equal(register.uses(rewind.use.key).length, 0);
+    assert.ok(requests.every(wire => wire.system.every(block => !block.text.includes(rewind.body))));
+
+    const checkpoints = adapter.checkpoints!;
+    const items = await checkpoints.list(session);
+    assert.equal(items.length, 1);
+    const checkpoint = items[0]!.checkpoint_id;
+    const review = await checkpoints.prepareRewind(session, checkpoint);
+    assert.deepEqual(reviews, ["text-edit", "rewind"]);
+    assert.equal(review.document.kind, "rewind");
+    assert.equal(await readFile(join(root, target), "utf8"), "4\n");
+    await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: owner.actor_id });
+    await t.waitFor(() => assert.equal(checkpoints.busy!(session), false), { timeout: 10_000 });
+    assert.equal(queue.receipt(review.review_id)?.effect_settled, true);
+    assert.equal(await readFile(join(root, target), "utf8"), "2\n");
+    assert.equal(register.uses(rewind.use.key).length, 0, "a manual operation alone sends no model request");
+    edit = false;
+    const resumed = await run("I restored that file. Check the current value without editing.", "en");
+    for (const wire of resumed.wires) {
+      const system = wire.system.map(part => part.text).join("\n");
+      assert.equal(system.split(rewind.body).length, 2);
+      assert.ok(!system.includes(checkpoint));
+      const entries = roundSourceTexts(JSON.stringify(wire.messages)).filter(part => part.includes(checkpoint));
+      assert.equal(entries.length, 1);
+      assert.deepEqual(parseFencedMaterials(entries[0]!), { source: "manual-rewinds", total: 1, recent: [{
+        action: "manual-checkpoint-rewind", operation_id: review.operation!.operation_id, at: review.requested_at,
+        checkpoint, paths: [target], result: "restored",
+      }] });
+    }
+    const uses = register.uses(rewind.use.key);
+    assert.equal(uses.length, 1, "tool continuation stays in the same run");
+    assert.equal(uses[0]!.call_id, register.uses("system:agent-host/work.continuity")[0]!.call_id);
+    assert.ok(register.uses("system:agent-host/untrusted-materials").some(use => use.call_id === uses[0]!.call_id));
+    assert.ok(!JSON.stringify(uses).includes(checkpoint));
+    assert.equal(await readFile(join(root, target), "utf8"), "2\n");
+    assert.equal(choices.length, 0);
   });
 
 test("surface access and notices follow this round's actual attachment on the SDK wire", { timeout: 60_000 }, async t => {

@@ -3,6 +3,7 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "zh",
   "messages": {
+    "pages.generate.empty-result": "模型没有返回文稿内容。",
     "pages.offer.explain.hint": "说明这个词或这段话的意思、背景和隐含前提",
     "pages.offer.counter.hint": "针对一个观点或判断给出反例、反驳或风险",
     "pages.offer.reader.hint": "从读者角度指出不清楚、没说服力或缺依据的地方",

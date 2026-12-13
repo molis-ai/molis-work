@@ -1,6 +1,6 @@
 import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
+import { PERMISSION_WORDS, permissionWords } from "./permission-words.js";
 
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
@@ -106,9 +106,9 @@ const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}
  * what the platform's words would name (`{target}`), so there the note is only what the package says.
  */
 function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission, listed = false): { icon: string; tint: string; name: string; note: string; tag?: string } {
-  const found = permissionWords(PERMISSION_WORDS, row.permission), name = t(found.name), tag = found.online ? t("workbench.permission-words.online") : undefined;
+  const found = permissionWords(PERMISSION_WORDS, row.permission), name = found.label(t), tag = found.online ? t("workbench.permission-words.online") : undefined;
   const said = found.own ? (row.reason ? t("workbench.permission-words.it-says", { said: row.reason }) : "")
-    : row.reason || (found.meaning && !listed ? t(found.meaning, { target: permissionTarget(row.permission), permission: row.permission }) : "");
+    : row.reason || (listed ? "" : found.describe(t, row.permission));
   const note = row.permission.startsWith("storage:")
     ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project")
     : row.permission.startsWith("secret:") ? t("workbench.package-install-card.uses-key-saved-in-connection-card") : said;

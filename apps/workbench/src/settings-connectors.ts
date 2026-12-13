@@ -14,6 +14,25 @@ import { RuntimePluginDirectory } from "./runtime-plugin-directory.js";
 import { pluginSettingsNavItemsFrom } from "./plugin-settings-catalog.js";
 import { listWorkbenchUiContributions } from "./ui-composition.js";
 
+const GROUP_WORD = {
+  models: "workbench.settings-connectors.models",
+  code: "workbench.settings-connectors.code-projects",
+  mail: "workbench.settings-connectors.mail-calendar",
+  docs: "workbench.settings-connectors.documents-notes",
+  chat: "workbench.settings-connectors.messages",
+  design: "workbench.settings-connectors.design",
+  crm: "workbench.settings-connectors.customers-sales",
+  search: "workbench.settings-connectors.web-search",
+} as const satisfies { [G in (typeof CONNECTOR_DISPLAY_GROUPS)[number] as G["id"]]: G["title"] };
+
+const USE_WORD = {
+  source_pull: "workbench.connection-uses.source-pull",
+  document_import: "workbench.connection-uses.document-import",
+  assistant_read: "workbench.connection-uses.assistant-read",
+  web_search: "workbench.connection-uses.web-search",
+  category: "workbench.connection-uses.category",
+} as const;
+
 const agentToolsSettingsHref = () => {
   const section = pluginSettingsNavItemsFrom(listWorkbenchUiContributions()).find(item => item.settings_runtimes);
   return section ? `/settings/${section.section_id}` : "/settings/runtimes";
@@ -112,7 +131,7 @@ function renderUseView(cards: readonly ConnectorSettingsCardView[], escapeHtml: 
         cells: Object.fromEntries<ConnectionUseCell>(card.uses!.map(use => [use, card.ready_uses?.includes(use) ? "ready" : "connect"])) };
     });
   if (!rows.length) return "";
-  const uses = CONNECTOR_USES.map(id => ({ id, label: uiText.text(`workbench.connection-uses.${id.replace("_", "-")}`) }));
+  const uses = CONNECTOR_USES.map(id => ({ id, label: uiText.text(USE_WORD[id]) }));
   return `<div class="settings-connector-uses" data-connectors-uses hidden><p class="settings-connector-uses__lead">${uiText("workbench.connection-uses.lead")}</p>${renderConnectionUseMatrix({
     label: uiText.text("workbench.connection-uses.by-use"), uses, rows, connectHref: id => `#connector-${id}`,
   })}</div>`;
@@ -147,7 +166,7 @@ export function renderConnectorsSettings(
   ] }) : "";
   const groups = CONNECTOR_DISPLAY_GROUPS.map(group => {
     const rows = cards.filter(card => displayGroup(card) === group.id).map((card, index) => ({ card, index })).sort((a, b) => rank(a.card) - rank(b.card) || a.index - b.index);
-    return rows.length ? `<section class="settings-connector-subgroup" data-connector-subgroup="${group.id}"><h3>${uiText(group.title)}</h3>${rows.map(row => item(row.card)).join("")}</section>` : "";
+    return rows.length ? `<section class="settings-connector-subgroup" data-connector-subgroup="${group.id}"><h3>${uiText(GROUP_WORD[group.id])}</h3>${rows.map(row => item(row.card)).join("")}</section>` : "";
   }).join("");
   // A connection whose service is no longer declared (its package was removed) has no way to connect left: its row opens on the account
   // and what can still be done with it.
@@ -184,9 +203,9 @@ export function renderConnectorsSettings(
  * progress of a login and of a key (`renderConnectionProgress`), and the row's running state.
  */
 function CLIENT_TEMPLATES(p: ConnectorsSettingsPrimitives): string {
-  const progress = (steps: readonly string[]) => renderConnectionProgress({ steps: steps.map(step => uiText.text(step)), at: 0, state: "running" }, p.readText);
-  return `<template data-connector-template="progress-login">${progress(["workbench.settings-connectors.step-sign-in", "workbench.settings-connectors.step-review-access", "workbench.settings-connectors.step-ready"])}</template>
-    <template data-connector-template="progress-key">${progress(["workbench.settings-connectors.step-enter-key", "workbench.settings-connectors.step-check-key", "workbench.settings-connectors.step-ready"])}</template>
+  const progress = (steps: readonly string[]) => renderConnectionProgress({ steps, at: 0, state: "running" }, p.readText);
+  return `<template data-connector-template="progress-login">${progress([uiText.text("workbench.settings-connectors.step-sign-in"), uiText.text("workbench.settings-connectors.step-review-access"), uiText.text("workbench.settings-connectors.step-ready")])}</template>
+    <template data-connector-template="progress-key">${progress([uiText.text("workbench.settings-connectors.step-enter-key"), uiText.text("workbench.settings-connectors.step-check-key"), uiText.text("workbench.settings-connectors.step-ready")])}</template>
     <template data-connector-template="running">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.connecting"), state: "running", tone: "progress", plain: true })}</template>
     <template data-connector-template="switching">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.switch-account"), state: "answer", tone: "attention", plain: true })}</template>
     <template data-connector-template="reach-connected">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.reachable-checked-time"), state: "connected", tone: "done", plain: true })}</template>

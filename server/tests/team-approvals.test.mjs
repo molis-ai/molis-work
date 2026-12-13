@@ -38,7 +38,7 @@ test('T6 independent human votes require current Auth policy and stay pinned to 
   assert.deepEqual(await ok(call('/v1/policy', null, 'bob', 'GET')), policy);
   assert.equal((await ok(call('/v1/policy', policy, 'admin', 'PUT'))).revision, 2);
   await ok(call('/v1/changes', { namespace: JSON.stringify([selection.plugin_uuid, selection.collection_id]), policyRevision: 2, mutation: {
-    key: project, operationId: 'create', base: 0, value: { format: 1, spaceId: space, project: { id: project, title: project, created_at: 'now', updated_at: 'now' }, plugins: [] },
+    key: project, operationId: 'create', base: 0, value: { format: 1, spaceId: space, project: { id: project, title: project, created_at:'2026-12-10T12:00:00.000Z', updated_at:'2026-12-10T12:00:00.000Z' }, plugins: [] },
   }, attachments: [] }));
   const first = { projectId: project, reviewId: 'review-1', version: 'a'.repeat(64), choice: 'accept' };
   const vote = (user, patch = {}) => call('/v1/team/approvals/vote', { ...first, ...patch }, user);

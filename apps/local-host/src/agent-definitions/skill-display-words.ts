@@ -1,9 +1,8 @@
-import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SKILL_DISPLAY_FIELDS, skillDisplayKey, type PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localeMessageArguments } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const FIELDS = ["name", "description", "when_to_use", "when_not_to_use"] as const;
-export type SkillDisplayWords = Pick<PluginMethodDeclaration, (typeof FIELDS)[number]>;
+export type SkillDisplayWords = Pick<PluginMethodDeclaration, (typeof SKILL_DISPLAY_FIELDS)[number]>;
 
 /**
  * The caller supplies the reader for this exact registration or verified package. Optional keys only project fields it declares. The keys
@@ -19,9 +18,9 @@ export function skillDisplayWords(declaration: PluginMethodDeclaration, reader: 
 function project(declaration: PluginMethodDeclaration, reader: PluginTextReader, selected: ReturnType<PluginTextReader["pack"]> | null,
   fallback: ReturnType<PluginTextReader["pack"]>): SkillDisplayWords {
   const projected: SkillDisplayWords = { ...declaration };
-  for (const field of FIELDS) {
+  for (const field of SKILL_DISPLAY_FIELDS) {
     if (declaration[field] === undefined) continue;
-    const key = `${reader.textOwner.prefix}.skill.${declaration.skill_id}.${field.replaceAll("_", "-")}`;
+    const key = skillDisplayKey(reader.textOwner.prefix, declaration.skill_id, field);
     const message = selected?.messages[key] ?? fallback?.messages[key];
     if (typeof message === "string" && localeMessageArguments(message).length === 0) projected[field] = message;
   }

@@ -30,7 +30,7 @@ test("QEA-80: sync carries exact v1 TextRef import warnings with their fixed ver
   const original = value({ content: "First import", warnings: [{ key: "workbench.import.warning-html-snapshot" }] });
   const first = { ...original.artifact.versions[0]!, schema_version: 1 };
   const second = { ...first, version: 2, schema_version: 1, payload: {
-    content: "Later import", warnings: [{ key: "workbench.import.warning-transcription-model-size", args: [{ name: "megabytes", kind: "number", number: 626 }] }],
+    content: "Later import", warnings: [{ key: "workbench.import.remaining-files", args: [{ name: "count", kind: "number", number: 626 }] }],
   } };
   const snapshot = { ...original, artifact: { ...original.artifact, versions: [first, second] } };
   const encoded = codec.encode(key, snapshot);

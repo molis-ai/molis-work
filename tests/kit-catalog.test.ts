@@ -10,6 +10,7 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
+import { workbenchDisplayReader, workbenchPlatformText } from "../apps/local-host/dist/ui-text-provider.js";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
@@ -112,11 +113,37 @@ test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and
   assert.equal(gone.entries.some((row: KitEntry) => row.pack === header.pack_id), false);
 });
 
+test("ROLE-15: personal and project role links use the reader's language without translating the person's title", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const title = "校对 · Proofreader 🌱";
+  const { character } = await h.invoke<{ character: { character_id: string } }>(charactersActions.create, { title, instructions: "核对事实", host_tools: null });
+  await h.invoke(charactersActions.memberAdd, { character_id: character.character_id });
+  const labels = new Set<string>();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { entries } = await h.kit({ ...h.person, locale });
+    const roles = entries.filter(row => row.source.kind === "character" && row.name === title);
+    assert.deepEqual(roles.map(row => row.scope).sort(), ["home", "project"]);
+    const label = workbenchDisplayReader(locale).text({ owner: workbenchPlatformText.owner, key: "workbench.settings-sections.characters" });
+    labels.add(label);
+    for (const role of roles) {
+      assert.equal(role.description, "");
+      assert.deepEqual(role.manage, { href: "/settings/characters", label });
+    }
+  }
+  assert.equal(labels.size, 3, "each language has its own name for the Characters settings page");
+});
+
 // Three languages: where a prompt is used, each platform source's own name, and system reporter titles come in the reader's language.
 test("an English reader sees where each prompt is used and each platform source's name in English", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
+  await h.invoke(charactersActions.create, { title: "核对者", instructions: "核对事实", host_tools: null });
   const kit = await h.kit({ ...h.person, locale: "en" });
   const prompts = kit.entries.filter(row => row.kind === "prompt");
+  // A person's own role and a plugin's are managed at one place, named once in the reader's language.
+  const roleLinks = kit.entries.filter(row => row.kind === "role" && row.manage?.href === "/settings/characters");
+  assert.ok(roleLinks.some(row => row.pack === "system:characters") && roleLinks.some(row => row.pack !== "system:characters"), "both kinds of role link to Characters");
+  assert.equal(new Set(roleLinks.map(row => row.manage!.label)).size, 1, "one name for the place");
+  assert.doesNotMatch(roleLinks[0]!.manage!.label, /\p{Script=Han}/u);
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
   assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
     "a platform source's name and place");

@@ -98,7 +98,7 @@ const full = el("div"), open = button("workbench.settings-skills.read-full-text"
 if (skill.enabled) box.append(el("p", "settings-muted", readText("workbench.settings-skills.enabled") + " · " + globalThis.format.date(skill.enabled.at, "date") + " · " + skill.enabled.by + " · " + readText(skill.enabled.scope === "home" ? "workbench.settings-navigation.scope-global" : "workbench.settings-navigation.scope-project")));
 if (skill.last_used) box.append(el("p", "mw-list-detail__used", readText("workbench.settings-skills.last-used") + " · " + globalThis.format.date(skill.last_used.at, "datetime") + " · " + forText(skill.last_used.caller)));
 const nextStep = { plugin_disabled: "workbench.home-plugin-page.enable-plugin", resource_invalid: "workbench.settings-skills.reinstall" };
-const link = el("a", "mw-btn mw-btn--link", readText(nextStep[skill.availability.reason] || "workbench.settings-skills.manage-package")); link.href = "/projects/" + encodeURIComponent(project || "personal") + "/settings/plugins"; box.append(link);
+const link = el("a", "mw-btn mw-btn--link", readText(nextStep[skill.availability.reason] ? nextStep[skill.availability.reason] : "workbench.settings-skills.manage-package")); link.href = "/projects/" + encodeURIComponent(project || "personal") + "/settings/plugins"; box.append(link);
 return title;
 };
 globalThis.molisSkillUI = { setScenes, preview, enable, importPanel, detail };

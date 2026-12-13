@@ -5,7 +5,6 @@ import { subtaskConversationLabels } from "../../subtask-conversation-labels.js"
 import { subtaskSpecimenView, type SubtaskSpecimenState } from "../subtask-specimen-view.js";
 
 /** Board-owned sample facts, consumed through the same public controller as a plugin. No task is started. */
-const say = (key: string) => t.text(`workbench.subtask-conversation.${key}`);
 function specimenDemo(sample: HTMLElement) {
   const initial = sample.dataset.subtaskDemoState as SubtaskSpecimenState;
   const failedInitially = Boolean(sample.querySelector("[data-subtask-feedback]")?.textContent);
@@ -20,11 +19,11 @@ function specimenDemo(sample: HTMLElement) {
     async read(target) {
       if (failNext) { failNext = false; throw new Error("board read failure"); }
       const record = targets.get(target)!, view = subtaskSpecimenView(record.state);
-      return { state: "available", view: { ...view, target, binding: `${target}:${record.state}`, ...(target === "mobile" ? { title: say("nested"), parent: { target: "writer", title: say("task") }, children: [] } : {}), messages: [...view.messages, ...record.messages] } };
+      return { state: "available", view: { ...view, target, binding: `${target}:${record.state}`, ...(target === "mobile" ? { title: t.text("workbench.subtask-conversation.nested"), parent: { target: "writer", title: t.text("workbench.subtask-conversation.task") }, children: [] } : {}), messages: [...view.messages, ...record.messages] } };
     },
     composer: view => ({
-      kind: "ai", entry: `subtask-board-${initial}-${view.target}`, labels: { ...assistantComposerLabels(t.text, true), input: say("input") },
-      sources: false, draft: { adapter: adapters.get(view.target)! }, receiver: () => ({ label: say(view.target === "mobile" ? "nested" : "writer"), icon: "user" }),
+      kind: "ai", entry: `subtask-board-${initial}-${view.target}`, labels: { ...assistantComposerLabels(t.text, true), input: t.text("workbench.subtask-conversation.input") },
+      sources: false, draft: { adapter: adapters.get(view.target)! }, receiver: () => ({ label: t.text(view.target === "mobile" ? "workbench.subtask-conversation.nested" : "workbench.subtask-conversation.writer"), icon: "user" }),
       submit: async input => { receipts.add(input.request_id); targets.get(view.target)!.messages.push({ id: `sent-${++sequence}`, role: "user", content: { text: input.text } }); return { state: "sent" }; },
     }),
     async check(target, requestId) { return receipts.has(requestId) ? { state: "applied" } : { state: "unknown", check: () => source.check(target, requestId, new AbortController().signal) }; },
@@ -40,7 +39,7 @@ function specimenDemo(sample: HTMLElement) {
   root.querySelector<HTMLElement>(".mw-subtask")!.dataset.subtaskDemoState = initial;
   return {
     async reset() { await opened; for (const record of targets.values()) { record.state = initial; record.messages.length = 0; } failNext = false; await handle.open("writer"); },
-    async history() { for (let n = 0; n < 80; n++) targets.get("writer")!.messages.push({ id: `history-${++sequence}`, role: "notice", content: { text: `${n + 1}. ${say("sample-reply")}` } }); await handle.refresh(); },
+    async history() { for (let n = 0; n < 80; n++) targets.get("writer")!.messages.push({ id: `history-${++sequence}`, role: "notice", content: { text: `${n + 1}. ${t.text("workbench.subtask-conversation.sample-reply")}` } }); await handle.refresh(); },
     async fail() { failNext = true; await handle.refresh(); },
     destroy: () => handle.destroy(),
   };

@@ -1,3 +1,4 @@
+import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PromptDefinition, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -43,12 +44,21 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
   return b.kind === "plugin" && a.plugin_id === b.plugin_id;
 }
 
-function words(source: DisplaySource, kind: "role", id: string, original: Record<string, string>, locale?: string): Record<string, string> {
+const ASSISTANT_ROLES = {
+  "assistant-delegated": { name: "workbench.agent-assistant-role.assistant-delegated.name", purpose: "workbench.agent-assistant-role.assistant-delegated.purpose" },
+  "assistant-report": { name: "workbench.agent-assistant-role.assistant-report.name", purpose: "workbench.agent-assistant-role.assistant-report.purpose" },
+  assistant: { name: "workbench.agent-assistant-role.assistant.name", purpose: "workbench.agent-assistant-role.assistant.purpose" },
+  "thread-reply": { name: "workbench.agent-assistant-role.thread-reply.name", purpose: "workbench.agent-assistant-role.thread-reply.purpose" },
+} as const;
+
+function words(source: DisplaySource, id: string, original: { name: string; purpose?: string }, locale?: string): Record<string, string> {
   const { reader, namespace } = source, selected = locale ? reader.pack(locale) : null, fallback = reader.pack(reader.default);
-  const prefix = reader.textOwner.prefix, group = namespace ? `agent-${namespace}-${kind}` : `agent-${kind}`;
+  const role = namespace ? (namespace === "assistant" ? ASSISTANT_ROLES[id as keyof typeof ASSISTANT_ROLES] : undefined)
+    : roleDisplayKeys(reader.textOwner.prefix, id);
   const result = { ...original };
-  for (const field of Object.keys(original)) {
-    const key = `${prefix}.${group}.${id.replaceAll(".", "-")}.${field}`;
+  if (!role) return result;
+  for (const field of Object.keys(original) as (keyof typeof original)[]) {
+    const key = role[field];
     const message = selected?.messages[key] ?? fallback?.messages[key];
     if (typeof message === "string" && localeMessageArguments(message).length === 0) result[field] = message;
   }
@@ -97,7 +107,7 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
     for (const role of owner.roles) {
       const source = sources.get(role);
       if (!source || !sameSource(source.source, owner.source)) continue;
-      const shown = words(source, "role", role.role_id, { name: role.name, purpose: role.purpose }, locale);
+      const shown = words(source, role.role_id, { name: role.name, purpose: role.purpose }, locale);
       roles[role.role_id] = { name: shown.name!, purpose: shown.purpose! };
     }
     if (kind !== "role") for (const prompt of owner.prompts) {
@@ -116,7 +126,7 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
 function composedRoles(owner: AgentDefinitionRegistration, prompt: PromptDefinition, locale?: string): string[] {
   return owner.roles.filter(role => role.prompt_ids.includes(prompt.prompt_id)).map(role => {
     const source = sources.get(role);
-    return source && sameSource(source.source, owner.source) ? words(source, "role", role.role_id, { name: role.name }, locale).name! : role.name;
+    return source && sameSource(source.source, owner.source) ? words(source, role.role_id, { name: role.name }, locale).name! : role.name;
   });
 }
 
@@ -132,11 +142,25 @@ export function promptWords(owner: AgentDefinitionRegistration, prompt: PromptDe
   return { title: title ?? prompt.prompt_id, purpose: purpose ?? (roles.length ? roleComposition(locale)(roles) : ""), used_by: places.length ? places : roles };
 }
 
+const SOURCE_TITLES: Readonly<Record<string, string>> = {
+  onboarding: "workbench.agent-onboarding.source-title",
+  memory: "workbench.agent-memory.source-title",
+  contextual: "workbench.agent-contextual.source-title",
+  knowledge: "workbench.agent-knowledge.source-title",
+  skills: "workbench.agent-skills.source-title",
+  sessions: "workbench.agent-sessions.source-title",
+  automation: "workbench.agent-automation.source-title",
+  "agent-host": "workbench.agent-agent-host.source-title",
+  assistant: "workbench.agent-assistant.source-title",
+  "team-ai": "workbench.agent-team-ai.source-title",
+} as const;
+
 /** A platform owner's own name (`source.title`) in the reader's language: its `agent-<module>.source-title` words; a plugin's, or one without words, as registered. */
 export function agentSourceTitle(owner: AgentDefinitionRegistration, locale?: string): string {
   const source = [...owner.roles, ...owner.prompts].map(row => sources.get(row)).find(row => row && sameSource(row.source, owner.source));
   if (!source?.namespace) return owner.source.title;
-  const { reader, namespace } = source, key = `${reader.textOwner.prefix}.agent-${namespace}.source-title`;
+  const { reader, namespace } = source, key = SOURCE_TITLES[namespace];
+  if (!key) return owner.source.title;
   const message = (locale ? reader.pack(locale)?.messages[key] : undefined) ?? reader.pack(reader.default)?.messages[key];
   return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : owner.source.title;
 }

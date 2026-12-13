@@ -141,7 +141,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
       concurrent = seen.overlaps.map(({ conversation }) => {
         const title = conversation.title, running = conversation.state === "running";
-        concurrencyWords.push(reviewText(running ? "overlap-running" : "overlap-waiting", { title }));
+        concurrencyWords.push(reviewText(running ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title }));
         return `会话「${title}」（${running ? "进行中" : "等待开始"}）`;
       });
     } catch { /* the card still shows the change itself */ }

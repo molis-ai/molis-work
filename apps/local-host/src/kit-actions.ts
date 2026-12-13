@@ -54,6 +54,46 @@ function systemPackWords(locale?: string) {
 
 export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", "Agent 工具的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-tools.title" } });
 
+const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  "ask-user": "workbench.kit.tool-description.ask-user",
+  "await-commands": "workbench.kit.tool-description.await-commands",
+  "await-subagents": "workbench.kit.tool-description.await-subagents",
+  "board-read": "workbench.kit.tool-description.board-read",
+  "board-report": "workbench.kit.tool-description.board-report",
+  "board-wait": "workbench.kit.tool-description.board-wait",
+  "change-capability": "workbench.kit.tool-description.change-capability",
+  "change-reversible": "workbench.kit.tool-description.change-reversible",
+  "check-delegated-work": "workbench.kit.tool-description.check-delegated-work",
+  "command-output": "workbench.kit.tool-description.command-output",
+  "command-stop": "workbench.kit.tool-description.command-stop",
+  "context-remaining": "workbench.kit.tool-description.context-remaining",
+  "delegate-work": "workbench.kit.tool-description.delegate-work",
+  "dispatch-subagent": "workbench.kit.tool-description.dispatch-subagent",
+  "edit-file": "workbench.kit.tool-description.edit-file",
+  "find-capabilities": "workbench.kit.tool-description.find-capabilities",
+  "find-tools": "workbench.kit.tool-description.find-tools",
+  "follow-up-delegated-work": "workbench.kit.tool-description.follow-up-delegated-work",
+  "erase-from-memory": "workbench.kit.tool-description.erase-from-memory",
+  "forget-memory": "workbench.kit.tool-description.forget-memory",
+  list: "workbench.kit.tool-description.list",
+  "list-mcp-resources": "workbench.kit.tool-description.list-mcp-resources",
+  "list-memories": "workbench.kit.tool-description.list-memories",
+  "read-capability": "workbench.kit.tool-description.read-capability",
+  "read-file": "workbench.kit.tool-description.read-file",
+  "read-mcp-resource": "workbench.kit.tool-description.read-mcp-resource",
+  remember: "workbench.kit.tool-description.remember",
+  "run-command": "workbench.kit.tool-description.run-command",
+  search: "workbench.kit.tool-description.search",
+  "session-send": "workbench.kit.tool-description.session-send",
+  "start-command": "workbench.kit.tool-description.start-command",
+  "steer-subagent": "workbench.kit.tool-description.steer-subagent",
+  "stop-delegated-work": "workbench.kit.tool-description.stop-delegated-work",
+  "suggest-action": "workbench.kit.tool-description.suggest-action",
+  "suggest-memory": "workbench.kit.tool-description.suggest-memory",
+  "update-todo": "workbench.kit.tool-description.update-todo",
+  write: "workbench.kit.tool-description.write",
+} as const;
+
 /**
  * Every Agent tool as a kit entry, from the Agent Host's one set (§5.1): in Molis Work's own pack, never switched, with no cheap last use.
  * A runtime tool's source is the runtime package; the others are the platform's.
@@ -61,7 +101,7 @@ export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report
 export function agentToolsKitEntries(caller: ActionCallContext): KitReport {
   const { owner } = workbenchPlatformText, { text } = workbenchDisplayReader(caller.locale);
   return { entries: AGENT_TOOLS.map((tool): KitReportedEntry => ({ kind: "tool", entry_id: tool.name, name: tool.name,
-    description: text({ owner, key: `workbench.kit.tool-description.${tool.name}`, fallback: tool.description }),
+    description: TOOL_DESCRIPTIONS[tool.name] ? text({ owner, key: TOOL_DESCRIPTIONS[tool.name], fallback: tool.description }) : tool.description,
     version: { label: tool.runtime_name ? `${AGENT_RUNTIME.package} ${AGENT_RUNTIME.version}` : PRODUCT_VERSION },
     declares: { tools: [], permissions: [], connector_categories: [] }, scope: "home", where: [], availability: { available: true }, usage: { kind: "not_counted" },
     export: "reference", ref: { tool: tool.name }, tool: { origin: tool.origin, writes: tool.writes },

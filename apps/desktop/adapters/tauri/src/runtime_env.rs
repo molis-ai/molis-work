@@ -540,6 +540,9 @@ mod tests {
             let output = Command::new(shell)
                 .args(["-c", &login_script_for_shell(shell)])
                 .env_clear()
+                // zsh can still find the user's .zshenv through the account
+                // database after env_clear(). Test only the supplied fixture.
+                .env("ZDOTDIR", "/dev/null")
                 .env("PATH", "/custom/molis/bin:/usr/bin")
                 .env("OLLAMA_HOST", "http://127.0.0.1:11434")
                 .env("NODE_OPTIONS", "--require=/evil.js")

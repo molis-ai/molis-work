@@ -289,7 +289,10 @@ test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the
         return { kind: "update", occurred_at: event.occurred_at, observed_at: event.observed_at, payload: event.payload, provenance: {} };
       } } };
   }
-  return { sources: { "${integration_id}": source, "${secondSource}": source } }; } };`;
+  return { sources: { "${integration_id}": source, "${secondSource}": source },
+    documents: { "${nonSource}": { async read({ url }) {
+      return { title: "Archived document", content: "Field notes", source_url: url, source_id: "archive", format: "text", warnings: [] };
+    } } } }; } };`;
   const offers = async () => (await client.invoke(owner, feedQueryActions.connections, {})).others ?? [];
   assert.ok(!(await offers()).some(row => row.service_id === service));
   const { preview_id } = await client.invoke(installer, pluginInstallActions.preview, { bundle: { payload: payloadOf(provider, { "index.mjs": entry }) } });

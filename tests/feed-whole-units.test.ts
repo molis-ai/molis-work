@@ -12,8 +12,8 @@ import { initializeBoard } from "./fixtures/goals-board.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { withMaterials, completedSourcePull, createTestSourcePull } from "./fixtures/source-pull.js";
 
-// BL-975: a title is stored whole (decision 91). Feed's own previews (hand-in summary 240, synced summary 320 and body 1 600, error
-// summary 400) are cut at whole characters. A 🟢 (two UTF-16 units) on the boundary is kept whole or dropped whole;
+// BL-975: titles and source material previews are stored whole. Feed's summaries (hand-in 240, synced 320,
+// error 400) are cut at whole characters. A 🟢 (two UTF-16 units) on the boundary is kept whole or dropped whole;
 // nothing saved or read back carries half of it (SQLite would store the lone half as U+FFFD).
 const GREEN = "🟢";
 const whole = (text: string, label: string) => {
@@ -50,7 +50,7 @@ test("BL-975 hand-in capture: the title is stored whole; a 🟢 across the summa
   assert.equal(plainItem.body, "一条  普通的\n消息", "the body is kept as given");
 });
 
-test("BL-975 source sync: the title is stored whole; summary and body previews keep whole characters at 320 and 1 600 units after save and read", async () => {
+test("BL-975 source sync: title and material preview stay whole, the summary keeps whole characters at 320 units and the preview never becomes the body", async () => {
   const directory = mkdtempSync(join(tmpdir(), "feed-whole-units-sync-"));
   try {
     const databasePath = join(directory, "molis-work.sqlite");
@@ -65,11 +65,13 @@ test("BL-975 source sync: the title is stored whole; summary and body previews k
         provenance: { operationId: request.operation_id, providerId: "rss", providerVersion: "1.0.0", bindingRevision: 1,
           retrievedAt: "2026-11-21T08:00:00.000Z", matchedLaneIds: ["intent:exact"], rankProfile: "feed-v1", transportProfileFingerprint: `sha256:${"b".repeat(64)}` },
       });
+      const acrossPreview = `${"p".repeat(319)}${GREEN}${"q".repeat(1_278)}${GREEN}`;
+      const insidePreview = `${"p".repeat(318)}${GREEN}${"q".repeat(1_278)}${GREEN}x`;
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
         const client = createTestSourcePull();
         return withMaterials(client, (request, options) => completedSourcePull(client, request, options, [
-          material(request, 1, `${"t".repeat(299)}${GREEN}`, `${"p".repeat(319)}${GREEN}${"q".repeat(1_278)}${GREEN}`),
-          material(request, 2, `${"t".repeat(298)}${GREEN}x`, `${"p".repeat(318)}${GREEN}${"q".repeat(1_278)}${GREEN}x`),
+          material(request, 1, `${"t".repeat(299)}${GREEN}`, acrossPreview),
+          material(request, 2, `${"t".repeat(298)}${GREEN}x`, insidePreview),
           material(request, 3, "普通标题", "普通 的\n预览"),
         ]));
       });
@@ -81,18 +83,21 @@ test("BL-975 source sync: the title is stored whole; summary and body previews k
       const across = read("https://example.com/bl975-1");
       assert.equal(across.title, `${"t".repeat(299)}${GREEN}`);
       assert.equal(across.summary, "p".repeat(319));
-      assert.equal(across.body, `${"p".repeat(319)}${GREEN}${"q".repeat(1_278)}`, "the 🟢 ending at unit 1 601 is dropped whole");
-      for (const [label, text] of [["title", across.title], ["summary", across.summary], ["body", across.body ?? ""]] as const) whole(text, label);
+      assert.equal(across.body, null);
+      assert.equal(across.materials[0]!.preview, acrossPreview);
+      for (const [label, text] of [["title", across.title], ["summary", across.summary], ["preview", across.materials[0]!.preview]] as const) whole(text, label);
 
       const inside = read("https://example.com/bl975-2");
       assert.equal(inside.title, `${"t".repeat(298)}${GREEN}x`);
       assert.equal(inside.summary, `${"p".repeat(318)}${GREEN}`);
-      assert.equal(inside.body, `${"p".repeat(318)}${GREEN}${"q".repeat(1_278)}${GREEN}`);
+      assert.equal(inside.body, null);
+      assert.equal(inside.materials[0]!.preview, insidePreview);
 
       const plain = read("https://example.com/bl975-3");
       assert.equal(plain.title, "普通标题");
       assert.equal(plain.summary, "普通 的 预览");
-      assert.equal(plain.body, "普通 的\n预览");
+      assert.equal(plain.body, null);
+      assert.equal(plain.materials[0]!.preview, "普通 的\n预览");
     } finally {
       store.close();
     }

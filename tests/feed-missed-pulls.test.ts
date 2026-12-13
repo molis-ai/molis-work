@@ -73,7 +73,7 @@ test("User 12-06 §5.3 missed Feed pulls past grace are skipped and advance to t
 
 test("a resolved pull still counts as a failure if its receipt reports failure or pending reconciliation", async t => {
   for (const outcome of ["failed", "reconciliation_required", "completed"] as const) {
-    const h = harness(t, outcome), id = h.source();
+    const h = harness(t, outcome), id = await h.source();
     h.clock.now = new Date("2026-11-10T09:15:00Z");
     const completed = Number(outcome === "completed");
     assert.deepEqual(await h.tick(), { due: 1, completed, failed: 1 - completed, skipped: 0 });

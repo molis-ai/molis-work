@@ -62,7 +62,7 @@ test("workflow definitions and instance history transfer without handing executi
   a!.update(flow.workflow_id, { title: "新版流程" });
   f.deliver(f.take());
   assert.ok(b!.get(flow.workflow_id).revision > previous.revision);
-  assert.throws(() => b!.update(flow.workflow_id, { title: "过期编辑", revision: previous.revision }), /改过/);
+  assert.equal(b!.update(flow.workflow_id, { title: "后来的编辑" }).title, "后来的编辑", "a local save after the synced one stands (D6)");
 });
 
 test("out-of-order instance waits for its definition and a local active instance is never overwritten", t => {

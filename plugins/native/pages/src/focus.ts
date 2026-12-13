@@ -140,8 +140,8 @@ function blocksIn(doc: Node, from: number, to: number): { from: number; to: numb
 
 function isWord(text: string): boolean {
   const trimmed = text.trim();
-  // A single unbroken selection is eligible for lookup regardless of script and length.
-  return Boolean(trimmed) && !/\s/u.test(trimmed);
+  // Whitespace or terminal punctuation rules out a single token regardless of script or length.
+  return Boolean(trimmed) && !/\s|\p{Sentence_Terminal}$/u.test(trimmed);
 }
 
 /** Read the focus from the editor state. `null` means nothing in hand: the page as a whole. */

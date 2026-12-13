@@ -163,7 +163,7 @@ export const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
 /** `search.query` input for a selected word; pure. */
 export function prepareSearchFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const word = input.fragment.granularity === "word" ? (input.fragment.targets[0]?.text ?? "").trim() : "";
-  if (!word || word.length > 40) return [];
+  if (!word) return [];
   return [{ offer_id: "find", title: "在项目里查找", action: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
 }
 

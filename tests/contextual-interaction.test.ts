@@ -357,6 +357,31 @@ const find = (state: EditorState, text: string) => {
 };
 const select = (view: PagesEditorView & { state: EditorState }, from: number, to: number) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
 
+test("project lookup keeps the editor selection intact for names and identifiers, but does not take a sentence or multiple blocks as one word", () => {
+  const offers = (view: ReturnType<typeof editor>) => {
+    const selected = readPagesFocus(view.state)!;
+    return prepareSearchFragmentOffers({ request_id: "selection", fragment: {
+      object: { kind: "pages_document", id: "doc" }, granularity: selected.granularity, targets: selected.targets,
+    } }).map(offer => offer.input);
+  };
+  for (const name of ["特定個人情報保護評価書", "跨项目协同工作系统", "project_component_".repeat(4) + "lookup"]) {
+    const view = editor(s.node("doc", null, [p(name)]));
+    select(view, 1, 1 + name.length);
+    assert.deepEqual(offers(view), [{ query: name }]);
+  }
+  const spaces = editor(s.node("doc", null, [p("     ")]));
+  select(spaces, 1, 6);
+  assert.equal(readPagesFocus(spaces.state), null);
+  for (const text of ["我们认为主因是上手困难。", "two words"]) {
+    const view = editor(s.node("doc", null, [p(text)]));
+    select(view, 1, 1 + text.length);
+    assert.deepEqual(offers(view), []);
+  }
+  const view = editor(s.node("doc", null, [p("one"), p("two")]));
+  select(view, 1, find(view.state, "two") + 3);
+  assert.deepEqual(offers(view), []);
+});
+
 test("focus: word, range and several blocks, with the heading path; ticking a task reads as a finished step", () => {
   const view = editor();
   const start = find(view.state, "我们认为");

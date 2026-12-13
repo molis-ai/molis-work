@@ -47,7 +47,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   await writeFile(
     path.join(claudeDir, "sess-alpha.jsonl"),
     [
-      JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:00Z", message: { role: "user", content: "Fix contrast token in dark mode" } }),
+      JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:00Z", message: { role: "user", content: "Fix contrast token in dark mode 预算复核" } }),
       JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:01:00Z", message: { role: "assistant", content: "Updated contrast token cleanly" } }),
     ].join("\n") + "\n",
   );
@@ -510,17 +510,26 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await evaluate("document.querySelector('[data-sessions-back]').click()");
   await waitFor("document.querySelector('[data-work-surface=\"sessions\"]').dataset.expanded === 'false'");
 
-  // English locale (`en`): zero Chinese characters in the Sessions surface or Read Scope Sheet.
+  // Inspect only the English UI. The session title belongs to the person, including their Chinese text.
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
   await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-tool]'))");
-  const enWords = await evaluate<string>(`(() => {
-    const s1 = document.querySelector('[data-work-surface="sessions"]')?.textContent || '';
-    const s2 = document.querySelector('[data-sessions-scope-sheet]')?.textContent || '';
-    return s1 + ' ' + s2;
+  assert.equal(await evaluate("document.querySelector('.sessions-row-title').textContent"), "Fix contrast token in dark mode 预算复核");
+  assert.equal(await evaluate("document.querySelector('.sessions-head [data-sessions-open-scope=tools]').textContent.trim()"), "Read scope");
+  assert.equal(await evaluate("document.querySelector('#sessions-scope-title').textContent.trim()"), "Read scope");
+  const labels = await evaluate<string>(`Array.from(document.querySelectorAll(
+    '.sessions-head, .sessions-views, .sessions-scope-tabs, [data-sessions-scope-save], [data-sessions-scope-close]'
+  ), node => node.textContent + ' ' + (node.getAttribute('aria-label') || '')).join(' ')`);
+  assert.doesNotMatch(labels, /[㐀-鿿]/u);
+  await evaluate("document.querySelector('[data-sessions-scope-sheet] [data-sessions-scope-close]').click()");
+  await evaluate(`(() => {
+    const input = document.querySelector('[data-sessions-search]');
+    input.value = 'no-such-session-3826';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  assert.equal(enWords.match(/[㐀-鿿]+/gu)?.join(" ") ?? "", "", "zero Chinese characters in English Sessions UI");
+  await waitFor("Boolean(document.querySelector('[data-sessions-body] .sessions-empty-card'))");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-body] .sessions-empty-card strong').textContent"), "No external sessions");
 });
 
 test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay return, Project Settings tool-brought confirmation, and Assistant untrusted strip", { timeout: 180_000 }, async (t) => {

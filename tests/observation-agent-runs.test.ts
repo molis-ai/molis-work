@@ -199,7 +199,13 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     const ref = record.evidence.find(item => item.role === "request")?.ref;
     assert.equal(ref?.kind === "snapshot" ? snapshotText(db, keys, ref.digest) : undefined, childBodies[index], "what was kept is what the model received");
   }
-  assert.ok(parent.filter(record => record.fact === "agent.model_request").every(record => record.detail.parent_run_id === undefined), "the round's own requests name no parent");
+  const parentRequests = parent.filter(record => record.fact === "agent.model_request");
+  assert.ok(parentCalls >= 2, "the coordinator dispatched the child and resumed");
+  assert.equal(parentRequests.length, parentCalls, "one record per request the parent sent");
+  for (const record of parentRequests) {
+    assert.equal(record.work.run_id, handle.ref.run_id);
+    assert.equal(record.detail.parent_run_id, undefined, "the round's own requests name no parent");
+  }
 });
 
 test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along its lineage to the nearest followed ancestor round", async t => {

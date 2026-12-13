@@ -23,8 +23,8 @@ export const FEED_ITEMS_SCHEMA_SQL = `
       disposition TEXT NOT NULL CHECK (disposition IN ('inbox', 'saved', 'promoted', 'archived')),
       read_at TEXT,
       revision INTEGER NOT NULL DEFAULT 1,
-      source_created_at TEXT NOT NULL,
-      source_updated_at TEXT NOT NULL,
+      source_created_at TEXT,
+      source_updated_at TEXT,
       imported_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (item_id)

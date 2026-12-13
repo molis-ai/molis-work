@@ -1,3 +1,4 @@
+import { laterOptions } from "./reminders.js";
 import type { TodoBatch } from "../contract.js";
 import { arrive, closeMenu } from "./dom.js";
 import { undoOf } from "./page.js";
@@ -103,8 +104,11 @@ const reminderControls: Command = async (page, button) => {
   const item = reminder.item;
   if (data.todoReminderAck) { await page.request("POST", `/items/${encodeURIComponent(item.id)}/acknowledge`, { remind_at: item.remind_at }).finally(() => page.loadReminders()); return true; }
   if (data.todoReminderDone) { await page.setStatus(item.id, "done"); return true; }
-  const remindAt = data.todoReminderLater ? data.todoReminderAt ?? null : null;
-  if (data.todoReminderLater) closeMenu(button);
+  const remindAt = data.todoReminderLater ? laterOptions().find(([key]) => key === data.todoReminderAt)?.[2].toISOString() ?? null : null;
+  if (data.todoReminderLater) {
+    closeMenu(button);
+    if (!remindAt) { page.renderReminders(); return true; }
+  }
   const payload = await page.post<ItemPayload>(item, "", { remind_at: remindAt });
   await page.load();
   if (state.selected && state.selected.id === item.id) await page.openDetail(item.id, true);

@@ -19,6 +19,31 @@ async function pages(service: MemoryService, request: MemoryPageRequest) {
   return result;
 }
 
+test("a work's older changes survive unrelated activity and visibility filtering before the limit", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"] });
+  const service = await f.open();
+  // Identical timestamps exercise the insertion-order tie break.
+  const save = (id: string, workId: string, owner = "project-a", actor: string = person.actor_id) => f.ledger().saveChange({
+    actor_id: actor, owner, change_id: id, memory_id: "m-" + id, scope: "project", project_id: owner, text: id,
+    kind: "kept", by: "person", rule: null, reason: null, work: { work_id: workId, title: "Same title" },
+    at: "2026-01-01T00:00:00.000Z", undoable: false, undo: null, state: "active",
+  });
+  const work = "work's id";
+  save("first", work);
+  save("second", work);
+  save("third", work);
+  save("foreign", work, "project-a", "another-actor");
+  for (let i = 0; i < 85; i++) {
+    save("hidden-" + i, work, "project-b");
+    save("another-" + i, "other-work");
+  }
+  const recent = await service.changes(person, { scope: "all", work_id: work, limit: 20 });
+  assert.deepEqual(recent.map(change => change.change_id), ["third", "second", "first"]);
+  assert.deepEqual((await service.changes(person, { work_id: work, limit: 2 })).map(change => change.text), ["third", "second"]);
+  assert.deepEqual(await service.changes(person, { scope: "personal", work_id: work }), []);
+  assert.equal((await service.changes(person, { limit: 2 }))[1]?.change_id, "another-83");
+});
+
 test("SLIM-20-L1 a caller reads 105 saved memories using its requested page size", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] });
   await f.open();

@@ -37,8 +37,8 @@ export interface ConversationScopeStore {
   save(project: string, scopes: Record<string, ConversationScope>): Promise<void>;
 }
 
-const FILE = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)*[\w@-][\w.@-]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json|md|mdx|css|scss|html|vue|svelte|py|rs|go|java|kt|swift|rb|php|c|cc|cpp|h|hpp|yml|yaml|toml|sh|sql|txt|csv))(?=$|[\s`'")）」】：:，,。；;!?！？]|#)/g;
-const FOLDER = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\w.@-]+\/)+)(?=$|[\s`'")）」】：:，,。；;])/g;
+const FILE = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\p{L}\p{M}\p{N}_.@-]+\/)*[\p{L}\p{M}\p{N}_@-][\p{L}\p{M}\p{N}_.@-]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json|md|mdx|css|scss|html|vue|svelte|py|rs|go|java|kt|swift|rb|php|c|cc|cpp|h|hpp|yml|yaml|toml|sh|sql|txt|csv))(?=$|[\s`'")）」】：:，,。；;!?！？]|#)/gu;
+const FOLDER = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\p{L}\p{M}\p{N}_.@-]+\/)+)(?=$|[\s`'")）」】：:，,。；;])/gu;
 
 /** The files and folders a task or plan names, as relative paths (a folder ends with "/"). */
 export function workPaths(text: string): string[] {
@@ -163,15 +163,16 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       return (await scopesOf(projectId))[session]?.title;
     },
     /**
-     * The project board's cell for this conversation: there while the conversation has something in hand — a main round
-     * running, or unfinished cells on its board — and gone when it has neither. Its id is the conversation board's id, so an
+     * The project board's cell for this conversation: unfinished cells, or a live round another conversation needs
+     * to wait on. A live round by itself stays in the conversation list (TB-04). Its id is the board's id, so an
      * AI that reads the project board can name that board, and another conversation can queue behind it.
      */
-    async sync(projectId: string, session: string): Promise<void> {
+    async sync(projectId: string, session: string, reserveWait = false): Promise<void> {
       const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
       const title = await project.title(projectId, session) ?? saved.title;
-      if (!closing.has(session) && (live(session) || unfinished(board))) {
+      const neededForWait = live(session) && (reserveWait || Object.values(await scopesOf(projectId)).some(scope => scope.queue?.after === session));
+      if (!closing.has(session) && (neededForWait || unfinished(board))) {
         if (cell && !ENDED_CELL.includes(cell.state)) return;
         for (let tries = 0; ; tries++) {
           try {
@@ -247,6 +248,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const saved = await indexOf(session), projectId = saved.owner.project_id, projectRef = await projectBoard(projectId);
       const other = await index.read(input.after).catch(() => undefined);
       if (!other || other.owner.project_id !== projectId || input.after === session) throw agentErrors.session_unknown("要等的那段对话不在这个项目里");
+      await project.sync(projectId, input.after, true);
       const theirs = await conversation(input.after), target = runtime.boards.get(projectRef).nodes.find(node => node.id === theirs.id);
       if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
       const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;

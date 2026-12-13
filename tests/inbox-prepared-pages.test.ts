@@ -264,9 +264,10 @@ const generationInput = (g: number, inputs: ReturnType<typeof material>[]) => ({
 
 test("RAC-2280 materials of two-unit characters are taken as they came", async t => {
   const f = await fixture(t);
-  const body = "😀".repeat(60_000);
+  const body = "# 原件\n\n**/*.ts\n  原话\n" + "😀".repeat(60_000);
   const made = await f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2280, [material(body)])) as { document: { title: string } };
   assert.equal(made.document.title, "材料整理", "the generation ran and saved its document");
+  assert.ok(JSON.stringify(made.document).includes(JSON.stringify(body)), "literal appendix is not Markdown");
   assert.equal(f.store.generation("rac-2280")!.inputs[0]!.body, body, "and kept the material as it came");
 });
 
@@ -288,6 +289,8 @@ test("RAC-2282 materials one document cannot hold are refused with the reason, b
   await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
     generationInput(2282, [material("a".repeat(800_000)), material("b".repeat(800_000))])),
     { code: "pages.body_too_large", message: /超过一篇文档能存的大小/u });
+  await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
+    generationInput(9282, [material("文".repeat(1_499_990))])), { code: "pages.body_too_large" });
   assert.equal(allGenerations(f.store).length, 0, "nothing of a refused generation is recorded");
   assert.equal(f.dispatches(), 0, "and the model is never asked");
 });

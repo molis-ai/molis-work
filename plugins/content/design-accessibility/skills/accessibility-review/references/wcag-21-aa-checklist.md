@@ -15,7 +15,7 @@ Quick thresholds:
 | Flashing (2.3.1) | No more than 3 flashes in any 1-second period, or below general and red flash thresholds |
 | Moving / auto-updating content (2.2.2) | Auto-started moving, blinking, or scrolling content alongside other content lasting > 5s can be paused, stopped, or hidden; auto-updating content alongside other content (no 5s exemption) can be paused, stopped, hidden, or frequency-controlled unless essential |
 | Audio control (1.4.2) | Audio auto-playing > 3s can be paused, stopped, or volume-controlled independently |
-| Timing adjustable (2.2.1) | Can be turned off, extended to ≥ 10× default, or warned ≥ 20s beforehand and extended with a simple action |
+| Timing adjustable (2.2.1) | Can be turned off, extended to ≥ 10× default, or warned ≥ 20s beforehand and extendable at least 10 times with a simple action |
 
 ## 1 Perceivable
 

@@ -1,6 +1,6 @@
 # 卸载后留下的项目（第 27 批 · BL-915，已完成）
 
-状态：用户 2026-11-11 选定 A（就地结果），已实现；方案、理由、否掉的 B 与 C 记在 [第 27 批沙箱恢复 spec，BL-915 已完成](../../../specs/visual-ui-experience/work-items/batch27-sandbox-recovery/spec.md)「设置页呈现」。
+状态：用户 2026-11-11 选定 A（就地结果），已实现；方案、理由、否掉的 B 与 C 记在 [第 27 批沙箱恢复 spec，BL-915 已完成](../../../../specs/visual-ui-experience/work-items/batch27-sandbox-recovery/spec.md)「设置页呈现」。
 
 ## 要解决什么
 
@@ -18,7 +18,7 @@ python3 -m http.server 4427 --bind 127.0.0.1 --directory docs/design
 
 打开 <http://127.0.0.1:4427/uninstall-retained/>。顶上的原型条（不是产品界面）切换方案、情形（留下两项／读不全留一项／什么都没留下／清理没做完）、中英文与深浅色；窄屏用浏览器把宽度拉到 1440、1024、390 看。点「卸载并删除数据」→ 确认，即走一遍。
 
-画在真实的「插件」设置页上：设置页外壳与样式来自 [`../kit/`](../kit/README.md)，插件页自己的行、折叠和操作行的样式由 `export.mjs` 从产品的 `PLUGIN_TRUST_SETTINGS_STYLES` 导出到 `dist/`（不入库）。部件都是组件板已有的：`mw-btn`（含加载圈）、`mw-alert`（带操作）、警示对话框 `mw-dialog--alert`（与插件页的 `ask` 同一个）、`mw-dialog`、带操作的 `mw-toast`、`settings-form-error`。**没有组件板新增**；`proto.css` 只排版。
+画在真实的「插件」设置页上：设置页外壳与样式来自 [`../kit/`](../../kit/README.md)，插件页自己的行、折叠和操作行的样式由 `export.mjs` 从产品的 `PLUGIN_TRUST_SETTINGS_STYLES` 导出到 `dist/`（不入库）。部件都是组件板已有的：`mw-btn`（含加载圈）、`mw-alert`（带操作）、警示对话框 `mw-dialog--alert`（与插件页的 `ask` 同一个）、`mw-dialog`、带操作的 `mw-toast`、`settings-form-error`。**没有组件板新增**；`proto.css` 只排版。
 
 ## 三个方案
 

@@ -1,8 +1,8 @@
 # 12 · Coding 执行定样（目录、规则和模式、恢复、计划卡与任务板）
 
-**状态**：用户已选定（2026-11-04）：目录 C，规则和模式、恢复、计划卡与任务板都是 A；记在 [Coding 与 Agent 工作流优化需求书 §11](../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。第 12 批已按此实现（2026-11-14，`bd3e22358a`）；里面全是示例数据。
+**状态**：用户已选定（2026-11-04）：目录 C，规则和模式、恢复、计划卡与任务板都是 A；记在 [Coding 与 Agent 工作流优化需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。第 12 批已按此实现（2026-11-14，`bd3e22358a`）；里面全是示例数据。
 
-这是路线书[第 12 批](../../../specs/post-anticorruption-roadmap/reference/batches/12.md)「先定样：目录／规则／恢复；复用 03、04」的样张。核账见 `specs/coding-harness-optimization/audit-2026-11-batch12.md`（PR #1759）。
+这是路线书[第 12 批](../../../../specs/post-anticorruption-roadmap/reference/batches/12.md)「先定样：目录／规则／恢复；复用 03、04」的样张。核账见 `specs/coding-harness-optimization/audit-2026-11-batch12.md`（PR #1759）。
 
 ## 怎么打开
 
@@ -14,7 +14,7 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 
 ## 用组件板的实件画
 
-原型不再手抄色值和控件样子，直接用组件板（`/__ui/catalog`）的代码，用各原型共用的一份（[`docs/design/kit/`](../kit/README.md)）：`kit.css` 是 design-system 的 `VISUAL_FOUNDATION_STYLES` 加 `MOTION_STYLES`（色板、阴影层级、圆角、时长与曲线、`mw-*` 控件、提示条、状态环、四种进场和落定的底色），`kit.js` 是主题启动脚本、视觉基础的客户端脚本（按下回弹、分段滑块、状态环动画、主题切换）、图标表，以及 plugin-sdk 与 design-system 的渲染函数（`renderButton`、`renderStatusMark`、`renderBadge`、`renderStateRing`、`renderMenu`、`renderToggleGroup` 等）。`styles.css` 只管布局，颜色、阴影、时长、曲线全部引用组件板的变量。
+原型不再手抄色值和控件样子，直接用组件板（`/__ui/catalog`）的代码，用各原型共用的一份（[`docs/design/kit/`](../../kit/README.md)）：`kit.css` 是 design-system 的 `VISUAL_FOUNDATION_STYLES` 加 `MOTION_STYLES`（色板、阴影层级、圆角、时长与曲线、`mw-*` 控件、提示条、状态环、四种进场和落定的底色），`kit.js` 是主题启动脚本、视觉基础的客户端脚本（按下回弹、分段滑块、状态环动画、主题切换）、图标表，以及 plugin-sdk 与 design-system 的渲染函数（`renderButton`、`renderStatusMark`、`renderBadge`、`renderStateRing`、`renderMenu`、`renderToggleGroup` 等）。`styles.css` 只管布局，颜色、阴影、时长、曲线全部引用组件板的变量。
 
 - **空间与留白**：间距只用 4／8／12／16／24／32；对话列最宽 760、左右 32；文件栏 240（1050 以下 220），任务板 300；命令、计划、任务板都放进带细边和浅阴影的容器。
 - **光与阴影**：桌面底色上的纸面 14px 内缩、14 圆角、`--sheet-shadow`；输入框 15 圆角 `--lift-2`；弹层 `--lift-3`；当前步与出问题的任务卡用描边加 `--shadow-raised` 抬起。
@@ -106,4 +106,4 @@ node docs/design/kit/build.mjs
 
 第 12 批 Coding 执行的可点定样：目录（执行目录、临时查看、冻结、输出不见了）、规则和模式（只读提示与切换、规则来源）、恢复（失败、结果未知、取消、超时、被系统结束、重启后、等待前一步，沿用 04 的恢复框架）、计划卡与任务板按位置编号；每块 A／B／C 三个方案，中英文、浅深色
 
-用户已选定（2026-11-04：目录 C，其余 A，记在 [Coding 需求书 §11](../../../specs/coding-harness-optimization/spec.md#11-决策记录)）；第 12 批已实现；里面是示例数据
+用户已选定（2026-11-04：目录 C，其余 A，记在 [Coding 需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)）；第 12 批已实现；里面是示例数据

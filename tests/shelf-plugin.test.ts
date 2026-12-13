@@ -743,11 +743,13 @@ test("C-08 deleting an edited copy removes the entire files/<item_id> directory 
     const originalPath = join(shelfRoot, item.relative_path);
     const v2 = await store.writeCopy(item.item_id, "version 2 body", hashBytes(store.readFile(item.item_id).bytes));
     const v2Path = join(shelfRoot, v2.relative_path);
-    const v3 = await store.writeCopy(item.item_id, "version 3 body", hashBytes(store.readFile(item.item_id).bytes));
+    const v3 = await store.writeCopy(item.item_id, "version 3 body", hashBytes(Buffer.from("version 1 body")));
     const v3Path = join(shelfRoot, v3.relative_path);
     assert.equal(existsSync(originalPath), true);
     assert.equal(existsSync(v2Path), true);
     assert.equal(existsSync(v3Path), true);
+    await store.collectGarbage();
+    assert.equal(existsSync(v2Path), true, "a conflicting local edit survives normal garbage collection");
 
     await store.deleteCopy(item.item_id);
     assert.equal(existsSync(join(shelfRoot, "files", item.item_id)), false, "entire files/<item_id> directory must be removed");

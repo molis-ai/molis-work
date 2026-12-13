@@ -1,8 +1,8 @@
 # 统一输入框定样
 
-状态：方案已定（用户 2026-11-04，七块都照推荐；同日按组件板改过后复看，照这版定），记入 [`specs/unified-input-voice/spec.md`](../../../specs/unified-input-voice/spec.md) §10。K2／K3 已随第 10 批实现（首页／助理已用上组件；组件板三标本已落）；K4 Coding 与 K5「待办」来源随第 11 批合入（2026-11-11，[#2016](https://github.com/molis-ai/molis-work/pull/2016)）；K6 其余入口待后续批。本目录整页仍是模拟原型，不连 Home、不调模型，回复、回执和状态都是假的。
+状态：方案已定（用户 2026-11-04，七块都照推荐；同日按组件板改过后复看，照这版定），记入 [`specs/unified-input-voice/spec.md`](../../../../specs/unified-input-voice/spec.md) §10。K2／K3 已随第 10 批实现（首页／助理已用上组件；组件板三标本已落）；K4 Coding 与 K5「待办」来源随第 11 批合入（2026-11-11，[#2016](https://github.com/molis-ai/molis-work/pull/2016)）；K6 其余入口待后续批。本目录整页仍是模拟原型，不连 Home、不调模型，回复、回执和状态都是假的。
 
-需求出处：[统一输入体验](../../../specs/unified-input-voice/spec.md) §3～§5、§8、UIV-01～23；第 11 批走查后用户 11-10 选「甲：一个输入框」，见 §10.2～§10.4 与 [`prototype/one-input.html`](../../../specs/unified-input-voice/prototype/one-input.html)，本目录的 11-04 定样里「发给谁」那一块由它取代；[输入回执 §4.1](../../../specs/ai-input-receipts/spec.md)（三种送达方式）；[视觉体验](../../../specs/visual-ui-experience/spec.md) VUX-16～18；路线书[第 10 批](../../../specs/post-anticorruption-roadmap/reference/batches/10.md)的本批核账与统筹 2026-11-04 定下的五条；H4 用词。现状盘点见[输入框盘点](../../../specs/unified-input-voice/input-inventory.md)。
+需求出处：[统一输入体验](../../../../specs/unified-input-voice/spec.md) §3～§5、§8、UIV-01～23；第 11 批走查后用户 11-10 选「甲：一个输入框」，见 §10.2～§10.4 与 [`prototype/one-input.html`](../../../../specs/unified-input-voice/prototype/one-input.html)，本目录的 11-04 定样里「发给谁」那一块由它取代；[输入回执 §4.1](../../../../specs/ai-input-receipts/spec.md)（三种送达方式）；[视觉体验](../../../../specs/visual-ui-experience/spec.md) VUX-16～18；路线书[第 10 批](../../../../specs/post-anticorruption-roadmap/reference/batches/10.md)的本批核账与统筹 2026-11-04 定下的五条；H4 用词。现状盘点见[输入框盘点](../../../../specs/unified-input-voice/input-inventory.md)。
 
 ## 打开
 
@@ -14,7 +14,7 @@ python3 -m http.server 4433 --bind 127.0.0.1 --directory docs/design
 
 ## 和组件板对齐（2026-11-04）
 
-按[需求开发流程 §5](../../../specs/post-anticorruption-roadmap/reference/development-workflow.md)，定样用组件板 `/__ui/catalog` 现成的控件。样里的控件就是组件板的 `mw-*` 标记和样式：`board.css`、`board-icons.js`、`board-ring.js` 由 `extract-board.mjs` 从构建好的工作台样式、组件板和图标表里抽出来，不手改；`pnpm workspace:build` 之后重跑：
+按[需求开发流程 §5](../../../../specs/post-anticorruption-roadmap/reference/development-workflow.md)，定样用组件板 `/__ui/catalog` 现成的控件。样里的控件就是组件板的 `mw-*` 标记和样式：`board.css`、`board-icons.js`、`board-ring.js` 由 `extract-board.mjs` 从构建好的工作台样式、组件板和图标表里抽出来，不手改；`pnpm workspace:build` 之后重跑：
 
 ```bash
 GIT_SHA=$(git rev-parse --short origin/main) node docs/design/unified-input/extract-board.mjs
@@ -41,7 +41,7 @@ B 轨的共用组件包 `docs/design/kit/`（`kit.css`、`kit.js`）合入后，
 | 块 | 定什么 | 已定（＝推荐） |
 | --- | --- | --- |
 | 1 编辑器层 | 附件放在哪（框里、底行、框外），恢复草稿时怎么说 | A：附件在框里，恢复的草稿一行说明加「清空」 |
-| 2 对 AI 的送达菜单 | 补充、打断并改向、下一轮再做放在哪 | A：发送按钮带 ▾ 菜单（[输入回执 §4.1](../../../specs/ai-input-receipts/spec.md) 的原样） |
+| 2 对 AI 的送达菜单 | 补充、打断并改向、下一轮再做放在哪 | A：发送按钮带 ▾ 菜单（[输入回执 §4.1](../../../../specs/ai-input-receipts/spec.md) 的原样） |
 | 3 新键位的一次提示 | 助理、项目讨论、创作台改成 Enter 换行后怎么提醒 | C：按老习惯回车时才提醒，用 ⌘↵ 发过一次就不再出现 |
 | 4 发给谁 | 发给对象放在哪 | 11-04 定样是 A：框上方一行（03 定样）；**11-10 一个输入框后改为底栏框脚条里、＋ 旁的标签**（§10.2，UIV-19） |
 | 5 状态 | 发送中、运行中、失败、待确认、被丢弃、离线写在哪 | A：框里、发送键上方一行 |
@@ -67,9 +67,9 @@ B 轨的共用组件包 `docs/design/kit/`（`kit.css`、`kit.js`）合入后，
 
 ## 2026-11-08 追加（实现阶段）
 
-K2／K3 落进产品时按用户 2026-11-08 弹窗加了一条窄屏规则，样里没有画：手机（≤ 600 宽）与矮窗口（≤ 560 高）里，没人写字、没有附件也没有状态时，输入框静止收成一行——＋、「发给」缩成框内左侧的小标签、输入、发送；一写字、有附件或有状态就长回多行，长高不跳、焦点与光标不丢。桌面照定样多行。写进[需求 §10.1](../../../specs/unified-input-voice/spec.md) 的「发给谁」一行，经过见 [10.md](../../../specs/post-anticorruption-roadmap/reference/batches/10.md#batch-10-progress) 的「决定与偏离」。
+K2／K3 落进产品时按用户 2026-11-08 弹窗加了一条窄屏规则，样里没有画：手机（≤ 600 宽）与矮窗口（≤ 560 高）里，没人写字、没有附件也没有状态时，输入框静止收成一行——＋、「发给」缩成框内左侧的小标签、输入、发送；一写字、有附件或有状态就长回多行，长高不跳、焦点与光标不丢。桌面照定样多行。写进[需求 §10.1](../../../../specs/unified-input-voice/spec.md) 的「发给谁」一行，经过见 [10.md](../../../../specs/post-anticorruption-roadmap/reference/batches/10.md#batch-10-progress) 的「决定与偏离」。
 
-共享资源的最终字节经用户 2026-11-08 弹窗批准：新增 `/assets/molis-work-composer.js` 42466 B，`/assets/molis-work-plugin-frame.js` 相对基线 +2672 B；登记在 `tooling/gates/page-asset-allowances/10-composer.json`，批准经过同样见 [10.md](../../../specs/post-anticorruption-roadmap/reference/batches/10.md#batch-10-progress)。
+共享资源的最终字节经用户 2026-11-08 弹窗批准：新增 `/assets/molis-work-composer.js` 42466 B，`/assets/molis-work-plugin-frame.js` 相对基线 +2672 B；登记在 `tooling/gates/page-asset-allowances/10-composer.json`，批准经过同样见 [10.md](../../../../specs/post-anticorruption-roadmap/reference/batches/10.md#batch-10-progress)。
 
 ## 模拟的部分
 

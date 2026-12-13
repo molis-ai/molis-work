@@ -6,3 +6,8 @@ import type { FeedItemRecord } from "./projection.js";
  * await it and never write after it (the write phase is a transaction that cannot span an await).
  */
 export type FeedHydrate = (item: FeedItemRecord) => FeedItemRecord | Promise<FeedItemRecord>;
+
+/** A message can have its own body. For a pulled article, the retained body wins over its preview. */
+export function feedItemBody(item: FeedItemRecord): string {
+  return item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || "";
+}

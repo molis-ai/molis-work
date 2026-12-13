@@ -82,6 +82,16 @@ export function stopRunning() {
   activeHomes.clear();
 }
 
+// Both the single-file command and the pool run one test file per child.
+export function testArguments(args) {
+  const custom = args.filter(arg => arg === "--test-reporter" || arg.startsWith("--test-reporter="));
+  const destinations = args.filter(arg => arg === "--test-reporter-destination" || arg.startsWith("--test-reporter-destination="));
+  return ["--import", "tsx", "--test", "--test-concurrency=1", ...args,
+    ...(!custom.length ? ["--test-reporter=spec"] : []),
+    ...(!destinations.length ? ["--test-reporter-destination=stdout"] : []),
+    "--test-reporter=" + new URL("../run-tests/registered.mjs", import.meta.url).href, "--test-reporter-destination=stderr"];
+}
+
 // One attempt: the whole process group is killed on timeout and again after the run, so a server a test left behind cannot
 // keep the job alive. The probe and the subset hand the tests `testEnvironment()`; the local parallel run of
 // scripts/run-tests.mjs hands its own environment (a live opt-in stays on) and the `node --test` flags it was given.
@@ -90,7 +100,7 @@ export async function runOnce(root, file, timeoutMs, { environment = testEnviron
   const isolated = await prepareIsolatedTestEnv(environment);
   activeHomes.add(isolated.home);
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--import", "tsx", "--test", "--test-concurrency=1", ...testArgs, file], {
+    const child = spawn(process.execPath, [...testArguments(testArgs), file], {
       cwd: root, env: isolated.env, detached: true, stdio: ["ignore", "pipe", "pipe"],
     });
     let tail = "";

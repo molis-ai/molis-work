@@ -1,3 +1,4 @@
+import { keywordFields } from "./browser/knowledge/keyword-fields.js";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SidePanelPrimitives } from "./side-panel.js";
 import { SIDE_FILE_SOURCES_CLIENT_SCRIPT } from "./side-file-sources-client.js";
@@ -57,7 +58,7 @@ function renderKnowledgeImportDialog(_L: SidePanelPrimitives["readText"]): strin
               <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-file")}<input type="file" multiple hidden data-knowledge-import-pick></label>
               <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-folder")}<input type="file" multiple webkitdirectory hidden data-knowledge-import-folder></label>
             </div>
-            <p class="knowledge-import-help">${uiText("workbench.side-panel-files.up-6-mb-per-file-200-files-time")}</p>
+            <p class="knowledge-import-help">${uiText("workbench.side-panel-files.import-help")}</p>
             <ul class="knowledge-import-picked" data-knowledge-import-picked></ul>
           </div>
           <div class="knowledge-import-online" data-knowledge-import-online hidden>
@@ -196,7 +197,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const esc=${escapeHtml};
   const icons={file:root.querySelector('[data-side-files-icon]')?.innerHTML||''};
   const cardBox=$('[data-side-files-card]');
-  let sources=[],entries=new Map(),loading=null,current=null,currentFileTarget=null,wide=false,states=new Map(),modelReady=true,found=null,searchTimer=0;
+  let sources=[],entries=new Map(),loading=null,current=null,currentFileTarget=null,wide=false,states=new Map(),modelReady=true,found=null,searchTimer=0,searchId=0;
   const get=(path)=>molisWorkRequest(host.route(path),{fallback:globalThis.t.text("workbench.side-panel-files.file-could-not-be-read")});
   const post=(path,body)=>molisWorkRequest(host.route(path),{body,fallback:globalThis.t.text("workbench.side-panel-files.that-did-not-finish")});
   ${SIDE_FILE_SOURCES_CLIENT_SCRIPT}
@@ -255,8 +256,9 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     // Pieces found by their content and cards (knowledge.search: what an agent asking the same words finds), above the names that match.
     const hits=query&&found&&found.query===query?found.cards.map(card=>'<button class="side-files-row side-files-hit" type="button" data-knowledge-hit data-kind="'+esc(card.subject.kind)+'" data-id="'+esc(card.subject.id)+'" data-surface="'+esc(card.open?.surface||'')+'" data-open="'+esc(card.open?.id||'')+'">'+icons.file+'<span><strong title="'+esc(card.title)+'">'+esc(card.title)+'</strong><em>'+esc(card.hint||card.brief||'')+'</em></span><small>'+esc(card.plugin_title)+'</small></button>').join(''):'';
     const hitGroup=hits?'<section class="side-files-group"><h3>'+esc(globalThis.t.text("workbench.side-panel-files.found-content"))+'</h3>'+hits+'</section>':'';
-    const searching=query&&query.length>=2&&(!found||found.query!==query);
-    list.innerHTML=(hitGroup+groups)||'<p class="side-files-note">'+esc(searching?globalThis.t.text("workbench.side-panel-files.searching-contents"):query?globalThis.t.text("workbench.side-panel-files.nothing-found"):sources.length?globalThis.t.text("workbench.side-panel-files.these-plugins-have-no-pieces-yet"):globalThis.t.text("workbench.side-panel-files.no-pieces"))+'</p>';
+    const searching=query&&(!found||found.query!==query);
+    const issue=query&&!searching&&found.error?'<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.search-error"))+' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-side-files-action="retry-search">'+esc(globalThis.t.text("common.control.retry"))+'</button></p>':'';
+    list.innerHTML=(issue+hitGroup+groups)||'<p class="side-files-note">'+esc(searching?globalThis.t.text("workbench.side-panel-files.searching-contents"):query?globalThis.t.text("workbench.side-panel-files.nothing-found"):sources.length?globalThis.t.text("workbench.side-panel-files.these-plugins-have-no-pieces-yet"):globalThis.t.text("workbench.side-panel-files.no-pieces"))+'</p>';
   };
   const find=(source,kind,id)=>(entries.get(source)?.items||[]).find(item=>item.subject.kind===kind&&item.subject.id===id);
   const show=(on)=>{preview.hidden=!on;browse.hidden=on&&!wide;};
@@ -329,11 +331,15 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   };
   const paintCard=(card,editing)=>{
     const state=stateText({state:card.state,excluded:card.excluded,changed:!!card.suggestion})||(card.state==='listed'?globalThis.t.text("workbench.side-panel-files.title-only"):globalThis.t.text("workbench.side-panel-files.organized"));
-    const words=editing?(card.keywords||[]).join(', '):globalThis.format.list.text(card.keywords||[]);
+    const words=globalThis.format.list.text(card.keywords||[]);
     cardBox.innerHTML=editing
-      ?'<form class="side-files-card-form" data-side-card-form><label>'+esc(globalThis.t.text("workbench.side-panel-files.title"))+'<input class="mw-input" name="title" value="'+esc(card.title)+'" required></label><label>'+esc(globalThis.t.text("workbench.side-panel-files.brief"))+'<textarea class="mw-textarea" name="brief" rows="3">'+esc(card.brief)+'</textarea></label><label>'+esc(globalThis.t.text("workbench.side-panel-files.keyword"))+'<input class="mw-input" name="keywords" value="'+esc(words)+'"></label><div class="side-files-card-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">'+esc(globalThis.t.text("workbench.side-panel-files.save-card"))+'</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="cancel">'+esc(globalThis.t.text("common.control.cancel"))+'</button></div></form>'
+      ?'<form class="side-files-card-form" data-side-card-form><label>'+esc(globalThis.t.text("workbench.side-panel-files.title"))+'<input class="mw-input" name="title" value="'+esc(card.title)+'" required></label><label>'+esc(globalThis.t.text("workbench.side-panel-files.brief"))+'<textarea class="mw-textarea" name="brief" rows="3">'+esc(card.brief)+'</textarea></label><div>'+esc(globalThis.t.text("workbench.side-panel-files.keyword"))+'<div data-keyword-fields></div></div><div class="side-files-card-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">'+esc(globalThis.t.text("workbench.side-panel-files.save-card"))+'</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="cancel">'+esc(globalThis.t.text("common.control.cancel"))+'</button></div></form>'
       :'<p class="side-files-card-head"><span class="mw-badge mw-badge--neutral">'+esc(state)+'</span>'+(card.state==='failed'&&card.error?'<span class="side-files-card-error">'+esc(card.error)+'</span>':'')+'</p>'+(card.brief?'<p class="side-files-card-brief">'+esc(card.brief)+'</p>':'')+(words?'<p class="side-files-card-words">'+esc(words)+'</p>':'')
         +'<div class="side-files-card-actions"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="edit">'+esc(globalThis.t.text("workbench.side-panel-files.edit-card"))+'</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="organize">'+esc(globalThis.t.text("workbench.side-panel-files.organize-again"))+'</button><label class="side-files-card-keep"><input type="checkbox" data-side-card="exclude"'+(card.excluded?' checked':'')+'> '+esc(globalThis.t.text("workbench.side-panel-files.kept-agents"))+'</label></div>';
+    if(editing){
+      const form=cardBox.querySelector('[data-side-card-form]');
+      form.readKeywords=(${keywordFields})(()=>{const input=document.createElement('textarea');form.querySelector('[data-keyword-fields]').append(input);return input;},globalThis.t.text("workbench.side-panel-files.keyword"),card.keywords||[]);
+    }
     cardBox.hidden=false;cardBox.dataset.kind=card.subject.kind;cardBox.dataset.id=card.subject.id;cardBox.cardRecord=card;
   };
   const cardAction=async(action,control)=>{
@@ -352,12 +358,21 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   cardBox.addEventListener('change',event=>{const control=event.target?.closest?.('[data-side-card="exclude"]');if(control)void cardAction('exclude',control);});
   cardBox.addEventListener('submit',async event=>{
     event.preventDefault();const form=event.target,card=cardBox.cardRecord;if(!card)return;
-    const keywords=form.elements.keywords,change={};
-    if(form.elements.title.value.trim()!==card.title)change.title=form.elements.title.value.trim();
-    if(form.elements.brief.value.trim()!==card.brief)change.brief=form.elements.brief.value.trim();
-    if(keywords.value!==keywords.defaultValue)change.keywords=keywords.value.split(/[,，、;；]/).map(word=>word.trim()).filter(Boolean);
+    const snapshot=()=>({title:form.elements.title.value.trim(),brief:form.elements.brief.value.trim(),keywords:form.readKeywords()});
+    const sent=snapshot(),change={};
+    for(const key of Object.keys(sent))if(JSON.stringify(sent[key])!==JSON.stringify(card[key]))change[key]=sent[key];
     if(!Object.keys(change).length){paintCard(card,false);return;}
-    try{const next=await post('/api/knowledge/edit',{subject:card.subject,...change});if(cardBox.cardRecord===card)paintCard(next,false);}catch(error){if(cardBox.cardRecord===card&&form.isConnected)molisWorkRequest.show(form.querySelector('.side-files-card-actions'),error);}
+    const save=form.querySelector('[type=submit]');
+    if(save.disabled)return;
+    save.disabled=true;
+    try{
+      const next=await post('/api/knowledge/edit',{subject:card.subject,...change});
+      if(cardBox.cardRecord===card&&form.isConnected){
+        if(JSON.stringify(snapshot())===JSON.stringify(sent))paintCard(next,false);
+        else cardBox.cardRecord=next;
+      }
+    }catch(error){if(cardBox.cardRecord===card&&form.isConnected)molisWorkRequest.show(form.querySelector('.side-files-card-actions'),error);}
+    finally{save.disabled=false;}
   });
   const wordsAt=at=>globalThis.t.text("common.generated.formatted", { value: { kind: "date", at, style: "datetime-with-seconds" } });
   const openFile=async(sourceId,kind,id,fallback)=>{
@@ -411,6 +426,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     }
     const moreButton=target.closest('[data-side-files-more]');if(moreButton){void more(moreButton.dataset.sideFilesMore);return;}
     const action=target.closest('[data-side-files-action]')?.dataset.sideFilesAction;
+    if(action==='retry-search'){search();return;}
     if(action==='refresh'){void load();return;}
     if(action==='back'){show(false);current=null;paintFileHandlers(null);reader.close();paint();list.querySelector('[data-side-file]')?.focus();return;}
     if(action==='open'&&openButton.dataset.surface){
@@ -421,11 +437,18 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     if(action==='source'){const url=target.closest('[data-url]')?.dataset.url;if(url)document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'browser',target:{url},focus:true}}));return;}
   });
   root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!preview.hidden&&!wide&&!event.target.closest?.('dialog')){event.preventDefault();show(false);current=null;reader.close();paint();}});
-  filter.addEventListener('input',()=>{
-    paint();clearTimeout(searchTimer);const query=filter.value.trim();
-    if(query.length<2){found=null;return;}
-    searchTimer=setTimeout(async()=>{try{const result=await get('/api/knowledge/search?q='+encodeURIComponent(query));if(filter.value.trim()===query){found={query,cards:result.cards||[]};paint();}}catch{if(filter.value.trim()===query){found={query,cards:[]};paint();}}},300);
-  });
+  const search=()=>{
+    const id=++searchId,query=filter.value.trim();
+    clearTimeout(searchTimer);found=null;paint();
+    if(!query)return;
+    searchTimer=setTimeout(async()=>{
+      try{
+        const result=await get('/api/knowledge/search?q='+encodeURIComponent(query));
+        if(searchId===id&&filter.value.trim()===query){found={query,cards:result.cards||[]};paint();}
+      }catch{if(searchId===id&&filter.value.trim()===query){found={query,cards:[],error:true};paint();}}
+    },300);
+  };
+  filter.addEventListener('input',search);
   new ResizeObserver(()=>{wide=root.clientWidth>=720;if(!preview.hidden)browse.hidden=!wide;}).observe(root);
   document.addEventListener('molis-work:plugins-changed',()=>{if(currentFileTarget)paintFileHandlers(currentFileTarget);});
   document.addEventListener('molis:side-shown',async event=>{

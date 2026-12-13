@@ -136,6 +136,8 @@ export interface AttentionHandling {
  * owner's own otherwise; `owner_status` is what the owner wrote.
  */
 export interface PluginAttentionEntryRecord extends AttentionEntryRecord {
+  /** The canonical object kind declared by this attention provider. */
+  readonly object_kind?: string;
   readonly owner_status: AttentionStatus;
   readonly handling: AttentionHandling | null;
 }

@@ -1,3 +1,5 @@
+import { promptReadDelivery } from "../material-instructions.js";
+import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
 import type { SkillReadPages } from "./prologue-skill-reads.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
@@ -107,9 +109,14 @@ export async function currentAction(client: AgentActionClient, view: ActionView,
 /** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
  * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
 export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes,
-  savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>, feedback: GatewayFeedback = feedbackFor()) {
+  savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>, feedback: GatewayFeedback = feedbackFor(),
+  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }) {
   const skill_read_pages: SkillReadPages = Object.create(null);
-  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void }>();
+  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
+  const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
+    try { prompt?.assertCurrent(); }
+    catch { throw new ActionError("actions.forbidden", feedback("roleUnavailable")); }
+  };
   signal.addEventListener("abort", () => entries.clear(), { once: true });
   return {
     skill_read_pages,
@@ -117,8 +124,13 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       tool?: { callId?: string; signal: AbortSignal; assertReadCurrent?: () => void }): Promise<string> {
       const current = () => { signal.throwIfAborted(); tool?.signal.throwIfAborted(); tool?.assertReadCurrent?.(); };
       current();
+      const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
+      checkPrompt(prompt);
       const text = JSON.stringify(value) ?? "null";
-      if (Buffer.byteLength(text) <= maxBytes) return text;
+      if (Buffer.byteLength(text) <= maxBytes) {
+        prompt?.include(0, text.length);
+        return text;
+      }
       const id = `result-${randomUUID()}`;
       const pointer = JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json" });
       if (Buffer.byteLength(pointer) > maxBytes) throw new Error(feedback("pointerBudget"));
@@ -132,7 +144,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         skill_read_pages[id] = page;
       }
       // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
-      entries.set(id, { text, assertReadCurrent: tool?.assertReadCurrent, async check() {
+      entries.set(id, { text, prompt, assertReadCurrent: tool?.assertReadCurrent, async check() {
         await currentAction(client, view, feedback);
         await client.check?.(reference, input);
       } });
@@ -145,10 +157,14 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       await item.check();
       signal.throwIfAborted();
       item.assertReadCurrent?.();
+      checkPrompt(item.prompt);
       let size = length;
       for (;;) {
         const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };
-        if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) return page;
+        if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) {
+          item.prompt?.include(offset, offset + page.text.length);
+          return page;
+        }
         if (size <= 1) throw new Error(feedback("rangeBudget"));
         size = Math.floor(size / 2);
       }

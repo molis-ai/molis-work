@@ -53,7 +53,7 @@ export function inView(item: ViewItem, view: ListView, today: string): boolean {
 const order = (value: string | null) => value ?? "9999-99-99";
 
 /** The complete ordering travels in the cursor, so removing the last row read does not lose its successors. */
-function sortKey(view: ListView, item: ViewItem): string[] {
+export function sortKey(view: ListView, item: ViewItem): string[] {
   if (view === "archived") return [item.archived_at!, item.created_at, item.id];
   if (view === "closed") return [item.completed_at ?? item.updated_at, item.created_at, item.id];
   if (view === "waiting") return [order(followUpDate(item)), item.updated_at, item.created_at, item.id];

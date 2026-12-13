@@ -17,6 +17,25 @@ async function binding(f: Awaited<ReturnType<typeof memoryServiceHome>>, id = "b
 const scoped = { scope: "personal" as const, owner: LOCAL_PERSON_ACTOR_ID };
 const sessionClass: { scenes: string[]; lifecycle: "session" } = { scenes: ["coding"], lifecycle: "session" };
 
+test("changes in the same work are limited after applying the current session's identities", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open();
+  const work = { work_id: "shared-work", title: "Shared work" };
+  const first = { ...await binding(f, "first"), work }, second = { ...await binding(f, "second"), work };
+  const write = async (caller: MemoryCaller, text: string) => (await service.write(caller, {
+    scope: "personal", text, kind: "preference", classification: sessionClass,
+  })).memory!.memory_id;
+  const firstId = await write(first, "Use the short version");
+  const secondId = await write(second, "Keep the full version");
+  const recent = async (caller: MemoryCaller) => (await service.changes(caller, {
+    scope: "personal", work_id: work.work_id, limit: 1,
+  })).map(change => change.memory_id);
+  assert.deepEqual(await recent(first), [firstId]);
+  assert.deepEqual(await recent(second), [secondId]);
+  await service.sessionClear.clear({ ...first, operation_id: "clear-first" });
+  assert.deepEqual(await recent(first), []);
+  assert.deepEqual(await recent(second), [secondId]);
+});
+
 test("Session clear independently inspects disabled (by the person or for a gone basis) and expired fixed identities across scopes, preserving other Session and long-term", async t => {
   let now = new Date("2026-11-05T00:00:00.000Z");
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => now }), service = await f.open(), who = await binding(f), other = await binding(f, "other");

@@ -32,8 +32,9 @@ const written = ({ id, revision }: UiDefinitionRef): string => `${id}@${revision
 /** The full tag for `Intl`: en to en-US, zh to zh-CN. */
 function formattingTag(tag: string): string {
   try {
-    const { language, region } = new Intl.Locale(tag).maximize();
-    return region === undefined ? tag : `${language}-${region}`;
+    const locale = new Intl.Locale(tag);
+    const region = locale.region ?? locale.maximize().region;
+    return region ? new Intl.Locale(locale, { region }).toString() : locale.toString();
   } catch {
     // The tag is reported as a problem of the snapshot. A page still shows, in whatever `Intl` makes of it.
     return tag;

@@ -1,5 +1,5 @@
 import type { FragmentActionOffer, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * 「存为文档」 for what the person has in hand (context-program §21.10): the whole input of `pages.create` from a passage, with no
@@ -14,13 +14,20 @@ const firstLine = (text: string) => text.split(/\r?\n/u).map(line => line.trim()
 export function preparePagesIntakeOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const { fragment, request_id } = input;
   if (fragment.granularity === "word" || fragment.granularity === "object" || fragment.granularity === "objects") return [];
-  const parts = fragment.targets.map(target => ({ role: target.role, text: target.text.trim() })).filter(part => part.text);
-  if (!parts.length) return [];
+  const parts = fragment.targets;
+  if (!parts.some(part => part.text.trim())) return [];
   const nearest = (fragment.heading_path ?? []).map(heading => heading.trim()).filter(Boolean).at(-1) ?? "";
   const title = (parts[0]!.role === "heading" ? firstLine(parts[0]!.text) : nearest) || firstLine(parts[0]!.text);
   const source = fragment.object.title?.trim();
-  const markdown = [...parts.map(part => part.role === "heading" ? `## ${part.text}` : part.text), ...(source ? [`摘自『${source}』`] : [])].join("\n\n");
-  return [{ offer_id: PAGES_DOCUMENT_INTAKE, title: "存为文档", action: { capability_id: "pages.create" },
-    input: { ...(title ? { title } : {}), markdown, request_id: cutHead(request_id, 160) },
-    summary: title ? `存为文档：「${title}」` : "存为文档", editable: ["title", "markdown"] }];
+  const content = parts.map(part => ({
+    ...(part.role === "heading" ? { type: "heading", attrs: { level: 2 } } : { type: "paragraph" }),
+    content: part.text ? [{ type: "text", text: part.text }] : [],
+  }));
+  if (source) content.push({ type: "paragraph", content: [
+    { type: "text", text: tryUiText("pages.intake.source", { source }) ?? `摘自『${source}』` },
+  ] });
+  const verb = tryUiText("pages.intake.document.verb") ?? "存为文档";
+  return [{ offer_id: PAGES_DOCUMENT_INTAKE, title: verb, action: { capability_id: "pages.create" },
+    input: { ...(title ? { title } : {}), body: { type: "doc", content }, request_id },
+    summary: title ? tryUiText("pages.intake.summary", { title }) ?? `${verb}「${title}」` : verb, editable: ["title"] }];
 }

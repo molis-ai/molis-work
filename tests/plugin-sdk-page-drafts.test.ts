@@ -573,3 +573,19 @@ test("DraftStore.#put ABA race: a late failure of write #1 ('A') after write #2 
   assert.equal(swapCalls.at(-1)?.expected, JSON.stringify("A"), "bases was not rolled back by stale ABA write #1");
   assert.equal(saved.get("k"), JSON.stringify("C"));
 });
+
+test("formDraft keeps same-name text controls separately and follows stable ids across redraws", async () => {
+  const storage = drafts();
+  const member = (id = "") => Object.assign(new Field("INPUT", "text", "member"), { id });
+  const first = new Form([member(), member(), member("a"), member("b")]);
+  const draft = formDraft(new DraftStore(storage), "members", asForm(first));
+  const people = ["赵一", "周二", "A", "B"];
+  first.fields.forEach((field, i) => first.type(field, people[i]!));
+  await settled();
+  draft.stop();
+  const again = new Form([member("b"), member(), member("a"), member()]);
+  const back = formDraft(new DraftStore(storage), "members", asForm(again));
+  assert.equal(await back.restore(), true);
+  assert.deepEqual(again.fields.map(field => field.value), ["B", "赵一", "A", "周二"]);
+  back.stop();
+});

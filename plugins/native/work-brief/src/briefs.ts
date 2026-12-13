@@ -292,7 +292,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         if (taken.get(conflict.claim_id) === "theirs") continue;
         const mine = current.claims.find(claim => claim.claim_id === conflict.claim_id);
         if (conflict.mine === null) claims = claims.filter(claim => claim.claim_id !== conflict.claim_id);
-        else if (claims.some(claim => claim.claim_id === conflict.claim_id)) claims = claims.map(claim => claim.claim_id === conflict.claim_id ? { ...claim, text: conflict.mine!, edited: true as const } : claim);
+        else if (claims.some(claim => claim.claim_id === conflict.claim_id)) claims = claims.map(claim => claim.claim_id === conflict.claim_id ? { ...(mine ?? { claim_id: conflict.claim_id, cites: [], supplied_by: "owner" as const }), text: conflict.mine!, edited: true as const } : claim);
         else claims = [...claims, { ...(mine ?? { claim_id: conflict.claim_id, cites: [], supplied_by: "owner" as const }), text: conflict.mine, edited: true as const }];
       }
       store.dropProposal(brief_id);

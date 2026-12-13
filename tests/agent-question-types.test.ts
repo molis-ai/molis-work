@@ -183,3 +183,14 @@ test("AC-28-1: the ask-user schema names the Home's readable kinds, and a questi
   assert.equal((await adapter.read(handle.ref)).awaiting_input.length, 0, "a guessed kind never opens a wait the person would see");
   assert.match(JSON.stringify(bodies[1]!.messages), /material/, "the model hears which kind was not one the App has");
 });
+
+test("a local clock gap and a decimal rounded to an integer stay invalid while adjacent valid answers survive", t => {
+  const old = process.env.TZ;
+  t.after(() => { if (old === undefined) delete process.env.TZ; else process.env.TZ = old; });
+  process.env.TZ = "America/Los_Angeles";
+  const date = "2026-03-08";
+  assert.deepEqual(questionAnswer({ w0: { date, time: "02:30" }, w1: { date, time: "03:30" }, n2: "0.99999999999999999", n3: "1.0" }), {
+    answers: [{ question: 0, value: "2026-03-08 02:30" }, { question: 1, value: "2026-03-08T03:30-07:00" },
+      { question: 2, value: "0.99999999999999999" }, { question: 3, value: 1 }],
+  });
+});

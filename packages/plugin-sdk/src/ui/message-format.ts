@@ -50,8 +50,9 @@ function momentOf(at: string): Moment | null {
   const match = ISO_AT.exec(at);
   if (match === null) return null;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  if (calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(year, month - 1, day);
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
   if (match[4] === undefined) return { ms: calendar.getTime(), dateOnly: true };
   const ms = new Date(at).getTime();
   return Number.isNaN(ms) ? null : { ms, dateOnly: false };

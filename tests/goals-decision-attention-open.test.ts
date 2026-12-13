@@ -15,7 +15,7 @@ const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, a
 test("PG094-08 Goals settles a decision reminder when it writes and catches up once when the project opens, not on each read", { timeout: 30_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "goals-decision-attention-open-"));
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: PROJECT });
-  // Goal-decision reminders are Goals' own entries in its partition library (`molis_attention_entries`), merged by the Inbox reader. The
+  // Goal-decision reminders are Goals' own entries in its partition library (`molis_attention_entries`). Only the owner is observed here. The
   // catch-up is the installation's own job after the project opens; a Goals call waits for it, so the first read of a reopened project is one.
   const decisions = async (host: MolisWorkLocalHost) => {
     await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: ["goals:read"] })).invoke(goalsActions.list, {});

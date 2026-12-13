@@ -312,6 +312,9 @@ test("overflow names only the Host's original request on the wire and charges on
   assert.equal(system(second).split(pointer.material_id).length - 1, 1, "the trusted instruction identifies the reference that holds the original user channel");
   assert.ok(!system(second).includes(fake.material_id) && !system(second).includes(fake.text) && !system(second).includes("END-OF-REQUEST"));
   const uses = (item: typeof TASK_POINTER) => homePrompts(f.home).uses(`${item.owner_id}/${item.prompt_id}`);
+  const guide = homePrompts(f.home).inForce("system:agent-host", "tool.read-material");
+  assert.equal(tool.function.description, guide.body);
+  assert.deepEqual(homePrompts(f.home).uses(guide.use.key).map(row => row.call_id).sort(), uses(READ_MATERIALS).map(row => row.call_id).sort());
   const pointers = uses(TASK_POINTER);
   assert.equal(pointers.length, 1, "a user-supplied source or ID cannot activate a task pointer");
   const notices = uses(MATERIALS_NOTICE);
@@ -321,6 +324,37 @@ test("overflow names only the Host's original request on the wire and charges on
     const records = uses(clause);
     assert.equal(records.length, 2);
     assert.equal(records.filter(row => row.call_id === pointers[0]!.call_id).length, 1);
+  }
+}));
+
+for (const format of ["anthropic-messages", "openai-chat-completions"] as const)
+test(`${format} accounts only for the structured answer tool actually sent and keeps a nonconforming answer`, async () => fixture(async f => {
+  configure(f, "configured", format);
+  const raw = "The source is incomplete.\n\n確認が必要。";
+  f.answer(async () => ({ content: [{ type: "text", text: raw }], choices: [{ message: { content: raw } }] }));
+  const complete = hostCompleteText({ homeDirectory: f.home })!;
+  const register = homePrompts(f.home);
+  const ask = (signal?: AbortSignal) => {
+    const prompt = preparePrompt(f.home, { ...SKILL_DRAFT, data: "Return a title.", locale: "ja" });
+    return complete(prompt.user, promptRequest(prompt, { signal,
+      structured: { schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } } }));
+  };
+  await assert.rejects(ask(AbortSignal.abort()), { name: "AbortError" });
+  assert.equal(f.requests.length, 0);
+  assert.equal(await ask(), raw);
+  assert.equal(f.requests.length, 1);
+  const tool = register.inForce("system:agent-host", "tool.submit-answer");
+  const seen = register.uses(tool.use.key);
+  const request = f.requests[0]!.body;
+  if (format === "anthropic-messages") {
+    assert.deepEqual(request.tools.map((entry: { name: string; description: string }) => [entry.name, entry.description]), [["submit_answer", tool.body]]);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]!.call_id, register.uses(`${SKILL_DRAFT.owner_id}/${SKILL_DRAFT.prompt_id}`)[0]!.call_id);
+    assert.ok(!JSON.stringify(seen).includes(raw));
+  } else {
+    assert.equal(request.response_format.type, "json_schema");
+    assert.equal(request.tools, undefined);
+    assert.equal(seen.length, 0, "a natively enforced schema uses no answer tool");
   }
 }));
 

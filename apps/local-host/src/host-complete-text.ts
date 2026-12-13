@@ -310,7 +310,7 @@ function validatePrompt(prompt: string): void {
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
   changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
-  const { signal } = request, { check: beforeDispatch, sent } = dispatchParts(request.beforeDispatch);
+  const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
@@ -348,7 +348,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         const pageSelection = delivery.instruction_pages || input.task_material_id
           ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id) : undefined;
         return inference.completeTextResult({
-          beforeDispatch: sent ? modelDispatch(recheck, sent) : recheck,
+          beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
           ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
           ...(request.readText ? { readText: request.readText } : {}),
           protocol, endpoint: modelRequestShape(config, "").url,

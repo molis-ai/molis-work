@@ -1,3 +1,4 @@
+import { TOOL_PROMPTS } from "../tool-prompts.js";
 import { textPageForModel } from "./prologue-text-reader.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
@@ -49,7 +50,7 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
   const pageForModel = textPageForModel(budgets, windowTokens);
   return {
     registration: {
-      name: READ_ROLE_PROMPT, description: "Read the next part of a registered instruction for this run. Follow next_offset until null.",
+      name: READ_ROLE_PROMPT, description: TOOL_PROMPTS.readRole.body,
       parameters: { type: "object", additionalProperties: false, required: ["prompt", "offset", "characters"], properties: {
         prompt: { type: "string" }, offset: { type: "integer", minimum: 0 },
         // The caller chooses a page that fits its window; the existing material and tool observation budgets bound a single reply.

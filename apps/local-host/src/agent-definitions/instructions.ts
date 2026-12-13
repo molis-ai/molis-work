@@ -44,6 +44,10 @@ export function promptRequest(prompt: PreparedPrompt, options: HostTextRequestOp
   return { ...options, system: prompt.system, prepared: prompt, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
     options.signal?.throwIfAborted();
     prompt.recordUse();
+  }, clause => {
+    if (!("body" in clause)) throw new TypeError("A one-shot request cannot select a session supplement.");
+    prompt.selectInternal(clause);
+    return undefined;
   }) };
 }
 

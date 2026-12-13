@@ -1,3 +1,4 @@
+import { TOOL_PROMPTS } from "../tool-prompts.js";
 import { TEXT_MATERIAL_READER } from "../run-prompts.js";
 import { textPageForModel } from "./prologue-text-reader.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -71,7 +72,7 @@ export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMat
   return {
     registration: {
       name: TEXT_MATERIAL_READER,
-      description: "Read a page of data by the reference supplied for this request. The reference retains its original purpose. Choose a page size in characters. Pass next_cursor to continue.",
+      description: TOOL_PROMPTS.readMaterial.body,
       effectKind: "read", timeoutMs,
       parameters: { type: "object", additionalProperties: false, required: ["material_id", "page_size"], properties: {
         material_id: { type: "string", enum: [...byId.keys()] }, page_size: { type: "integer", minimum: 1, maximum: budgets.untrustedChars }, cursor: { type: "string" },

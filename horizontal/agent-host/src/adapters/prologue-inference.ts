@@ -1,3 +1,4 @@
+import { TOOL_PROMPTS } from "../tool-prompts.js";
 import { rolePromptReader } from "./prologue-role-materials.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
@@ -109,6 +110,7 @@ export function createPrologueInference(runtime: Runtime,
       let forget: (() => void) | undefined;
       try {
         wait.signal.throwIfAborted();
+        const { select } = dispatchParts(input.beforeDispatch);
         const readers = [];
         const checkReader = async () => {
           await check();
@@ -116,10 +118,12 @@ export function createPrologueInference(runtime: Runtime,
           wait.signal.throwIfAborted();
         };
         if (input.instruction_pages) {
+          select?.(TOOL_PROMPTS.readRole);
           readers.push(rolePromptReader(input.instruction_pages, session.ref.id, checkReader, input.window_tokens, budgets, input.pageSelection?.instruction));
         }
         const readPage = input.readText;
         if (readPage) {
+          select?.(TOOL_PROMPTS.readText);
           readers.push(roundTextReader(async (id, offset, length) => {
             await check();
             const page = await readPage(id, offset, length);
@@ -128,10 +132,14 @@ export function createPrologueInference(runtime: Runtime,
             return page;
           }));
         }
-        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, session.ref.id, input.window_tokens, input.pageSelection?.material));
+        if (input.text_materials?.length) {
+          select?.(TOOL_PROMPTS.readMaterial);
+          readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, session.ref.id, input.window_tokens, input.pageSelection?.material));
+        }
         const toolNames = readers.map(tool => tool.registration.name);
         // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
         const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
+        if (route?.kind === "tool") select?.(TOOL_PROMPTS.submitAnswer);
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
           credentialRef, ...(attachments ? { attachments } : {}), messages: [
             // Keep the caller's dynamic reply language at the end of the system block.

@@ -31,7 +31,43 @@ async function browserCookie(){const result=await page.command('Network.getCooki
 async function begin(){const state=await json('/api/personal/status?page=integration-owner');let prepared='';if(state.identity){const start=await json('/api/personal/prepare?action=start&page=integration-owner&intent=switch',{});await json('/api/personal/prepare?action=ack&page=integration-owner&id='+start.id,{});const deadline=Date.now()+40000;while(true){const state=await json('/api/personal/status?page=integration-owner');if(state.preparation&&state.preparation.id===start.id&&state.preparation.ready)break;assert.ok(Date.now()<deadline,'all open pages must save and acknowledge account switch');await new Promise(resolve=>setTimeout(resolve,50));}prepared='&page=integration-owner&preparation='+start.id;}const start=await json('/api/personal/'+(state.identity?'switch':'login')+'?returnTo=%2F'+prepared,{});const value=cookie.split('=');await page.command('Network.setCookie',{name:value[0],value:value[1],url:origin,httpOnly:true,sameSite:'Lax'});return start;}
 function navigationTo(matches){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===page.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
 async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await page.command('Page.navigate',{url:origin});await arrived;await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !!document.querySelector('#mw-account-menu')");}
-async function login(phone,direct=false){await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0').run();let started,previousPage;if(direct){
+async function chooseSpace(from, to) {
+ const selector='dialog[aria-labelledby="space-switcher-title"]';
+ await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
+ // A new cloud Home can open its first-run welcome before the chooser.
+ if(await page.evaluate("!!document.querySelector('#cx-exit')")){
+   const dismissed=navigationTo(url=>url.origin===origin&&url.pathname==='/');
+   await page.click('#cx-exit');await dismissed;
+   await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('[data-account-link]') && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
+ }
+ await page.click('[data-account-link]');
+ await page.click('#mw-account-menu [data-personal-action=spaces]');
+ await page.wait(`!!document.querySelector('${selector} select')`);
+ const values=await page.evaluate(`Array.from(document.querySelector('${selector} select').options,o=>o.value)`);
+ assert.deepEqual(values.slice(0,2),['local','personal']);
+ assert.equal(await page.evaluate(`document.querySelector('${selector} select').value`),from);
+ await page.evaluate(`{const select=document.querySelector('${selector} select');select.value=${JSON.stringify(to)};select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+ const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));
+ await page.click(selector+' footer button.mw-btn--primary');
+ await arrived;
+ await page.wait("document.readyState==='complete' && !document.body.inert && !!document.querySelector('#mw-account-menu [data-personal-action=spaces]:not([hidden])')");
+ await browserCookie();
+ if(to==='local')control=rootToken;
+ else await readControl();
+ assert.equal((await json('/api/spaces')).current.kind,to);
+ assert.equal(await page.evaluate("!!document.querySelector('meta[name=molis-local-workbench]')"),to==='local');
+}
+async function expectOtherSpace(other, kind) {
+ const until=Date.now()+15000;
+ // Both the login handoff and the space change may replace the background document.
+ while(Date.now()<until){
+   const current=await other.evaluate(`!document.body?.inert && document.querySelector('[data-personal-action=spaces]')?.hidden===false && (document.querySelector('meta[name=molis-local-workbench]')?'local':'personal')`).catch(()=>null);
+   if(current===kind)return;
+   await new Promise(resolve=>setTimeout(resolve,100));
+ }
+ assert.fail('Background tab did not join the signed-in '+kind+' space');
+}
+async function login(phone,direct=false,other){await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0').run();let started,previousPage;if(direct){
  // LOGIN-03 / LOGIN-09 Two cold page loads reserve no attempt. The first submit owns the new one.
  let startedCount=0;
  const countStarts=req=>{if(req.method==='POST'&&req.url.startsWith('/api/personal/login'))startedCount++;};
@@ -54,7 +90,16 @@ async function login(phone,direct=false){await proxy.env.DB.prepare('UPDATE auth
  assert.equal(started.loginAttempt,await page.evaluate('window.startedId'));
  assert.equal((await json('/api/personal/login',{})).loginUrl,started.loginUrl);
 }
-const sent=await proxy.env.DB.prepare('SELECT credential FROM auth_mock_delivery WHERE destination=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();assert.ok(sent);await page.fill('input[name=code]',sent.credential);const completed=direct?navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin')):null;await page.click('.account-form button[type=submit]');if(completed)await completed;await page.wait(direct?"document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')":"Boolean(document.querySelector('[data-account-login-complete]')) && !document.querySelector('.account-dialog')");await browserCookie();const status=await json('/api/personal/status?attempt='+started.loginAttempt);assert.equal(status.ready,true);assert.equal(status.loginCompleted,true);assert.equal(status.viewToken,undefined);await readControl();const account=(await json('/api/account/session')).data;assert.equal(account.state,'AUTHENTICATED');assert.equal(account.user.userId,status.identity.userId);if(previousPage)await browser.command('Target.closeTarget',{targetId:previousPage.targetId});return status;}
+const sent=await proxy.env.DB.prepare('SELECT credential FROM auth_mock_delivery WHERE destination=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();assert.ok(sent);await page.fill('input[name=code]',sent.credential);const completed=direct?navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin')):null;await page.click('.account-form button[type=submit]');if(completed)await completed;await page.wait(direct?"document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')":"Boolean(document.querySelector('[data-account-login-complete]')) && !document.querySelector('.account-dialog')");await browserCookie();const status=await json('/api/personal/status?attempt='+started.loginAttempt);assert.equal(status.ready,true);assert.equal(status.loginCompleted,true);assert.equal(status.viewToken,undefined);
+if(direct){
+ assert.equal(status.space,'local');
+ assert.equal((await json('/api/spaces')).current.kind,'local');
+ assert.equal((await json('/api/sync')).loginRequired,false);
+ if(other)await expectOtherSpace(other,'local');
+ await chooseSpace('local','personal');
+ if(other)await expectOtherSpace(other,'personal');
+}else await readControl();
+const account=(await json('/api/account/session')).data;assert.equal(account.state,'AUTHENTICATED');assert.equal(account.user.userId,status.identity.userId);if(previousPage)await browser.command('Target.closeTarget',{targetId:previousPage.targetId});return status;}
 try{
  authOrigin=await listen(authServer);reserved=await reserveLoopbackPort();origin=reserved.origin;
  proxy=await getRustProxy({AUTH_ORIGIN:authOrigin,UNIFIED_ACCOUNT_CONFIG:JSON.stringify({environmentId:'unified-local',kind:'LOCAL',authOrigin,providerMode:'MOCK',deliveryMode:'MOCK'})});await initializeLocalRuntime(proxy,false);
@@ -81,6 +126,22 @@ try{
  await page.evaluate("document.querySelector('dialog.account-dialog').close()");
  assert.equal((await json('/api/personal/status')).identity,null);
  const a=await login('+8613800000611',true);
+ await chooseSpace('personal','local');
+ assert.ok((await json('/api/settings/projects')).projects.some(p=>p.project_id===localProject.project_id));
+ await page.click('[data-account-link]');
+ await page.click('#mw-account-menu [data-unified-account-link]');
+ await page.wait("!!document.querySelector('dialog.account-dialog [data-personal-action=logout]')");
+ assert.equal(await page.evaluate("!!document.querySelector('dialog.account-dialog input[name=password]')"),false);
+ await page.evaluate("document.querySelector('dialog.account-dialog').close()");
+ const syncSettings=navigationTo(url=>url.origin===origin);
+ await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncSettings;
+ await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人空间，再进行同步或复制。'");
+ assert.equal(await page.evaluate("document.querySelector('[data-sync-login]').hidden"),true);
+ const back=navigationTo(url=>url.origin===origin&&url.pathname==='/');
+ await page.command('Page.navigate',{url:origin});await back;
+ await chooseSpace('local','personal');
+ assert.equal((await json('/api/personal/status')).identity.userId,a.identity.userId);
+ process.stdout.write('PASS signed-in device space, sync guidance, and explicit space changes in Chrome\n');
  assert.ok(!(await json('/api/settings/projects')).projects.some(p=>p.project_id===localProject.project_id));
 process.stdout.write('PASS installation login A\n');const firstAToken=control;const repeated=await login('+8613800000611');assert.equal(repeated.identity.userId,a.identity.userId);assert.notEqual(control,firstAToken);assert.equal((await json('/api/personal/status')).preparation,null);process.stdout.write('PASS WUA-30 same-user replacement retires old login and clears preparation\n');const aCookie=cookie,aToken=control;const project=(await json('/api/settings/projects',{display_name:'A original',user_confirmed:true},201)).project;assert.ok(existsSync(project.database_path));
  for(const width of [1440,1024,390])for(const theme of ['light','dark']){await page.viewport(width,900);await page.evaluate(`document.documentElement.dataset.theme=document.documentElement.dataset.resolvedTheme=${JSON.stringify(theme)}`);assert.ok(await page.evaluate('document.documentElement.scrollWidth<=innerWidth'));await page.screenshot(join(evidence,'login-'+width+'-'+theme+'.png'));}
@@ -107,7 +168,13 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  cookie='';assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);control=rootToken;
  assert.deepEqual((await json('/api/settings/projects')).projects.map(p=>p.project_id),[localProject.project_id]);
  process.stdout.write('PASS LOCAL-03 offline startup, sync prompt, device and account project isolation\n');
- await login('+8613800000611',true);
+ const other=await browser.page();await other.command('Page.enable');
+ await other.command('Page.navigate',{url:origin});
+ await other.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='本地用户'");
+ await page.command('Page.bringToFront');
+ await login('+8613800000611',true,other);
+ await browser.command('Target.closeTarget',{targetId:other.targetId});
+ process.stdout.write('PASS background local tab joins the same authenticated account and space\n');
  process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin from device workspace\n');
  // WUA-30: opening the home while another page prepares must recover without exposing raw JSON or starting a new login.
  await json('/api/personal/status?page=html-wait-owner');

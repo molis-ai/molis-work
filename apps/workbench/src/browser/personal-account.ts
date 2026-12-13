@@ -105,7 +105,7 @@ const init = () => {
   let identity: AccountIdentity | null = null;
   let space = 'local', configured = true, loaded = false, busy = false, checking = false, attempt = '', loginNonce = '', expires = 0, revocationPending = false, refreshPending = false;
   // An expired login keeps its person here (BLIND-10): signing in again takes the same person's login back and this page stays.
-  let expired = false, renewing = false, lastCheck = 0;
+  let expired = false, renewing = false, lastCheck = 0, retrySpace = 'personal';
   const menuController = createAccountMenuController(() => ({identity,space,configured,loaded,busy,preparing:transition.preparing,expired}), () => void update());
   const {menu,notice,paint,feedback} = menuController;
   const reportRequestFailure = (error: unknown) => feedback(errorMessage(error, uiText.text("workbench.personal-account.request-failed")), true);
@@ -115,7 +115,7 @@ const init = () => {
   const destination = '/';
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('molis-work-account') : null;
   guardAccountRequests(transition);
-  let leaving = false;
+  let leaving = false, localLoginNotice = false;
   const leaveOldPage = () => {
     const cleared = transition.invalidate();
     void cleared.catch(reportRequestFailure);
@@ -149,12 +149,12 @@ const init = () => {
     if (busy) return;
     if (action === 'spaces') {
       menuController.close();
-      await openTeamSpaceSwitcher(async teamId => {
+      await openTeamSpaceSwitcher(space==='team'?'team':space==='account'?'personal':'local', async target => {
         setBusy(true);
         try {
           const preparation=await cohort.begin('switch');
           if(!preparation)return;
-          const params=new URLSearchParams({kind:teamId?'team':'personal',page:cohort.pageId,preparation,...(teamId?{teamId}:{})});
+          const params=new URLSearchParams({...target,page:cohort.pageId,preparation});
           await molisWorkRequest('/api/personal/space?' + params,{method:'POST',body:{}});
           await transition.invalidate();
           location.replace(destination);
@@ -169,7 +169,7 @@ const init = () => {
     setBusy(true); feedback(''); feedback('', true);
     try {
       if (action === 'retry') {
-        await molisWorkRequest('/api/personal/space?kind=personal',{method:'POST',body:{},fallback:uiText.text("workbench.personal-account.could-not-switch-space")});
+        await molisWorkRequest('/api/personal/space?kind='+retrySpace,{method:'POST',body:{},fallback:uiText.text("workbench.personal-account.could-not-switch-space")});
         location.assign(destination); return;
       }
       if (action === 'login' || action === 'switch') {
@@ -235,7 +235,7 @@ const init = () => {
         attempt = ''; channel?.postMessage('changed'); leaveOldPage(); return;
       }
       // A retired account cookie is not an instruction to keep reloading a device-only page.
-      if (!localPage && (state.accountChanged && !document.body.hasAttribute('data-account-entry') || loaded && generation !== undefined && generation !== state.accountGeneration)) { if (attempt) channel?.postMessage('changed'); leaveOldPage(); return; }
+      if ((!localPage || identity) && (state.accountChanged && !document.body.hasAttribute('data-account-entry') || loaded && generation !== undefined && generation !== state.accountGeneration)) { if (attempt) channel?.postMessage('changed'); leaveOldPage(); return; }
       generation = state.accountGeneration;
       if (attempt && state.loginPending === false && !state.loginCompleted) {
         await cancelAttempt();
@@ -246,6 +246,7 @@ const init = () => {
       }
       if (loaded && identity && !state.identity && !state.offline) { leaveOldPage(); return; }
       if (state.error || state.switching || state.ready === false && state.identity) {
+        retrySpace = state.space === 'local' ? 'local' : 'personal';
         transition.lock(); feedback(state.error || uiText.text("workbench.personal-account.switching-accounts-please-wait"), Boolean(state.error));
         registration.failure();
         const note = document.querySelector('[data-account-entry-status]'); if (note) note.textContent = state.error || uiText.text("workbench.personal-account.switching-accounts-please-wait");
@@ -266,6 +267,9 @@ const init = () => {
       const changed = (state.identity && state.viewScope && pageToken && state.viewScope !== pageSessionScope(pageToken)) || (loaded && space !== currentSpace);
       if (loaded && Boolean(state.expired) !== expired) menuController.announce(state.expired ? uiText.text('workbench.account-menu.login-expired-toast') : '');
       expired = Boolean(state.expired);
+      // The standalone sign-in form is only for an anonymous device. A signed-in
+      // local page uses the regular management and in-place renewal flows.
+      document.body.toggleAttribute('data-local-workbench', localPage && !state.identity);
       identity = state.identity; space = currentSpace; configured = state.configured; loaded = true; paint();
       if(!changed)void syncConsent.update(space);
       if (changed) {
@@ -275,10 +279,32 @@ const init = () => {
       menuController.clearLoading();
       if (attempt && loginWindow?.closed) { await cancelAttempt(); loginWindow = null; feedback(uiText.text("workbench.personal-account.login-not-finished")); }
       if (state.offline) feedback(uiText.text("workbench.personal-account.account-offline"));
-    } catch (error) { registration.failure(); if (!menu.hidden) feedback(errorMessage(error, uiText.text("workbench.personal-account.status-unavailable")), true); }
-    finally { checking = false; if (refreshPending) { refreshPending = false; void update(true); } }
+      if (!refreshPending) localLoginNotice = false;
+    } catch (error) {
+      // An anonymous tab has no account event stream yet. Only a login notice followed
+      // by refusal of its old page proof warrants reopening the same local document.
+      if (localLoginNotice && !identity && error instanceof Error && 'status' in error && error.status === 403) {
+        localLoginNotice = false;
+        try {
+          const reopen = await confirmUnsavedLeave({
+            transition, purpose: 'reload',
+            prompt: () => ({
+              title: uiText.text('workbench.side-panel-browser.leave-page'),
+              body: uiText.text('workbench.personal-account.switch-unsaved-or-running'),
+              confirmLabel: uiText.text('workbench.client-events.reload'),
+            }),
+          });
+          if (reopen) { location.reload(); return; }
+        } catch (failure) { reportRequestFailure(failure); }
+        transition.resume();
+        return;
+      }
+      registration.failure();
+      if (!menu.hidden) feedback(errorMessage(error, uiText.text("workbench.personal-account.status-unavailable")), true);
+    } finally { checking = false; if (refreshPending) { refreshPending = false; void update(true); } }
   };
-  void update();
+  // A background document is inert until it joins the same draft barrier as the visible tabs.
+  void update(registration.pending);
   // Initial load, menu opening and focus refresh account state; only an in-progress login needs a polling loop.
   const tick = () => { if (attempt) void update(); };
   let timer = setInterval(tick, 3000);
@@ -289,6 +315,7 @@ const init = () => {
   });
   addEventListener('online', () => void update(true));
   channel?.addEventListener('message', event => {
+    if (event.data === 'changed' && localPage && !identity && !registration.pending && window.parent === window) localLoginNotice = true;
     // The login window finished. Taking an expired login back keeps this page: read the outcome instead of leaving.
     if (attempt && event.data?.login === loginNonce && !renewing) {
       attempt = '';

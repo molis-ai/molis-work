@@ -17,7 +17,9 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, tex
   return node;
 }
 
-export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise<void>) {
+type SpaceTarget = {kind:'local'|'personal'} | {kind:'team';teamId:string};
+
+export async function openTeamSpaceSwitcher(active: StorageSpace['kind'], select: (target: SpaceTarget) => Promise<void>) {
   const t = globalThis.t.text;
   const dialog = element('dialog', 'mw-dialog mw-dialog--form');
   const title = element('h2', '', t('workbench.spaces.switch'));
@@ -39,22 +41,40 @@ export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise
   document.body.append(dialog);
   const controller = new AbortController();
   dialog.addEventListener('close', () => { controller.abort(); dialog.remove(); }, {once:true});
+  const label = element('label', '', t('workbench.spaces.space'));
+  const choices = element('select', 'mw-input');
+  label.append(choices);
+  choices.add(new Option(t('workbench.account-menu.local-space'), 'local'));
+  choices.add(new Option(t('workbench.account-menu.personal-space'), 'personal'));
+  const teamKey = (id: string) => 'team:' + id;
+  let current: string = active;
+  if (active === 'team') choices.add(new Option(t('workbench.spaces.team'), current));
+  choices.value = current;
+  body.prepend(label);
+  const apply = element('button', 'mw-btn mw-btn--primary', t('workbench.spaces.switch'));
+  apply.disabled = true;
+  choices.addEventListener('change', () => { apply.disabled = choices.value === current; });
+  apply.addEventListener('click', () => {
+    const value = choices.value;
+    dialog.close();
+    void select(value === 'local' || value === 'personal' ? {kind:value} : {kind:'team',teamId:value.slice('team:'.length)});
+  });
+  footer.append(apply);
   dialog.showModal();
   try {
     const view = await molisWorkRequest<SpaceView>('/api/spaces?view=teams', {signal:controller.signal});
     if (!dialog.open) return;
     feedback.textContent = view.unavailable ? t('workbench.spaces.unavailable') : '';
-    const label = element('label', '', t('workbench.spaces.space'));
-    const choices = element('select', 'mw-input');
-    label.append(choices);
-    choices.add(new Option(t('workbench.account-menu.personal-space'), ''));
-    for (const {space, name} of view.teams) choices.add(new Option(name, space.teamId!));
-    const current = view.current.teamId ?? '';
-    if (current && !view.teams.some(team => team.space.teamId === current)) choices.add(new Option(current, current));
-    choices.value = current;
-    body.prepend(label);
+    const chosen = choices.value === current ? null : choices.value;
+    if (active === 'team') choices.remove(2);
+    for (const {space, name} of view.teams) choices.add(new Option(name, teamKey(space.teamId!)));
+    const currentTeam = view.current.teamId;
+    if (currentTeam && !view.teams.some(team => team.space.teamId === currentTeam)) choices.add(new Option(currentTeam, teamKey(currentTeam)));
+    current = currentTeam ? teamKey(currentTeam) : view.current.kind;
+    choices.value = chosen ?? current;
+    apply.disabled = choices.value === current;
     if (view.seatUnconfirmed) body.append(element('p', 'mw-muted', t('workbench.spaces.read-only')));
-    if (view.status) {
+    if (view.status && currentTeam) {
       const status = view.status;
       const fallback = t('workbench.spaces.unknown');
       const facts = [
@@ -67,7 +87,7 @@ export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise
       for (const [key, value] of facts) list.append(element('dt', 'mw-muted', t(key!)), element('dd', '', value));
       body.append(list);
       if (status.active && status.seatAssigned) body.append(teamAiPanel(controller.signal));
-      body.append(teamMemoryPanel(current, view.teams.find(team => team.space.teamId === current)?.name ?? current, status.readOnly, controller.signal));
+      body.append(teamMemoryPanel(currentTeam, view.teams.find(team => team.space.teamId === currentTeam)?.name ?? currentTeam, status.readOnly, controller.signal));
       if (status.readOnly) body.append(element('p', 'mw-muted', t('workbench.spaces.read-only')));
       for (const [key, url] of [['workbench.spaces.auth-console', status.authConsoleUrl], ['workbench.spaces.billing-console', status.billingConsoleUrl]] as const) {
         if (!url) continue;
@@ -80,11 +100,6 @@ export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise
         body.append(link);
       }
     }
-    const apply = element('button', 'mw-btn mw-btn--primary', t('workbench.spaces.switch'));
-    apply.disabled = true;
-    choices.addEventListener('change', () => { apply.disabled = choices.value === current; });
-    apply.addEventListener('click', () => { dialog.close(); void select(choices.value || null); });
-    footer.append(apply);
   } catch (error) {
     if (dialog.open) feedback.textContent = error instanceof Error ? error.message : t('workbench.spaces.unavailable');
   }

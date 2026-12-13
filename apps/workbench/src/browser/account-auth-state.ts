@@ -42,7 +42,10 @@ export function accountRequests(localWorkbench = false) {
       (path.startsWith("/auth/providers/") ||
         ["/auth/login/password", "/auth/verification-codes", "/auth/transactions"].includes(path))
     ) {
-      const entry = await globalThis.molisWorkRequest<{ loginUrl: string; loginAttempt: string }>(entryPath, {
+      // The desktop bridge forwards the retry nonce only on the original entry URL.
+      // The Host retains the initial destination for that form's verified retries.
+      const start = localWorkbench && !loginNonce ? entryPath + "&space=local" : entryPath;
+      const entry = await globalThis.molisWorkRequest<{ loginUrl: string; loginAttempt: string }>(start, {
         control: true,
         body: {},
         ...(loginNonce ? { headers: { "X-Molis-Account-Login": loginNonce } } : {}),

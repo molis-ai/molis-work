@@ -180,6 +180,7 @@ test("FSS-36 the project chooser opens sign-in methods in its own language", { t
   for (const [locale, modes, providers, reset, back] of [
     ["en", ["Password", "Email code", "Phone code"], ["Sign in with Google", "Sign in with GitHub"], "Reset password", "Back to sign in"],
     ["zh", ["账号密码", "邮箱验证", "手机验证"], ["使用 Google 登录", "使用 GitHub 登录"], "找回密码", "返回登录"],
+    ["ja", ["パスワード", "メール認証", "SMS認証"], ["Googleでサインイン", "GitHubでサインイン"], "パスワードを再設定", "サインインに戻る"],
   ] as const) {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${locale}&next=%2F` }, browser.sessionId));
     await browser.waitFor("document.querySelector('.chooser') && document.querySelector('[data-unified-account-link]')");
@@ -190,8 +191,8 @@ test("FSS-36 the project chooser opens sign-in methods in its own language", { t
     await browser.waitFor("document.querySelector('.account-dialog[open] .account-form input[name=password]')");
     assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.account-dialog .account-modes button')].filter(button => !button.hidden).map(button => button.textContent)"), modes);
     assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.account-dialog .account-social button[type=button]')].filter(button => !button.hidden).map(button => button.textContent)"), providers);
-    assert.equal(await browser.evaluate("document.querySelector('.account-form .account-back').textContent"), reset);
-    await browser.click(".account-form .account-back");
+    assert.equal(await browser.evaluate("document.querySelector('.account-form .account-recover').textContent"), reset);
+    await browser.click(".account-form .account-recover");
     assert.equal(await browser.evaluate("document.querySelector('.account-form .account-back').textContent"), back);
     assert.equal(await browser.evaluate("document.querySelector('.account-form input[name=address]').type"), "email");
     await browser.click(".account-form .account-back");

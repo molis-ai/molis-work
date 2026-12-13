@@ -97,12 +97,13 @@ function respondAnonymousPersonalStatus(response: ServerResponse, cookie: string
   });
 }
 
+export type SpaceTarget = { kind: 'local' | 'personal' } | { kind: 'team'; teamId: string };
 interface PersonalAccountEnvironment {
   ready(retry?:boolean):Promise<void>;
   loginDelivered?():void;
-  status():{ready:boolean;switching:boolean;error?:string;viewScope?:string;teamSpace?:boolean};
+  status():{localSpace?:boolean;ready:boolean;switching:boolean;error?:string;viewScope?:string;teamSpace?:boolean};
   refreshTeam?(lease: ReturnType<PersonalAuth['accountLease']>): Promise<void>;
-  selectSpace?(lease: ReturnType<PersonalAuth['accountLease']>, teamId: string | null, assertPrepared: () => void): Promise<void>;
+  selectSpace?(lease: ReturnType<PersonalAuth['accountLease']>, target: SpaceTarget, assertPrepared: () => void): Promise<void>;
 }
 
 async function respondPersonalStatus({desktop,session,response,service,setupErrorKey,url,refreshPages,environment,nativeAttachment,navigation}:{
@@ -111,6 +112,7 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
   navigation:AccountNavigation|null;
 }):Promise<void> {
   const statusCurrent=browserStatusFence(desktop,session,response,!!service);
+  const proof=response.req.headers[WEB_PAGE_SESSION_HEADER];
   if(desktop && setupErrorKey){sendLocalWebJson(response,503,{error:readErrorWord(setupErrorKey)});return;}
   let generation=service?.accountGeneration();const restoring=desktop&&!service?.identity();
   let offline=false;
@@ -124,6 +126,11 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
   }
   if(!statusCurrent())return;
   const lease=identity&&service?service.accountLease():null;
+  // An identity read may outlive its page even when the user returns to the same space.
+  // Never register a retired document in the new set of draft participants.
+  if(lease&&(generation!==service?.accountGeneration()||proof!==undefined&&webPageToken(response.req)!==proof)){
+    sendLocalWebJson(response,200,{configured:!!service,identity:null,accountChanged:true,ready:false,switching:false});return;
+  }
   const page=url.searchParams.get('page');
   const pageBinding=lease&&page?refreshPages.register(page,lease):undefined;
   if(lease)try{await environment?.ready();await environment?.refreshTeam?.(lease);}catch{ /* The environment status retains the cleanup or initialization failure. */ }
@@ -131,7 +138,7 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
   if(lease&&(lease.signal.aborted||generation!==service?.accountGeneration())){
     sendLocalWebJson(response,200,{configured:!!service,identity:null,accountChanged:true,ready:false,switching:false});return;
   }
-  const status:ReturnType<PersonalAccountEnvironment['status']>=lease?(environment?.status()??{ready:true,switching:false}):{ready:false,switching:false};
+  const {localSpace,...status}:ReturnType<PersonalAccountEnvironment['status']>=lease?(environment?.status()??{ready:true,switching:false}):{ready:false,switching:false};
   // The native lease already proves this local account. A failed upstream check must not strand its WebView with a stale cookie.
   const nativeSession=desktop&&lease&&service&&status.ready?nativeAttachment.session(service):null;
   const browserSessionTicket=nativeSession&&service?nativeAttachment.issue(service):undefined;
@@ -140,7 +147,7 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
     configured:!!service,identity,...(offline?{offline:true}:{}),...(identity&&service?.expired()?{expired:true}:{}),
     ...(pageBinding?{pageBinding}:{}),accountGeneration:service?.accountGeneration(),loginPending:service?.loginPending()??false,
     preparation:lease?refreshPages.snapshot(lease):null,...status,
-    space:(nativeSession??session)?.space??'local',
+    space:lease && !localSpace ? 'account' : 'local',
     ...(browserSessionTicket?{browserSessionTicket}:{}),
     ...(completed?{loginCompleted:true,returnTo:navigation!.returnTo}:{}),
   });
@@ -173,7 +180,10 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   const pageHttp=createPersonalPageHttp(refreshPages);
   let desktopNavigation:AccountNavigation|null=null;
   let pendingNavigation:AccountNavigation|null=null;
-  let pendingNative=false,pendingAttachOnly=false;
+  let pendingNative=false,pendingAttachOnly=false,pendingLocal=false;
+  // The installation owns one selection across browser sessions. A new login may be visible
+  // while adoptLogin is still draining its predecessor, before the HTTP response is ready.
+  let localOwner:AbortSignal|undefined, adoptingLocal:{generation:number}|undefined;
   let loginNonce:string|null=null;
   let pendingBrowser:WebAccountSession|null=null;
   const nativeAttachment=createNativeWebAttachment(webSessions);
@@ -200,7 +210,14 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         // fail for network reasons that must not turn this committed login back into "not signed in"; the next
         // status request recovers the identity and the page navigation continues.
         const generation=service.accountGeneration(),expired=service.expired();
-        const account=await service.adoptLogin(pendingAttachOnly,verified);
+        const entering = pendingLocal && !pendingAttachOnly ? {generation} : undefined;
+        adoptingLocal=entering;
+        let account:AccountView;
+        try {
+          account=await service.adoptLogin(pendingAttachOnly,verified);
+          if(pendingNavigation!==navigation || loginNonce!==nonce)throw new Error('LOGIN_CANCELLED');
+          if(entering && service.accountGeneration()!==generation)localOwner=service.accountLease().signal;
+        } finally { if(adoptingLocal===entering)adoptingLocal=undefined; }
         navigation.complete=true;
         opening();
         // The same person took their expired login back from their own signed-in page: same person, same pages, so that page keeps
@@ -214,7 +231,13 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         }
         // Anonymous auto-entry must not replace this attempt while its final account read or response is still pending.
         let deliveredOnce=false;
-        const delivered=()=>{if(!deliveredOnce&&pendingNavigation===navigation){deliveredOnce=true;environment?.loginDelivered?.();service.finishLogin();}};
+        const delivered=()=>{
+          if(deliveredOnce||pendingNavigation!==navigation)return;
+          deliveredOnce=true;
+          // A renewal or an additional verified browser keeps the existing local pages.
+          if(service.accountGeneration()!==generation)environment?.loginDelivered?.();
+          service.finishLogin();
+        };
         response.once('finish',delivered);response.once('close',delivered);
         await environment?.ready(true);
         return account;
@@ -273,9 +296,12 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
       if(pageHttp(request,response,url,service,desktop||!!session?.authenticated))return true;
       if(request.method==='POST' && url.pathname==='/api/personal/space') {
         const kind=url.searchParams.get('kind');
-        if(kind!=='personal'&&kind!=='team'){sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;}
+        if(url.searchParams.getAll('kind').length!==1 || (kind!=='local'&&kind!=='personal'&&kind!=='team') || (kind!=='team'&&url.searchParams.has('teamId'))){
+          sendLocalWebJson(response,400,{error:readErrorWord('common.error.invalid')});return true;
+        }
         if(!service.identity()||!desktop&&!session?.authenticated){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return true;}
-        if(kind==='team'||environment?.status().teamSpace||url.searchParams.has('preparation')){
+        const status=environment?.status();
+        if(kind==='team'||status?.teamSpace||(kind==='local')!==!!status?.localSpace||url.searchParams.has('preparation')){
           const teamIds=url.searchParams.getAll('teamId'),teamId=teamIds[0];
           if(!environment?.selectSpace||kind==='team'&&(teamIds.length!==1||!/^[a-z0-9][a-z0-9._:-]{0,159}$/iu.test(teamId!))){
             sendLocalWebJson(response,400,{error:readErrorWord('common.error.invalid')});return true;
@@ -283,7 +309,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
           const page=url.searchParams.get('page')??'',preparation=url.searchParams.get('preparation')??'',lease=service.accountLease();
           refreshPages.requirePrepared(page,lease,preparation,'switch');
           try {
-            await environment.selectSpace(lease,kind==='team'?teamId!:null,()=>{
+            await environment.selectSpace(lease,kind==='team'?{kind,teamId:teamId!}:{kind},()=>{
               lease.assertCurrent();
               if(refreshPages.snapshot(lease)?.id!==preparation)throw new Error('SPACE_SWITCH_CANCELLED');
             });
@@ -296,17 +322,18 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
           }
           refreshPages.revokeSpace(lease);
         } else await environment?.ready(true);
-        const current=desktop?nativeAttachment.session(service):session!;current.space='account';
         sendLocalWebJson(response,200,{redirectTo:'/'});return true;
       }
       if(request.method==='POST' && ['/api/personal/login','/api/personal/switch'].includes(url.pathname)) {
         // A second form must not inherit an active attempt, even with a shared browser cookie.
         const fromForm=url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1';
+        let local = url.searchParams.get('space')==='local' || (url.pathname==='/api/personal/switch' && !!environment?.status().localSpace);
         if(fromForm&&pendingNavigation&&!pendingNavigation.complete&&pendingNavigation.expires>Date.now()){
           if(!loginNonce||request.headers['x-molis-account-login']!==loginNonce||navigation!==pendingNavigation||
             pendingNative!==desktop||(!desktop&&session!==pendingBrowser)){
             sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return true;
           }
+          local=pendingLocal;
           // Only the owner can replace its previous failed attempt. Start a full window for the new action.
           service.cancelLogin();
         }
@@ -323,7 +350,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         const attempt={id:randomUUID(),returnTo:home,complete:false,expires:Date.now()+600000};
         pendingNavigation=attempt;navigation=attempt;if(session)session.navigation=attempt;else desktopNavigation=attempt;
         // A candidate has no Home authority until verification and the installation handoff both succeed.
-        loginNonce=null;pendingNative=desktop;pendingAttachOnly=renew||!desktop&&!session?.authenticated&&!!service.identity();
+        loginNonce=null;pendingNative=desktop;pendingLocal=local;pendingAttachOnly=renew||!desktop&&!session?.authenticated&&!!service.identity();
         pendingBrowser=session;
         const loginUrl=await service.begin(`${origin}/account/callback`,desktop,url.pathname==='/api/personal/switch');
         loginNonce=service.callbackState();
@@ -360,6 +387,13 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   }
   return Object.assign(handle, {
     protocol,
+    localSelected(lease:PersonalAccountLease){
+      return localOwner===lease.signal || !!adoptingLocal && adoptingLocal.generation!==auth?.accountGeneration();
+    },
+    selectLocal(lease:PersonalAccountLease,local:boolean){
+      lease.assertCurrent();
+      localOwner=local?lease.signal:undefined;
+    },
     cachedCapabilities:()=>auth?.cachedCapabilities(),
     // A desktop reload without a WebView cookie must recover the saved owner before showing any Home.
     hasStoredOwner(){return !!getAuth()?.sessions.localOwner();},

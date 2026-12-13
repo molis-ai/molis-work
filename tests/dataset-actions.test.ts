@@ -18,7 +18,6 @@ import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegiste
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
-import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -230,10 +229,8 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const f = await fixture(t, mode === "missing" ? null : async (prompt, options) => {
     calls++;
     assert.equal(options?.structured?.name, "column_name");
-    const fenced = extractFencedMaterials(prompt);
-    assert.ok(fenced);
-    assert.equal(prompt, fenced.block);
-    assert.deepEqual(fenced.data, { request: "计划截止日期" });
+    assert.equal(prompt, "计划截止日期");
+    assert.equal(options?.text_materials, undefined);
     if (mode === "failure") throw new Error("Fixture failure");
     if (mode === "empty") return JSON.stringify({ name: " " });
     if (mode !== "success") { entered.resolve(); await released.promise; }

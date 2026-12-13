@@ -121,7 +121,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
-      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: "", materials: { request: input.prompt } }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
+      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
       // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
       if (reply.json_invalid) throw datasetErrors.invalid(`模型没有按约定交回列名，未加列。模型的原话：${reply.text}`);

@@ -215,17 +215,35 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   // As the Host does when it starts the plugin: only a registered prompt can be sent.
   registerPluginAgentDefinitions(pluginHomeFor(teamHome), pages, 'pages-fixture-install');
   const port = createPluginModelPort(pluginHomeFor(teamHome), () => pluginPrompts(pages));
+  let retained: Awaited<ReturnType<typeof port.complete>> | undefined;
   const pagesRequest = (signal = new AbortController().signal) => runPagesAi({ command: 'summarize', text: 'fixture question' },
-    async prompt => (await port.complete(pages.manifest.plugin_uuid, prompt, {
-      origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
-      signal, beforeDispatch: async () => signal.throwIfAborted(), onText: delta => { pagesDeltas.push(delta); },
-    })).text);
+    async prompt => {
+      const result = await port.complete(pages.manifest.plugin_uuid, prompt, {
+        origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+        signal, beforeDispatch: async () => signal.throwIfAborted(), onText: delta => { pagesDeltas.push(delta); },
+      });
+      retained = result;
+      return result.text;
+    });
   assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
   assert.equal(port.availability().runtime_label, 'alice · alice-model');
   assert.deepEqual(await pagesRequest(), { text: 'fixture answer', command: 'summarize', style: undefined });
 
   assert.deepEqual(pagesDeltas, ["fixture ", "answer"], "a current recipient receives the provider's original sequence");
   pagesDeltas.length = 0;
+  assert.ok(retained?.recheckRecipient);
+  const retrySignal = new AbortController().signal;
+  const beforeCheck = calls, beforeAccess = accessChecks;
+  await retained.recheckRecipient(retrySignal);
+  assert.equal(accessChecks, beforeAccess + 1);
+  access = 'denied';
+  await assert.rejects(retained.recheckRecipient(retrySignal), { code: 'actions.forbidden' });
+  access = 'ok';
+  unbindTeam();
+  assert.throws(() => retained!.validateResult(), { code: 'actions.forbidden' }, "a detached team binding cannot commit a held answer");
+  unbindTeam = bindTeamAi(teamHome, installation, authority);
+  await assert.rejects(retained.recheckRecipient(retrySignal), { code: 'actions.forbidden' });
+  assert.equal(calls, beforeCheck, "a receipt recheck cannot incur another generation");
   const running = pagesRequest();
   const accessRevoked = assert.rejects(running, { code: 'actions.forbidden' });
   await Promise.race([pagesWaiting.promise, running.then(() => assert.fail('the Pages model never started'))]);

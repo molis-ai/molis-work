@@ -122,7 +122,7 @@ export type {
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
   PluginIdempotencyRecord, PluginIdempotencyPut,
-  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelSchemaOutput,
+  PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 /** What a plugin tells a model: its Manifest's `prompts`, and what `context.services.model` is handed for one of them. */
 export { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";

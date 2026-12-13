@@ -251,7 +251,7 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
   if (child.result) row.append(resultBox(child));
   if (child.error) row.append(el("p", text("coding.sub.error", { error: child.error })));
   for (const activity of child.activity || []) row.append(el("p", activity.name + " · " + activity.state));
-  if (child.usage) row.append(el("p", text("coding.sub.own-usage", { usage: panel.ports.usageSummary(child.usage) })));
+  if (child.usage) row.append(el("p", text("coding.sub.own-usage", { usage: panel.ports.usageSummary(child.usage) }), "coding-sub-usage"));
   if (child.verdict) {
     const notes = child.verdict.notes || text("coding.sub.verdict.no-notes");
     row.append(el("p", child.verdict.status === "accepted" ? text("coding.sub.verdict.accepted", { notes }) : text("coding.sub.verdict.needs-work", { notes })));

@@ -14,6 +14,7 @@ const round = (value: number) => Math.round(value * 100) / 100;
  * How one or two series changed over a period, and where the first crossed a reference. The conclusion is said in words
  * above the plot, each series is named with its figure, the two lines differ by style as well as colour, and a reference
  * is a dotted line named in the legend, with the crossings marked. Nothing here depends on pointing at the chart.
+ * A plugin that draws charts or figures declares `ui.style_features: ["charts"]` for their rules.
  */
 export function renderTrendChart(options: {
   /** The conclusion, as a sentence: what the chart shows. */

@@ -20,7 +20,24 @@ import {
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
 import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
-import { renderListDetailStage, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PRIMITIVE_PLUGIN_STYLES, PRIMITIVE_STYLES } from "@molis-ai/molis-work-design-system";
+import {
+  renderAgentDot,
+  renderColumnChart,
+  renderFigure,
+  renderHeatGrid,
+  renderListDetailStage,
+  renderNotice,
+  renderNoticeBell,
+  renderNoticeList,
+  renderPageHead,
+  renderRails,
+  renderSelectionBar,
+  renderShareBar,
+  renderSparkline,
+  renderTrendChart,
+  renderWell,
+} from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // PG-070 / 113-B1: every framed plugin serves its full stylesheet solely inside its opaque srcdoc frame
 // (`/assets/molis-work-plugins/<id>.css`), plus any declarative `manifest.ui.style_features`. Zero built-in
@@ -305,5 +322,164 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   }
   assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--accent\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
   assert.match(base, /\.plugin-stage-detail-bar \{[\s\S]*?> span \{ flex: none;/, "102-1: detail-bar > span must stay (0,1,1) so span[data-placement-slot] (0,2,1) can shrink at 390px");
+});
+
+test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <80 KB and free of .mw-catalog*", async () => {
+  const optIn = ["notices", "charts", "composition", "resting-state"] as const;
+  assert.deepEqual(sanitizePluginFrameStyleFeatures([...optIn, "notices"]), [...optIn]);
+
+  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <80 KB minified when served.
+  const baseRaw = renderMolisWorkPluginBaseStylesheet();
+  assert.doesNotMatch(baseRaw, /\.mw-catalog/u, "plugin-base must never ship dev .mw-catalog* CSS");
+  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "PRIMITIVE_STYLES must not ship dev .mw-catalog* CSS");
+  assert.doesNotMatch(PRIMITIVE_PLUGIN_STYLES, /\.mw-catalog/u, "PRIMITIVE_PLUGIN_STYLES must not ship dev .mw-catalog* CSS");
+
+  const assets = createLocalWebAssets({
+    ptyClientFilePath: () => "",
+    renderer: {
+      renderMolisWorkWorkbenchStylesheet,
+      renderMolisWorkPluginBaseStylesheet,
+      renderMolisWorkSettingsStylesheet,
+      renderMolisWorkArrivalStylesheet: () => "",
+      renderMolisWorkWorkbenchClientScript: () => "",
+    },
+  });
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    void Promise.resolve(assets.serveWorkbenchAsset(req, res, pathname)).then(handled => {
+      if (!handled) { res.writeHead(404); res.end(); }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  try {
+    const servedBaseRes = await fetch(`${origin}/assets/molis-work-plugin-base.css`);
+    assert.equal(servedBaseRes.status, 200);
+    const servedBase = await servedBaseRes.text();
+    assert.ok(Buffer.byteLength(servedBase, "utf8") < 80 * 1024, `served minified plugin-base must stay <80 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
+    assert.doesNotMatch(servedBase, /\.mw-catalog/u, "served plugin-base has zero .mw-catalog* rules");
+
+    // 2. Every new opt-in feature sheet is served at /assets/molis-work-plugins/feature-<name>.css with zero undefined CSS custom properties.
+    const baseVars = new Set([...baseRaw.matchAll(/--([a-z0-9-]+)\s*:/gi)].map(match => match[1]!));
+    const servedSheets = new Map<string, string>();
+    for (const feature of optIn) {
+      const res = await fetch(`${origin}/assets/molis-work-plugins/feature-${feature}.css`);
+      assert.equal(res.status, 200, `feature-${feature}.css must be served`);
+      const css = await res.text();
+      assert.ok(css.length > 100, `feature-${feature}.css must be non-empty`);
+      servedSheets.set(feature, css);
+      const rawSheet = pluginFrameServedStylesheet(`feature-${feature}`)!;
+      const stripped = rawSheet.replace(/\/\*[\s\S]*?\*\//g, "");
+      const localVars = new Set([...stripped.matchAll(/--([a-z0-9-]+)\s*:/gi)].map(match => match[1]!));
+      const missing = [...new Set([...stripped.matchAll(/var\(\s*--([a-z0-9-]+)\s*\)/gi)].map(match => match[1]!).filter(v => !baseVars.has(v) && !localVars.has(v)))];
+      assert.deepEqual(missing, [], `feature-${feature}.css references only tokens defined in plugin-base or locally`);
+    }
+
+    // 3. Each opt-in feature covers every class/attribute drawn by the corresponding public SDK renderers.
+    const noticeMarkup = renderNoticeBell({ label: "Notices", count: 3 })
+      + renderNoticeBell({ label: "Quiet", count: 1, level: "gentle" })
+      + renderNoticeList({ title: "Inbox", items: renderNotice({ title: "Ping", body: "Ready", meta: "now", unread: true, dimmed: true, actions: "<button>Open</button>" }) });
+    for (const cls of new Set([...noticeMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-notice/u.test(c)))) {
+      assert.ok(servedSheets.get("notices")!.includes(`.${cls}`), `feature-notices.css styles .${cls}`);
+    }
+
+    const chartMarkup = renderTrendChart({ caption: "Trend", series: [{ name: "A", values: [1, 4], summary: "4" }, { name: "B", values: [2, 3], summary: "3" }], start: "Mon", end: "Tue", reference: { value: 3, label: "Cap" } })
+      + renderShareBar({ caption: "Share", total: "10", parts: [{ name: "Docs", value: "6", share: 0.6, shareLabel: "60%" }] })
+      + renderFigure({ value: "42", unit: "runs", change: { direction: "up", good: true, label: "+12%" } })
+      + renderColumnChart({ caption: "Cols", series: "Now", compare: "Prev", columns: [{ label: "Mon", value: 5, valueLabel: "5", compare: 3, compareLabel: "3", current: true }] })
+      + renderSparkline({ values: [1, 3, 2], label: "Spark" })
+      + renderHeatGrid({ caption: "Heat", rows: [{ label: "Mon", cells: ([0, 1, 2, 3, 4] as const).map(level => ({ level, label: `Day ${level}` })) }] });
+    for (const cls of new Set([...chartMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:chart|figure|columns|spark|heat|share)/u.test(c)))) {
+      assert.ok(servedSheets.get("charts")!.includes(`.${cls}`), `feature-charts.css styles .${cls}`);
+    }
+
+    const compositionMarkup = renderPageHead({ title: "Work", count: "3", actions: "<button>New</button>" })
+      + renderAgentDot({ working: true })
+      + renderRails({ label: "Items", groups: [{ label: "Waiting", tone: "waiting", count: 1, rows: [{ state: "running", name: "Task", fact: "step 1", agent: "working", progress: 0.5, end: "10:00", soon: true }, { state: "answer", name: "Review", lead: { note: "Approve", action: "<button>OK</button>" } }] }] })
+      + renderWell({ label: "Prefs", rows: [{ name: "Theme", value: "Auto" }] });
+    for (const cls of new Set([...compositionMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:page-head|agent-dot|rails|lead-row|well)/u.test(c)))) {
+      assert.ok(servedSheets.get("composition")!.includes(`.${cls}`), `feature-composition.css styles .${cls}`);
+    }
+
+    const restingCss = servedSheets.get("resting-state")!;
+    assert.ok(restingCss.includes("[data-dimmed]") && restingCss.includes('[data-window-active="false"]') || restingCss.includes("[data-window-active=false]"),
+      "feature-resting-state.css styles dimmed rows and inactive windows");
+
+    // 4. External packaged and builtin settings/stage frames receive identical feature stylesheet links.
+    const externalUuid = "7a11b22c-3d4e-4f5a-8b6c-7d8e9f0a1b2c";
+    const externalDoc = documentOf(renderPluginFrameSurface(
+      "<div class=\"mw-notices\"></div>",
+      "settings",
+      "External",
+      false,
+      true,
+      externalUuid,
+      { contribution_id: `${externalUuid}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
+      externalUuid,
+      undefined,
+      false,
+      { owner: externalUuid, page: `/plugins/${externalUuid}` },
+      undefined,
+      { styleFeatures: optIn },
+    ));
+    const builtinDoc = documentOf(renderPluginFrameSurface(
+      "<div class=\"mw-notices\"></div>",
+      "settings",
+      "Builtin",
+      false,
+      true,
+      builtinPluginUuid("goals"),
+      { contribution_id: `${builtinPluginUuid("goals")}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
+      builtinPluginUuid("goals"),
+      undefined,
+      false,
+      undefined,
+      undefined,
+      { styleFeatures: optIn },
+    ));
+    for (const feature of optIn) {
+      const expected = link(`feature-${feature}`);
+      assert.ok(externalDoc.includes(expected), `external frame links ${expected}`);
+      assert.ok(builtinDoc.includes(expected), `builtin frame links ${expected}`);
+    }
+
+    // 5. Production stage srcdoc frame assembly (`frameDocument`) injects the exact same feature CSS links for both external and builtin plugins.
+    const { buildSync } = await import("esbuild");
+    const { runInNewContext } = await import("node:vm");
+    const { fileURLToPath } = await import("node:url");
+    const docBundle = buildSync({
+      entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))],
+      bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameDoc",
+    }).outputFiles[0]!.text;
+    const vmCtx: Record<string, unknown> = {
+      location: { origin: "http://127.0.0.1:4173" },
+      URL,
+      document: {
+        documentElement: { lang: "zh", dataset: { theme: "light" }, hasAttribute: () => false },
+        querySelector: () => null,
+      },
+    };
+    vmCtx.globalThis = vmCtx;
+    runInNewContext(docBundle, vmCtx);
+    const { frameDocument } = vmCtx.FrameDoc as {
+      frameDocument(root: unknown, pack: { id: string; bundle: string; assets: readonly string[]; styleFeatures?: readonly string[] }, challenge: string): string;
+    };
+    const stageRoot = (html: string) => ({
+      dataset: { pluginSlot: "workbench.main" },
+      querySelector: (selector: string) => selector.includes("data-plugin-document") ? { textContent: JSON.stringify(html) } : null,
+    });
+    const extStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: externalUuid, bundle: externalUuid, assets: [], styleFeatures: optIn }, "c1");
+    const builtinStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: builtinPluginUuid("goals"), bundle: builtinPluginUuid("goals"), assets: [], styleFeatures: optIn }, "c2");
+    for (const feature of optIn) {
+      const href = `http://127.0.0.1:4173/assets/molis-work-plugins/feature-${feature}.css`;
+      assert.ok(extStageDoc.includes(href), `external stage srcdoc iframe injects ${href}`);
+      assert.ok(builtinStageDoc.includes(href), `builtin stage srcdoc iframe injects ${href}`);
+    }
+    assert.ok(extStageDoc.indexOf("/assets/molis-work-plugin-base.css") < extStageDoc.indexOf("/assets/molis-work-plugins/feature-notices.css"),
+      "feature stylesheets load after molis-work-plugin-base.css");
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
 

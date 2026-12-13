@@ -8,6 +8,7 @@ export type NoticeLevel = "strong" | "gentle";
 /**
  * The bell that opens the list of notices. `label` is the whole accessible sentence (“通知，3 条未读”); `count` is what the
  * corner shows for strong notices (99 at most, then “99+”), and a gentle one shows a dot.
+ * A plugin that draws notices declares `ui.style_features: ["notices"]` (and `"resting-state"` when using `dimmed`) for their rules.
  */
 export function renderNoticeBell(options: { label: string; count?: number; level?: NoticeLevel; attrs?: Record<string, AttrValue> }): string {
   const count = options.count ?? 0;

@@ -50,8 +50,9 @@ for(const lang of ['zh','en','ja']){
       ['im.invalid_input',400,'invalid-input'],
       ['im.server.too_large',413,'too-large'],
       ['im.server.rate_limited',429,'rate-limited'],
-      ['im.unknown',429,'unavailable'],
-      ['constructor',400,'unavailable'],
+      ['im.unknown',429,'rate-limited'],
+      ['constructor',400,'invalid-input'],
+      ['im.unknown',500,'unavailable'],
       [undefined,429,'rate-limited'],
     ] as const){
       c.fetch(()=>response({code,error:raw},status));

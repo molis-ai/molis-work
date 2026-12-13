@@ -33,8 +33,8 @@ const errorKeys={
 const statusKeys={400:'invalid-input',401:'connection-required',403:'forbidden',404:'not-found',408:'timeout',409:'conflict',413:'too-large',429:'rate-limited',502:'service-unavailable',503:'service-unavailable',504:'timeout'};
 function errorWords(error){
   const {code,status}=error??{};
-  const key=typeof code==='string'&&code?errorKeys[code]:statusKeys[status];
-  return t(key??'unavailable')
+  const key=typeof code==='string'?errorKeys[code]:undefined;
+  return t(key??statusKeys[status]??'unavailable')
 }
 async function api(path,body){
   const response=await fetch('/continuity/api'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});

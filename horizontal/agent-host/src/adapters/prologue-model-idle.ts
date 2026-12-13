@@ -9,13 +9,21 @@ import type { DispatchGuards, NodeHost } from "./prologue-node-kit.js";
 // The SDK sets dispatched during connect, and rolls it back on a refused connection. The Node write
 // event lets us account before a slow reply, without observing headers, bodies or a different call.
 // On other transports, the first response or the SDK's settled receipt provides the same proof.
-const writing = new AsyncLocalStorage<{ afterFence?: () => void }>();
-channel("http.client.request.start").subscribe(data => {
-  const written = writing.getStore()?.afterFence;
-  if (!written) return;
+interface ModelWrite { afterFence?: () => void; attempted?: boolean }
+const writing = new AsyncLocalStorage<ModelWrite>();
+const httpRequests = channel("http.client.request.created");
+let active = 0;
+function observeWrite(data: unknown) {
+  const writer = writing.getStore();
+  if (!writer?.afterFence) return;
   const { request } = data as { request: ClientRequest };
-  if (request.method === "POST") request.once("finish", written);
-});
+  writer.attempted = true;
+  // A proxy CONNECT or an unfinished TLS handshake can leave the SDK's dispatched bit set.
+  // Only a model POST can deliver text. An early HTTP error can arrive before the write finishes.
+  if (request.method !== "POST") return;
+  request.once("finish", writer.afterFence);
+  request.once("response", writer.afterFence);
+}
 
 // L5-12: Node timers use a signed 32-bit delay. Longer preferences wait in slices.
 
@@ -48,7 +56,7 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
         const state = await host.inspectModelNetwork(request.handle).catch(() => undefined);
         if (state?.dispatched) sent();
       };
-      const writer: { afterFence?: () => void } = {};
+      const writer: ModelWrite = {};
       const written = () => {
         if (!notify || checking) return;
         checking = inspect();
@@ -76,6 +84,8 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
         activity();
         if (notify) writer.afterFence = written;
       };
+      const tracking = Boolean(notify);
+      if (tracking && ++active === 1) httpRequests.subscribe(observeWrite);
       try {
         const execute = () => host.executeModelNetwork({
           ...request,
@@ -99,11 +109,12 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
         if (!expired) return outcome;
         throw Object.assign(createPrologueError("MODEL_NETWORK_FAILED", modelIdleReason()), { stop_category: "model-idle" });
       } finally {
+        if (tracking && --active === 0) httpRequests.unsubscribe(observeWrite);
         writer.afterFence = undefined;
         clearTimeout(timer);
         await checking;
-        // No response (cancellation or transport failure): only the SDK can attest that an attempt went out.
-        if (notify) await inspect();
+        // A transport with no Node HTTP event can only supply the SDK receipt.
+        if (notify && !writer.attempted) await inspect();
       }
     },
   };

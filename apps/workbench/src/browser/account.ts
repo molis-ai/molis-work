@@ -11,7 +11,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
   const loginNonce=new URL(location.href).searchParams.get('accountLogin');
   const directEntry=!!loginNonce&&new URL(location.href).searchParams.get('accountEntry')==='1';
   const request = <T = AuthReply>(path: string, body?: unknown, headers?: Record<string, string>, method?: "PATCH") => globalThis.molisWorkRequest('/api/account' + path, { control: true, ...(method ? { method } : {}), ...(body === undefined ? {} : { body }), ...((headers||loginNonce)?{headers:{...headers,...(loginNonce?{'X-Molis-Account-Login':loginNonce}:{})}}:{}) }).then(reply => (reply as { data: T }).data);
-  let opened: HTMLDialogElement | null = null;
+  let opened: HTMLElement | null = null;
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = "") => { const el = document.createElement(tag); if(text) el.textContent = text; if(cls) el.className = cls; return el; };
   document.addEventListener('click', event => {
     const trigger = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-unified-account-link]') : null;
@@ -21,10 +21,17 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
     const status = entry?.querySelector<HTMLElement>('[data-account-entry-status]');
     const retry = entry?.querySelector<HTMLButtonElement>('[data-account-entry-retry]');
     const mark = (name: string) => entry?.querySelector<HTMLTemplateElement>(`[data-login-mark="${name}"]`)?.content.cloneNode(true);
-    const dialog = node('dialog', '', entry ? 'account-dialog login-sheet' : 'mw-dialog account-dialog'); opened = dialog;
-    dialog.setAttribute('aria-labelledby','account-title');
+    const dialog = entry ? null : node('dialog', '', 'mw-dialog account-dialog');
+    const panel = dialog ?? node('section', '', 'account-dialog login-sheet');
+    opened = panel;
+    const isOpen = () => dialog ? dialog.open : opened === panel;
+    const closePanel = () => { if (dialog) dialog.close(); else finishClose(); };
+    panel.setAttribute('aria-labelledby','account-title');
     const head = node('h2', readText('workbench.account.molis-account')); head.id = 'account-title';
-    const close = node('button', readText('common.control.close'), 'mw-btn mw-btn--ghost'); close.hidden=directEntry; if(directEntry)dialog.addEventListener('cancel',event=>event.preventDefault()); close.type = 'button'; close.onclick = () => dialog.close();
+    const close = node('button', readText('common.control.close'), 'mw-btn mw-btn--ghost');
+    close.hidden = directEntry;
+    close.type = 'button';
+    close.onclick = closePanel;
     const modes = node('div', '', 'account-modes mw-toggle-group'), form = node('form', '', 'account-form'), message = node('p', '', 'account-message');
     message.setAttribute('role','status'); message.setAttribute('aria-live','polite');
     const social = node('div', '', 'account-social');
@@ -40,17 +47,17 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
     if (alternatives) {
       alternatives.hidden = true;
       alternatives.append(node('span', readText('workbench.account.other-sign-ins')), modes, social);
-      dialog.append(head, close, form, message, alternatives, help);
+      panel.append(head, close, form, message, alternatives, help);
     } else {
-      dialog.append(head,close,modes,form,message,social,help);
+      panel.append(head,close,modes,form,message,social,help);
     }
     if (entry) {
       // The login page is already the entire window. Keep the native drag region and the page scrollable.
       head.hidden = trigger.hidden = modes.hidden = social.hidden = true;
-      entry.insertBefore(dialog, retry ?? null);
-      if (!directEntry) dialog.addEventListener('keydown', event => { if (event.key === 'Escape') dialog.close(); });
-      dialog.show();
-    } else {
+      entry.insertBefore(panel, retry ?? null);
+      if (!directEntry) panel.addEventListener('keydown', event => { if (event.key === 'Escape') closePanel(); });
+    } else if (dialog) {
+      if (directEntry) dialog.addEventListener('cancel', event => event.preventDefault());
       document.body.append(dialog);
       dialog.showModal();
     }
@@ -145,11 +152,11 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       form.setAttribute('aria-busy','true');
       const submit = entry && form.querySelector('button[type=submit]');
       submit?.setAttribute('data-loading', '');
-      dialog.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b!==close)b.disabled=true;});
+      panel.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b!==close)b.disabled=true;});
       try {
         await run();
       } catch(error) {
-        if(dialog.open) {
+        if(isOpen()) {
           message.dataset.error = '';
           fail(error);
         }
@@ -157,7 +164,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         busy=false;
         form.removeAttribute('aria-busy');
         submit?.removeAttribute('data-loading');
-        if(dialog.open) dialog.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{
+        if(isOpen()) panel.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{
           b.disabled=b.hasAttribute('data-resend') && Date.now()<retryAt;
         });
       }
@@ -176,7 +183,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
           retry.disabled = true;
           try {
             const next = await request<AccountView>('/session');
-            if (!dialog.open) return;
+            if (!isOpen()) return;
             if (next.state === 'AUTHENTICATED' || next.state === 'OFFLINE_CACHED') await showAccount(next);
             else location.replace('/');
           } finally { retry.disabled = false; }
@@ -191,11 +198,11 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
           try { await expandLoginOpening(entry); } catch { /* A cancelled animation cannot hold up a completed sign-in. */ }
           rememberLoginOpening();
         }
-        dialog.close();
         if (status) {
           status.dataset.accountLoginComplete = '';
           status.textContent = readText('workbench.account.opening-workbench');
         }
+        closePanel();
         if(directEntry){location.replace('/');return;}
         if(typeof BroadcastChannel==='function'){const channel=new BroadcastChannel('molis-work-account');channel.postMessage({login:loginNonce});channel.close();}
         if (status) setTimeout(()=>{status.textContent=readText('workbench.account.close-sign-in-window');},5000);
@@ -204,14 +211,14 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       modes.replaceChildren();social.replaceChildren();form.replaceChildren();
       help.hidden=false;
       form.append(node('p',account.user?.displayName||readText('workbench.account.signed')));
-      if(account.state==='AUTHENTICATED') {
+      if(dialog && !loginNonce && account.state==='AUTHENTICATED') {
         const ui={form,dialog,message,readText,node,field,button,request,perform}, back=async()=>{const view=await request<AccountView>('/session');if(dialog.open&&(view.state==='AUTHENTICATED'||view.state==='OFFLINE_CACHED'))await showAccount(view);};
-        if(!loginNonce){button('workbench.account.profile-security',()=>{disposeManagement=openAccountManagement(ui,account.user,back);});
-        button('workbench.account.personal-tenant-spaces',()=>{disposeManagement=openAccountTenants(ui,account,back);});}
+        button('workbench.account.profile-security',()=>{disposeManagement=openAccountManagement(ui,account.user,back);});
+        button('workbench.account.personal-tenant-spaces',()=>{disposeManagement=openAccountTenants(ui,account,back);});
       }
       if(account.state==='OFFLINE_CACHED')message.textContent=readText('workbench.account.offline-account-status-cannot-be-confirmed');
       for(const [scope,label] of (loginNonce?[]:[['CURRENT_LOGIN',readText('workbench.account.sign-out')],['ALL_MOLIS_PRODUCTS',readText('workbench.account.sign-out-on-all-products-and-devices')]])) {
-        const exit=labeledButton(label!,()=>dialog.close());exit.dataset.personalAction='logout';exit.dataset.accountLogoutScope=scope;
+        const exit=labeledButton(label!,closePanel);exit.dataset.personalAction='logout';exit.dataset.accountLogoutScope=scope;
       }
       document.querySelectorAll('[data-unified-account-name]').forEach(el=>el.textContent=account.user?.displayName||readText('workbench.account.signed'));
     }
@@ -233,7 +240,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         if(own!==generation){cancel();return;}if(!result.browserStartUrl)throw Error('Provider URL missing');
         if(external)await external(result.browserStartUrl);else popup!.location.replace(result.browserStartUrl);
         mode='provider';draw();
-        const poll=async()=>{if(own!==generation||!dialog.open)return;try {
+        const poll=async()=>{if(own!==generation||!isOpen())return;try {
           const status=await request('/auth/transactions/'+transaction!.handle);
           if(own!==generation)return;
           if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED'&&!(entry&&account.state==='OFFLINE_CACHED'))throw Error('Session missing');providerWindow?.close();providerWindow=null;await showAccount(account);return;}
@@ -296,8 +303,8 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       b.dataset.method = provider;
       b.hidden = true;
     }
-    dialog.addEventListener('close', () => {
-      disposeManagement?.();cancel();clearInterval(timer);form.reset();dialog.remove();opened=null;const back=trigger.closest('details:not([open])')?.querySelector<HTMLElement>(':scope > summary') || trigger;
+    const finishClose = () => {
+      disposeManagement?.();cancel();clearInterval(timer);form.reset();panel.remove();opened=null;
       if (entry) {
         if (!directEntry && !status?.hasAttribute('data-account-login-complete')) {
           if (status) status.textContent = '';
@@ -308,13 +315,15 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         return;
       }
       // Opened from the account menu, which has closed: the focus goes back to the avatar that opened that menu.
+      const back=trigger.closest('details:not([open])')?.querySelector<HTMLElement>(':scope > summary') || trigger;
       (back.checkVisibility() ? back : [...document.querySelectorAll<HTMLElement>('[data-account-link]')].find(link => link.checkVisibility()) ?? back).focus();
-    });
+    };
+    dialog?.addEventListener('close', finishClose);
     async function loadAccount() {
       if (status) status.textContent = readText('workbench.shell.opening-sign-in');
       if (retry) retry.hidden = true;
       const account = await request<AccountView>('/session');
-      if (!dialog.open) return;
+      if (!isOpen()) return;
       if (account.state==='AUTHENTICATED'||account.state==='OFFLINE_CACHED') {
         if (status) status.textContent = '';
         await showAccount(account);
@@ -322,7 +331,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
         return;
       }
       const available = (await request<LoginCapabilities>('/auth/capabilities')).methods;
-      if (!dialog.open) return;
+      if (!isOpen()) return;
       if (entry && !available.length) throw Error('No available sign-in methods');
       methods = available;
       const methodByMode: Record<string, LoginCapabilities["methods"][number]> = { login: 'ACCOUNT_PASSWORD', signup: 'EMAIL_CODE', phone: 'PHONE_OTP' };
@@ -334,7 +343,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
     }
     const load = async () => {
       await perform(loadAccount);
-      if (retry && status && dialog.open && !methods && message.hasAttribute('data-error')) {
+      if (retry && status && isOpen() && !methods && message.hasAttribute('data-error')) {
         status.textContent = '';
         retry.hidden = false;
         retry.onclick = load;

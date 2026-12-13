@@ -48,12 +48,12 @@ export const LOGIN_ENTRY_STYLES = `
 .login-body [data-account-entry-status] { text-align: center; color: var(--muted); overflow-wrap: anywhere; }
 .login-body [data-account-entry-status]:empty { display: none; }
 .login-body > button:not([hidden]) { display: flex; margin: 16px auto 0; }
-.login-body dialog.login-sheet {
+.login-body .login-sheet {
   --sign-ink: #17191d; --sign-inverse: #fff; --sign-line: #d9dade; --sign-muted: #61656c;
   position: relative; inset: auto; width: min(100%, 310px); max-width: none; max-height: none; margin: 0; padding: 0;
   background: transparent; color: var(--sign-ink); overflow: visible; border: 0; box-shadow: none;
 }
-html[data-resolved-theme="dark"] .login-body dialog.login-sheet {
+html[data-resolved-theme="dark"] .login-body .login-sheet {
   --sign-ink: #f3f4f6; --sign-inverse: #16171a; --sign-line: #404148; --sign-muted: #b5b7bc;
 }
 .login-sheet > button { position: fixed; inset: 50px 24px auto auto; }

@@ -67,7 +67,7 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   methods = ["PHONE_OTP"];
   await page.click("[data-account-entry-retry]");
   await page.wait("document.activeElement?.matches('.account-form input[type=tel]')");
-  assert.equal(await page.evaluate("document.querySelector('dialog:modal, input[type=password]')"), null);
+  assert.equal(await page.evaluate("document.querySelector('dialog[open], input[type=password]')"), null);
   const visibleMethods = "[...document.querySelectorAll('.login-methods button')].filter(button => button.checkVisibility())";
   assert.equal(await page.evaluate(visibleMethods + ".length"), 0);
   assert.equal(await page.evaluate("document.querySelector('.account-message').textContent"), "");

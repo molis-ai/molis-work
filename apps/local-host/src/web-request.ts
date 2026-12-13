@@ -268,11 +268,10 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
       (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner,
       scope === "shell" ? (captured, surfaces, data) => renderPackageDirectoryPanels(captured, surfaces,
         composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined);
-    const plugin_directory = effectivePageDirectory(options.projectId, serverOptions.homeDirectory);
     const pinned_plugins = serverOptions.homeDirectory
-      ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(plugin_directory))
+      ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, serverOptions.homeDirectory)))
       : undefined;
-    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory,
+    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory),
       ...(pinned_plugins !== undefined ? { pinned_plugins } : {}) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
     if (scope === "page") return setStageErrors(view, prepared.errors);

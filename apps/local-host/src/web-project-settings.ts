@@ -5,7 +5,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
-import { sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody } from "./web-http.js";
+import { sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson, readLocalWebBody as readBody } from "./web-http.js";
 import { settingsProject, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
@@ -81,30 +81,39 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (url.pathname === "/api/settings/navigation-pins") {
       if (request.method === "GET") {
-        const pinned = readNavigationPins(homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, homeDirectory)));
-        sendJson(response, 200, { pinned });
+        try {
+          assertAccountCurrent?.();
+          const pinned = readNavigationPins(homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, homeDirectory)));
+          sendJson(response, 200, { pinned });
+        } catch (error) {
+          if (response.destroyed) return true;
+          sendLocalWebRefusal(response, error);
+        }
         return true;
       }
       if (request.method === "PUT") {
         const sessionCurrent = captureWebSessionAuthority();
         try {
+          assertAccountCurrent?.();
           const body = await readBody(request);
+          if (response.destroyed) return true;
           const rawPinned: unknown = body && typeof body === "object" ? (body as { pinned?: unknown }).pinned : undefined;
           if (!homeDirectory || !Array.isArray(rawPinned) || !rawPinned.every(isValidNavigationPinId)) {
             writeLocalJson(response, 400, { code: "actions.input_invalid", error: uiText.text("common.error.invalid") });
             return true;
           }
           sessionCurrent();
+          assertAccountCurrent?.();
           const pinned = writeNavigationPins(homeDirectory, rawPinned);
           pluginChanged(homeDirectory);
           sendJson(response, 200, { pinned });
         } catch (error) {
-          const failure = projectSettingsFailure(error);
-          writeLocalJson(response, failure.status, failure.body);
+          if (response.destroyed) return true;
+          sendLocalWebRefusal(response, error);
         }
         return true;
       }

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   builtinMarketDirectory, defaultNavigationPinSeed, installHostUiText,
   pinNavigationPlugin, readNavigationPins, readStoredNavigationPins,
@@ -17,6 +18,7 @@ import {
 } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 installHostUiText();
@@ -31,6 +33,10 @@ const zoneOf = (html: string, zone: string): string[] =>
   [...html.matchAll(new RegExp(`<button data-rail-zone="${zone}"[^>]*data-work-surface-open="([^"]+)"`, "g"))]
     .map(match => match[1]!)
     .filter(id => id !== "home");
+
+const zoneTilesOf = (html: string, zone: string): string[] =>
+  [...html.matchAll(new RegExp(`<div class="plugin-rail-tile[^"]*" data-plugin-tile="([^"]+)"[^>]*><button[^>]*data-rail-zone="${zone}"`, "g"))]
+    .map(match => match[1]!);
 
 function tileHtml(html: string, id: string): string {
   const at = html.indexOf(`data-plugin-tile="${id}"`);
@@ -229,11 +235,16 @@ test("Ruling A5: /api/settings/navigation-pins serves fresh-Home seed, validates
   const created = await project("Navigation Pins Parity");
   const extUuid = testPluginUuid("ruling-a5.http-external");
 
-  // 1. Fresh Home returns initial default seed.
+  // 1. Fresh Home returns initial default seed AND matches rendered project page before any user write
+  //    (even on a brand-new PEQ-12 default project where goals/inbox/feed are not yet enabled in the project).
   const initialRes = await request("/api/settings/navigation-pins");
   assert.equal(initialRes.status, 200);
   const initialBody = await initialRes.json() as { pinned: string[] };
   assert.deepEqual(initialBody.pinned, [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed")]);
+  const freshPageRes = await fetch(`${origin}/projects/${encodeURIComponent(created.project_id)}/`);
+  assert.equal(freshPageRes.status, 200);
+  assert.deepEqual(zoneTilesOf(await freshPageRes.text(), "core"), initialBody.pinned,
+    "fresh-Home project page core rail matches GET /api/settings/navigation-pins default seed");
 
   // 2. Malformed payload is refused with 400.
   const badRes = await request("/api/settings/navigation-pins", { method: "PUT", body: { pinned: ['bad"key'] } });
@@ -256,5 +267,50 @@ test("Ruling A5: /api/settings/navigation-pins serves fresh-Home seed, validates
   const pageRes = await fetch(`${origin}/projects/${encodeURIComponent(created.project_id)}/`);
   assert.equal(pageRes.status, 200);
   const html = await pageRes.text();
-  assert.deepEqual(zoneOf(html, "core"), [], "unpinned Home renders zero plugins forced into the core zone");
+  assert.deepEqual(zoneTilesOf(html, "core"), [], "unpinned Home renders zero plugins forced into the core zone");
+});
+
+test("Ruling A5: /api/settings/navigation-pins enforces assertAccountCurrent fence without writing to home.db", { timeout: 60_000 }, async t => {
+  let fence: (() => void) | null = null;
+  const env = await openTestHome(t, { assertAccountCurrent: () => { fence?.(); } });
+  const putHeaders = (key: string) => ({
+    origin: env.origin,
+    "content-type": "application/json",
+    "x-molis-work-control-token": env.controlToken,
+    "x-molis-work-idempotency-key": key,
+  });
+
+  // 1. ActionError revocation refuses both GET and PUT with its refusal status and writes nothing to home.db.
+  fence = () => { throw new ActionError("actions.unavailable", "the service is stopping", { text_key: "common.error.service-stopping" }); };
+  const getRefused = await fetch(`${env.origin}/api/settings/navigation-pins`, {
+    headers: { "x-molis-work-control-token": env.controlToken },
+  });
+  assert.equal(getRefused.status, 503);
+  assert.equal((await getRefused.json() as { code?: string }).code, "actions.unavailable");
+
+  const putRefused = await fetch(`${env.origin}/api/settings/navigation-pins`, {
+    method: "PUT",
+    headers: putHeaders("nav-pins-revoked-action-error"),
+    body: JSON.stringify({ pinned: [] }),
+  });
+  assert.equal(putRefused.status, 503);
+  assert.equal((await putRefused.json() as { code?: string }).code, "actions.unavailable");
+  assert.equal(readStoredNavigationPins(env.home), null, "revoked PUT must not persist to home.db");
+
+  // 2. Non-ActionError space switch mid-body bubbles to sendUnhandledWebError (500 + diagnostic_id) and writes nothing.
+  let checks = 0;
+  fence = () => {
+    checks += 1;
+    if (checks >= 2) throw new Error("SPACE_CHANGED");
+  };
+  const spaceSwitched = await fetch(`${env.origin}/api/settings/navigation-pins`, {
+    method: "PUT",
+    headers: putHeaders("nav-pins-space-changed"),
+    body: JSON.stringify({ pinned: [builtinPluginUuid("goals")] }),
+  });
+  assert.equal(spaceSwitched.status, 500);
+  const switchBody = await spaceSwitched.json() as { diagnostic_id?: string };
+  assert.equal(typeof switchBody.diagnostic_id, "string");
+  assert.equal(checks, 2, "PUT checks assertAccountCurrent both before and after readBody");
+  assert.equal(readStoredNavigationPins(env.home), null, "space-switched PUT must not persist to home.db");
 });

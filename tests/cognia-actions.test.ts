@@ -1,3 +1,4 @@
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
 // QEA-26: Cognia public discovery, model wait/cancellation and actual drafts after migration to the shared binder.
 import assert from "node:assert/strict";
@@ -293,7 +294,7 @@ test("explicit material versions select what the user saw, including deleted cur
 });
 
 test("published Cognia domains, upload sources, text and attachment bytes remain independent", async t => {
-  const { personal, project, publish } = await publishingProject(t, createCogniaPlugin().manifest);
+  const { personal, project, publish, me } = await publishingProject(t, createCogniaPlugin().manifest);
   const { material } = await personal.invoke(actions.createMaterial, { title: "Private", body: "mine" });
   await assert.rejects(publish("cognia_source", material.source_id), { code: "cognia.not_found" });
   const folder = { kind: "markdown" as const, locator: "local:/private/library", name: "Books", files: [file("book.md", "Notes")] };
@@ -330,7 +331,23 @@ test("published Cognia domains, upload sources, text and attachment bytes remain
   assert.deepEqual([saved.source_id, saved.domain_id, saved.body], ["manual", null, "Long form"]);
   await project.invoke(actions.updateMaterial, { id, title: "Plan", body: "Modified" });
   assert.equal((await personal.invoke(actions.read, { id: text.id })).material.body, "Long form");
-  const attachment = await publish("cognia_material", entries.items.find(item => item.role === "attachment")!.id);
+  const original = entries.items.find(item => item.role === "attachment")!;
+  const attachment = await publish("cognia_material", original.id);
   assert.equal(attachment.file.data, pdf.data);
-  assert.equal((await project.invoke(actions.download, { id: await attachment.save() })).data, pdf.data);
+  const request = { ...attachment.here, version_uuid: attachment.version_uuid, request_id: "project-pdf" };
+  const { object: { id: pdfId } } = await me.invoke(publishingActions.saveCopy, request);
+  const before = (await project.invoke(actions.read, { id: pdfId })).material;
+  assert.equal((await project.invoke(actions.download, { id: pdfId })).data, pdf.data);
+  const edit = { id: pdfId, title: "Invoice", domain_id: domainId, body: before.body };
+  await assert.rejects(project.invoke(actions.updateMaterial, { ...edit, body: "overwrite" }), { code: "cognia.invalid" });
+  await assert.rejects(personal.invoke(actions.updateMaterial, { ...edit, id: original.id, domain_id: domain.id }), { code: "cognia.invalid" });
+  const updated = await project.invoke(actions.updateMaterial, edit);
+  assert.deepEqual(updated.previous, before);
+  assert.equal((await me.invoke(publishingActions.saveCopy, request)).object.id, pdfId);
+  const after = (await project.invoke(actions.read, { id: pdfId })).material;
+  assert.deepEqual([after.title, after.domain_id, after.mime, after.revision], ["Invoice", domainId, before.mime, before.revision + 1]);
+  assert.deepEqual((await project.invoke(actions.read, { id: pdfId, revision: before.revision })).material, before);
+  assert.equal((await project.invoke(actions.download, { id: pdfId })).data, pdf.data);
+  assert.equal((await personal.invoke(actions.read, { id: original.id })).material.title, original.title);
+  assert.equal((await me.invoke(publishingActions.open, attachment.here)).file.data, pdf.data);
 });

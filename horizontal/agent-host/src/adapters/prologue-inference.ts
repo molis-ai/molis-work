@@ -119,7 +119,7 @@ export function createPrologueInference(runtime: Runtime,
         };
         if (input.instruction_pages) {
           select?.(TOOL_PROMPTS.readRole);
-          readers.push(rolePromptReader(input.instruction_pages, session.ref.id, checkReader, input.window_tokens, budgets, input.pageSelection?.instruction));
+          readers.push(rolePromptReader(input.instruction_pages, session.ref.id, checkReader, input.window_tokens, budgets, input.pageSelection?.instruction, select, input.max_output_tokens));
         }
         const readPage = input.readText;
         if (readPage) {
@@ -130,11 +130,11 @@ export function createPrologueInference(runtime: Runtime,
             input.assertDispatchCurrent?.();
             wait.signal.throwIfAborted();
             return page;
-          }));
+          }, session.ref.id, select));
         }
         if (input.text_materials?.length) {
           select?.(TOOL_PROMPTS.readMaterial);
-          readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, session.ref.id, input.window_tokens, input.pageSelection?.material));
+          readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, session.ref.id, input.window_tokens, input.pageSelection?.material, select, input.max_output_tokens));
         }
         const toolNames = readers.map(tool => tool.registration.name);
         // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).

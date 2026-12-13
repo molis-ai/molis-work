@@ -38,7 +38,7 @@ const PACK_ID = "molis-action-gateway";
  * Tools that record something (a suggestion, a work, a memory) under the Host's own rules and limits, so the person is
  * not asked again for each call. They are not reads: the runtime may start a read before the model has finished
  * speaking and may later fold its old output into "call it again", and neither is right for something that happened.
- * The Runtime lets exactly these run with an allow rule (prologue-node.ts); every capability change still asks.
+ * The Runtime lets exactly these run with an allow rule (prologue-node.ts); capability changes still pass the current permission checks.
  */
 export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report, ROUND_REPORT_TOOL, STEP_PROGRESS_TOOL,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.erase, MEMORY_TOOLS.propose];

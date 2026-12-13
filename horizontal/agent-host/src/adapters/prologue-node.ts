@@ -1,3 +1,5 @@
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
 import { unconstrainedTextQuestions } from "./prologue-questions.js";
 import { answerPending, questionReader } from "./prologue-question-port.js";
 import {createPrologueSavedHistory,type PrologueSavedHistoryPort} from './prologue-saved-history.js';
@@ -211,13 +213,13 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     if (!runId) return { kind: "allow" as const };
     const active = state.activeRuns.get(runId);
     if (!active) {
-      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" } : { kind: "allow" as const };
+      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: GATEWAY_FEEDBACK.closed.body } : { kind: "allow" as const };
     }
     try {
       active.assertAuthority();
       return { kind: "allow" as const };
-    } catch (error) {
-      return { kind: "deny" as const, why: error instanceof Error ? error.message : "原轮次授权已失效" };
+    } catch {
+      return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
   let runtimeClosing: Promise<unknown> | undefined;

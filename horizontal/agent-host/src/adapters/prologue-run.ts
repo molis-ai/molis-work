@@ -396,7 +396,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
       if (input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("原轮次授权已撤回");
       requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
     };
-    state.activeRuns.set(observed.run.ref.id, { live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
+    state.activeRuns.set(observed.run.ref.id, { selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
       ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
       assertAuthority, steer: steerNotice(deps.index, input.session_id, observed.control, assertAuthority) });
     let endedDone = false;
@@ -632,7 +632,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     if (at.stopping()) throw agentErrors.review_not_permitted("原轮次正在停止");
     requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
   };
-  state.activeRuns.set(started.run.ref.id, { live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
+  state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
     stop: () => stopSdkRun(started.run), usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
       useExact: (id: string, control: ReviewDecisionControl) => {
@@ -1040,8 +1040,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       fence();
       if (page) return page;
       if (readObservationText) return { ...await readObservationText(id, offset, length), source: "untrusted-browser-observation" };
-      throw new Error("This round does not have the requested original.");
-    }, index.ref.id) : undefined;
+      return undefined;
+    }, index.ref.id, input.selectPrompt) : undefined;
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
     // stopped by now leaves the queue as it was: the start's check comes first, so the cell is not cancelled for a start that
@@ -1071,7 +1071,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       // The SDK intersects a named child's tools with the parent ceiling. Each reader holds only its own role's text.
       const tools: DynamicTool[] = [];
       if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent,
-        windowTokens, deps.options.budgets, input.materialDispatch?.deferInstructions(delivery.originals.keys())));
+        windowTokens, deps.options.budgets, input.materialDispatch?.deferInstructions(delivery.originals.keys()), input.selectPrompt));
       if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent, input.selectPrompt));
       return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
     };
@@ -1153,7 +1153,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
       const role = request.character && childRoles.get(exactCharacterKey(request.character));
       if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
-      attachChildTail(runtime, request.childSessionId, role, runDone.signal);
+      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt);
       const originals = childMaterials.get(request.character.id)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {
@@ -1162,7 +1162,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         childDispatches.prepared.set(request.childSessionId, dispatch);
       }
       const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens, deps.options.budgets,
-        dispatch?.deferInstructions(originals.keys()));
+        dispatch?.deferInstructions(originals.keys()), dispatch?.select);
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;
       if (!mode.business) {
         if (reader) await runtime.sessions.open(ref, { tools: [reader] });

@@ -671,14 +671,18 @@ export function platformKeys(path: string, text: string): string[] {
           continue;
         }
       }
-      // A table of [prompt_id, …] tuples mapped to declarations (shared work policies).
+      // Resolve only the binding used as the id. A different identifier or non-literal row cannot hide a declaration.
       const map = ts.isCallExpression(fn.parent) && fn.parent.expression;
-      if (map && ts.isPropertyAccessExpression(map) && map.name.text === "map") {
-        const rows = unwrapExpression(map.expression), pattern = fn.parameters[0]?.name;
-        if (ts.isArrayLiteralExpression(rows) && pattern && ts.isArrayBindingPattern(pattern) && ts.isIdentifier(id)
-          && binding(id) === pattern.elements[0]) {
+      if (map && ts.isPropertyAccessExpression(map) && map.name.text === "map" && ts.isIdentifier(id)) {
+        const rows = unwrapExpression(map.expression), pattern = fn.parameters[0]?.name, slot = binding(id);
+        if (ts.isArrayLiteralExpression(rows) && pattern && slot && ts.isBindingElement(slot) && slot.parent === pattern) {
+          const field = slot.propertyName ?? slot.name;
           for (const row of rows.elements) {
-            const key = ts.isArrayLiteralExpression(row) && constant(row.elements[0]);
+            const item = unwrapExpression(row);
+            const key = ts.isObjectBindingPattern(pattern) && ts.isIdentifier(field) && ts.isObjectLiteralExpression(item)
+              ? constant(fieldValue(item, field.text))
+              : ts.isArrayBindingPattern(pattern) && ts.isArrayLiteralExpression(item)
+                ? constant(item.elements[pattern.elements.indexOf(slot)]) : undefined;
             result.push(key ? `${owner}/${key}` : textSite(path, row, "dynamic id"));
           }
           continue;

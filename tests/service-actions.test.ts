@@ -187,7 +187,7 @@ test("a send asks even when only one account has the scope, and only declared fa
   assert.equal(requests.length, 9);
 });
 
-test("a slot and a source can still read after a scope upgrade but cannot use the service's send path", async t => {
+test("a slot and a source can still read after a scope upgrade but cannot issue the service's send request", async t => {
   const { home, origin } = await setup(t);
   const id = await authorize(home, origin);
   await authorize(home, origin, id);
@@ -200,18 +200,22 @@ test("a slot and a source can still read after a scope upgrade but cannot use th
     readMethods: ["GET", "POST"], granted: () => true });
   const read = "https://slack.com/api/conversations.list";
   const post = "https://slack.com/api/chat.postMessage?channel=C1&text=blocked";
-  const sent = oauthNetwork(t, url => url === read ? Response.json({ ok: true }) : Response.redirect(post));
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(init.method, "GET");
+    if (url === read + "?redirect") return Response.redirect(post);
+    return url === post ? Response.redirect("https://example.org/outside") : Response.json({ ok: true });
+  });
   for (const request of [slot.request.bind(slot, target), source.request.bind(source)]) {
     const query = { ...connectorControl(), url: new URL(read), method: "GET" as const, headers: {} };
     assert.equal((await request(query)).status, 200);
     await assert.rejects(request({ ...query, method: "POST" }), { code: "plugin.connections_read_only" });
-    await assert.rejects(request({ ...query, url: new URL(post) }), { code: "plugin.connections_read_only" });
+    await assert.rejects(request({ ...query, method: "POST", url: new URL(post) }), { code: "plugin.connections_read_only" });
     for (const name of ["X-Http-Method-Override", "x-http-method", "x-method-override"]) {
       await assert.rejects(request({ ...query, headers: { [name]: "POST" } }), { code: "plugin.connections_request_invalid" });
     }
     assert.equal((await request({ ...query, url: new URL(read + "?redirect") })).status, 302);
   }
-  assert.deepEqual(sent, [read, read + "?redirect", read, read + "?redirect"]);
+  assert.deepEqual(sent, [read, read + "?redirect", post, read, read + "?redirect", post]);
 });
 
 test("Slack scope upgrade keeps the same account, never replays, and every Agent send waits for the person", { timeout: 60_000 }, async t => {
@@ -229,12 +233,24 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   const id = await authorize(home, origin);
   const connection = () => readConnectorConnectionView(home, id);
   const initial = connection();
-  assert.deepEqual(initial?.missing_scopes, ["chat:write"]);
-  await assert.rejects(call(operation, input), { code: "service.scope_required" });
+  const account = send.action.account!;
+  const service = (await homeIntegrationRegistry(home)).connectionService(account.service_id)!.declaration;
+  const addable = service.additional_scopes!;
+  const forSend = account.scopes!.filter(scope => addable.includes(scope));
+  assert.deepEqual(initial?.missing_scopes, addable);
+  assert.deepEqual(forSend, ["chat:write"]);
+  await assert.rejects(call(operation, input), (error: any) => {
+    assert.equal(error.code, "service.scope_required");
+    assert.equal(error.details.account, id);
+    assert.deepEqual(error.details.scopes, forSend);
+    assert.equal(error.details.repair, service.scope_upgrade);
+    return true;
+  });
   await assert.rejects(authorize(home, origin, id, true), ApiOAuthError);
   assert.deepEqual(connection(), initial);
   assert.equal(await authorize(home, origin, id), id);
-  assert.equal(connection()?.missing_scopes, undefined);
+  const remaining = addable.filter(scope => !forSend.includes(scope));
+  assert.deepEqual(connection()?.missing_scopes, remaining.length ? remaining : undefined);
   await assert.rejects(call(operation, input, { ...person, audience: "workflow" }), { code: "actions.forbidden" });
   const agent = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" as const }, audience: "agent" as const };
   await assert.rejects(call(operation, input, agent), { code: "service.forbidden" });

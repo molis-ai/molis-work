@@ -636,15 +636,16 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
   return origin;
 }
 
-/** Only a reviewed delivery can use an upgraded grant to write, including through a GET endpoint. */
+/** Only a reviewed delivery can use an upgraded grant to write. */
 function checkAccountRead(home: string, id: string, connectionId: string, dispatch: PluginConnectionDispatch) {
   const service = integrationRegistryFor(home).connectionService(id);
   const additional = service?.declaration.additional_scopes;
   if (!service || !additional?.length || !withConnectorProtocols(home, store =>
     store.get(connectionId)?.grantedScopes?.some(scope => additional.includes(scope)), true)) return;
   const check = (url: URL) => {
-    if (dispatch.method !== "GET" && dispatch.method !== "HEAD" || service.sendPaths.some(path =>
-      decodeURIComponent(url.pathname) === decodeURIComponent(new URL(path, url.origin).pathname))) {
+    const delivery = service.sendRequests.some(({ method, path }) => method === dispatch.method &&
+      decodeURIComponent(url.pathname) === decodeURIComponent(new URL(path, url.origin).pathname));
+    if (delivery || dispatch.method !== "GET" && dispatch.method !== "HEAD") {
       throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
     }
   };

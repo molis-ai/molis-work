@@ -146,6 +146,11 @@ test("Zoom keeps private recording and host links out of results and never repea
   const receipt = { id: 456, join_url: "https://zoom.us/j/456" };
   assert.deepEqual(await write("zoom.meeting.create", "https://api.zoom.us/v2/users/me/meetings", input,
     { ...receipt, start_url: "https://example.org/private" }), receipt);
+  // The grant covers POST on the same path the meeting list reads with GET.
+  answer({ meetings: [meeting], next_page_token: "" });
+  assert.deepEqual(await call("zoom.meeting.list", { type: "upcoming" }), { items: [meeting], next_cursor: null });
+  assert.equal(sent.at(-1)!.method, "GET");
+  assert.equal(sent.at(-1)!.url.pathname, sent.at(-2)!.url.pathname);
 });
 
 test("Drive escapes a search literal and reports an incomplete result", async t => {

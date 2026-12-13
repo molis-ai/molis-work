@@ -1,3 +1,4 @@
+import type { ActionAccount } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -95,16 +96,16 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
   },
 ];
 
-/** The account may outlive the executable plugin. Keep its reserved delivery paths with the service. */
+/** The account may outlive the executable plugin. A read and a delivery can share a path. */
 export function serviceDeclaration(manifest: PluginManifest, declaration: PluginConnectionServiceDeclaration) {
-  const sendPaths = (manifest.actions ?? []).flatMap(({ action }) =>
+  const sendRequests = (manifest.actions ?? []).flatMap(({ action }) =>
     action.effect === "external_send" && action.account?.service_id === declaration.service_id && action.account.send
-      ? [action.account.send.path] : []);
-  return { declaration, sendPaths };
+      ? [{ method: action.account.send.method, path: action.account.send.path }] : []);
+  return { declaration, sendRequests };
 }
 
 export interface RegisteredConnectionService {
-  readonly sendPaths: readonly string[];
+  readonly sendRequests: readonly Pick<NonNullable<ActionAccount["send"]>, "method" | "path">[];
   readonly installId?: string;
   readonly generation?: string;
   readonly pluginName?: string;
@@ -154,7 +155,7 @@ export class IntegrationDeclarations {
   constructor(platform: readonly PluginConnectionServiceDeclaration[] = [], private readonly home?: HomeServices) {
     for (const declaration of platform) {
       if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`平台声明了重复的连接服务 ${declaration.service_id}`);
-      this.services.set(declaration.service_id, { declaration, sendPaths: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
+      this.services.set(declaration.service_id, { declaration, sendRequests: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
     }
   }
 

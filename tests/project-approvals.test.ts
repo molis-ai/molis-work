@@ -1270,7 +1270,8 @@ test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage
   // 统筹 12-05 ruling (not the user's words): the person's Home-wide things declare `space: "home"` and the permission service refuses a
   // project's plugin them in the Home scope (next test); was: each one carried `plugin: false`.
   const reaching = provider.definitions.filter(definition => actionReachesAudience(definition.action, "plugin") && definition.action.space !== "home").map(definition => definition.capability_id).sort();
-  assert.deepEqual(reaching, [connectorManagementActions.availability.capability_id, connectorRecordActions.read.capability_id, webSearchActions.query.capability_id].sort());
+  // Without a personal space grant a plugin sees only accounts bound to its own slots (service-actions.test.ts, "a calling plugin reads through its binding").
+  assert.deepEqual(reaching, ["connectors.accounts.list", connectorManagementActions.availability.capability_id, connectorRecordActions.read.capability_id, webSearchActions.query.capability_id].sort());
   const homeOrUnoffered = (definition: { capability_id: string; action: Parameters<typeof actionReachesAudience>[0] & { space?: string } }) =>
     assert.ok(definition.action.space === "home" || !actionReachesAudience(definition.action, "plugin"), definition.capability_id);
   for (const definition of Object.values(agentDelegationActions)) homeOrUnoffered(definition);

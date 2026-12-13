@@ -32,7 +32,7 @@ test("a schema answer supplies the title, verbatim body and only the fixed sourc
   const draft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [other.id, source.id] }, {
     complete: async input => {
       assert.deepEqual(JSON.parse(input.data), { mode: "synthesize", task: null });
-      const prompt = promptCallData(input);
+      const prompt = promptCallData(input).text;
       const evidence = parseFencedMaterials<{ body: string }[]>(prompt);
       assert.deepEqual(evidence.map(r => r.body), [other.body, source.body]);
       assert.ok(!prompt.includes("UNSELECTED CONTENT"));
@@ -65,9 +65,9 @@ test("a query uses only the materials picked from its domain, in the model's ord
   assert.ok(store.materialPage({ domain_id: domain.id }, {}).next_cursor);
   store.createMaterial({ title: "カタログの手順", body: "Second reference.", domain_id: domain.id });
   store.createMaterial({ title: "知识导入秘密", body: "カタログ OTHER_DOMAIN_SECRET", domain_id: other.id });
-  const input = { mode: "query", question: "カタログ", domain_id: domain.id };
+  const input = { mode: "query" as const, question: "カタログ", domain_id: domain.id };
   const draft = await generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
-    const data = promptCallData(prompt);
+    const data = promptCallData(prompt).text;
     assert.deepEqual(JSON.parse(prompt.data), prompt.prompt_id === "cognia.pick" ? { question: input.question } : { mode: "query", task: input.question });
     assert.ok(!data.includes("OTHER_DOMAIN_SECRET") && !data.includes("知识导入秘密"));
     if (prompt.prompt_id === "cognia.pick") {
@@ -82,7 +82,7 @@ test("a query uses only the materials picked from its domain, in the model's ord
   const translated = await generateCogniaDraft(stores, { ...input, question: "What should an import keep?" }, {
     retrieval: { rank: rankTextCandidates }, complete: async prompt => {
       if (prompt.prompt_id === "cognia.pick") {
-        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(promptCallData(prompt));
+        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(promptCallData(prompt).text);
         return { value: { labels: [catalog.find(entry => entry.title === first.title)!.label] }, text: "" };
       }
       return { value: { title: "Imports", body: "Keep the original.", cited: ["S1"] }, text: "" };
@@ -99,7 +99,7 @@ test("a query uses only the materials picked from its domain, in the model's ord
 
 test("an unavailable model, an empty reply and cancellation leave the library alone", async t => {
   const { store, stores } = fixture(t);
-  const source = store.createMaterial({ title: "source", body: "evidence" }), input = { mode: "synthesize", material_ids: [source.id] };
+  const source = store.createMaterial({ title: "source", body: "evidence" }), input = { mode: "synthesize" as const, material_ids: [source.id] };
   await assert.rejects(generateCogniaDraft(stores, input, {}), { code: "cognia.model_unavailable" });
   await assert.rejects(generateCogniaDraft(stores, input, { complete: async () => ({ text: "", json_invalid: true }) }), { code: "cognia.model_invalid" });
   const abort = new AbortController();
@@ -118,7 +118,7 @@ test("the question and evidence reach the model whole, and long titles and answe
   const draft = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [large.id], question: "  " + question + "  " }, {
     complete: async input => {
       assert.deepEqual(JSON.parse(input.data), { mode: "synthesize", task: question });
-      assert.equal(parseFencedMaterials<{ body: string }[]>(promptCallData(input))[0]!.body, body);
+      assert.equal(parseFencedMaterials<{ body: string }[]>(promptCallData(input).text)[0]!.body, body);
       return { value: answer, text: "" };
     },
   });

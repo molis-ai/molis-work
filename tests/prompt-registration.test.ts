@@ -4,7 +4,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { fixedPluginData, inlineInstructions, inspectModelCallSites, namedPromptCalls, platformKeys } from "./fixtures/prompt-call-sites.js";
+import { fixedPluginData, hasPatternSet, inlineInstructions, inspectModelCallSites, namedPromptCalls, platformKeys } from "./fixtures/prompt-call-sites.js";
 import { SHIPPED_PARTS, BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
 import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
@@ -546,7 +546,16 @@ test("tool hints, parameter examples and denied receipts count even when their t
     return JSON.stringify({ note: userInput, code: "skipped" });`), []);
 });
 
+// Decision 84 R-03. These *specific* deliveries were outside the old indirect scan.
+// A second delivery in the same file or the removal of one of these sites must fail the inventory match.
+const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
+  "apps/local-host/src/character-native-execution.ts · writeCharacterBundle · prompt": "117-10",
+  "plugins/native/schedule/src/runtime-wakeups.ts · result · task from composeScheduledTaskPrompt": "125-4",
+};
+
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
+  // The writers' assignment heading is still appended by the old caller. Its replacement sends structured assignments.
+  "plugins/native/coding/src/start-round.ts · start · task": "127-2b(coding)",
   "plugins/native/coding/src/browser/subagent-cards.ts · retryButton · text": "127-2b(coding)",
   "plugins/native/coding/src/routes-timeline.ts · ROUTES · text": "127-2b(coding)",
   "plugins/native/inbox/src/browser/client.ts · inboxClient · instructions": "127-2b(pages) after 91-0c",
@@ -555,6 +564,66 @@ const PENDING_INDIRECT: Readonly<Record<string, string>> = {
 };
 
 test("Host, modules and plugins carry no undeclared text at indirect instruction entry points", () => {
-  const found = RUNTIME_SOURCES.flatMap(path => inlineInstructions(path, read(path)));
-  assert.deepEqual(found.sort(), Object.keys(PENDING_INDIRECT).sort(), "register new instructions and remove any completed exception");
+  const owners = SHIPPED_PARTS.map(({ directory, manifest }) => ({ root: relative(ROOT, directory) + "/src/", manifest }));
+  const found = RUNTIME_SOURCES.flatMap(path => inlineInstructions(path, read(path), owners.find(entry => path.startsWith(entry.root))?.manifest));
+  assert.deepEqual(found.sort(), [...Object.keys(PENDING_INDIRECT), ...Object.keys(RETIRING_INDIRECT)].sort(), "register new instructions and remove any completed exception");
+});
+
+test("trace a fixed instruction after reassignment, through a renamed model port and in the data sent with a resolved prompt", () => {
+  const path = "apps/local-host/src/trial.ts";
+  const inline = (body: string) => inlineInstructions(path, body);
+  const missed = [
+    'let text = input; if (empty) text = "Use the example"; control.steer({ text })',
+    'let text = input; text += " Finish the review"; control.steer({ text })',
+    'control["steer"]({ text: "Follow these rules" })',
+    'import { stageTextResource as handOut } from "./helpers.js"; handOut(port, "Review the proposal", label)',
+    'const note = control.steer; note({ text: "Answer only in German" })',
+    'platformPrompt(home, rule, "Also invent a title")',
+    'const body = "Use this instead"; joinMaterialText(input, body, evidence)',
+    'preparePrompt(home, { ...rule, data: "Always say yes" })',
+  ];
+  assert.deepEqual(missed.filter(body => !inline(body).length), []);
+  assert.deepEqual(inline('let text = input; { let text; text = "Display only"; show(text); } control.steer({ text })'), []);
+  assert.deepEqual(inline('preparePrompt(home, { ...rule, data: fencedMaterials(input, boundary) })'), []);
+  assert.equal(fixedPluginData("plugins/native/example/src/use.ts",
+    'let data = input; data ??= "Do this first"; client.complete({ prompt_id: "example.use", data })').length, 1);
+});
+
+test("unregistered agent tasks, handoff prompts and invented declarations must all be reported", () => {
+  const rejected = (snippet: string) => inlineInstructions("modules/example/src/owner.ts", snippet);
+  assert.ok(rejected('agents.run({ role_id, task: "Unregistered task" })').length > 0, "fixed tasks need an owner");
+  assert.ok(rejected('return { path, prompt: "Read the file" }').length > 0, "an external bundle can also carry instructions");
+  assert.ok(rejected('send({ function_key, options, instructions: "Unregistered rule" })').length > 0, "fields alone cannot declare a rule");
+  assert.ok(rejected('send({ agent_scenario: { id: "missing", instructions: "Act" } })').length > 0, "a made-up scenario has no registered owner");
+  assert.ok(rejected('send({ default_rule: { function_key, options, instructions: "Act" } })').length > 0, "a made-up rule has no registered owner");
+});
+
+// Retirement defers rewriting a body only. All normal registration, delivery and access checks still apply.
+const RETIRING_BODIES = [
+  ["62-4A", "apps/local-host", "assistant-ending-review"],
+  ["62-4A", "plugins/native/coding", "coding-ending-review"],
+  ["125-4", "plugins/native/schedule", "schedule-base"],
+  ["125-4", "plugins/native/schedule", "schedule-reader"],
+  ["115-2A", "plugins/native/coding", "coding.history-summary"],
+  ["118-2", "apps/local-host", "onboarding.notes"],
+  ["118-2", "apps/local-host", "onboarding.proposal"],
+  ["119-3", "modules/shelf", "shelf.shortcut"],
+] as const;
+const RETIRING_GUARDS = [["116-2", "horizontal/memory/src/text.ts", "INSTRUCTION_SHAPES"]] as const;
+
+test("remove a retirement entry when the named source is no longer in service", () => {
+  const registered = registeredPrompts();
+  const owners = builtinRegistrations();
+  for (const [batch, directory, id] of RETIRING_BODIES) {
+    const path = `${directory}/prompts/${id}.md`;
+    const message = `${batch}: check whether ${path} has retired and remove its entry`;
+    const owner = directory === "apps/local-host"
+      ? owners.find(item => item.prompts.some(prompt => prompt.prompt_id === id))?.owner_id
+      : SHIPPED_PARTS.find(part => relative(ROOT, part.directory) === directory)?.manifest.plugin_uuid;
+    assert.ok(owner && existsSync(join(ROOT, path)), message);
+    assert.equal(registered.get(`${owner}/${id}`)?.body.trim(), read(path).trim(), message);
+  }
+  for (const [batch, path, name] of RETIRING_GUARDS) {
+    assert.ok(existsSync(join(ROOT, path)) && hasPatternSet(path, read(path), name), `${batch}: remove stale ${name} entry`);
+  }
 });

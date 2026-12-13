@@ -1,5 +1,6 @@
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
@@ -119,11 +120,35 @@ function localBindings(source: ts.SourceFile) {
   host.fileExists = file => file === source.fileName;
   host.readFile = () => undefined;
   const checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
-  return (id: ts.Identifier) => {
+  const binding = (id: ts.Identifier) => {
     const symbol = ts.isShorthandPropertyAssignment(id.parent)
       ? checker.getShorthandAssignmentValueSymbol(id.parent) : checker.getSymbolAtLocation(id);
     return symbol?.declarations?.length === 1 ? symbol.declarations[0] : undefined;
   };
+  // Only mutable bindings need a write index. Scope by declaration, so a UI label shadowing
+  // the data in an inner block cannot make that data into an instruction.
+  let writes: Map<ts.Declaration, ts.Expression[]> | undefined;
+  function assignments(declaration: ts.Declaration) {
+    if (!writes) {
+      const index = new Map<ts.Declaration, ts.Expression[]>();
+      const visit = (node: ts.Node) => {
+        if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left)
+          && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+          const owner = binding(node.left);
+          if (owner) {
+            const list = index.get(owner) ?? [];
+            list.push(node.right);
+            index.set(owner, list);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      writes = index;
+    }
+    return writes.get(declaration) ?? [];
+  }
+  return Object.assign(binding, { assignments });
 }
 
 function allReturns(node: ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction, valid: (value: ts.Expression) => boolean): boolean {
@@ -139,17 +164,22 @@ function allReturns(node: ts.FunctionDeclaration | ts.FunctionExpression | ts.Ar
   return returns.length > 0 && returns.every(row => row.expression && valid(row.expression));
 }
 
+type ExportedHelper = ts.VariableDeclaration | ts.FunctionDeclaration;
+function exportedHelper(path: string, name: string, check: (helper: ExportedHelper, source: ts.SourceFile) => boolean) {
+  if (!path.startsWith(ROOT) || !/\.[mc]?[jt]sx?$/u.test(path) || !existsSync(path)) return false;
+  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.ES2022, true);
+  return source.statements.filter(isExportedStatement).some(statement =>
+    ts.isFunctionDeclaration(statement) ? statement.name?.text === name && check(statement, source)
+      : ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration =>
+        ts.isIdentifier(declaration.name) && declaration.name.text === name && check(declaration, source)));
+}
+
 const promptHelperCache = new Map<string, boolean>();
 function exportsPromptHelper(filePath: string, exportName: string, member?: string): boolean {
   const cacheKey = JSON.stringify([filePath, exportName, member]), cached = promptHelperCache.get(cacheKey);
   if (cached !== undefined) return cached;
-  if (!existsSync(filePath)) return false;
-  const source = ts.createSourceFile(filePath, readFileSync(filePath, "utf8"), ts.ScriptTarget.ES2022, true);
-  const sends = promptShape(localBindings(source), new Map());
-  const found = source.statements.filter(isExportedStatement).some(statement =>
-    ts.isFunctionDeclaration(statement) ? statement.name?.text === exportName && sends(statement, member)
-      : ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration =>
-        ts.isIdentifier(declaration.name) && declaration.name.text === exportName && sends(declaration, member)));
+  const found = exportedHelper(filePath, exportName, (helper, source) =>
+    promptShape(localBindings(source), new Map())(helper, member));
   promptHelperCache.set(cacheKey, found);
   return found;
 }
@@ -195,6 +225,29 @@ function promptShape(binding: ReturnType<typeof localBindings>, imported: Readon
   return sends;
 }
 
+/** Follow a named relative import from a model input back to the function or constant supplying it. */
+const fixedImports = new Map<string, boolean>();
+function exportedFixedText(item: ts.ImportSpecifier, asData: boolean): boolean {
+  const from = item.parent.parent.parent;
+  if (!ts.isImportDeclaration(from) || !ts.isStringLiteral(from.moduleSpecifier) || !from.moduleSpecifier.text.startsWith(".")) return false;
+  const path = resolve(ROOT, dirname(item.getSourceFile().fileName), from.moduleSpecifier.text.replace(/\.js$/u, ".ts"));
+  const name = (item.propertyName ?? item.name).text;
+  const key = JSON.stringify([path, name, asData]);
+  if (fixedImports.has(key)) return fixedImports.get(key)!;
+  fixedImports.set(key, false); // Do not recurse into an import cycle.
+  const found = exportedHelper(path, name, (helper, source) => {
+    const inspect = fixedText(localBindings(source), asData ? new Set() : undefined);
+    const body = ts.isVariableDeclaration(helper) ? helper.initializer : helper;
+    if (!body) return false;
+    if (!(ts.isFunctionDeclaration(body) || ts.isArrowFunction(body) || ts.isFunctionExpression(body))) return inspect(body);
+    let fixed = false;
+    allReturns(body, value => { fixed ||= inspect(value); return true; });
+    return fixed;
+  });
+  fixedImports.set(key, found);
+  return found;
+}
+
 /** Identify fixed text flowing into a text channel, regardless of its language. Structured JSON fields
  * and typed references are data. Inspect values, not field names, comments or display strings elsewhere. */
 function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: ReadonlySet<ts.Declaration>) {
@@ -217,7 +270,10 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
     }
     if (ts.isIdentifier(node)) {
       const declaration = binding(node);
-      return !!declaration && ts.isVariableDeclaration(declaration) && inspect(declaration.initializer);
+      if (declaration && ts.isImportSpecifier(declaration)) return exportedFixedText(declaration, !!materialIds);
+      if (!declaration || !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration))) return false;
+      const mutable = ts.isParameter(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const);
+      return inspect(declaration.initializer) || (mutable && binding.assignments(declaration).some(inspect));
     }
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
       const owner = binding(node.expression);
@@ -244,6 +300,7 @@ function fixedText(binding: ReturnType<typeof localBindings>, materialIds?: Read
     const fn = binding(node.expression);
     const name = fn && ts.isImportSpecifier(fn) ? (fn.propertyName ?? fn.name).text : node.expression.text;
     if (name === "fencedMaterials" || name === "promptCallData") return !!materialIds;
+    if (fn && ts.isImportSpecifier(fn)) return exportedFixedText(fn, !!materialIds);
     const body = fn && ts.isVariableDeclaration(fn) ? fn.initializer : fn;
     if (!body || !(ts.isFunctionDeclaration(body) || ts.isFunctionExpression(body) || ts.isArrowFunction(body))) return false;
     let found = false;
@@ -335,11 +392,22 @@ function toolHints(binding: ReturnType<typeof localBindings>, schema: ts.Express
 
 /** These routes can carry host text without passing through model.complete. Check the instruction slot
  * at the destination, including local constants and helper returns, before considering transport exceptions. */
-export function inlineInstructions(path: string, text: string) {
-  if (!/\b(?:steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|hostNote|instructions|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
+export function inlineInstructions(path: string, text: string, manifest?: PluginManifest) {
+  if (!/\b(?:role_id|prompt|steer|textResource|stageTextResource|childInstructions|role|source|system|composePrompt|joinMaterialText|platformPrompt|materialPrompt|preparePrompt|hostNote|instructions|effectKind|admit|why|createPrologueError|note|unchecked)\b/.test(text)) return [];
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
   let bindings: ReturnType<typeof localBindings> | undefined, inspect: ReturnType<typeof fixedText> | undefined;
   const local = () => bindings ??= localBindings(source);
+  const targetName = (target: ts.Expression, seen = new Set<ts.Node>()): string => {
+    if (ts.isPropertyAccessExpression(target)) return target.name.text;
+    if (ts.isElementAccessExpression(target)) return literalString(target.argumentExpression) ?? "";
+    if (!ts.isIdentifier(target)) return "";
+    const declaration = local()(target);
+    if (declaration && ts.isImportSpecifier(declaration)) return (declaration.propertyName ?? declaration.name).text;
+    if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer && !seen.has(declaration)) {
+      return targetName(unwrapExpression(declaration.initializer), seen.add(declaration)) || target.text;
+    }
+    return target.text;
+  };
   const found: string[] = [];
   const check = (name: string, value?: ts.Expression) => {
     if (!value) return;
@@ -352,9 +420,21 @@ export function inlineInstructions(path: string, text: string) {
         for (const key of ["text", "content"]) check(key, fieldValue(node, key));
       }
       if (fieldValue(node, "prompt") || fieldValue(node, "messages") || fieldValue(node, "prepared")) check("system", fieldValue(node, "system"));
-      const declared = fieldValue(node, "function_key") && fieldValue(node, "options");
-      const scenario = ts.isPropertyAssignment(node.parent) && ts.isIdentifier(node.parent.name) && node.parent.name.text === "agent_scenario";
-      if (!declared && !scenario) check("instructions", fieldValue(node, "instructions"));
+      if (fieldValue(node, "role_id")) {
+        const task = fieldValue(node, "task");
+        check(task && ts.isCallExpression(task) ? `task from ${task.expression.getText()}` : "task", task);
+      }
+      if (fieldValue(node, "path")) check("prompt", fieldValue(node, "prompt"));
+      const instructions = fieldValue(node, "instructions");
+      if (instructions) {
+        const parent = node.parent, content = literalString(instructions);
+        const property = ts.isPropertyAssignment(parent) && ts.isIdentifier(parent.name) ? parent.name.text : undefined;
+        // Only declarations seen in this package's actual Manifest own these words. An anonymous lookalike never does.
+        const scenario = property === "agent_scenario" && content && manifest?.actions?.some(({ action }) =>
+          action.agent_scenario?.instructions === content && action.agent_scenario.id === literalString(fieldValue(node, "id")));
+        const rule = property === "default_rule" && content && manifest?.action_scenes?.some(scene => scene.default_rule?.instructions === content);
+        if (!scenario && !rule) check("instructions", instructions);
+      }
       check("childInstructions", fieldValue(node, "childInstructions"));
       if (literalString(fieldValue(node, "kind")) === "deny") check("deny", fieldValue(node, "why"));
       if (fieldValue(node, "admit")?.kind === ts.SyntaxKind.FalseKeyword) check("admit", fieldValue(node, "note"));
@@ -376,7 +456,12 @@ export function inlineInstructions(path: string, text: string) {
       && node.left.text === "childInstructions") check(node.left.text, node.right);
     if (ts.isCallExpression(node)) {
       const target = unwrapExpression(node.expression);
-      const name = ts.isIdentifier(target) ? target.text : ts.isPropertyAccessExpression(target) ? target.name.text : "";
+      const name = targetName(target);
+      if (name === "platformPrompt" || name === "materialPrompt") check(name + ".data", node.arguments[2]);
+      if (name === "preparePrompt" && node.arguments[1]) {
+        const request = unwrapExpression(node.arguments[1]);
+        if (ts.isObjectLiteralExpression(request)) check("preparePrompt.data", fieldValue(request, "data"));
+      }
       const errorCode = name === "createPrologueError" && literalString(node.arguments[0]);
       if (errorCode && (errorCode.startsWith("TOOL_") || errorCode.startsWith("TASKBOARD_"))) check(name, node.arguments[1]);
       if (name === "stringify" && ts.isPropertyAccessExpression(target) && ts.isIdentifier(target.expression)
@@ -386,7 +471,7 @@ export function inlineInstructions(path: string, text: string) {
           for (const key of ["note", "unchecked"]) check("receipt." + key, fieldValue(receipt, key));
         }
       }
-      if (name === "composePrompt") for (const part of node.arguments) check(name, part);
+      if (name === "composePrompt" || name === "joinMaterialText") for (const part of node.arguments) check(name, part);
       if (name === "stageTextResource") check(name, node.arguments[1]);
       if (name === "hostNote" || name === "textResource" || name === "steer" || name === "childInstructions") {
         for (const arg of node.arguments.slice(0, name === "steer" && node.arguments.length === 2 ? 2 : 1)) {
@@ -760,4 +845,12 @@ export function platformKeys(path: string, text: string): string[] {
     result.push(textSite(path, call, "unknown prompt declaration"));
   }
   return result;
+}
+
+/** Liveness only. A legacy pattern set is not an instruction, and grants no permission to send text. */
+export function hasPatternSet(path: string, text: string, name: string) {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
+  return source.statements.some(statement => ts.isVariableStatement(statement) &&
+    statement.declarationList.declarations.some(item => ts.isIdentifier(item.name) && item.name.text === name &&
+      item.initializer && ts.isArrayLiteralExpression(item.initializer) && item.initializer.elements.some(ts.isRegularExpressionLiteral)));
 }

@@ -87,12 +87,6 @@ export function confirmRecipe(page: ShelfPage): ConfirmRecipe | null {
   return recipeFor(page, pending.recipe);
 }
 
-export const filePathOf = (page: ShelfPage, item: Item | undefined): string => {
-  const root = page.snapshot.root || "";
-  return root && item?.relative_path ? root + "/" + item.relative_path : "";
-};
-export const quotePath = (value: string): string => "'" + String(value).replaceAll("'", String.fromCharCode(39, 92, 39, 39)) + "'";
-
 export const fileUrl = (page: ShelfPage, id: string): string => page.api + "/items/" + encodeURIComponent(id) + "/file";
 export const childUrl = (page: ShelfPage, itemId: string, relative: string): string => fileUrl(page, itemId) + "?child=" + encodeURIComponent(relative);
 

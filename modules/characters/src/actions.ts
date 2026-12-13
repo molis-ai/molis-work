@@ -4,7 +4,7 @@ import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/plat
 import { defineActionUsagesAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { characterRoleActions, type CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
-import { createInput, executionInput, id, launchInput, runsInput, stateInput, text, updateInput } from "./action-schema.js";
+import { createInput, executionInput, id, importFileInput, importInput, launchInput, runsInput, sourceFileInput, stateInput, text, updateInput } from "./action-schema.js";
 import type { CharacterNativeRun } from "./runs.js";
 
 /** Local files and processes on this computer: imports read Agent configuration folders, launch starts a native Agent. */
@@ -54,10 +54,10 @@ export const charactersActions = {
   discover: define<{ candidates: unknown[] }>()("imports.discover", "扫描可导入的 AI 工具", "在电脑上已安装的 AI 工具设置文件夹中查找可导入的规则与技能",
     "query", { type: "object" }, object({ candidates: { type: "array" } }), [], LOCAL),
   importFile: define<unknown>()("imports.file", "预览导入文件", "预览可导入设定中的单个文件内容", "query",
-    { type: "object", required: ["candidate_id"] }, { type: "object" }, [], LOCAL),
+    importFileInput, { type: "object" }, [], LOCAL),
   import: define<{ character: unknown; replayed: boolean }>()("imports.import", "导入为角色", "将电脑上 AI 工具的规则与技能导入为新角色或更新现有角色",
-    "local_write", { type: "object", required: ["candidate_id", "selection"] }, { type: "object", required: ["character", "replayed"] }, [], LOCAL),
-  sourceFile: define<unknown>()("source.file", "预览角色来源文件", "预览角色导入备份中的单个文件", "query", { type: "object", required: ["id"] }, { type: "object" }, [], LOCAL),
+    "local_write", importInput, { type: "object", required: ["character", "replayed"] }, [], LOCAL),
+  sourceFile: define<unknown>()("source.file", "预览角色来源文件", "预览角色导入备份中的单个文件", "query", sourceFileInput, { type: "object" }, [], LOCAL),
   execution: define<unknown>()("execution", "角色运行准备", "查看外部工具与项目目录",
     "query", executionInput, { type: "object" }, [], LOCAL),
   /** Where a capability sits in this person's Character scopes; the capability library reads it next to other owners' references. */

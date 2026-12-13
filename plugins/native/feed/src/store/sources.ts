@@ -276,8 +276,7 @@ function assertSchedule(schedule: SourceSchedule): void {
     schedule.mode !== "interval"
     || typeof schedule.enabled !== "boolean"
     || !Number.isInteger(schedule.interval_minutes)
-    || schedule.interval_minutes < 5
-    || schedule.interval_minutes > 10_080
+    || schedule.interval_minutes < 1
     || (schedule.next_pull_at !== null && !Number.isFinite(Date.parse(schedule.next_pull_at)))
   ) {
     throw sourceErrors.invalid_schedule("来源计划不合法");

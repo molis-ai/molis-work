@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { adopted, adoptedFrom, adoptedMaterial, KNOWLEDGE_SOURCE, viewDrafts, type StoredDraft } from "./drafts.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
-import { COGNIA_LIMITS, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type Domain, type Draft, type ImportEntry, type Material, type Preview, type Receipt, type Source } from "./types.js";
+import { COGNIA_LIMITS, canEditMaterial, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type Domain, type Draft, type ImportEntry, type Material, type Preview, type Receipt, type Source } from "./types.js";
 import { SKIP_REASON } from "./import-reasons.js";
 import { COGNIA_DATABASE } from "./database.js";
 export { COGNIA_DATABASE };
@@ -93,11 +93,18 @@ export class CogniaStore {
     return workspacePage(this.db, filters, request);
   }
   read(id: string, revision?: number): Material { const row = revision === undefined ? this.db.get("SELECT body FROM cognia_materials WHERE id=?", [id]) : this.db.get("SELECT body FROM cognia_versions WHERE material_id=? AND revision=?", [id, revision]); const value = parse<Material>(row); requireCognia(value, "资料或版本不存在", cogniaErrors.not_found); return value; }
-  detail(id: string, revision?: number): { material: Material; etag:string; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
+  detail(id: string, revision?: number): { material: Material; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
     const material = this.read(id, revision), all = this.materials(); const draft = allDrafts(this.db).find(d => adoptedFrom(d, id));
-    return { material,etag:contentHash(JSON.stringify(material)), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [] };
+    return { material, outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [] };
   }
-  download(id: string, revision?: number): { material: Material; bytes: Buffer } { const material = this.read(id, revision); const row = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [id, material.revision]) as { data: string }; return { material, bytes: Buffer.from(row.data, "base64") }; }
+  private versionData(material: Material): string {
+    const row = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision]);
+    return row!.data as string;
+  }
+  download(id: string, revision?: number): { material: Material; bytes: Buffer } {
+    const material = this.read(id, revision);
+    return { material, bytes: Buffer.from(this.versionData(material), "base64") };
+  }
   private directorySource(locator: string): Source | undefined {
     return locator.startsWith("local:") ? this.sources().find(s => s.locator === locator) : undefined;
   }
@@ -172,15 +179,19 @@ export class CogniaStore {
       this.put(material, bytes.toString("base64")); return material;
     });
   }
-  updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id" | "etag">, _expectedEtag?: string): Material { return this.transaction(()=>{
+  updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id">): Material { return this.transaction(()=>{
     // An imported material may be edited here too: it is marked as changed here, and importing its source again keeps this version.
-    // D6 non-interference: single-user local saves use LWW; `_expectedEtag` is accepted as an optional observation baseline.
     const current = this.read(id), imported = !["manual", "knowledge"].includes(current.source_id);
-    requireCognia(current.role !== "attachment", "附件不是文字，请在来源中修改后重新导入");
-    const title = stringField(input.title, "请输入标题");
-    requireCognia(Buffer.byteLength(input.body) <= COGNIA_LIMITS.text_bytes, "正文无效或超过 2 MB");
-    const domain_id = this.domain(input.domain_id), body = input.body;
-    const material: Material = { ...current, ...metadata(body, title), title, body, domain_id, revision: current.revision + 1, hash: contentHash(body), bytes: Buffer.byteLength(body), updated_at: new Date().toISOString(), ...(imported ? { edited: true as const } : {}) };
+    requireCognia(canEditMaterial(current), "请在来源中修改附件后重新导入");
+    const title = stringField(input.title, "请输入标题"), body = input.body;
+    const next = { ...current, title, domain_id: this.domain(input.domain_id), revision: current.revision + 1, updated_at: new Date().toISOString() };
+    if (current.role === "attachment") {
+      requireCognia(body === current.body, "附件仅可修改标题和领域");
+      this.put(next, this.versionData(current));
+      return next;
+    }
+    requireCognia(Buffer.byteLength(body) <= COGNIA_LIMITS.text_bytes, "正文无效或超过 2 MB");
+    const material: Material = { ...next, ...metadata(body, title), title, body, hash: contentHash(body), bytes: Buffer.byteLength(body), ...(imported ? { edited: true as const } : {}) };
     this.put(material, Buffer.from(body).toString("base64")); return material;
   }); }
   deleteMaterial(id: string): void { const result = this.db.run("DELETE FROM cognia_materials WHERE id=?", [id]); requireCognia(Number(result.changes) === 1, "资料不存在", cogniaErrors.not_found); } // a draft adopted as it keeps its link: the fixed versions keep their sources

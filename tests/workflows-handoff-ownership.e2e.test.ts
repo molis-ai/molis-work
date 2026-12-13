@@ -27,7 +27,7 @@ async function handoffs(t: TestContext) {
   for (const [index, flow] of [browser.a, browser.b].entries()) {
     const marker = index === 0 ? "A" : "B";
     const item = feed.ingestItem({ source, externalId: marker, title: `${marker} 的独立材料`, summary: `${marker} 摘要`, body: `只属于 ${marker} 的原始正文`, occurredAt: new Date().toISOString(), attention: false }).item;
-    const updated = (await browser.web.post<{ workflow: Workflow }>(`${path}/${flow.workflow_id}`, { revision: flow.revision,
+    const updated = (await browser.web.post<{ workflow: Workflow }>(`${path}/${flow.workflow_id}`, {
       chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [{ kind: "manual", title_template: "", body_template: "", instructions: "" }] } })).workflow;
     flows.push(updated);
     runs.push((await browser.web.post<{ instance: WorkflowInstance }>(`${path}/${updated.workflow_id}/instances`, { item_id: item.item_id })).instance);
@@ -234,7 +234,7 @@ test("QEA-61 · a lost real Pages receipt preserves the edited handoff across re
 });
 
 async function replaceA(b: Handoffs, chain: { stations: unknown[]; links: unknown[] }) {
-  b.flows[0] = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${b.flows[0]!.workflow_id}`, { revision: b.flows[0]!.revision, chain })).workflow;
+  b.flows[0] = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${b.flows[0]!.workflow_id}`, { chain })).workflow;
   b.runs[0] = (await b.web.post<{ instance: WorkflowInstance }>(`${b.path}/${b.flows[0]!.workflow_id}/instances`, { item_id: b.runs[0]!.steps[0]!.item!.item_id })).instance;
   await b.reloadPage(); await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("workflows")}"]`); await b.surfaceReady(builtinPluginUuid("workflows"));
   await b.frame.waitFor(`document.querySelector('[data-wf-open="${b.flows[0]!.workflow_id}"]')`);
@@ -342,7 +342,7 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   await b.frame.evaluate(`(() => { const el = document.querySelector('[data-wf-manual] textarea'); el.value = ${JSON.stringify(body)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const flow = b.flows[1]!, renamed = "B 在别处改了名";
   const seen = await b.evaluate<number>("window.__wfNotices.length");
-  const saved = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${flow.workflow_id}`, { revision: flow.revision, title: renamed })).workflow;
+  const saved = (await b.web.post<{ workflow: Workflow }>(`${b.path}/${flow.workflow_id}`, { title: renamed })).workflow;
   await b.waitFor(`window.__wfNotices.length > ${seen}`);
   await b.frame.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await b.frame.evaluate("document.querySelector('[data-wf-manual] textarea')?.value"), body, "the draft survives the notice");
@@ -365,7 +365,7 @@ test("the open run follows a handoff made elsewhere without a reload, and a noti
   })()`);
   const noticed = await b.evaluate<number>("window.__wfNotices.length");
   // Another window saves B again as it stands.
-  await b.web.post(`${b.path}/${flow.workflow_id}`, { revision: saved.revision, title: renamed });
+  await b.web.post(`${b.path}/${flow.workflow_id}`, { title: renamed });
   await b.waitFor(`window.__wfNotices.length > ${noticed}`);
   await b.frame.waitFor("window.__wfListReads.started > 0 && window.__wfListReads.finished === window.__wfListReads.started");
   assert.equal(await b.frame.evaluate("window.__wfRows.length > 0 && window.__wfRows.every(row => row.isConnected)"), true, "the reread kept the rows a press may be on");

@@ -190,11 +190,11 @@ for (const stop of ["cancel", "revoke"] as const) {
       const before = JSON.stringify(h.sessions.plan("board", "app"));
       h.hooks.onWrite = () => control.stop(stop);
       const content = { title: "第二版", steps: [{ title: "改", acceptance: "改完" }], blockers: "", change_reason: "" };
-      const refused = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { expected_revision: 1, content }, execution: control.execution });
+      const refused = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { content }, execution: control.execution });
       assert.ok(refused.status >= 400, JSON.stringify(refused.body));
       assert.equal(JSON.stringify(h.sessions.plan("board", "app")), before, "a refused call changed the plan");
       h.hooks.onWrite = () => {};
-      const saved = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { expected_revision: 1, content }, execution: callControl().execution });
+      const saved = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { content }, execution: callControl().execution });
       assert.equal(saved.status, 200, JSON.stringify(saved.body));
       assert.equal(h.sessions.plan("board", "app")?.revision, 2);
     } finally { h.database.close(); }

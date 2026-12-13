@@ -1,6 +1,6 @@
 # 特殊逻辑平民化 + 统一工作分区 · 合并实施总纲（Implementation Plan）
 
-状态：已定稿并对齐最新 `origin/main`（`5bfd52b87b`）与在途 PR（`#2239`、`#2250`、`#2253`～`#2258`、`#2260` 待合；`#2245`、`#2252`、`#2259` 已合入），对应路线书 [决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66) 与批次 [`44B`](../post-anticorruption-roadmap/reference/batches/44b.md)、[`106`](../post-anticorruption-roadmap/reference/batches/106.md)～[`111`](../post-anticorruption-roadmap/reference/batches/111.md)；尚未改业务代码。
+定稿时的基线为 `origin/main`（`5bfd52b87b`）与在途 PR（`#2239`、`#2250`、`#2253`～`#2258`、`#2260` 待合；`#2245`、`#2252`、`#2259` 已合入），对应路线书 [决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66) 与批次 [`44B`](../post-anticorruption-roadmap/reference/batches/44b.md)、[`106`](../post-anticorruption-roadmap/reference/batches/106.md)～[`111`](../post-anticorruption-roadmap/reference/batches/111.md)；尚未改业务代码。
 
 配套需求书：[特殊逻辑平民化](spec.md)（验收 `PSD-01～08`）· [统一工作分区](../unified-partition-plugins/spec.md)（验收 `UPP-01～36`）。
 
@@ -42,23 +42,28 @@
 
 ## 2. 端到端波次拓扑与在途 PR 衔接
 
-采用 **先加、后迁、再删（V1）**，每波一个 PR、批内子分支，保证 `main` 全程恒绿：
+原波次采用**先加、后迁、再删（V1）**，每波一个 PR、批内子分支。下图保留当时波次，工作台部分按 12 月 12 日的分工展开，排期以[现行依赖](../post-anticorruption-roadmap/reference/dependencies.md)为准。`91-0c` 不再阻塞后续批次。`91B-1` 与 `111-3a` 的共用界面见[工作台分工](../product-experience-polish/spec.md#workbench-directory)。
 
 ```mermaid
 flowchart LR
-  INFLIGHT["在途待合 PR<br/>#2239 #2245 #2250 #2252~#2260"] --> B44B["44B 特殊逻辑平民化<br/>(含 Shelf 纯平台 + 删 Alchemist)"]
+  INFLIGHT["在途待合 PR<br/>#2239 #2245 #2250 #2252~#2258 #2260"] --> B44B["44B 特殊逻辑平民化<br/>(含 Shelf 纯平台 + 删 Alchemist)"]
   B44B0["44B-0 P0 安全补洞<br/>(保留 io.molis.work. 前缀)"] --> B44B
-  B910C["91-0c (#2259)<br/>统一列表-详情容器<br/>(可并行/前置)"] -.-> B91B
+  B910C["91-0c · 可选组件与指引<br/>#2259 规格 / #2635 示例"]
   B44B --> B106["106 (UPP-A)<br/>统一分区底座<br/>(只加不删)"]
   B106 --> B107["107 (UPP-B1)<br/>独立库 6 插件"]
   B107 --> B108["108 (UPP-B2)<br/>原 Home 5 插件 + 总览"]
   B108 --> B109["109 (UPP-B3)<br/>主库去 project_id + 双实例归零 + Git 迁入"]
   B109 --> B110["110 (UPP-B4)<br/>放置/同步/搜索/MCP 去双轨"]
-  B110 --> B111["111 (UPP-C)<br/>发布+引用式推送(决定 72) + 界面 + G1~G5 + Clean v1"]
-  B111 --> B91A["91-2..4 (SSE 与 Coding)"]
-  B111 --> B91B["91B 全产品体验收口"]
-  B111 --> B105["105 调度/审查硬化"]
-  B111 --> DOWN["45~90 / REL-4~5 / SRV-1~8"]
+  B110 --> B1111["111-1 发布与引用底座"]
+  B1111 --> B91A["91-2 平台流式合同"]
+  B91A --> B91B["91B-0 工作台底座"]
+  B91A --> B105["105-1 审批与恢复"]
+  B1111 --> B1112["111-2 插件接入"]
+  B91B --> BDIR["91B-1 全局目录与布局"]
+  BDIR -.共用外壳按序交付.-> B1113
+  B91B --> B1113["111-3a 发布与引用右栏"]
+  B1113 --> END111["111-3b 收尾"]
+  B1112 --> END111
 ```
 
 ### 2.1 在途 PR 精准消费与避让矩阵
@@ -67,7 +72,7 @@ flowchart LR
 |---|---|---|
 | `#2239`（第 47 批） | 创作台迁入 `horizontal/plugin-studio`，引入 `HostSurfaceRegistration` | `44B` 直接复用 `HostSurfaceRegistration` 承载 `system.shelf`、`system.artifacts`、`system.characters`、`system.sessions`，并将残留 `agent-host/adapters/plugin-builder.ts` 迁入 `horizontal/plugin-studio` |
 | `#2258`（第 44 批独立复核，在途待合） | 共享样式 250+ `.mw-*` 泛化 + 永久门禁 `findSharedStylePluginSelectors`、Goals `demo-seed` 迁回、`WORK_PROGRESS_CONTINUITY_PROTOCOL`、兄弟插件可选 `goals:*`、画框泛化 | **`44B` 消费其全部成果，不重复改写**；仅核验并补齐 `#2258` 未覆盖的剩余平台点名（Shelf、Alchemist、连接器、来源拉取、合同命名等） |
-| `#2259`（决定 64/65） | 增设 `91-0c` 统一列表-详情容器 `.mw-stage-list-detail`、删 7 处外壳插件名分支 | `91-0c`（`#2259`）已合入、`44B` 在其之上实施；本方案使用**决定 66** 避让 64/65；`91-2..4` 与 `91B` 排在 `111` 之后 |
+| `#2259`（决定 64/65） | 原方案提出统一列表详情容器、清理 7 处外壳插件名分支 | 仅合入规格。`#2635` 提供可选组件，`44B` 不依赖统一布局。目录与外壳按 [91B-1](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-1) 验收 |
 | `#2231`（已合入） | 新增 6 项平台个人配置同步（`personal-config-sync.ts`、`platform-sync-catalog.ts`） | `44B` 修复 `platform-sync-catalog.ts` 借用 `io.molis.work.inbox` 导致拔掉 Inbox 崩盘的缺陷，并将 5 项伪插件 id 改为纯平台 `SyncSelection`；`106` 的 `horizontal/person-settings` 直接复用 `personalConfigReplica` + `assertPortableConfig` |
 | `#2253` / `#2254` / `#2255` | RO/RW 池、静息读数持久化、`discoverOne` 热路径 | 先合入主干；`106`/`108` 的 `overview_projection` 平滑替代 `#2254` 过渡静息读数；保留 `#2253` 只读并发池与 `#2255` 单查热路径 |
 | `#2257`（Feed 精准唤醒） | 交替一次性槽位（`sources` / `sources:next`）取代 30 秒轮询 | `106` 平台到期登记（`horizontal/scheduler`）沿用同一无空窗单次触发槽位模型 |

@@ -1,7 +1,8 @@
+import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { actionPermissionDeclarations, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionPermissionDeclarations, defineArtifactPreviewAction, defineFragmentOffersAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
@@ -35,6 +36,23 @@ test("AC-02 manifest localization preserves unmapped declarations, order and per
   assert.equal(permissions[0], write);
   assert.deepEqual(permissions[1], { permission: "notes:read", reason: "Read your notes", reason_text: { key: "notes.permission.read" } });
   assert.equal(read.reason, "Read a note");
+});
+
+test("a fragment choice retains its own purpose and only its owner can supply the button and hint", () => {
+  const view = defineArtifactPreviewAction("notes.preview", "Preview", []);
+  const option = { offer_id: "read", title: "Open", hint: "Read the passage", intent: "understand", apply: "result",
+    action: { capability_id: view.capability_id }, title_text: { key: PREFIX + ".open" }, hint_text: { key: PREFIX + ".why" } } as const;
+  const offer = (extra = {}) => defineFragmentOffersAction("notes.fragment.offers", ["note"], "Review", [], [{ ...option, ...extra }]);
+  const manifest = (extra = {}) => withLocales(LOCALES, {}, { actions: [view, offer(extra)] });
+  const parsed = parsePluginManifest(manifest());
+  assert.deepEqual(parsed.actions?.[1]?.action.fragment_offer_choices, [option]);
+  const pack = { format_version: 1 as const, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages: { [option.title_text.key]: "打开" } };
+  assert.deepEqual(directoryPackProblems(parsed, pack, "zh.json").map(issue => issue.key), [option.hint_text.key]);
+  assert.deepEqual(directoryPackProblems(parsed, { ...pack, messages: { ...pack.messages, [option.hint_text.key]: "阅读选中的段落" } }, "zh.json"), []);
+  for (const field of ["title_text", "hint_text"]) {
+    names(manifestProblems(manifest({ [field]: { key: "elsewhere.label" } })), field);
+    names(inspectActionDeclarations([offer({ [field]: { literal: "two\nlines" } })], undefined).join(" "), field);
+  }
 });
 
 test("FSS-52 a Manifest declares its languages and the parsed Manifest keeps them as written", () => {

@@ -16,6 +16,7 @@
 
 ## 2. 视觉与壳层参考
 
+- [工作台底栏 · Mention](workbench-mention/Mention.html) · [已选角色](workbench-mention/Mention.html?draft=multi) · [长稿与附件](workbench-mention/Mention.html?draft=long)。在本地浏览器中打开，输入 `@` 选择本条消息的角色。三种状态共用一页和组件板实件。仅供 91B-1 与 111-3a 组合设计参考，内容与操作均为模拟，不变更工作台约定或插件接入要求。
 - [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/catalog-consolidation/spec.md)。
 - [逐屏打磨第一轮：高保真样稿（含第十三版底栏 `helm.html`）](screen-polish/README.md)
 - [Folio 配色定样](folio-baseline/README.md)
